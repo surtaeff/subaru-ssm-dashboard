@@ -493,6 +493,7 @@ object LocalMusic {
     internal fun play(p: ExoPlayer) {
         // ExoPlayer takes the media focus (GAIN) on this play, never on prepare: the radio or Bluetooth stops here
         SsmTrace.log("player: play, media focus", keep = true)
+        AudioWatch.act("our player play (media focus)")
         if (!AudioFx.cfg.value.fadeIn) { p.volume = 1f; p.play(); return }
         p.volume = 0f
         p.play()

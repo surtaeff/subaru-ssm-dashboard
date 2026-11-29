@@ -11,6 +11,9 @@ package kg.forester.sg.data
  * - an up-pipe delete or another turbo moves the spool point (an up-pipe ~300–500 rpm earlier);
  * - an intake of another diameter at the MAF shifts the A/F learning by +10…+30 % and the MAF-based numbers with it,
  *   until the MAF scaling is redone.
+ * - a colder thermostat than the stock one (TAMA 68°, 71°, 76°, the 78° some markets had from the factory) keeps the
+ *   coolant under 80 on the highway in winter: the cold engine warning and the warm-up check go by [thermostat]
+ *   (see kg.forester.sg.service.Warmup), the overheating ones never do.
  * Tyres are not here: the speed is corrected by GPS (PerfCalc).
  * Stored as [encode] in the settings; [boostKey] says when the learned boost and spool norms no longer apply.
  */
@@ -22,6 +25,8 @@ data class CarMods(
     val intake: Boolean = false,
     val tune: Tune = Tune.STOCK,
     val bigTurbo: Boolean = false,
+    /** The thermostat's opening temperature, °C, when it isn't the stock one; null = stock. */
+    val thermostat: Int? = null,
 ) {
     enum class Tune(val key: String, val title: String) {
         STOCK("stock", "сток"), STAGE1("stage1", "Stage 1"), STAGE2("stage2", "Stage 2"), CUSTOM("custom", "своя настройка")
@@ -43,6 +48,7 @@ data class CarMods(
     fun encode(): String = listOfNotNull(
         "catUp".takeIf { catUpPipe }, "catFront".takeIf { catFront }, "catRear".takeIf { catRear },
         "downpipe".takeIf { downpipe }, "intake".takeIf { intake }, "turbo".takeIf { bigTurbo }, "tune=${tune.key}",
+        thermostat?.let { "thermo=$it" },
     ).joinToString(",")
 
     /** A short tag for a run's series: "" for a stock car. */
@@ -65,14 +71,18 @@ data class CarMods(
 
     companion object {
         private val CAT_CODES = setOf("P0420", "P0430")
+        /** Thermostats one can buy for an EJ: 60° racing ones up to the 88° of the hot JDM ones; anything else is a typo. */
+        val THERMOSTAT_RANGE = 60..90
         private val POST_CAT_TRIM_CODES = setOf("P2096", "P2097", "P2098", "P2099")
 
         fun parse(s: String): CarMods {
             val p = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             val tune = p.firstOrNull { it.startsWith("tune=") }?.removePrefix("tune=")
+            val thermo = p.firstOrNull { it.startsWith("thermo=") }?.removePrefix("thermo=")?.toIntOrNull()
             return CarMods(
                 catUpPipe = "catUp" in p, catFront = "catFront" in p, catRear = "catRear" in p, downpipe = "downpipe" in p,
                 intake = "intake" in p, bigTurbo = "turbo" in p, tune = Tune.entries.firstOrNull { it.key == tune } ?: Tune.STOCK,
+                thermostat = thermo?.takeIf { it in THERMOSTAT_RANGE },
             )
         }
     }

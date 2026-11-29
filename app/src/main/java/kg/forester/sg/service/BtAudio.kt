@@ -108,6 +108,7 @@ object BtAudio {
         if (!kickDue(userAsked, playing, am.isMusicActive, if (kickedAt == 0L) Long.MAX_VALUE else now - kickedAt)) return
         kickedAt = now
         SsmTrace.log("bt: play to ${c.packageName} (playing=$playing music=${am.isMusicActive})", keep = true)
+        AudioWatch.act("bt play to the phone")
         runCatching { c.transportControls.play() }
     }
 
@@ -165,6 +166,7 @@ object BtAudio {
         @Suppress("DEPRECATION")
         runCatching { am.abandonAudioFocus(l) }
         SsmTrace.log("bt: focus pulse (gain, abandoned at once), answer $got", keep = true)
+        AudioWatch.act("bt focus pulse")
         return got
     }
 
@@ -181,6 +183,7 @@ object BtAudio {
         val c = controller(ctx)
         if (c != null) { runCatching { block(c.transportControls) }; return }
         if (key == null) return
+        AudioWatch.act("media key $key")
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))

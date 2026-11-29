@@ -17,15 +17,38 @@ import kg.forester.sg.ssm.SsmTrace
  *
  * Only the attributes are visible to an ordinary app (not the player's app), so the app's own music player is named
  * from its own state.
+ *
+ * Asked again on 2026-11-22 (#904), with no log since: when a media player stops, or the FYT unit's Bluetooth music
+ * pauses ([Fyt]), the line also tells what the app itself did to the sound in the seconds before ([act]: a click, a
+ * focus request, a media key, a command to the unit). So the next log shows whether it was us, and what.
  */
 object AudioWatch {
     /** The screen on top, from the activity; "-" when the app is not on screen. */
     @Volatile var screen: String = "-"
 
     private const val MAX_LINES = 60
+    private const val TRAIL_MS = 5000L
     private var lines = 0
     private var last = ""
+    private var lastMedia = 0
     private var started = false
+    private val trail = ArrayDeque<Pair<Long, String>>()
+
+    /** Something the app did to the sound just now, for [recent]. Cheap: a lock and a short list. */
+    fun act(what: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(trail) {
+            trail.addLast(now to what)
+            while (trail.size > 8) trail.removeFirst()
+        }
+    }
+
+    /** What the app did to the sound in the last 5 s, the latest last: "tap click 0.3 s ago, …", or "nothing of ours". */
+    fun recent(now: Long = android.os.SystemClock.elapsedRealtime()): String = synchronized(trail) { trailText(trail.toList(), now) }
+
+    internal fun trailText(items: List<Pair<Long, String>>, now: Long): String =
+        items.filter { now - it.first in 0..TRAIL_MS }.joinToString(", ") { "${it.second} %.1f s ago".format(java.util.Locale.US, (now - it.first) / 1000f) }
+            .ifEmpty { "nothing of ours" }
 
     /** One player as the log shows it: its usage and whether it is ours. */
     data class Player(val usage: Int, val content: Int)
@@ -72,12 +95,16 @@ object AudioWatch {
 
     @androidx.annotation.RequiresApi(26)
     private fun changed(configs: List<AudioPlaybackConfiguration>) {
-        val now = summary(configs.map { Player(it.audioAttributes.usage, it.audioAttributes.contentType) })
+        val players = configs.map { Player(it.audioAttributes.usage, it.audioAttributes.contentType) }
+        val now = summary(players)
         if (now == last) return
         last = now
+        val media = players.count { it.usage == AudioAttributes.USAGE_MEDIA }
+        val fewer = media < lastMedia
+        lastMedia = media
         if (lines >= MAX_LINES) return
         lines++
-        SsmTrace.log("audio: players $now; screen $screen; ours: ${ours()}", keep = true)
+        SsmTrace.log("audio: players $now; screen $screen; ours: ${ours()}" + if (fewer) "; before: ${recent()}" else "", keep = true)
     }
 
     /** The app's own music player: whether it plays now (the voice and the click show up as assistant / sonification). */

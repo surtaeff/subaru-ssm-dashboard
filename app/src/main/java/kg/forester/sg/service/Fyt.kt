@@ -177,6 +177,7 @@ object Fyt {
 
     private fun cmd(m: IBinder?, code: Int, ints: IntArray? = null) {
         val b = m ?: return
+        AudioWatch.act("fyt ${when (m) { main -> "main"; bt -> "bt"; radioModule -> "radio"; sound -> "sound"; else -> "module" }} cmd $code${ints?.let { " " + it.joinToString(",") } ?: ""}")
         val d = Parcel.obtain()
         try {
             d.writeInterfaceToken(D_MODULE); d.writeInt(code)
@@ -197,7 +198,8 @@ object Fyt {
 
     private val mainCb = object : Callback() {
         override fun onUpdate(code: Int, ints: IntArray?, strs: Array<String?>?) {
-            if (code == 0) appId.value = (ints?.getOrNull(0) ?: 0).also { trace("source $it") }
+            // with the screen and what the app did just before: a source taken from the driver's music shows who did it
+            if (code == 0) appId.value = (ints?.getOrNull(0) ?: 0).also { trace("source $it (screen ${AudioWatch.screen}; before: ${AudioWatch.recent()})") }
         }
     }
 
@@ -224,6 +226,8 @@ object Fyt {
     }
 
     private var btState = MusicState(source = "bt")
+    /** The BT module's pauses written to the log this run (see [btCb]). */
+    private var btPauses = 0
     /** The other BT module updates as last seen, so the log shows each change once (which code holds what). */
     private val btSeen = HashMap<Int, String>()
 
@@ -243,6 +247,9 @@ object Fyt {
                 }
             }
             if (code != 28) Log.i(TAG, "bt update $code: playing=${next.playing} title=${next.title} artist=${next.artist}")
+            // the phone's music stopped: into the sent log, with what the app did to the sound just before
+            if (code == 13 && m.playing && !next.playing && btPauses++ < 20)
+                trace("bt music paused (screen ${AudioWatch.screen}; before: ${AudioWatch.recent()})")
             setBt(next)
         }
     }
@@ -487,6 +494,7 @@ object Fyt {
         if (LocalMusic.state.value.queue.isNotEmpty()) { Log.i(TAG, "bt: no reaction, own player would take the key"); return }
         Log.i(TAG, "bt: no reaction, media key $key")
         val am = ctx.getSystemService(AudioManager::class.java) ?: return
+        AudioWatch.act("media key $key")
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
     }

@@ -79,6 +79,11 @@ data class RuleInput(
     val boostNormCar: String? = null,
     /** «Доработки машины»: what the hints keep in mind (a removed catalyst, a downpipe on a stock map, another intake). */
     val mods: kg.forester.sg.data.CarMods = kg.forester.sg.data.CarMods(),
+    /**
+     * The engine still cold as the guard decided it (the thermostat, warm once this drive, the oil: see [WarmLatch]);
+     * null = by the coolant alone, under [Warmup.warmC].
+     */
+    val cold: Boolean? = null,
 )
 
 /** SensorBox readings by role: fuel rail and oil pressure in bar (over the atmosphere), air before and after the intercooler, the pump's volts. */
@@ -373,8 +378,10 @@ class Analyzer(
         val runMs = if (runningSince == 0L) 0L else now - runningSince
 
         // --- contexts
-        // warm: 75° and the engine running five minutes this time (not since some earlier drive)
-        val warm = running && c != null && c >= 75 && runMs >= 5 * 60_000L
+        // warm: 75° (a colder thermostat: its own warm line, see Warmup) and the engine running five minutes this time
+        // (not since some earlier drive)
+        val warmC = Warmup.warmC(x.mods.thermostat)
+        val warm = running && c != null && c >= Warmup.rulesWarmC(x.mods.thermostat) && runMs >= 5 * 60_000L
         if (thr != null) {
             lastThrottle?.let { (t0, v0) ->
                 val s = (now - t0) / 1000f
@@ -397,7 +404,7 @@ class Analyzer(
             corrNonZeroMs != Long.MIN_VALUE && now - corrNonZeroMs < 5000
         val idleNow = running && speed == 0 && (thr ?: 0f) < 3f && rpm < 1200
         val idleMs = idleHold.ms(idleNow, now)
-        val hotIdle = warm && c != null && c >= 80 && idleMs >= 20_000L
+        val hotIdle = warm && c != null && c >= warmC && idleMs >= 20_000L
         val cruiseMs = cruiseHold.ms(speed >= 40 && abs(accel) < 1f && thr != null && thr in 5f..40f, now)
         val cruise = warm && cruiseMs >= 10_000L
         val wot = (thr ?: 0f) >= 90f
@@ -418,7 +425,7 @@ class Analyzer(
             intake(x, now, gearNow, wotMs, speed)
             if (on("idle")) idle(e, now, hotIdle, rpm)
             if (on("cooling") && c != null) cooling(x, now, c, speed, runMs)
-            if (on("warmup")) cold(x, rpm, load, gauge)
+            if (on("warmup")) cold(x, rpm, load, gauge, warmC)
             boxRules(x, now, rpm, gauge, warm, idleNow && idleMs >= 10_000L, runMs)
             if (on("atf")) slip(x, now, gearNow, rpm, speed, wotMs)
         }
@@ -681,15 +688,16 @@ class Analyzer(
 
     // ---------------------------------------------------------------- cold engine (O01, B07)
 
-    private fun cold(x: RuleInput, rpm: Int, load: Float?, gauge: Float?) {
-        // warm at 80° coolant: that is where every EJ ends its warm-up enrichment (the oil is only an estimate)
+    private fun cold(x: RuleInput, rpm: Int, load: Float?, gauge: Float?, warmC: Int) {
+        // warm at 80° coolant on the stock thermostat: that is where every EJ ends its warm-up enrichment. The guard's
+        // verdict also keeps a warm engine warm when the radiator takes the coolant under it on a winter highway
         val c = x.e.coolantC ?: return
-        if (c >= 80) return
+        if (!(x.cold ?: (c < warmC))) return
         if (x.turbo && (gauge ?: 0f) > 30f) {
             say("coldBoost", "Мотор холодный, а вы уже под наддувом. Холодное масло хуже защищает вкладыши и турбину, подождите прогрева",
                 Alerts.Level.WARN, 5 * 60_000L)
         } else if (rpm > 3600 || (load ?: 0f) > 1.0f) {
-            say("cold", "Мотор не прогрет: антифриз $c°, прогрет он с 80. Пока не выше 3000 оборотов и без полного газа", Alerts.Level.WARN, 2 * 60_000L)
+            say("cold", "Мотор не прогрет: антифриз $c°, прогрет он с %d. Пока не выше 3000 оборотов и без полного газа".format(warmC), Alerts.Level.WARN, 2 * 60_000L)
         }
     }
 

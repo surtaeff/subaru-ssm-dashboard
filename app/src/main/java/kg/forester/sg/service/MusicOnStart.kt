@@ -23,7 +23,20 @@ object MusicOnStart {
     private const val FIRST_MS = 5_000L
     private const val STEP_MS = 4_000L
     const val GIVE_UP_MS = 45_000L
+    /**
+     * A connected phone gets this many plays at most. Kubekov's unit (DFX7LT6J, beta12 log of 2026-11-20): the phone's
+     * session was there from the second try on and stayed stopped through 10 plays, one every 4 s for the whole 45 s,
+     * each of them able to start the phone's player long after the driver had moved on. While no phone is connected
+     * yet the play goes on every 4 s as before (a phone takes 10-30 s to connect).
+     */
+    const val BT_PLAYS = 3
     private var job: Job? = null
+
+    /**
+     * Whether try number [tries] (0 = the first) sends anything: the first always; Bluetooth again until the phone
+     * has had [BT_PLAYS] plays ([toPhone]: the plays sent while its session was there).
+     */
+    fun sendDue(what: String, tries: Int, toPhone: Int): Boolean = tries == 0 || (what == "bt" && toPhone < BT_PLAYS)
 
     /** What to do about a start, [playing] being whether anything plays already; null = nothing (off or playing). */
     fun plan(on: Boolean, playing: Boolean, source: String, musicApp: String): String? = when {
@@ -41,19 +54,26 @@ object MusicOnStart {
             delay(FIRST_MS)
             var waited = FIRST_MS
             var tries = 0
+            var sent = 0
+            var toPhone = 0
+            var last = ""
             while (waited <= GIVE_UP_MS) {
                 val s = Repo.settings
                 val what = plan(s.musicOnStart, playingNow(app), s.mediaSource, s.musicApp)
                 if (what == null) { if (tries > 0) SsmTrace.log("music on start: playing"); return@launch }
-                // Bluetooth asks again until the phone is there; the others go once (a second play would toggle back)
-                if (tries == 0 || what == "bt") {
+                last = what
+                // Bluetooth asks again while the phone is still connecting, and a connected phone a few times; the others
+                // go once (a second play would toggle back). After that it is only watched, up to GIVE_UP_MS
+                if (sendDue(what, tries, toPhone)) {
+                    sent++
+                    if (what == "bt" && runCatching { BtAudio.facts(app).session }.getOrDefault(false)) toPhone++
                     SsmTrace.log("music on start ($why): $what, try ${tries + 1}")
                     runCatching { go(app, what) }.onFailure { SsmTrace.log("music on start: $it") }
                 }
                 tries++
                 delay(STEP_MS); waited += STEP_MS
             }
-            SsmTrace.log("music on start: nothing plays after ${GIVE_UP_MS / 1000} s")
+            SsmTrace.log("music on start: nothing plays after ${GIVE_UP_MS / 1000} s, $sent sent" + if (last == "bt") ", ${btWhy(app)}" else "")
         }
     }
 
@@ -62,6 +82,12 @@ object MusicOnStart {
         // the FYT tuner plays past Android's audio: its app being the unit's source counts too
         return am.isMusicActive || Fyt.music.value.playing || Fyt.appId.value == 1 || LocalMusic.state.value.playing
     }
+
+    /** What the phone's session said at the end, for the log. */
+    private fun btWhy(ctx: Context): String = runCatching {
+        val f = BtAudio.facts(ctx)
+        "bt session ${f.session}, playing ${f.playing}, heard ${f.heard}"
+    }.getOrDefault("bt facts unavailable")
 
     /**
      * The own player (ExoPlayer) only on the main thread: the service's scope runs on a worker, and beta11 failed with
@@ -98,6 +124,7 @@ object MusicOnStart {
     }
 
     private fun mediaPlayKey(ctx: Context) {
+        AudioWatch.act("media key play (music on start)")
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
         am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))

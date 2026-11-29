@@ -80,7 +80,11 @@ object RadioLogos {
 
     // --- the catalogue -------------------------------------------------------------------------------------
 
-    private val SERVERS = listOf("de1.api.radio-browser.info", "fi1.api.radio-browser.info", "all.api.radio-browser.info")
+    /**
+     * The catalogue's servers. fi1 is gone (no DNS record since 2026-11); de1 and the round-robin name all.api are the
+     * same machine now, which also answers plain http.
+     */
+    private val SERVERS = listOf("de1.api.radio-browser.info", "all.api.radio-browser.info")
 
     /** Opens [url] following redirects, http → https ones too (HttpURLConnection stops at those). */
     private fun open(url: String): HttpURLConnection {
@@ -98,23 +102,65 @@ object RadioLogos {
         error("too many redirects")
     }
 
+    /** The catalogue failed: [message] is what the panel shows (Russian, see [failureText]), the log has the rest. */
+    class CatalogueFailure(message: String) : Exception(message)
+
+    /** The answer was no catalogue: a Wi-Fi login page in its place, a cut-off download. */
+    private const val UNREADABLE = "Каталог станций прислал непонятный ответ. Проверьте интернет и нажмите Повторить"
+
     /**
-     * [path] from the first server that answers. When none does, why goes to the log in one line (an Android 6 unit
-     * said «Ничего не нашлось» for every country and the log had nothing on it), and the last failure is returned.
+     * [path] from the first server that answers. When none does over https, and https failed on the connection's
+     * security or the unit is older than Android 7.1 (hvte62's Android 6 unit still had «Не удалось открыть каталог
+     * станций» on beta14, with the Let's Encrypt roots added), the same servers over plain http: the catalogue is
+     * public, and a station's stream is checked by playing it anyway. Why each try failed goes to the log in one line,
+     * and the panel gets the reason in words ([failureText]).
      */
     private fun fetch(path: String): Result<String> {
         val why = ArrayList<String>()
-        var last: Throwable? = null
+        val errors = ArrayList<Throwable>()
         for (host in SERVERS) {
             try {
                 return Result.success(open("https://$host$path").inputStream.bufferedReader().use { it.readText() })
             } catch (e: Exception) {
-                last = e
+                errors += e
                 why += "${host.substringBefore('.')} ${reason(e)}"
             }
         }
-        SsmTrace.log("radio: catalogue failed ${path.substringBefore('?')}: ${why.joinToString("; ")}", keep = true)
-        return Result.failure(last ?: IllegalStateException("no server"))
+        if (plainHttpDue(android.os.Build.VERSION.SDK_INT, errors)) for (host in SERVERS) {
+            try {
+                val text = open("http://$host$path").inputStream.bufferedReader().use { it.readText() }
+                SsmTrace.log("radio: catalogue over http from ${host.substringBefore('.')}, https failed: ${why.joinToString("; ")}", keep = true)
+                return Result.success(text)
+            } catch (e: Exception) {
+                why += "http ${host.substringBefore('.')} ${reason(e)}"
+            }
+        }
+        SsmTrace.log("radio: catalogue failed ${path.substringBefore('?')} (sdk ${android.os.Build.VERSION.SDK_INT}): ${why.joinToString("; ")}", keep = true)
+        return Result.failure(CatalogueFailure(failureText(errors)))
+    }
+
+    private fun chainOf(e: Throwable) = generateSequence(e) { it.cause }.take(8).toList()
+
+    private fun tlsTrouble(e: Throwable) = chainOf(e).any { it is javax.net.ssl.SSLException || it is java.security.cert.CertificateException ||
+        it is java.security.GeneralSecurityException }
+
+    /** Plain http after https: on an old Android (no current roots of its own), or when https failed on its security. */
+    internal fun plainHttpDue(sdk: Int, errors: List<Throwable>): Boolean = errors.isNotEmpty() && (sdk < 25 || errors.any(::tlsTrouble))
+
+    /** What the panel says when no server gave the catalogue, by the most telling of the failures. */
+    internal fun failureText(errors: List<Throwable>): String {
+        val all = errors.flatMap(::chainOf)
+        return when {
+            all.any { it is java.security.cert.CertificateExpiredException || it is java.security.cert.CertificateNotYetValidException } ->
+                "Каталог станций не открылся: сертификат сервера не подходит к дате на магнитоле. Проверьте дату и время"
+            errors.any(::tlsTrouble) -> "Каталог станций не открылся: магнитола не приняла защищённое соединение с сервером radio-browser.info. Проверьте дату и время"
+            all.isNotEmpty() && errors.all { e -> chainOf(e).any { it is java.net.UnknownHostException } } ->
+                "Каталог станций не открылся: сервер radio-browser.info не находится. Проверьте интернет"
+            all.any { it is java.net.SocketTimeoutException } -> "Каталог станций не открылся: сервер radio-browser.info не отвечает"
+            all.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } -> "Каталог станций не открылся: нет связи с сервером radio-browser.info"
+            all.any { it is java.io.FileNotFoundException || it.message.orEmpty().contains("HTTP") } -> "Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже"
+            else -> "Не удалось открыть каталог станций"
+        }
     }
 
     /**
@@ -188,7 +234,7 @@ object RadioLogos {
         // no catalogue: the list of an earlier day, if there is one
         val text = got.getOrElse { e -> return Loaded(runCatching { parse(f.readText(), needLogo = false) }.getOrDefault(emptyList()), e) }
         // not the catalogue's JSON (a Wi-Fi login page and the like): not cached, and said as a failure
-        val list = runCatching { parse(text, needLogo = false) }.getOrElse { e -> SsmTrace.log("radio: catalogue answer unreadable: ${reason(e)}", keep = true); return Loaded(emptyList(), e) }
+        val list = runCatching { parse(text, needLogo = false) }.getOrElse { e -> SsmTrace.log("radio: catalogue answer unreadable: ${reason(e)}", keep = true); return Loaded(emptyList(), CatalogueFailure(UNREADABLE)) }
         f.parentFile?.mkdirs(); f.writeText(text)
         return Loaded(list)
     }
@@ -197,7 +243,7 @@ object RadioLogos {
     fun search(query: String): Loaded {
         val text = fetch("/json/stations/search?name=${URLEncoder.encode(query, "UTF-8")}&order=votes&reverse=true&limit=60&hidebroken=true")
             .getOrElse { return Loaded(emptyList(), it) }
-        return runCatching { Loaded(parse(text, needLogo = false)) }.getOrElse { Loaded(emptyList(), it) }
+        return runCatching { Loaded(parse(text, needLogo = false)) }.getOrElse { Loaded(emptyList(), CatalogueFailure(UNREADABLE)) }
     }
 
     /** Tells the catalogue a station was played, as it asks apps to (it ranks stations by it). Blocking. */

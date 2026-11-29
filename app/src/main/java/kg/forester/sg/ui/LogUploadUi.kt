@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,7 +68,8 @@ fun LogUploadBlock() {
     var on by remember { mutableStateOf(Repo.settings.logUploadEnabled) }
     var endpoint by remember { mutableStateOf(Repo.settings.logEndpoint) }
     var preview by remember { mutableStateOf<LogUpload.Prepared?>(null) }
-    var result by remember { mutableStateOf("") }
+    // in LogUpload, not here: a press and a walk to another screen still says how it went when this one is back
+    val result by LogUpload.manual.collectAsState()
     // the address of the receiver is looked up when this opens, whatever the switch says: a one-off send needs no consent to the automatic one
     var looked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -91,10 +93,10 @@ fun LogUploadBlock() {
     SettingHint("Назовите этот ID разработчику, и он найдёт ваши журналы. Нажмите на него, чтобы скопировать.")
     Spacer(Modifier.height(6.dp))
     ActionButton("Показать и отправить разработчику", known) {
-        scope.launch { result = ""; preview = withContext(Dispatchers.IO) { LogUpload.prepareNow(ctx) } }
+        scope.launch { preview = withContext(Dispatchers.IO) { LogUpload.prepareNow(ctx) } }
     }
     if (!known) SettingHint(if (looked) "Отправка пока не включена: адрес приёма не получен (нет сети или разработчик его ещё не открыл)." else "Ищу адрес приёма…")
-    if (result.isNotEmpty()) T(result, 12.sp, C.Sub)
+    if (result.isNotEmpty()) T(result, 12.sp, if (result.startsWith("Не ")) C.Orange else C.Sub)
     preview?.let { p ->
         CarSheet({ preview = null }, width = 640.dp, maxHeight = 560.dp) {
             T("Вот что уйдёт", 18.sp, weight = FontWeight.SemiBold)
@@ -111,12 +113,8 @@ fun LogUploadBlock() {
                 Box(Modifier.weight(1f)) { ActionButton("Отмена", true) { preview = null } }
                 Box(Modifier.weight(1f)) {
                     ActionButton("Отправить", true) {
-                        preview = null; result = "Отправляю…"
-                        scope.launch {
-                            val r = withContext(Dispatchers.IO) { LogUpload.sendNow(ctx, p) }
-                            result = if (r.ok) "Отправлено"
-                            else "Не вышло: ${r.reason}. " + if (on) "Повторю при следующем запуске." else "Нажмите ещё раз позже."
-                        }
+                        preview = null
+                        LogUpload.sendManual(ctx, p)
                     }
                 }
             }

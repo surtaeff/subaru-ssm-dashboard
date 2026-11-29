@@ -4,6 +4,7 @@ import kg.forester.sg.service.RadioLogos
 import kg.forester.sg.service.TlsRoots
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -104,5 +105,45 @@ class TlsRootsTest {
         val r = RadioLogos.reason(e)
         assertTrue(r, r.startsWith("SSLHandshakeException: Handshake failed"))
         assertTrue(r, r.contains("CertPathValidatorException: Trust anchor for certification path not found."))
+    }
+
+    // the chain radio-browser.info served on 2026-11-30 (leaf ← YR2 ← Root YR cross-signed by X1): the bundled roots
+    // alone verify it, as on an Android 6 unit whose own store has none of them
+    @Test fun theCatalogueChainOfNovember2026VerifiesWithTheBundledRootsAlone() {
+        val chain = File("src/test/resources/tls/radio-browser-chain-2026-11.pem").inputStream().use { cf.generateCertificates(it) }
+            .map { it as X509Certificate }
+        assertEquals(3, chain.size)
+        val anchors = roots.keys.map { java.security.cert.TrustAnchor(raw(it), null) }.toSet()
+        val params = java.security.cert.PKIXParameters(anchors).apply {
+            isRevocationEnabled = false
+            date = java.util.GregorianCalendar(2026, java.util.Calendar.NOVEMBER, 30).time
+        }
+        java.security.cert.CertPathValidator.getInstance("PKIX").validate(cf.generateCertPath(chain.take(2)), params)
+        java.security.cert.CertPathValidator.getInstance("PKIX").validate(cf.generateCertPath(chain), params)
+    }
+
+    @Test fun theCatalogueFallsBackToPlainHttpOnOldAndroidOrOnASecurityFailure() {
+        val tls = SSLHandshakeException("Handshake failed")
+        val dns = java.net.UnknownHostException("fi1.api.radio-browser.info")
+        assertTrue(RadioLogos.plainHttpDue(23, listOf(dns)))
+        assertTrue(RadioLogos.plainHttpDue(33, listOf(dns, tls)))
+        assertFalse(RadioLogos.plainHttpDue(33, listOf(dns, java.net.SocketTimeoutException())))
+        assertFalse(RadioLogos.plainHttpDue(23, emptyList()))
+    }
+
+    @Test fun theCatalogueSaysWhyItFailed() {
+        val expired = SSLHandshakeException("x").apply {
+            initCause(java.security.cert.CertificateException("y").apply { initCause(java.security.cert.CertificateNotYetValidException("z")) })
+        }
+        assertTrue(RadioLogos.failureText(listOf(expired)).contains("дате"))
+        val anchor = SSLHandshakeException("x").apply { initCause(java.security.cert.CertPathValidatorException("Trust anchor")) }
+        assertTrue(RadioLogos.failureText(listOf(java.net.UnknownHostException("a"), anchor)).contains("защищённое соединение"))
+        assertTrue(RadioLogos.failureText(listOf(java.net.UnknownHostException("a"), java.net.UnknownHostException("b"))).contains("не находится"))
+        assertTrue(RadioLogos.failureText(listOf(java.net.UnknownHostException("a"), java.net.SocketTimeoutException())).contains("не отвечает"))
+        assertTrue(RadioLogos.failureText(listOf(java.io.FileNotFoundException("https://de1.api.radio-browser.info/json"))).contains("ошибкой"))
+        assertEquals("Не удалось открыть каталог станций", RadioLogos.failureText(listOf(IllegalStateException("too many redirects"))))
+        // what the panel shows: the reason itself, not a generic line (Failure.text keeps a text the app wrote)
+        val shown = kg.forester.sg.data.Failure.text(RadioLogos.CatalogueFailure(RadioLogos.failureText(listOf(anchor))), "Не удалось открыть каталог станций")
+        assertTrue(shown, shown.contains("защищённое соединение"))
     }
 }

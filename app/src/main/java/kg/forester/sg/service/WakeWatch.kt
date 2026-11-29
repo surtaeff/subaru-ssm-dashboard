@@ -47,8 +47,13 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         override fun onReceive(c: Context, i: Intent) = wake(i.action ?: "?")
     }
 
-    /** USB lines in this process: a cable that drops and comes back every few seconds must not fill the log. */
-    private var usbLines = 0
+    /**
+     * USB lines: a cable that drops and comes back every few seconds must not fill the log, but a cap for the whole
+     * process (it lives for days on a head unit) hid the events that matter later. DMHB8RKL (NWD, 2026-11-26): the
+     * KKL cable failed with «USB get_status request failed» 2 s into each phone call while the unit's Fibocom modem
+     * came up on a new USB path, and the attach / detach lines had run out days before.
+     */
+    private val usbLines = UsbLineBudget()
 
     /**
      * The going-down side, only logged (see [RunTrail]): the screen off, ACC off as the firmware may send it, a shutdown, a
@@ -58,7 +63,7 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         override fun onReceive(c: Context, i: Intent) {
             val a = i.action ?: return
             val usb = a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED || a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
-            if (usb && usbLines++ >= MAX_USB_LINES) return
+            if (usb && !usbLines.take(SystemClock.elapsedRealtime())) return
             @Suppress("DEPRECATION")
             val dev = if (usb) i.getParcelableExtra<android.hardware.usb.UsbDevice>(android.hardware.usb.UsbManager.EXTRA_DEVICE) else null
             val line = "unit: ${a.substringAfterLast('.')}" + (dev?.let { " %04X:%04X".format(it.vendorId, it.productId) } ?: "")
@@ -123,7 +128,6 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
             "com.fyt.boot.ACCOFF", "com.glsx.boot.ACCOFF", "android.intent.action.ACC_OFF",
             android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED, android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED,
         )
-        private const val MAX_USB_LINES = 30
 
         /** Set by [MainActivity] between onResume and onPause. */
         @Volatile var appOnScreen = false
@@ -146,5 +150,17 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
                 )
             }.onFailure { SsmTrace.log("wake: open failed $it") }
         }
+    }
+}
+
+/** At most [max] USB lines in any [windowMs]: a flapping cable is cut short, the next hour's events still show. */
+class UsbLineBudget(private val max: Int = 12, private val windowMs: Long = 10 * 60_000L) {
+    private val times = ArrayDeque<Long>()
+
+    @Synchronized fun take(now: Long): Boolean {
+        while (times.isNotEmpty() && now - times.first() >= windowMs) times.removeFirst()
+        if (times.size >= max) return false
+        times.addLast(now)
+        return true
     }
 }

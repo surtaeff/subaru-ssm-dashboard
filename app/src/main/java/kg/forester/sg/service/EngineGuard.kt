@@ -27,7 +27,10 @@ data class GuardState(
     /** Oil temperature: read from the ECU, or estimated from the coolant and running time. */
     val oilC: Float? = null,
     val oilEstimated: Boolean = true,
-    /** Engine still cold (coolant under 80 °C, where the EJ ends its warm-up enrichment): keep the revs down. */
+    /**
+     * Engine still cold (coolant under 80 °C, where the EJ ends its warm-up enrichment, or a colder thermostat's own
+     * line; once warm this drive a dip under it doesn't count, nor does it with the oil warm: see [WarmLatch]).
+     */
     val cold: Boolean = false,
     val turbo: Boolean = false,
     /** A turbo car by what the ECU says (ROM, wastegate, boost seen), whether or not the turbo timer is on. */
@@ -35,8 +38,17 @@ data class GuardState(
     /** Turbo heat 0…100 and, at idle after a hard drive, the seconds left before switching off. */
     val heat: Float = 0f,
     val cooldownSec: Int = 0,
-    /** Minutes the last cold start took to reach 80 °C coolant. */
+    /** Minutes the last cold start took to reach the warm line (80 °C coolant on the stock thermostat). */
     val warmupMin: Float? = null,
+    /** The coolant the engine counts as warm from, °C: 80, or lower with a colder thermostat (Warmup.warmC). */
+    val warmC: Int = 80,
+    /**
+     * The other camshafts, degrees, when «AVCS: обе стороны» is on and the ECU lists them (the standard AVCS value is
+     * the right intake): the left intake, the exhausts of a dual-AVCS engine. Null = not read.
+     */
+    val avcsInL: Float? = null,
+    val avcsExL: Float? = null,
+    val avcsExR: Float? = null,
     val thermostat: String = "",
     val coolantMax: Int? = null,
     val atfMax: Int? = null,
@@ -46,7 +58,8 @@ data class GuardState(
  * What a lost link leaves of the guard: the live readings go (the knock corrections, the oil, the boost target), what is
  * kept is what was learned or decided (IAM, the turbo latch, the cool-down).
  */
-fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null)
+fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null,
+    avcsInL = null, avcsExL = null, avcsExR = null)
 
 /** Highest (and lowest) values since the start of the trip or the last reset. */
 data class Peaks(
@@ -131,6 +144,10 @@ class EngineGuard {
     private var movingMsSinceCold = 0L
     private var warmupMin: Float? = null
     private var thermostatWarned = false
+    /** Warm once this drive: a winter highway's dip under the warm line is no cold engine. */
+    private val warmLatch = WarmLatch()
+    /** The engine turned at the last sample (and it was in the same session): the next running one is no start. */
+    private var wasRunning = false
     private var maintenanceChecked = 0L
     private var features = -1
     private var custom = -1
@@ -180,6 +197,9 @@ class EngineGuard {
             pick("camInR", "Z2")?.let { "camInR" to it },
             pick("camExL", "Z3")?.let { "camExL" to it },
             pick("camExR", "Z4")?.let { "camExR" to it },
+            // «AVCS: обе стороны»: the left intake (the standard AVCS byte 0x3C is the right one) and the exhausts where
+            // the ECU lists them (its capability bits, RomRaider.available): 1 to 3 bytes more per poll, so only when asked
+            *avcsRoles(Repo.settings.avcsBoth).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
         ).toMap() + CustomParam.STAND_IN.mapNotNull { r -> pick(r)?.let { r to it } }
         // «Engine oil temperature» first, then «Oil temperature», then the rest (measured, pulse sensor, calculated…)
         oilObdb = if (roles["oil"] != null) emptyList() else list
@@ -191,17 +211,20 @@ class EngineGuard {
 
     fun role(name: String): RrParam? = roles[name]
 
+    /** The ids of the «AVCS: обе стороны» roles now read: logged in a column of their own, unlike the other internal ones. */
+    fun avcsIds(): Set<String> = AVCS_ROLES.keys.mapNotNull { roles[it]?.id }.toSet()
+
     /**
-     * Left and right camshafts of the same kind sit at the same angle on a warm idle. One of them 12° or more off
+     * Left and right camshafts of the same kind sit at the same angle on a warm idle and a steady cruise (the EJ20X's real
+     * angles, else the standard advance angles of «AVCS: обе стороны»). One of them 12° or more off
      * for 15 s (a few degrees apart is normal; Zombie47's case: exhausts 63.5° and 81.9°): the timing belt has jumped a tooth on that side (about 15–20° on EJ20X), or its AVCS valve is stuck. A
      * value outside −60…120° is a wrong address, not a cam.
      */
-    private fun camCheck(inL: Float?, inR: Float?, exL: Float?, exR: Float?, e: EcuSnapshot, dt: Float) {
+    private fun camCheck(inL: Float?, inR: Float?, exL: Float?, exR: Float?, e: EcuSnapshot, dt: Float, warmC: Int = 75) {
         fun ok(x: Float?) = x != null && !x.isNaN() && x in -60f..120f
-        val idle = (e.rpm ?: 0) in 550..1200 && (e.speedKmh ?: 0) == 0 && (e.coolantC ?: 0) >= 75
         val skewIn = if (ok(inL) && ok(inR)) kotlin.math.abs(inL!! - inR!!) else 0f
         val skewEx = if (ok(exL) && ok(exR)) kotlin.math.abs(exL!! - exR!!) else 0f
-        camSkewMs = if (idle && maxOf(skewIn, skewEx) >= 12f) camSkewMs + (dt * 1000).toLong() else 0L
+        camSkewMs = if (camSteady(e, warmC) && maxOf(skewIn, skewEx) >= CAM_SKEW_DEG) camSkewMs + (dt * 1000).toLong() else 0L
         if (camSkewMs < 15_000L) return
         val (kind, l, r) = if (skewEx >= skewIn) Triple("выпускные", exL!!, exR!!) else Triple("впускные", inL!!, inR!!)
         Alerts.raise("camSkew", "Левый и правый $kind распредвалы стоят по-разному: %.0f° и %.0f°. Так бывает, когда ремень ГРМ перескочил на зуб или не работает клапан AVCS одной стороны. Проверьте метки ГРМ"
@@ -337,6 +360,7 @@ class EngineGuard {
         oilEst = null; mafAvg = 0f; heat = 0f; cooldownAnnounced = false; turboSeen = false; boostMs = 0L
         iamStart = null; iamLogged = false; coldStartMs = 0L; movingMsSinceCold = 0L; warmupMin = null
         thermostatWarned = false; engineOnSince = 0L; lastMs = 0L; romIdSeen = null
+        warmLatch.reset(); wasRunning = false
         analyzer?.reset()
     }
 
@@ -360,7 +384,7 @@ class EngineGuard {
         // A long pause in the samples is a key-off: the ECU just goes dark and no sample with the engine stopped comes, so
         // the oil estimate and the warm-up clock of the last drive must not carry over to a cold start (owner's SG,
         // 2026-11-18: 87° of oil after a long stand, falling slowly towards the cold coolant).
-        if (newSession(lastMs, now)) { oilEst = null; engineOnSince = 0L; coldStartMs = 0L; movingMsSinceCold = 0L }
+        if (newSession(lastMs, now)) { oilEst = null; engineOnSince = 0L; coldStartMs = 0L; movingMsSinceCold = 0L; wasRunning = false }
         val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 2f)
         lastMs = now
         val rpm = e.rpm ?: 0
@@ -382,7 +406,13 @@ class EngineGuard {
             if (iamStart == null) iamStart = iam
             if (!iamLogged) { iamLogged = true; if (!s.demo) logIam(now, iam) }
         }
-        camCheck(v("camInL"), v("camInR"), v("camExL"), v("camExR"), e, dt)
+        // the real cam angles of the EJ20X addresses first, else the standard advance angles of both sides
+        val avcsInL = v("avcsInL")?.takeIf { it in AVCS_SANE }
+        val avcsExL = v("avcsExL")?.takeIf { it in AVCS_SANE }
+        val avcsExR = v("avcsExR")?.takeIf { it in AVCS_SANE }
+        val warmRulesC = Warmup.rulesWarmC(s.carMods.thermostat)
+        camCheck(v("camInL") ?: avcsInL, v("camInR") ?: e.avcsDeg?.takeIf { avcsInL != null && it in AVCS_SANE },
+            v("camExL") ?: avcsExL, v("camExR") ?: avcsExR, e, dt, warmRulesC)
 
         val fbkc = v("fbkc")?.takeIf { it in -16f..2f }
         val flkc = v("flkc")?.takeIf { it in -16f..2f }
@@ -466,8 +496,13 @@ class EngineGuard {
             // the driver's correction only on what is shown and judged: the estimate itself keeps its own course
             oilEstimate((o + (target - o) * (dt / 300f).coerceAtMost(1f)).also { oilEst = it }, s.oilCorrection)
         } else null
-        // warm by the coolant, as the ECU sees it: every EJ ends its warm-up enrichment at 80° (the oil is only an estimate)
-        val cold = running && c != null && c < 80
+        // warm by the coolant, as the ECU sees it: every EJ ends its warm-up enrichment at 80° (a colder thermostat: a few
+        // degrees under its stamp). Once warm this drive, the radiator's dip under it on a winter highway is no cold
+        // engine, and the oil at 75° by a sensor (80° by the estimate, with the coolant near the line) is warm too
+        val thermo = s.carMods.thermostat
+        val warmC = Warmup.warmC(thermo)
+        val cold = warmLatch.cold(running, c, oil, oilEcu == null, warmC, engineStart = running && !wasRunning)
+        wasRunning = running
         boxAlarms(now, running, rpm, oil, e.gaugeKpa, dt)
 
         // --- thermostat: warm-up time from a cold start
@@ -477,10 +512,10 @@ class EngineGuard {
             }
             if (coldStartMs != 0L) {
                 if (speed > 30) movingMsSinceCold += (dt * 1000).toLong()
-                if (c >= 80) {
+                if (c >= warmC) {
                     warmupMin = (now - coldStartMs) / 60_000f
                     coldStartMs = 0L
-                } else if (fCool && movingMsSinceCold > 20 * 60_000L && c < 72 && !thermostatWarned) {
+                } else if (fCool && movingMsSinceCold > 20 * 60_000L && c < Warmup.stuckOpenC(thermo) && !thermostatWarned) {
                     thermostatWarned = true
                     Alerts.raise("thermostat", "Мотор не прогревается: 20 минут в движении, а ОЖ всего $c°. Похоже, термостат открыт", Alerts.Level.WARN, 6 * 3600_000L)
                 }
@@ -493,7 +528,7 @@ class EngineGuard {
         // a rule failing must not cost the guard's own update below
         if (rules) runCatching {
             analyzer?.process(RuleInput(e, tFresh, now, skippedMerged, iam = if (fKnock) iam else null, fbkc = if (fKnock) fbkc else null, flkc = if (fKnock) flkc else null,
-                iamInitial = romIam.initial, iamBoostCut = romIam.boostCut, oilC = oil, turbo = turboCar, targetBoostKpa = target, sportEcu = sport, box = boxInput(),
+                iamInitial = romIam.initial, iamBoostCut = romIam.boostCut, oilC = oil, turbo = turboCar, targetBoostKpa = target, sportEcu = sport, box = boxInput(), cold = cold,
                 targetAfr = roles["afrTarget"]?.let { p -> v("afrTarget")?.let { afrOf(it, p.units) } }, mods = s.carMods,
                 boostNormCar = if (otherState == kg.forester.sg.data.TurboState.TURBO) s.otherTurbo.car else null,
                 fanLow = v("fan1")?.let { it >= 0.5f }, fan = listOf("fan1", "fan2", "fan3").mapNotNull { v(it) }.takeIf { it.isNotEmpty() }?.any { it >= 0.5f } ?: v("fanPct")?.let { it > 5f },
@@ -517,10 +552,11 @@ class EngineGuard {
             iam = iam, iamStart = iamStart, fbkc = fbkc, flkc = flkc, targetBoostKpa = target,
             learnedDeg = v("learned")?.takeIf { it in -20f..30f },
             oilC = oil, oilEstimated = oilEcu == null, cold = cold, turbo = turbo, turboCar = turboCar, heat = heat, cooldownSec = cooldown,
-            warmupMin = warmupMin ?: g.warmupMin,
+            warmupMin = warmupMin ?: g.warmupMin, warmC = warmC,
+            avcsInL = avcsInL, avcsExL = avcsExL, avcsExR = avcsExR,
             thermostat = when {
                 coldStartMs != 0L -> "прогрев: ${(now - coldStartMs) / 60_000} мин, ОЖ ${c ?: "—"}°"
-                warmupMin != null -> "последний прогрев до 80°: %.0f мин".format(warmupMin)
+                warmupMin != null -> "последний прогрев до %d°: %.0f мин".format(warmC, warmupMin)
                 else -> ""
             },
             coolantMax = maxOf(g.coolantMax ?: Int.MIN_VALUE, c ?: Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
@@ -643,6 +679,29 @@ class EngineGuard {
 
         private const val FAILS = 3
         private const val RETRY_MS = 30L * 24 * 3600_000L
+
+        /** The roles of «AVCS: обе стороны» and the RomRaider standard ids read for them (P48 at 0x3C, the right intake, is polled anyway). */
+        val AVCS_ROLES = linkedMapOf("avcsInL" to "P49", "avcsExR" to "P83", "avcsExL" to "P84")
+
+        /** The roles to read: none unless the driver asked for both sides. */
+        fun avcsRoles(both: Boolean): Map<String, String> = if (both) AVCS_ROLES else emptyMap()
+
+        /** A standard advance angle (raw − 50) out of this is a byte the ECU doesn't fill, not a cam. */
+        val AVCS_SANE = -20f..70f
+
+        /** Left and right this many degrees apart for 15 s (in the steady states of [camSteady]): a fault, not a lag. */
+        const val CAM_SKEW_DEG = 12f
+
+        /**
+         * When the two sides of the same kind must sit at the same angle: a warm idle, or a warm steady cruise (one target
+         * for both banks; a pedal move makes them lag for a second or so, far from the 15 s it takes to count).
+         */
+        fun camSteady(e: EcuSnapshot, warmC: Int): Boolean {
+            val rpm = e.rpm ?: 0
+            val speed = e.speedKmh ?: 0
+            if ((e.coolantC ?: 0) < warmC) return false
+            return (rpm in 550..1200 && speed == 0) || (rpm in 1500..4500 && speed >= 30 && (e.throttlePct ?: 100f) in 3f..50f)
+        }
 
         /** No sample for this long: the engine was off in between (an ECU that stops answering mid-drive is back well before). */
         const val SESSION_GAP_MS = 60_000L

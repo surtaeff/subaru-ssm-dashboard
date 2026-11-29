@@ -168,7 +168,8 @@ object Voice {
 
     fun setEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("enabled", on).apply()
-        if (on) start(ctx) else stop()
+        // switched on by the driver: a hold after a call that showed only its start ends here (see CallGuard)
+        if (on) { CallGuard.forget(); start(ctx) } else stop()
     }
 
     fun modelReady(ctx: Context) = currentModel.let { File(ctx.filesDir, "${it.dir}/am").exists() || File(ctx.filesDir, "${it.dir}/conf").exists() }
@@ -201,6 +202,8 @@ object Voice {
                         if (go) {
                             val myGen = ++gen
                             running = true
+                            // the recogniser is native code (Vosk): in the trail, should a run end in it
+                            kg.forester.sg.RunTrail.note("voice: recogniser up")
                             service = Thread({ listenLoop(rec, myGen) }, "voice").also { it.start() }
                             status.value = "слушаю «${wakeWord(app)}»"
                         } else status.value = "выключено"
@@ -337,7 +340,13 @@ object Voice {
                 // a phone call through the unit needs this microphone: don't hold it, or the other side hears nothing
                 if (CallGuard.active(app)) {
                     if (!waiting) { waiting = true; trace("voice: the microphone stays free: ${CallGuard.signs.joinToString("; ")}") }
-                    status.value = if (CallGuard.otherAppOnly) "микрофон занят другим приложением, жду…" else "идёт звонок: микрофон отдан телефону"
+                    val left = CallGuard.holdMinutesLeft()
+                    status.value = when {
+                        // the unit showed only the call's start: the microphone stays the call's for a while (see CallGuard)
+                        left > 0 -> "после звонка микрофон свободен ещё $left мин. Вернуть сейчас: выключите и включите ассистента"
+                        CallGuard.otherAppOnly -> "микрофон занят другим приложением, жду…"
+                        else -> "идёт звонок: микрофон отдан телефону"
+                    }
                     level.value = 0f
                     Thread.sleep(1000)
                     continue
@@ -356,6 +365,7 @@ object Voice {
         } catch (_: InterruptedException) {
         } finally {
             // only here, on the thread that calls the recogniser: stopping in the middle of a phrase can't close what it is using
+            kg.forester.sg.RunTrail.note("voice: recogniser closing")
             rec.close()
             model.release()
         }
@@ -949,6 +959,7 @@ object Voice {
     private fun otherAppPlaying() = (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).isMusicActive && !Fyt.music.value.playing
 
     private fun mediaKey(code: Int, label: String) {
+        AudioWatch.act("media key $code (voice)")
         val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))

@@ -243,17 +243,151 @@ object LogUpload {
     }
 
     /** The text that will go, exactly: for the preview, the upload and the manual send and save. */
-    fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines(), known() + DeviceId.key(ctx))
+    fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + earlierCrashes(), known() + DeviceId.key(ctx))
+
+    /** The crashes of the runs before this one (see [kg.forester.sg.CrashHistory]): a crash loop leaves them in no other log. */
+    private fun earlierCrashes(): String = runCatching { kg.forester.sg.CrashHistory.sectionNow() }.getOrDefault("")
 
     private fun dir(ctx: Context) = File(ctx.cacheDir, "log-upload")
 
-    /** The switch turned off: nothing is kept for later. */
-    fun forget(ctx: Context) = clearPending(dir(ctx))
+    /** The switch turned off: nothing is kept for later, the button's failed send neither. */
+    fun forget(ctx: Context) { clearPending(dir(ctx)); clearManual(dir(ctx)) }
 
-    /** The button: at once, whatever the limits say. A failure is kept for the next start only when the upload is on. */
-    fun sendNow(ctx: Context, p: Prepared): Result {
-        val url = endpointOf(Repo.settings.logEndpoint) ?: return Result(false, "адрес приёма не известен")
-        return sendOrKeep(Http, url, DeviceId.get(ctx), DeviceId.key(ctx), p, dir(ctx), keep = Repo.settings.logUploadEnabled)
+    // ---- the button
+
+    private const val MANUAL = "manual.b64"
+    /** Tries of one press when the network fails (not when the receiver refuses): the press itself, then two more. */
+    const val MANUAL_TRIES = 3
+    /** A log the person sent and that didn't go is tried again for this long, then let go. */
+    const val MANUAL_KEEP_MS = 3 * DAY
+
+    fun manualDelayMs(n: Int): Long = if (n <= 1) 5_000L else 20_000L
+
+    /**
+     * One POST, again after a pause while the failure is the network's (a thrown one: no connection, a timeout, a cut);
+     * a receiver that answers is not asked twice. [pause] is a test's.
+     */
+    fun sendTries(sender: Sender, url: String, id: String, key: String, payload: String, tries: Int = MANUAL_TRIES,
+                  pause: (Long) -> Unit = { Thread.sleep(it) }): Result {
+        var n = 0
+        while (true) {
+            n++
+            val thrown = runCatching { sender.post(url, id, key, payload) }
+            thrown.getOrNull()?.let { return it }
+            val t = thrown.exceptionOrNull()!!
+            if (n >= tries || t is OutOfMemoryError) return Result(false, reason(t))
+            SsmTrace.log("log upload: try $n failed: ${reason(t)}, again", keep = true)
+            pause(manualDelayMs(n))
+        }
+    }
+
+    /** A pressed send that failed: kept whatever the switch says (the person asked for this one), tried again later. */
+    fun keepManual(dir: File, payload: String) = runCatching { dir.mkdirs(); File(dir, MANUAL).writeText(payload) }.isSuccess
+
+    fun hasManual(dir: File) = File(dir, MANUAL).isFile
+
+    fun clearManual(dir: File) { File(dir, MANUAL).delete() }
+
+    /** The kept pressed send once more: true when it went (the file goes), false when it didn't or there was none. Too old: let go. */
+    fun retryManual(sender: Sender, url: String, id: String, key: String, dir: File, nowMs: Long): Boolean {
+        val f = File(dir, MANUAL)
+        if (!f.isFile) return false
+        if (nowMs - f.lastModified() > MANUAL_KEEP_MS) { f.delete(); SsmTrace.log("log upload: the kept log is 3 days old, let go", keep = true); return false }
+        val body = runCatching { f.readText() }.getOrNull() ?: return false
+        val r = runCatching { sender.post(url, id, key, body) }.getOrElse { Result(false, reason(it)) }
+        SsmTrace.log("log upload: the kept log ${if (r.ok) "went" else "still didn't go: ${r.reason}"}", keep = true)
+        if (r.ok) f.delete()
+        return r.ok
+    }
+
+    /** What the button's last send came to, for the screen; it outlives the screen (a press and away still says how it went). */
+    val manual = kotlinx.coroutines.flow.MutableStateFlow("")
+
+    /**
+     * One send of the button's at a time: a press while one goes (another press, or the kept one tried again) waits
+     * for it and goes right after, the newest press only.
+     */
+    internal class ManualQueue<T : Any> {
+        private var busy = false
+        private var queued: T? = null
+
+        /** True: [p] goes now, the caller sends it; false: it waits behind the send going on. */
+        @Synchronized fun offer(p: T): Boolean {
+            if (busy) { queued = p; return false }
+            busy = true
+            return true
+        }
+
+        /** The worker's own turn (the kept send): false when a send goes already. */
+        @Synchronized fun begin(): Boolean = if (busy) false else { busy = true; true }
+
+        /** A send done: the one waiting, which the same worker sends next, or null and the queue is free. */
+        @Synchronized fun done(): T? {
+            val q = queued
+            queued = null
+            if (q == null) busy = false
+            return q
+        }
+
+        /** The worker didn't start: nothing goes, the queue is free. */
+        @Synchronized fun dropped() { busy = false; queued = null }
+    }
+
+    private val manualQueue = ManualQueue<Prepared>()
+
+    fun failedText(reason: String) = "Не вышло: $reason. Журнал сохранён и уйдёт сам, когда будет связь"
+
+    /** The button: at once, whatever the limits say, off the caller's thread; a failure is kept and told about. */
+    fun sendManual(ctx: Context, p: Prepared) {
+        val app = ctx.applicationContext
+        if (endpointOf(Repo.settings.logEndpoint) == null) { manual.value = "Не вышло: адрес приёма не известен"; return }
+        if (!manualQueue.offer(p)) { manual.value = "Отправка уже идёт, этот журнал уйдёт сразу после неё…"; return }
+        manual.value = "Отправляю…"
+        worker(app, p)
+    }
+
+    /** At the service's start and every hour: a pressed send that didn't go, again (switch or not: it was asked for). */
+    fun retryKept(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!hasManual(dir(app)) || !manualQueue.begin()) return
+        worker(app, null)
+    }
+
+    /** The sends of the queue on one thread: the kept one first when [first] is null, then whatever was pressed meanwhile. */
+    private fun worker(app: Context, first: Prepared?) {
+        runCatching {
+            Thread({
+                if (first == null) runCatching {
+                    val url = endpointOf(Repo.settings.logEndpoint)
+                    if (url != null && retryManual(Http, url, DeviceId.get(app), DeviceId.key(app), dir(app), System.currentTimeMillis()))
+                        manual.value = "Журнал, который не ушёл в прошлый раз, отправлен"
+                }
+                var p = first ?: manualQueue.done()
+                while (p != null) {
+                    if (p !== first) manual.value = "Отправляю…"
+                    sendPressed(app, p)
+                    p = manualQueue.done()
+                }
+            }, "log-send").apply { isDaemon = true; start() }
+        }.onFailure { manualQueue.dropped() }
+    }
+
+    private fun sendPressed(app: Context, p: Prepared) {
+        try {
+            val url = endpointOf(Repo.settings.logEndpoint) ?: run { manual.value = "Не вышло: адрес приёма не известен"; return }
+            val r = sendTries(Http, url, DeviceId.get(app), DeviceId.key(app), p.payload)
+            if (r.ok) {
+                SsmTrace.log("log upload: sent by the button", keep = true)
+                manual.value = "Отправлено"
+            } else {
+                val kept = keepManual(dir(app), p.payload)
+                SsmTrace.log("log upload: the button's send failed: ${r.reason}${if (kept) ", kept" else ""}", keep = true)
+                manual.value = if (kept) failedText(r.reason) else "Не вышло: ${r.reason}. Нажмите ещё раз позже."
+                Alerts.raise("log-upload", "Журнал разработчику не отправился: ${r.reason}", Alerts.Level.INFO, 0L, speak = false)
+            }
+        } catch (t: Throwable) {
+            manual.value = "Не вышло: ${reason(t)}. Нажмите ещё раз позже."
+        }
     }
 
     private val busy = java.util.concurrent.atomic.AtomicBoolean(false)

@@ -34,19 +34,43 @@ data class FlashSpec(val asset: String, val signature: String, val pageSize: Int
 class UsbByteLink(private val port: UsbSerialPort) : ByteLink, Closeable {
     private val q = LinkedBlockingQueue<Byte>()
     @Volatile private var failure: Exception? = null
+    /** The first bytes each way and how many came, for the log when the bootloader doesn't answer. */
+    val heard = Heard()
     private val io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-        override fun onNewData(data: ByteArray) = data.forEach(q::put)
+        override fun onNewData(data: ByteArray) { heard.came(data); data.forEach(q::put) }
         override fun onRunError(e: Exception) { failure = e }
     })
 
     fun start() = io.start()
-    override fun write(b: ByteArray) { failure?.let { throw it }; port.write(b, 1000) }
+    override fun write(b: ByteArray) { failure?.let { throw it }; heard.went(b); port.write(b, 1000) }
     override fun byte(timeoutMs: Long): Int {
         failure?.let { throw it }
         return (q.poll(timeoutMs, TimeUnit.MILLISECONDS) ?: throw FlashTimeout()).toInt() and 0xFF
     }
     override fun drain(quietMs: Long) { while (q.poll(quietMs, TimeUnit.MILLISECONDS) != null) Unit }
     override fun close() { runCatching { io.stop() }; runCatching { port.close() } }
+}
+
+/** The start of what went to a board and came back: none, noise (another speed), or our own bytes (a K-line cable's echo). */
+class Heard {
+    private val inb = java.io.ByteArrayOutputStream()
+    private val outb = java.io.ByteArrayOutputStream()
+    @Volatile var count = 0
+        private set
+
+    @Synchronized fun came(b: ByteArray) { count += b.size; if (inb.size() < 24) inb.write(b, 0, minOf(b.size, 24 - inb.size())) }
+    @Synchronized fun went(b: ByteArray) { if (outb.size() < 24) outb.write(b, 0, minOf(b.size, 24 - outb.size())) }
+
+    /** Our own bytes coming back: a cable on a K-line (it hears what it sends), not a board's bootloader. */
+    @Synchronized fun echo(): Boolean = echoOf(outb.toByteArray(), inb.toByteArray())
+
+    @Synchronized override fun toString(): String = "heard $count bytes" +
+        (if (inb.size() > 0) ": " + inb.toByteArray().joinToString(" ") { "%02X".format(it) } else "") + if (echo()) " (our own, an echo)" else ""
+
+    companion object {
+        fun echoOf(sent: ByteArray, got: ByteArray): Boolean = sent.size >= 2 && got.size >= 2 &&
+            got.copyOfRange(0, minOf(got.size, sent.size)).contentEquals(sent.copyOfRange(0, minOf(got.size, sent.size)))
+    }
 }
 
 /**
@@ -112,8 +136,8 @@ object FirmwareFlasher {
             written = "Записано и проверено (MD5): ${img.size / 1024} КБ за $s с."
             progress(0.99f, "Жду, что ответит плата с новой прошивкой")
         } catch (e: Exception) {
-            SsmTrace.log("flash failed: $e")
-            state.value = FlashState.Failed(kg.forester.sg.data.Failure.link(e, "Прошить не вышло") +
+            SsmTrace.log("flash failed: ${why(e)}", keep = true)
+            state.value = FlashState.Failed(failureText(e) +
                 ". Если плата не отвечает: зажмите на ней BOOT, нажмите и отпустите RST (или вставьте USB с зажатой BOOT), отпустите BOOT и прошейте ещё раз")
         } finally {
             held.forEach { kg.forester.sg.service.ScreenLink.pauseForFlash(it, false) }
@@ -152,8 +176,9 @@ object FirmwareFlasher {
             val img = custom ?: IntelHex.parse(ctx.assets.open(spec.asset).bufferedReader().readText(), spec.maxSketch)
             Thread.sleep(800) // the box loop closes its session
             val d = pickDevice(usb)
+            freeFromEcu(d)
             SensorBoxLink.flashDevice = d.device.deviceName
-            SsmTrace.log("flash: %s on %04X:%04X".format(board.id, d.device.vendorId, d.device.productId))
+            SsmTrace.log("flash: %s on %04X:%04X %s (sdk %d)".format(board.id, d.device.vendorId, d.device.productId, d.device.deviceName, android.os.Build.VERSION.SDK_INT))
             if (spec.proto == Proto.AVR109) caterina(usb, ctx, d, spec, img) else bridge(usb, ctx, d, spec, img)
             val s = (System.currentTimeMillis() - t0) / 1000
             // what the board said before belongs to the old firmware
@@ -161,8 +186,8 @@ object FirmwareFlasher {
             written = "Записано и проверено чтением: ${img.end} байт за $s с."
             progress(0.99f, "Жду, что ответит плата с новой прошивкой")
         } catch (e: Exception) {
-            SsmTrace.log("flash failed: $e")
-            state.value = FlashState.Failed(kg.forester.sg.data.Failure.link(e, "Прошить не вышло"))
+            SsmTrace.log("flash failed: ${why(e)}", keep = true)
+            state.value = FlashState.Failed(failureText(e))
         } finally {
             SensorBoxLink.flashDevice = null
             SensorBoxLink.pauseForFlash(false)
@@ -187,23 +212,92 @@ object FirmwareFlasher {
             "если SensorBox, проверьте скорость Serial 115200 и ответ на «?»", warn = true)
     }
 
-    /** The board, never the ECU cable: the box's own device, else an Arduino by its ids, else the only one there is. */
+    /** "IOException: … ← cause: …", for the log only. */
+    private fun why(e: Throwable): String = generateSequence(e) { it.cause }.take(3)
+        .joinToString(" ← ") { c -> c.javaClass.simpleName + ": " + c.message.orEmpty().take(90) }
+
+    /** A USB-serial device the board could be on, for [chooseBoard]. */
+    internal data class Cand(val name: String, val arduino: Boolean)
+
+    /** The device chosen, or the words why none is. */
+    internal data class Choice(val name: String?, val why: String? = null)
+
+    /**
+     * The board, never the ECU cable: the box's own device, else an Arduino by its ids, else the only one there is.
+     * A device counts as the cable when an ECU has answered on it in this run ([ecuAnswered]), whether or not it
+     * answers right now (the ignition off, a mute ECU between two connections): with Доп. датчики off the ECU loop
+     * opens any CH340 as a KKL cable, a Nano on a CH340 too, so the ECU loop's device ([ecu]) alone says nothing.
+     * Devices the ECU loop doesn't have come first; its own one only when it is the only candidate left.
+     */
+    internal fun chooseBoard(cands: List<Cand>, lastBox: String?, ecu: String?, ecuAnswered: Set<String>): Choice {
+        val pool = cands.filter { it.name !in ecuAnswered }
+        val others = pool.filter { it.name != ecu }
+        val pick = lastBox?.let { n -> pool.firstOrNull { it.name == n } }
+            ?: others.firstOrNull { it.arduino } ?: pool.firstOrNull { it.arduino }
+            ?: others.singleOrNull() ?: if (others.isEmpty()) pool.singleOrNull() else null
+        if (pick != null) return Choice(pick.name)
+        return Choice(null, when {
+            pool.isEmpty() && cands.isNotEmpty() -> "Видно только кабель ЭБУ, по нему сейчас идёт опрос. Подключите плату к магнитоле"
+            pool.isEmpty() -> "Плата не найдена на USB. Подключите её к магнитоле"
+            else -> "На USB несколько похожих устройств, и непонятно, какое из них плата. Откройте «Датчики и экраны», чтобы приложение " +
+                "узнало плату, или на время прошивки отключите кабель ЭБУ"
+        })
+    }
+
     private fun pickDevice(usb: UsbManager): UsbSerialDriver {
         val all = SensorBoxLink.drivers(usb)
         val cands = all.filter { d ->
-            !kg.forester.sg.service.UsbDeviceRegistry.isWideband(d.device) &&
-            d.device.deviceName != SensorBoxLink.ecuDevice && !kg.forester.sg.service.ScreenLink.isScreen(d.device.vendorId) &&
+            !kg.forester.sg.service.UsbDeviceRegistry.isWideband(d.device) && !kg.forester.sg.service.ScreenLink.isScreen(d.device.vendorId) &&
                 !kg.forester.sg.ssm.OpenPort2.matches(d.device.vendorId, d.device.productId) &&
                 !kg.forester.sg.ssm.OpenPort13.matches(d.device.vendorId, d.device.productId)
         }
-        return SensorBoxLink.lastBoxDevice?.let { n -> cands.firstOrNull { it.device.deviceName == n } }
-            ?: cands.firstOrNull { SensorBoxLink.isArduino(it.device.vendorId) || isCaterina(it.device) }
-            ?: cands.singleOrNull()
-            ?: throw IllegalStateException(
-                if (cands.isEmpty()) "Плата не найдена на USB. Подключите её к магнитоле"
-                else "На USB несколько похожих устройств, и непонятно, какое из них плата. Откройте «Датчики и экраны», чтобы приложение " +
-                    "узнало плату, или на время прошивки отключите кабель ЭБУ",
-            )
+        val ecu = SensorBoxLink.ecuDevice
+        val answered = SensorBoxLink.ecuAnsweredOn()
+        val c = chooseBoard(cands.map { Cand(it.device.deviceName, SensorBoxLink.isArduino(it.device.vendorId) || isCaterina(it.device)) },
+            SensorBoxLink.lastBoxDevice, ecu, answered)
+        // what the update saw, for a sent log: each device, and who has it
+        SsmTrace.log("flash: usb " + all.joinToString("; ") { d ->
+            val n = d.device.deviceName
+            "%04X:%04X %s%s".format(d.device.vendorId, d.device.productId, n, when {
+                n in answered -> if (n == ecu) " (ECU cable, an ECU answered on it)" else " (an ECU answered on it earlier)"
+                n == ecu -> " (opened by the ECU loop, no ECU answered on it)"
+                n == SensorBoxLink.lastBoxDevice -> " (the box answered here)"
+                cands.none { it.device.deviceName == n } -> " (not a board: screen, wideband or OpenPort)"
+                else -> ""
+            })
+        } + " -> " + (c.name ?: "none"), keep = true)
+        return c.name?.let { n -> all.first { it.device.deviceName == n } } ?: throw IllegalStateException(c.why)
+    }
+
+    /** The ECU loop has the chosen board open (no ECU answers on it): it is closed under that loop, which leaves it alone then. */
+    private fun freeFromEcu(d: UsbSerialDriver) {
+        val n = d.device.deviceName
+        if (SensorBoxLink.ecuDevice != n) return
+        progress(0.005f, "Забираю порт у опроса ЭБУ")
+        SsmTrace.log("flash: $n was open by the ECU loop, taking it", keep = true)
+        kg.forester.sg.service.UsbDeviceRegistry.ownership.reserve(n, kg.forester.sg.service.UsbDeviceRegistry.FLASH, interrupt = true)
+        val until = System.currentTimeMillis() + 5000
+        while (SensorBoxLink.ecuDevice == n && System.currentTimeMillis() < until) Thread.sleep(100)
+        if (SensorBoxLink.ecuDevice == n) SsmTrace.log("flash: the ECU loop still has $n, trying anyway", keep = true)
+        Thread.sleep(300)
+    }
+
+    /**
+     * What the driver reads when the update failed: the app's own words as they are, the USB library's English ones in
+     * the app's words (they never reach the screen), the reason itself in the log.
+     */
+    internal fun failureText(e: Throwable): String {
+        val chain = generateSequence(e) { it.cause }.take(6).toList()
+        val msg = chain.joinToString(" ") { it.message.orEmpty() }
+        return when {
+            chain.any { it is FlashTimeout } -> "Плата перестала отвечать во время прошивки. Переподключите её к магнитоле напрямую, без разветвителя, и прошейте ещё раз"
+            msg.contains("claim", true) || msg.contains("Already open", true) ->
+                "Порт платы занят другим приложением. Закройте программы, которые работают с USB, и прошейте ещё раз"
+            msg.contains("get_status", true) || msg.contains("baud rate", true) || msg.contains("Init failed", true) ||
+                msg.contains("control transfer", true) || msg.contains("USB", false) && chain.any { it is java.io.IOException } ->
+                "Плата не отвечает по USB. Переподключите её к магнитоле напрямую, без разветвителя, и прошейте ещё раз"
+            else -> kg.forester.sg.data.Failure.link(e, "Прошить не вышло")
+        }
     }
 
     /** Asks Android for the device and waits for the answer (the dialog is the user's). */
@@ -224,8 +318,16 @@ object FirmwareFlasher {
         // a device that has just appeared can refuse for a moment
         repeat(5) { if (conn == null) { Thread.sleep(300); conn = usb.openDevice(d.device) } }
         val port = d.ports[0]
-        port.open(conn ?: throw IllegalStateException("Не удалось открыть USB-устройство"))
-        port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+        val c = conn ?: throw IllegalStateException("Не удалось открыть USB-устройство. Переподключите плату и прошейте ещё раз")
+        try {
+            port.open(c)
+            port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+        } catch (e: Exception) {
+            // a port left claimed makes every next try fail on the claim
+            runCatching { port.close() }; runCatching { c.close() }
+            SsmTrace.log("flash: open at $baud failed: ${why(e)}", keep = true)
+            throw e
+        }
         (port as? FtdiSerialDriver.FtdiSerialPort)?.let { runCatching { it.latencyTimer = 1 } }
         return port to UsbByteLink(port).also { it.start() }
     }
@@ -251,16 +353,23 @@ object FirmwareFlasher {
         permission(usb, ctx, d.device, 20_000)
         val tries = if (spec.proto == Proto.STK500V2) listOf(Proto.STK500V2 to 115200, Proto.STK500V1 to 115200, Proto.STK500V1 to 57600)
         else listOf(Proto.STK500V1 to 115200, Proto.STK500V1 to 57600, Proto.STK500V2 to 115200)
+        var echo = false
         for ((proto, baud) in tries) {
             progress(0.01f, "Ищу загрузчик платы ($baud бод)")
             val (port, link) = open(usb, d, baud)
             try {
-                val p: Programmer = if (proto == Proto.STK500V1) {
+                val p: Programmer? = if (proto == Proto.STK500V1) {
                     pulse(port, 250)
-                    Stk500v1(link) { pulse(port, 20) }.takeIf { it.sync() } ?: continue
+                    Stk500v1(link) { pulse(port, 20) }.takeIf { it.sync() }
                 } else {
                     pulse(port, 50)
-                    Stk500v2(link).takeIf { it.sync() } ?: continue
+                    Stk500v2(link).takeIf { it.sync() }
+                }
+                if (p == null) {
+                    // nothing (no reset, no bootloader), noise (another speed) or our own bytes back (a K-line cable)
+                    SsmTrace.log("flash: $proto at $baud: no bootloader, ${link.heard}", keep = true)
+                    if (link.heard.echo()) echo = true
+                    continue
                 }
                 progress(0.04f, "Загрузчик ответил: ${p.connect()}")
                 checkSignature(p, spec)
@@ -271,7 +380,8 @@ object FirmwareFlasher {
             }
         }
         throw IllegalStateException(
-            "Плата не отвечает загрузчику. Проверьте, что выбрана правильная плата. Если не помогает, нажмите кнопку RESET на плате сразу после «Прошить»",
+            if (echo) "Это похоже на кабель ЭБУ, а не на плату: устройство повторяет всё, что ему отправили. Отключите кабель ЭБУ на время прошивки и прошейте ещё раз"
+            else "Плата не отвечает загрузчику. Проверьте, что выбрана правильная плата. Если не помогает, нажмите кнопку RESET на плате сразу после «Прошить»",
         )
     }
 

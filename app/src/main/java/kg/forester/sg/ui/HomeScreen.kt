@@ -291,7 +291,14 @@ private fun HomeTile(
             extra = gps.pick { g -> g?.let { "спутников ${it.satellites}, ±${it.accuracyM.toInt()} м" } }
                 ?: Repo.gpsStatus.collectAsState().value.ifEmpty { "нет сигнала" })
         "pedal" -> BarCard(st, "home.$id", icon, title, live.slot { it.pedalPct }, 0f, 100f, "%", "%.0f", m)
-        "avcs" -> BarCard(st, "home.$id", icon, title, live.slot { it.avcsDeg }, -10f, 50f, "°", "%.0f", m)
+        "avcs" -> {
+            // «AVCS: обе стороны»: the number stays the standard one (the right intake), the line under it gives the rest
+            val guard = Repo.guard.collectAsState()
+            val sides by remember { androidx.compose.runtime.derivedStateOf {
+                guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR) }
+            } }
+            BarCard(st, "home.$id", icon, title, live.slot { it.avcsDeg }, -10f, 50f, "°", "%.0f", m, extra = sides)
+        }
         "map" -> BarCard(st, "home.$id", icon, title, live.slot { it.mapKpa }, 20f, 220f, "кПа", "%.0f", m)
         "atm" -> BarCard(st, "home.$id", icon, title, live.slot { it.atmKpa }, 70f, 105f, "кПа", "%.0f", m)
         "alt" -> BarCard(st, "home.$id", icon, title, live.slot { it.altDutyPct }, 0f, 100f, "%", "%.0f", m)

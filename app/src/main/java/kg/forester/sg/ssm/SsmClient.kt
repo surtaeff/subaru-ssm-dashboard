@@ -600,7 +600,7 @@ object OpenPort13 {
  * DTR and RTS start on (RTS off for the OpenPort 1.3, as RomRaider does); the other combinations are tried
  * while the ECU stays silent, both off being what Windows programs leave them at.
  */
-class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : KLineTransport() {
+class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : KLineTransport(), SsmP1Client.Feed {
     private val modes = if (openPort13) listOf(true to false, true to true, false to false, false to true)
     else listOf(true to true, false to false, true to false, false to true)
     private var mode = 0
@@ -612,6 +612,31 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     override val requestGapMs get() = REQUEST_GAP_MS
     override val longGapMs get() = LONG_GAP_MS
     private var io: SerialInputOutputManager? = null
+    /** Another protocol on this port for a while (the SSM1 probe): this reader's bytes go there, not to the K-line. */
+    @Volatile private var lentTo: ((ByteArray) -> Unit)? = null
+
+    /** The DTR/RTS levels of line mode [i]. */
+    fun lines(i: Int): Pair<Boolean, Boolean> = modes[i.mod(modes.size)]
+
+    /**
+     * Lends this transport's reader (see [SsmP1Client]: one reader per port, a second one next to it fails). On the
+     * return ([sink] null) the K-line's 4800 8N1 and line levels are set again.
+     */
+    override fun lend(sink: ((ByteArray) -> Unit)?) {
+        lentTo = sink
+        if (sink == null) {
+            port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            setLineMode(mode)
+        }
+    }
+
+    override val readError: Exception? get() = ioError
+
+    /** What this transport's reader got: to the borrower while lent, else to the K-line. */
+    internal fun received(data: ByteArray) {
+        val sink = lentTo
+        if (sink != null) sink(data) else onBytes(data)
+    }
 
     override fun setLineMode(i: Int) {
         mode = i.mod(modes.size)
@@ -625,7 +650,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
         port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
         setLineMode(0)
         io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) = onBytes(data)
+            override fun onNewData(data: ByteArray) = received(data)
             override fun onRunError(e: Exception) {
                 ioError = e
             }

@@ -600,7 +600,7 @@ internal fun OilDetails() {
         StatTile(Lucide.Droplet, if (g.oilC != null && g.oilEstimated) "Масло ≈" else "Масло", g.oilC?.let { "${it.roundToInt()}°" } ?: "—",
             if (g.oilC == null) "" else if (g.oilEstimated) "оценка по ОЖ и нагрузке" else "датчик", Modifier.weight(1f))
         StatTile(Lucide.Gauge, "Прогрев", if (g.cold) "холодный" else if (g.oilC != null) "прогрет" else "—",
-            if (g.cold) "не выше 3000 об/мин" else g.warmupMin?.let { "до 80° за %.0f мин".format(it) } ?: if (g.oilC != null) "можно нагружать" else "", Modifier.weight(1f),
+            if (g.cold) "не выше 3000 об/мин" else g.warmupMin?.let { "до %d° за %.0f мин".format(g.warmC, it) } ?: if (g.oilC != null) "можно нагружать" else "", Modifier.weight(1f),
             if (g.cold) C.Orange else if (g.oilC != null) C.Green else C.Text)
     }
 }

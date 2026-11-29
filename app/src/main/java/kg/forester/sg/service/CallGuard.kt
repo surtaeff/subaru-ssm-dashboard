@@ -26,10 +26,32 @@ import kg.forester.sg.ssm.SsmTrace
  * - our player held back by a short focus loss (the Bluetooth app taking the sound), not by our own voice;
  * - Android's hands-free client audio or a SCO link up.
  * Each change goes to the log, with NWD's mcu_current_source, to see on a unit which of them it gives.
+ *
+ * Some of these show only the start of a call. On an NWD unit (Allwinner K2401, Android 14, 2026-11-26 log of
+ * DMHB8RKL) the Bluetooth app records for 1 to 5 s, or a call's sound plays for 5 to 7 s, and then nothing at all
+ * tells that the call goes on: audio mode 0, no recorder, no SCO. The assistant took the microphone back 2 s later,
+ * in the middle of the call, and the other side stopped hearing the driver. So the hold after the signs is chosen by
+ * what was seen ([CallHold]):
+ * - a firm sign (an audio mode, a call source recording, hands-free or SCO audio) ends with the call: 3 s after it;
+ * - a call's or a ringtone's sound with nothing firm: up to [FAINT_HOLD_MS] from the start;
+ * - another app recording for [RECORDER_MIN_MS] or more, nothing else: [RECORDER_HOLD_MS] after it stops. That is all
+ *   DMHB8RKL's unit shows of most calls («another app records (source 1)», mode 0, 1 to 34 s), but it is also what
+ *   Alice or a voice message looks like: 5 min covers most calls (60 s brought the assistant back in the middle of a
+ *   longer one), and after Alice the music usually comes back, which ends the hold at once;
+ * - our player held back, or a recorder that went within a second: 3 s, as before.
+ * The long holds end early when the music that stopped during the call plays again (the unit gives the sound back).
  */
 object CallGuard {
     /** After the call: the hang-up tone and the unit switching the audio back, before the microphone is opened again. */
-    private const val AFTER_CALL_MS = 3000L
+    internal const val AFTER_CALL_MS = 3000L
+    /** A call seen by its sound or ringtone only: the microphone stays free this long from the first sign. */
+    internal const val FAINT_HOLD_MS = 15 * 60_000L
+    /** Another app recording this long (and nothing more) counts as a call's start (see [CallHold]). */
+    internal const val RECORDER_MIN_MS = 1000L
+    /** ... and keeps the microphone free this long after that recorder is gone. */
+    internal const val RECORDER_HOLD_MS = 5 * 60_000L
+    /** The music silent this long during a call: its return then ends a long hold (see [CallHold]). */
+    internal const val MEDIA_QUIET_MS = 5000L
     /** Another app's capture on this long is no call but a voice service always on: listened over after that. */
     internal const val RECORDER_MAX_MS = 20 * 60_000L
     private const val MAX_LINES = 80
@@ -42,7 +64,9 @@ object CallGuard {
     /** Another app's capture as Android shows it (on 10+ without the app, but with these). */
     internal data class Rec(val session: Int, val source: Int)
 
-    @Volatile private var lastCallMs = 0L
+    /** The call going on now, or the last one, and the hold after it. */
+    private val hold = CallHold()
+    @Volatile private var holdSaid = false
     /** Our capture's session while the assistant holds the microphone, 0 when it doesn't. */
     @Volatile private var ours = 0
     private val lock = Any()
@@ -72,8 +96,140 @@ object CallGuard {
     fun active(ctx: Context): Boolean {
         val now = SystemClock.elapsedRealtime()
         val s = look(ctx, now)
-        if (s.isNotEmpty()) { signs = s; lastCallMs = now; return true }
-        return lastCallMs != 0L && now - lastCallMs < AFTER_CALL_MS
+        val media = mediaPlaying(ctx)
+        if (s.isNotEmpty()) {
+            // signs after the hold of the last ones: a new call, its hold counts from now
+            if (hold.seen(now, s, media)) { holdSaid = false; SettingsDiff.begin(ctx) }
+            signs = s
+            return true
+        }
+        SettingsDiff.check(ctx, now - hold.startMs)
+        val on = hold.on(now, media)
+        if (hold.releasedByMedia()) line("call guard: the music plays again after the call, the microphone taken back")
+        if (on && hold.long && now - hold.lastSignMs >= AFTER_CALL_MS && !holdSaid) {
+            holdSaid = true
+            line("call guard: the call shows no more (it showed only its start: ${hold.kind}), the microphone stays free " +
+                "up to ${(hold.endMs() - now + 59_999) / 60_000} min, less if the music comes back")
+        }
+        return on
+    }
+
+    /** Music playing now, not our own voice: its return after a call ends a long hold (see [CallHold]). */
+    private fun mediaPlaying(ctx: Context): Boolean = runCatching {
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        (am?.isMusicActive == true && !Speech.speaking) || LocalMusic.state.value.playing || Fyt.music.value.playing
+    }.getOrDefault(false)
+
+    /** Minutes left of a long hold once the call's signs are gone, 0 when none. */
+    fun holdMinutesLeft(): Int = hold.minutesLeft(SystemClock.elapsedRealtime())
+
+    /** The driver wants the assistant back now (switched it on, restarted it): a long hold ends. */
+    fun forget() {
+        if (hold.forget()) line("call guard: the hold after a call ended by the driver")
+    }
+
+    /**
+     * Signs that may show only the start of a call: another app recording with a plain source, a call's or a
+     * ringtone's sound, our player held back. The audio mode, a call source, hands-free and SCO last as long as it.
+     */
+    internal fun faint(signs: List<String>): Boolean = signs.all {
+        it.startsWith(OTHER_APP) || it == CALL_SOUNDS || it == RINGTONE || it == PLAYER_HELD
+    }
+
+    internal const val CALL_SOUNDS = "a call sounds"
+    internal const val RINGTONE = "a ringtone sounds"
+    internal const val PLAYER_HELD = "our player held back"
+
+    /**
+     * One call, from its first sign, and the hold after its last one, by the kind of signs seen (the strongest so
+     * far): see [CallGuard]. Signs that come while a hold is on belong to the same call. Pure, for the tests.
+     */
+    internal class CallHold {
+        enum class Kind { NONE, RECORDER, CALL, FIRM }
+
+        var kind = Kind.NONE
+            private set
+        var startMs = 0L
+            private set
+        var lastSignMs = 0L
+            private set
+        private var recFirstMs = 0L
+        private var recLastMs = 0L
+        /** The music was silent for [MEDIA_QUIET_MS] at some point of this call: its return is the call's end. */
+        private var mediaQuiet = false
+        /** Since when the music is silent now, 0 while it plays. */
+        private var quietSinceMs = 0L
+        private var released = false
+        private var releasedNow = false
+
+        /** A hold that outlasts the signs ([kind] RECORDER or CALL). */
+        val long: Boolean get() = kind == Kind.RECORDER || kind == Kind.CALL
+
+        /** Signs at [now]; true when they start a new call. */
+        @Synchronized fun seen(now: Long, signs: List<String>, mediaPlaying: Boolean): Boolean {
+            val fresh = lastSignMs == 0L || released || now >= endMs()
+            if (fresh) {
+                kind = Kind.NONE; startMs = now; recFirstMs = 0L; recLastMs = 0L; mediaQuiet = false; quietSinceMs = 0L; released = false
+            }
+            var k = when {
+                signs.any { !faint(listOf(it)) } -> Kind.FIRM
+                signs.any { it == CALL_SOUNDS || it == RINGTONE } -> Kind.CALL
+                else -> Kind.NONE
+            }
+            if (signs.any { it.startsWith(OTHER_APP) }) {
+                if (recFirstMs == 0L) recFirstMs = now
+                recLastMs = now
+                if (k == Kind.NONE && recLastMs - recFirstMs >= RECORDER_MIN_MS) k = Kind.RECORDER
+            }
+            if (k > kind) kind = k
+            media(now, mediaPlaying)
+            lastSignMs = now
+            return fresh
+        }
+
+        /** The microphone still the call's at [now], no sign seen now; [mediaPlaying]: music plays. */
+        @Synchronized fun on(now: Long, mediaPlaying: Boolean): Boolean {
+            if (lastSignMs == 0L || released) return false
+            val back = media(now, mediaPlaying)
+            if (now - lastSignMs < AFTER_CALL_MS) return true
+            if (long && back) { released = true; releasedNow = true; return false }
+            return now < endMs()
+        }
+
+        /**
+         * The music at [now]: true when it plays again after a silence of [MEDIA_QUIET_MS] in this call (a pause between
+         * two songs is shorter, a call's is the call's length).
+         */
+        private fun media(now: Long, playing: Boolean): Boolean {
+            if (!playing) {
+                if (quietSinceMs == 0L) quietSinceMs = now
+                if (now - quietSinceMs >= MEDIA_QUIET_MS) mediaQuiet = true
+                return false
+            }
+            quietSinceMs = 0L
+            return mediaQuiet
+        }
+
+        /** Once, after [on] ended the hold because the music came back. */
+        @Synchronized fun releasedByMedia(): Boolean = releasedNow.also { releasedNow = false }
+
+        @Synchronized fun endMs(): Long = when (kind) {
+            Kind.CALL -> startMs + FAINT_HOLD_MS
+            Kind.RECORDER -> lastSignMs + RECORDER_HOLD_MS
+            else -> lastSignMs + AFTER_CALL_MS
+        }
+
+        @Synchronized fun minutesLeft(now: Long): Int {
+            if (!long || released || lastSignMs == 0L || now - lastSignMs < AFTER_CALL_MS || now >= endMs()) return 0
+            return ((endMs() - now + 59_999) / 60_000).toInt().coerceAtLeast(1)
+        }
+
+        /** The driver ended the hold: true when there was a long one. */
+        @Synchronized fun forget(): Boolean {
+            val had = long && !released && lastSignMs != 0L
+            released = true
+            return had
+        }
     }
 
     /**
@@ -172,6 +328,55 @@ object CallGuard {
         if (lines >= MAX_LINES) return
         lines++
         SsmTrace.log(msg, keep = true)
+    }
+
+    /**
+     * What the unit's own settings say during a call, for a sent log: the system and global settings at a call's first
+     * sign and what changed 20 s and 2 min later. An NWD unit shows a call in nothing else we look at; one of these
+     * may be its call state, a better end of the call than [FAINT_HOLD_MS]. Only the first calls of a run.
+     */
+    internal object SettingsDiff {
+        private const val MAX_CALLS = 3
+        private const val MAX_KEYS = 12
+        private val CHECKS = longArrayOf(20_000L, 120_000L)
+        private var calls = 0
+        private var before: Map<String, String?>? = null
+        private var next = 0
+
+        @Synchronized fun begin(ctx: Context) {
+            if (calls >= MAX_CALLS) { before = null; return }
+            calls++
+            before = runCatching { read(ctx) }.getOrNull()
+            next = 0
+        }
+
+        @Synchronized fun check(ctx: Context, sinceStartMs: Long) {
+            val b = before ?: return
+            if (next >= CHECKS.size || sinceStartMs < CHECKS[next]) return
+            val at = CHECKS[next++] / 1000
+            val now = runCatching { read(ctx) }.getOrNull() ?: return
+            val d = diff(b, now)
+            SsmTrace.log("call guard: settings $at s after the call's start: " + (if (d.isEmpty()) "no change" else d.joinToString("; ")), keep = true)
+            if (next >= CHECKS.size) before = null
+        }
+
+        private fun read(ctx: Context): Map<String, String?> {
+            val out = HashMap<String, String?>()
+            for ((tag, uri) in listOf("system" to android.provider.Settings.System.CONTENT_URI, "global" to android.provider.Settings.Global.CONTENT_URI)) {
+                runCatching {
+                    ctx.contentResolver.query(uri, arrayOf("name", "value"), null, null, null)?.use { c ->
+                        while (c.moveToNext() && out.size < 2000) out["$tag.${c.getString(0)}"] = c.getString(1)
+                    }
+                }
+            }
+            return out
+        }
+
+        /** The keys that came, went or changed, as `key a -> b`; the clock and screen keys that move all the time left out. */
+        fun diff(a: Map<String, String?>, b: Map<String, String?>): List<String> = (a.keys + b.keys).sorted()
+            .filter { a[it] != b[it] && !it.contains("screen_brightness") && !it.endsWith("time") && !it.contains("_time_") }
+            .take(MAX_KEYS)
+            .map { "$it ${a[it]?.take(30) ?: "-"} -> ${b[it]?.take(30) ?: "-"}" }
     }
 
     /** Android's own hands-free client (units that pair the phone through Android's Bluetooth): the call's audio link. */

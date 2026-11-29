@@ -35,4 +35,13 @@ class WakeWatchTest {
         assertFalse("the gap of the same sleep", w.take("deep sleep 3600 s", 1_004_000L))
         assertTrue("the next sleep", w.take("com.fyt.boot.ACCON", 1_060_000L))
     }
+
+    // DMHB8RKL: the USB events of a call came days into the process, after a cap for the whole run had been used up
+    @Test fun usbLinesAreLimitedPerWindowNotForTheWholeRun() {
+        val b = kg.forester.sg.service.UsbLineBudget(max = 3, windowMs = 600_000L)
+        assertTrue(b.take(0L)); assertTrue(b.take(1_000L)); assertTrue(b.take(2_000L))
+        assertFalse(b.take(3_000L))
+        assertTrue(b.take(600_001L))
+        assertTrue(b.take(5 * 86_400_000L))
+    }
 }

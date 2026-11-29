@@ -244,6 +244,9 @@ class FuelLevelFilter {
         private set
     private var highS = 0.0
 
+    /** The next reading is shown as it is (a point of the sender marked by hand). */
+    fun reset() { shown = null; highS = 0.0 }
+
     fun feed(sender: Double?, burntL: Double, dtS: Double): Double? {
         if (sender == null) { shown = null; highS = 0.0; return null }
         val was = shown ?: return sender.also { shown = it }
@@ -299,6 +302,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     init {
         // the trip in memory is gone after a restart; its saved row stays as it is and a new trip starts
         s.currentTripId = 0
+        Repo.fuelSenderMarks.value = sensorCal.marked
     }
     private var sensorLeftL: Double? = null
     private val levelFilter = FuelLevelFilter()
@@ -398,6 +402,14 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         } else if (e.fuelSensorV != null || e.fuelSensorOhm != null) {
             val known = if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0) else null
             sensorLeftL = sensorCal.process(e.fuelSensorV, e.fuelSensorOhm, known, speed < 1, s.tankL, now)
+            // a point marked by hand in the settings (the tank full or empty now) at this reading, or all of them gone
+            Repo.fuelSenderMark.value?.let { l ->
+                Repo.fuelSenderMark.value = null
+                if (l < 0) sensorCal.reset() else sensorCal.mark(l)
+                Repo.fuelSenderMarks.value = sensorCal.marked
+                // the level shown goes to the new reading at once, not over the filter's ten minutes
+                levelFilter.reset()
+            }
         } else {
             // no level from the ECU: the gauge wire on the SensorBox, learnt the same way, if one is wired
             val line = kg.forester.sg.data.SensorBox.role("fuelLevel")

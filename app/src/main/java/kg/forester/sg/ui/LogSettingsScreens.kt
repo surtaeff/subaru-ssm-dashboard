@@ -174,7 +174,12 @@ fun LogScreen() {
                 LiveRow(Lucide.Activity, "Дроссель", e.throttlePct?.let { fmtF(it) }, "%"),
                 LiveRow(Lucide.Footprints, "Педаль газа", e.pedalPct?.let { fmtF(it, 0) }, "%"),
                 LiveRow(Lucide.Weight, "Нагрузка", e.loadGRev?.let { fmtF(it, 2) }, "г/об"),
-                LiveRow(Lucide.RotateCw, "AVCS", e.avcsDeg?.let { fmtF(it, 0) }, "°"),
+                LiveRow(Lucide.RotateCw, if (g.avcsInL != null) "AVCS впуск, правый" else "AVCS", e.avcsDeg?.let { fmtF(it, 0) }, "°"),
+            ) + listOfNotNull(
+                // «AVCS: обе стороны»: the left intake and the exhausts, where the ECU gives them
+                g.avcsInL?.let { LiveRow(Lucide.RotateCw, "AVCS впуск, левый", fmtF(it, 0), "°") },
+                g.avcsExL?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, левый", fmtF(it, 0), "°") },
+                g.avcsExR?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, правый", fmtF(it, 0), "°") },
             )
             val fuel = listOf(
                 LiveRow(Lucide.AirVent, "MAF", e.mafGs?.let { fmtF(it, 2) }, "г/с"),
@@ -389,6 +394,45 @@ private fun AppearanceSettings() {
     }
 }
 
+/**
+ * The fuel sender the ECU reports (the USDM SG, some SH), marked by hand: the tank full to the neck or nearly empty
+ * now is a point at its present reading (service/FuelSensorCal.mark); with two the level goes by the sender, past
+ * the points on the same slope, and the refills go on refining it. Михаил's SG learnt from the refills alone read
+ * 40 % to the very end.
+ */
+@Composable
+private fun FuelSenderMarks() {
+    val live by Repo.live.collectAsState()
+    val marks by Repo.fuelSenderMarks.collectAsState()
+    val reading = live.fuelSensorV?.let { "%.2f В".format(it) } ?: live.fuelSensorOhm?.let { "%.0f Ом".format(it) }
+    if (reading == null && marks.isEmpty()) return
+    val s = Repo.settings
+    var note by remember { mutableStateOf("") }
+    fun mark(l: Double, what: String) {
+        Repo.fuelSenderMark.value = l
+        s.fuelAtRefillL = l; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true
+        Repo.touch()
+        note = what
+    }
+    Spacer(Modifier.height(14.dp))
+    T("Датчик уровня от ЭБУ" + (reading?.let { ", сейчас $it" } ?: ""), 15.sp)
+    T("Отметьте на стоянке: бак залит до горловины или почти пустой. С двумя точками уровень идёт по датчику, " +
+        "заправки уточняют его дальше. Точные литры можно вписать в поле Сейчас в баке", 11.sp, C.Sub)
+    Spacer(Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton("Бак полный сейчас", reading != null && s.tankL > 0) { mark(s.tankL, "Отмечено: полный бак") }
+        ActionButton("Бак пустой сейчас", reading != null) { mark(0.0, "Отмечено: пустой бак") }
+    }
+    if (marks.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        val ohm = live.fuelSensorOhm != null
+        T("Точки датчика: " + marks.joinToString(", ") { if (ohm) "%.0f Ом = %.0f л".format(it.first, it.second) else "%.2f В = %.0f л".format(it.first, it.second) }, 12.sp, C.Sub)
+        Spacer(Modifier.height(6.dp))
+        ActionButton("Сбросить точки датчика", true, danger = true) { Repo.fuelSenderMark.value = -1.0; note = "Точки сброшены, обучение начнётся заново" }
+    }
+    if (note.isNotEmpty()) T(note, 13.sp, C.Green)
+}
+
 /** What the fuel count goes by: its own section of «Машина и адаптер». */
 @Composable
 internal fun FuelSettings() {
@@ -435,10 +479,16 @@ internal fun FuelSettings() {
         k.toD()?.let { if (it in 0.7..1.4) s.fuelK = it }
         s.injectorCc = cc.toIntOrNull()?.takeIf { it in 100..3000 } ?: 0
         s.injectorDeadMs = dead.toD()?.toFloat()?.takeIf { it in kg.forester.sg.service.FuelCalc.DEAD_RANGE } ?: 0f
-        left.toD()?.let { s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; left = "" }
+        left.toD()?.let {
+            s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true
+            // the ECU reports the sender: the litres known now are a point of it too (see FuelSenderMarks)
+            if (Repo.live.value.fuelSensorV != null || Repo.live.value.fuelSensorOhm != null) Repo.fuelSenderMark.value = it
+            left = ""
+        }
         Repo.touch()
         saved = "Сохранено"
     }
+    FuelSenderMarks()
     Spacer(Modifier.height(8.dp))
     T(saved, 13.sp, C.Green)
 }
@@ -542,6 +592,16 @@ private fun CarModsSettings() {
         Chip("Турбина больше штатной", mods.bigTurbo, { save(mods.copy(bigTurbo = !mods.bigTurbo)) })
     }
     Spacer(Modifier.height(6.dp))
+    T("Термостат", 14.sp)
+    SettingHint("С холодным термостатом антифриз на трассе зимой держится ниже 80°. Предупреждение о холодном моторе и проверка термостата " +
+        "считают прогрев по нему, перегрев считается как обычно")
+    Spacer(Modifier.height(4.dp))
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        kg.forester.sg.service.Warmup.CHOICES.forEach { t ->
+            Chip(if (t == null) "штатный" else "$t°", mods.thermostat == t, { save(mods.copy(thermostat = t)) })
+        }
+    }
+    Spacer(Modifier.height(6.dp))
     T("Прошивка ЭБУ", 14.sp)
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         kg.forester.sg.data.CarMods.Tune.entries.forEach { t -> Chip(t.title, mods.tune == t, { save(mods.copy(tune = t)) }) }
@@ -597,7 +657,7 @@ private fun UpdateSettings() {
         Spacer(Modifier.height(6.dp))
         androidx.compose.material3.LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth(), color = C.Purple)
     }
-    if (status.isNotEmpty()) { Spacer(Modifier.height(6.dp)); T(status, 13.sp, if (st.failed || status.startsWith("Не ")) C.Orange else if (release != null) C.Green else C.Sub) }
+    if (status.isNotEmpty()) { Spacer(Modifier.height(6.dp)); T(status, 13.sp, if (st.failed || status.startsWith("Не ") || status.startsWith("Связь")) C.Orange else if (release != null) C.Green else C.Sub) }
     release?.let { r ->
         Spacer(Modifier.height(6.dp))
         T(r.name, 13.sp)
@@ -966,10 +1026,29 @@ private fun TcuRateSetting() {
     var every by remember { mutableStateOf(s.tcuEvery) }
     var atf by remember { mutableStateOf(s.tcuAtfOnly) }
     var fast by remember { mutableStateOf(s.fastPoll) }
+    var avcs by remember { mutableStateOf(s.avcsBoth) }
     Column {
         SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. " +
             "Если ЭБУ так не умеет, приложение само вернётся к обычному опросу", fast) {
             fast = it; s.fastPoll = it
+        }
+        Spacer(Modifier.height(10.dp))
+        // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll
+        T("AVCS", 15.sp)
+        SettingHint("Обычно хватает одной стороны: распредвалы поворачиваются вместе, а K-Line медленная. Обе стороны: ещё левый впускной " +
+            "и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении от 12° приходит предупреждение")
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("одна сторона", !avcs, { avcs = false; s.avcsBoth = false })
+            Chip("обе стороны", avcs, { avcs = true; s.avcsBoth = true })
+        }
+        if (avcs) {
+            val avail = Repo.rrAvailable.collectAsState().value
+            val connected = Repo.ecuInit.collectAsState().value != null
+            if (connected && avail.none { it.id in kg.forester.sg.service.EngineGuard.AVCS_ROLES.values }) {
+                Spacer(Modifier.height(4.dp))
+                T("Этот ЭБУ отдаёт только одну сторону AVCS", 12.sp, C.Orange)
+            }
         }
         Spacer(Modifier.height(10.dp))
         T("Опрос АКПП", 15.sp)

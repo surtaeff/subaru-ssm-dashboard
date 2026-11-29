@@ -139,6 +139,8 @@ EOS
         cmd package set-home-activity $comp
     """.trimIndent()
     val ok = runCatching { Runtime.getRuntime().exec(arrayOf("su", "-c", script)).waitFor() == 0 }.getOrDefault(false)
+    // the person's own choice: losing the home screen after this is no news (see HomeWatch)
+    kg.forester.sg.HomeWatch.chosen(ctx, ours && ok)
     if (!ok) runCatching {
         ctx.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }

@@ -47,10 +47,12 @@ class BatteryMonitor(private val ctx: Context) {
     private var restingSinceMs = 0L
     /** When the last sample came: a long pause before the next one is the ignition switched off in between. */
     private var lastSampleMs = 0L
-    /** Voltage of the last 30 s with the engine running, for the alternator warnings. */
-    private val window30 = ArrayDeque<Pair<Long, Float>>()
+    /** Voltage of the last 30 s with the engine running, for the alternator warnings: time, volts, rpm. */
+    private val window30 = ArrayDeque<Triple<Long, Float, Int>>()
     /** This drive the alternator was seen charging (13.6 V+): 12.5–13 V later is the ECU's charge cut-out, not a fault. */
     private var seenCharging = false
+    /** This run began with a start the app saw, not with a connection to an engine already running (see [altLow]). */
+    private var startSeen = false
 
     init {
         restoreFromLog()
@@ -114,6 +116,7 @@ class BatteryMonitor(private val ctx: Context) {
             chargeSamples.clear()
             chargeLogged = false
             seenCharging = false
+            startSeen = now - lastStoppedMs < 10_000
             idleSamples.clear(); revSamples.clear(); chargeMin = Float.NaN; chargeMax = Float.NaN
             // A real start: the engine was stopped within the last 10 s. The ECU can report 0 rpm while
             // the starter turns, so take the minimum over the last few seconds of samples.
@@ -150,29 +153,34 @@ class BatteryMonitor(private val ctx: Context) {
         // charging seen from the first seconds after the start (right after cranking the alternator gives 14+ V)
         if (running && v >= 13.6f) seenCharging = true
         if (running && now - runningSinceMs > 30_000) {
-            window30.addLast(now to v)
+            window30.addLast(Triple(now, v, rpm))
             while (window30.isNotEmpty() && now - window30.first().first > 30_000) window30.removeFirst()
             if (Repo.settings.feature("altAlert") && window30.size >= 5 && now - runningSinceMs > 60_000) {
                 val avg = window30.map { it.second }.average().toFloat()
+                // what the alternator gives above idle, where the charging is judged when there is any (see altLow)
+                val revAvg = window30.filter { it.third >= REV_RPM }.takeIf { it.size >= 3 }?.map { it.second }?.average()?.toFloat()
+                val low = revAvg ?: avg
                 val last5 = window30.filter { now - it.first <= 5_000 }.map { it.second }
                 val runMin = (now - runningSinceMs) / 60_000f
+                val flat = window30.maxOf { it.second } - window30.minOf { it.second } < 0.3f
                 // 2001–2008 Subarus cut the charging out at low load: 12.5–13 V on the move is normal there
                 // (docs/knowledge/transmission-awd-electrical.md, charging_cutout_normal)
-                when {
-                    // below the cut-out band (12.5–13.1 V), or low without the alternator ever charging this drive
-                    avg < 12.35f || (avg < 12.6f && !seenCharging) -> Alerts.raise("altLow", "Генератор не заряжает: %.2f В на работающем моторе. Машина едет на запасе аккумулятора: ".format(avg) +
+                when (altLow(avg, revAvg, seenCharging, startSeen, runMin, flat)) {
+                    AltLow.DANGER -> Alerts.raise("altLow", "Генератор не заряжает: %.2f В на работающем моторе. Машина едет на запасе аккумулятора: ".format(low) +
                         "выключите лишние потребители и проверьте ремень, клеммы и генератор", Alerts.Level.DANGER, 30 * 60_000L)
-                    avg < 13.0f && !seenCharging && runMin >= 5f -> Alerts.raise("altLow", "Похоже, генератор не заряжает: %.2f В, и с пуска напряжение ни разу не поднималось до 13,6 В. ".format(avg) +
+                    AltLow.WARN -> Alerts.raise("altLow", "Похоже, генератор не заряжает: %.2f В, и с пуска напряжение ни разу не поднималось до 13,6 В. ".format(low) +
                         "Проверьте ремень и генератор", Alerts.Level.WARN, 30 * 60_000L)
                     // the factory ECU's cut-out is no excuse on a sports ECU: it rarely drives the alternator that way
-                    avg < 13.15f && seenCharging && window30.maxOf { it.second } - window30.minOf { it.second } < 0.3f ->
-                        if (kg.forester.sg.data.CanEcu.active) Alerts.raise("altLow", "Напряжение на ходу %.2f В. Со штатным ЭБУ так бывает при умной зарядке, у Link её обычно нет: ".format(avg) +
+                    AltLow.CUTOUT ->
+                        if (kg.forester.sg.data.CanEcu.active) Alerts.raise("altLow", "Напряжение на ходу %.2f В. Со штатным ЭБУ так бывает при умной зарядке, у Link её обычно нет: ".format(low) +
                             "генератор должен давать 13,6–14,6 В, проверьте его и ремень", Alerts.Level.INFO, 60 * 60_000L)
-                        else cutoutInfo(avg, now)
-                    last5.size >= 2 && last5.min() > 15.5f -> Alerts.raise("altHigh", "Перезаряд: %.2f В. Неисправен регулятор генератора, это портит аккумулятор и электронику".format(last5.average()),
-                        Alerts.Level.DANGER, 30 * 60_000L)
-                    avg > 15.0f && (runMin >= 10f || (s.coolantC ?: 0) >= 60) -> Alerts.raise("altHigh", "Напряжение зарядки высокое: %.2f В. Проверьте регулятор генератора".format(avg),
-                        Alerts.Level.WARN, 30 * 60_000L)
+                        else cutoutInfo(low, now)
+                    AltLow.NONE -> when {
+                        last5.size >= 2 && last5.min() > 15.5f -> Alerts.raise("altHigh", "Перезаряд: %.2f В. Неисправен регулятор генератора, это портит аккумулятор и электронику".format(last5.average()),
+                            Alerts.Level.DANGER, 30 * 60_000L)
+                        avg > 15.0f && (runMin >= 10f || (s.coolantC ?: 0) >= 60) -> Alerts.raise("altHigh", "Напряжение зарядки высокое: %.2f В. Проверьте регулятор генератора".format(avg),
+                            Alerts.Level.WARN, 30 * 60_000L)
+                    }
                 }
             }
             // a sample per quarter second, as the plain polling gives: 3000 of them are the last ~12 min at that rpm
@@ -298,7 +306,44 @@ class BatteryMonitor(private val ctx: Context) {
         Repo.touch()
     }
 
+    /** What the last 30 s of a run say about the charging (see [altLow]). */
+    enum class AltLow { NONE, DANGER, WARN, CUTOUT }
+
     companion object {
+        /** Above idle (a cold EJ idles at up to about 1500): the alternator's real output, see [altLow]. */
+        const val REV_RPM = 1600
+        /** At idle only this low says the battery carries the car (see [altLow]). */
+        const val IDLE_LOW_V = 12.2f
+
+        /**
+         * The charging verdict from the last 30 s of a run that has lasted [runMin] minutes: their average [avg], the
+         * average of those above idle [revAvg] (null with fewer than three), whether [flat] (within 0.3 V), whether the
+         * voltage has reached 13.6 V since the start ([seenCharging]) and whether the app saw that start ([startSeen]).
+         *
+         * At idle a Subaru of 2001–2008 with its smart charging sits at 12.5–13 V when the battery is full and the load
+         * small, the ECU's own reading a few tenths below the battery's, and an alternator at 700 rpm with the fans, the
+         * lights and the heater on gives 12.4–12.6 for a while. So at idle only a battery clearly carrying the car
+         * ([IDLE_LOW_V]) is "not charging"; otherwise the samples above idle decide (Alexey M, Forester XT 2007: «не идёт
+         * зарядка» now and then at idle on 1.0-beta14). «Never 13.6 V since the start» counts only after a start the app
+         * saw: connected to an engine already running (the head unit up late, the service started again, the link back
+         * after more than [SESSION_GAP_MS]) it missed the hard charge right after the start.
+         */
+        fun altLow(avg: Float, revAvg: Float?, seenCharging: Boolean, startSeen: Boolean, runMin: Float, flat: Boolean): AltLow {
+            if (revAvg == null) return when {
+                avg < IDLE_LOW_V -> AltLow.DANGER
+                avg < 13.15f && seenCharging && flat -> AltLow.CUTOUT
+                else -> AltLow.NONE
+            }
+            val neverCharged = startSeen && !seenCharging
+            return when {
+                // below the cut-out band (12.5–13.1 V), or low without the alternator ever charging this drive
+                revAvg < 12.35f || (revAvg < 12.6f && neverCharged) -> AltLow.DANGER
+                revAvg < 13.0f && neverCharged && runMin >= 5f -> AltLow.WARN
+                revAvg < 13.15f && seenCharging && flat -> AltLow.CUTOUT
+                else -> AltLow.NONE
+            }
+        }
+
         /** The resting median's window and the charging average's: 40 and 600 samples of the plain polling. */
         private const val RESTING_MS = 10_000L
         private const val CHARGE_MS = 150_000L

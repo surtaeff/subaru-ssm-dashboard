@@ -478,6 +478,14 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("knockSums", false)
         set(v) { p.edit().putBoolean("knockSums", v).apply(); Repo.featureVersion.value++ }
 
+    /**
+     * «AVCS: обе стороны»: read the left intake cam too (the standard AVCS value is the right one) and the exhausts where the
+     * ECU has them, 1 to 3 bytes more per poll; off by default, the K-line is slow and the two sides normally turn together.
+     */
+    var avcsBoth: Boolean
+        get() = p.getBoolean("avcsBoth", false)
+        set(v) { p.edit().putBoolean("avcsBoth", v).apply(); Repo.featureVersion.value++ }
+
     /** Beep on a timing pull from this many degrees (0 = off), and only from [knockBeepRpm]: −1° low down beeps all the time. */
     var knockBeepDeg: Float
         get() = p.getFloat("knockBeepDeg", 0f)
@@ -971,6 +979,13 @@ object Repo {
     val link = MutableStateFlow(LinkState.NO_CABLE)
     /** Wall clock until which a lost link keeps the last values: a mute ECU being brought back (see LINK_RECOVERY_MS). */
     val linkHoldUntil = MutableStateFlow(0L)
+    /**
+     * The fuel sender the ECU reports, marked by hand in the settings: the litres in the tank now (a point at its
+     * present reading, see FuelSensorCal.mark), or a negative value to forget the points; taken by the trip tracker.
+     */
+    val fuelSenderMark = MutableStateFlow<Double?>(null)
+    /** The ECU sender's points marked by hand (reading, litres), as the trip tracker last saw them. */
+    val fuelSenderMarks = MutableStateFlow<List<Pair<Double, Double>>>(emptyList())
     val linkMessage = MutableStateFlow("")
     val ecuInit = MutableStateFlow<EcuInit?>(null)
     /** What is normal for this engine (RulesHost.profile), for the rev scales and the shift light. */

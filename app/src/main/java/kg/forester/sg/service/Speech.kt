@@ -216,7 +216,7 @@ object Speech {
      * being said, and every phrase looks up the model when its turn comes rather than when it was asked for.
      */
     private fun unload() {
-        tts?.let { old -> tts = null; loaded = ""; runCatching { old.release() } }
+        tts?.let { old -> tts = null; loaded = ""; kg.forester.sg.RunTrail.note("speech: voice released"); runCatching { old.release() } }
     }
 
     private val unloadIfIdle = Runnable {
@@ -264,6 +264,7 @@ object Speech {
         // one voice that finished downloading after another was picked may still be loaded
         unload()
         val t0 = now()
+        kg.forester.sg.RunTrail.note("speech: loading ${v.id}")
         tts = OfflineTts(assetManager = null, config = OfflineTtsConfig(model = model))
         loaded = v.pack
         SsmTrace.log("speech: ${v.id} loaded in ${now() - t0} ms")
@@ -502,6 +503,7 @@ object Speech {
             else am?.requestAudioFocus(legacy, android.media.AudioManager.STREAM_MUSIC, gain)
         }.getOrNull()
         SsmTrace.log("speech: focus ${if (pause) "transient" else "transient may duck"}, answer $got", keep = true)
+        AudioWatch.act("speech focus ${if (pause) "transient" else "may duck"}")
         return Turn(am, focus, legacy, bt, held = true)
     }
 

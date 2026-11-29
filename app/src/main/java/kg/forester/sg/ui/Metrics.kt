@@ -181,7 +181,41 @@ object Metrics {
         } to listOf("emap"),
     )
 
-    private val byId = (builtIn + derived.map { it.first }).associateBy { it.id }
+    /**
+     * «AVCS: обе стороны» (Настройки, опрос): the standard AVCS value is the right intake cam; these are the left one, the
+     * two sides' difference and the exhausts of a dual-AVCS engine. Offered in the lists only while that is on.
+     */
+    val avcsSides: List<Indicator> = listOf(
+        Indicator("avcsL", "AVCS впуск, левый", "AVCS лев.", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель") { it.guard.avcsInL },
+        Indicator("avcsDiff", "AVCS впуск, левый − правый", "AVCS Л−П", Lucide.Timer, "°", "%+.0f", -20f, 20f, "Двигатель",
+            // the rule warns over its line, the card's text from it: whole degrees, so half a degree under
+            warnAbs = AVCS_DIFF_WARN - 0.5f) { avcsDiff(it.guard.avcsInL, it.e.avcsDeg) },
+        Indicator("avcsExL", "AVCS выпуск, левый", "AVCS вып. Л", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель") { it.guard.avcsExL },
+        Indicator("avcsExR", "AVCS выпуск, правый", "AVCS вып. П", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель") { it.guard.avcsExR },
+    )
+
+    /** The two intake sides this many degrees apart: drawn as a warning (the guard speaks only after 15 s of a steady state). */
+    const val AVCS_DIFF_WARN = 10f
+
+    /** Left minus right, null while either is missing. */
+    fun avcsDiff(left: Float?, right: Float?): Float? = if (left == null || right == null) null else left - right
+
+    /**
+     * The other sides under the AVCS card: «впуск Л 30° П 29° · выпуск Л 5° П 6°», and how far the intakes are apart when
+     * that is a warning. Null while only the standard (right intake) value is read.
+     */
+    fun avcsSidesText(inL: Float?, inR: Float?, exL: Float?, exR: Float?): String? {
+        fun d(v: Float?) = v?.let { "%.0f°".format(it) } ?: "—"
+        val parts = ArrayList<String>()
+        if (inL != null) parts += "впуск Л ${d(inL)} П ${d(inR)}"
+        if (exL != null || exR != null) parts += "выпуск Л ${d(exL)} П ${d(exR)}"
+        if (parts.isEmpty()) return null
+        val diff = avcsDiff(inL, inR)
+        if (diff != null && kotlin.math.abs(diff) >= AVCS_DIFF_WARN) parts += "разница %.0f°".format(kotlin.math.abs(diff))
+        return parts.joinToString(" · ")
+    }
+
+    private val byId = (builtIn + avcsSides + derived.map { it.first }).associateBy { it.id }
 
     /** A box pressure in bar, whatever unit its sensor was set up in. */
     fun fuelBar(v: Float, unit: String) = Derived.bar(v, unit)
@@ -267,7 +301,7 @@ object Metrics {
     fun all(avail: List<RrParam>, watch: Set<String>): List<Indicator> {
         val can = kg.forester.sg.data.CanChannels.list()
         val canIds = can.map { it.id }.toSet()
-        return builtIn + derivedNow() +
+        return builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + derivedNow() +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)
     }

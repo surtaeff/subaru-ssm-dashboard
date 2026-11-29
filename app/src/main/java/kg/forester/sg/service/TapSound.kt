@@ -53,6 +53,7 @@ object TapSound {
                 // the first clicks of a run in a sent log: a unit source ("fyt: source …") changing right after one
                 // would say the head unit reacts to any Android sound, focus or not
                 if (logged < 3) { logged++; kg.forester.sg.ssm.SsmTrace.log("tap: click, no focus (unit source ${Fyt.appId.value})", keep = true) }
+                AudioWatch.act("tap click")
                 return pool?.play(id, 1f, 1f, 1, 0, 1f) ?: 0
             }
             override fun stop(stream: Int) { pool?.stop(stream) }

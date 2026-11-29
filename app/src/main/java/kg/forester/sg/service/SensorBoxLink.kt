@@ -144,6 +144,14 @@ object SensorBoxLink {
 
     fun releaseEcu() { ecuLease?.close(); ecuLease = null; ecuDevice = null }
 
+    /** USB devices on which an ECU answered in this run: the firmware update never takes them for the board. */
+    private val ecuAnswered = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>()) // newKeySet needs API 24
+
+    /** An ECU answers now on the ECU loop's device (the link is up): it is the cable, not a board. */
+    fun noteEcuAnswered() { ecuDevice?.let { ecuAnswered += it } }
+
+    fun ecuAnsweredOn(): Set<String> = ecuAnswered.toSet()
+
     /**
      * The ECU loop's K-line session heard no echo for [rounds] rounds in a row: no cable on a live line, maybe the
      * box on the same chip. True: let the device go, this loop asks it first (once per wake, see [BoxFirst.ecuYields]).

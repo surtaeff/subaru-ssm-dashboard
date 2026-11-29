@@ -117,6 +117,86 @@ class LogUploadTest {
         dir.deleteRecursively()
     }
 
+    // ---- the button's send (Роман, 2026-11-21: «Журнал отправил», and nothing came)
+
+    private class Thrower(val fails: Int) : LogUpload.Sender {
+        var calls = 0
+        override fun post(url: String, id: String, key: String, payload: String): LogUpload.Result {
+            calls++
+            if (calls <= fails) throw java.net.SocketTimeoutException("timeout")
+            return LogUpload.Result(true)
+        }
+    }
+
+    @Test fun theButtonTriesAgainWhenTheNetworkFails() {
+        val pauses = ArrayList<Long>()
+        val s = Thrower(fails = 2)
+        assertTrue(LogUpload.sendTries(s, url, "ABCD2345", "00112233445566778899aabbccddeeff", "QUJD", pause = { pauses += it }).ok)
+        assertEquals(3, s.calls)
+        assertEquals(listOf(5_000L, 20_000L), pauses)
+        // still nothing after the third: a reason, not an exception
+        val never = Thrower(fails = 99)
+        val r = LogUpload.sendTries(never, url, "ABCD2345", "00112233445566778899aabbccddeeff", "QUJD", pause = {})
+        assertFalse(r.ok); assertEquals(LogUpload.MANUAL_TRIES, never.calls); assertTrue(r.reason.isNotEmpty())
+    }
+
+    @Test fun aReceiverThatAnswersIsNotAskedTwice() {
+        val refuse = Fake(listOf(LogUpload.Result(false, "приём ответил «day limit»")))
+        val r = LogUpload.sendTries(refuse, url, "ABCD2345", "00112233445566778899aabbccddeeff", "QUJD", pause = {})
+        assertFalse(r.ok); assertEquals(1, refuse.calls)
+    }
+
+    @Test fun aFailedPressIsKeptAndGoesLater() {
+        val dir = tmp()
+        assertTrue(LogUpload.keepManual(dir, "QUJD"))
+        assertTrue(LogUpload.hasManual(dir))
+        val now = System.currentTimeMillis()
+        assertFalse(LogUpload.retryManual(Fake(listOf(LogUpload.Result(false, "x"))), url, "ABCD2345", "00112233445566778899aabbccddeeff", dir, now))
+        assertTrue("kept after another failure", LogUpload.hasManual(dir))
+        assertTrue(LogUpload.retryManual(Fake(listOf(LogUpload.Result(true))), url, "ABCD2345", "00112233445566778899aabbccddeeff", dir, now))
+        assertFalse(LogUpload.hasManual(dir))
+        // three days later it is let go, unsent
+        LogUpload.keepManual(dir, "QUJD")
+        val f = Fake(listOf(LogUpload.Result(true)))
+        assertFalse(LogUpload.retryManual(f, url, "ABCD2345", "00112233445566778899aabbccddeeff", dir, now + LogUpload.MANUAL_KEEP_MS + 60_000L))
+        assertEquals(0, f.calls); assertFalse(LogUpload.hasManual(dir))
+        // the switch off forgets the button's kept one too
+        LogUpload.keepManual(dir, "QUJD")
+        assertTrue(LogUpload.hasManual(dir))
+        LogUpload.clearManual(dir)
+        assertFalse(LogUpload.hasManual(dir))
+        assertTrue(text("service/LogUpload.kt").contains("fun forget(ctx: Context) { clearPending(dir(ctx)); clearManual(dir(ctx)) }"))
+        dir.deleteRecursively()
+    }
+
+    @Test fun aPressWhileASendGoesWaitsAndGoesNext() {
+        val q = LogUpload.ManualQueue<String>()
+        // the kept one is being tried again (retryKept) when the person presses twice
+        assertTrue(q.begin())
+        assertFalse(q.offer("press 1"))
+        assertFalse(q.offer("press 2"))
+        assertFalse("one send at a time", q.begin())
+        // the newest press goes next, on the same worker, then the queue is free
+        assertEquals("press 2", q.done())
+        assertEquals(null, q.done())
+        assertTrue(q.offer("press 3"))
+        assertEquals(null, q.done())
+        // a worker that didn't start frees it
+        assertTrue(q.begin())
+        q.dropped()
+        assertTrue(q.offer("press 4"))
+    }
+
+    @Test fun theButtonsSendOutlivesTheScreenAndIsTried() {
+        val ui = text("ui/LogUploadUi.kt")
+        assertTrue(ui.contains("LogUpload.sendManual(ctx, p)"))
+        assertTrue(ui.contains("LogUpload.manual.collectAsState()"))
+        assertFalse("no send in the screen's own scope", ui.contains("LogUpload.sendNow"))
+        val svc = text("service/EcuService.kt")
+        assertEquals(2, Regex("LogUpload.retryKept\\(this").findAll(svc).count())
+        assertTrue(LogUpload.failedText("нет связи").contains("сохранён"))
+    }
+
     // ---- I7 / T1: the automatic send as the app runs it
 
     @Test fun autoNeverPostsTwiceInOneAttempt() {
@@ -334,7 +414,7 @@ class LogUploadTest {
         val tr = text("ssm/SsmTrace.kt")
         assertFalse("no unscrubbed report builder left", tr.contains("private fun report("))
         val lu = text("service/LogUpload.kt")
-        assertTrue(lu.contains("fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines(), known() + DeviceId.key(ctx))"))
+        assertTrue(lu.contains("fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + earlierCrashes(), known() + DeviceId.key(ctx))"))
         assertTrue(lu.contains("DeviceId.get(ctx)"))
     }
 

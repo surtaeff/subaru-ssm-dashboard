@@ -41,7 +41,14 @@ object RunTrail {
         val now = System.currentTimeMillis()
         io.execute {
             runCatching {
-                if (f.isFile) previous(f.readText(), f.lastModified(), now)?.let { SsmTrace.log(it, keep = true) }
+                if (!f.isFile) return@runCatching
+                val text = f.readText()
+                val alive = f.lastModified()
+                previous(text, alive, now)?.let {
+                    SsmTrace.log(it, keep = true)
+                    // a run that ended on its own in the middle of things, and soon came back: kept for the next logs too
+                    if (abrupt(text, alive, now)) CrashHistory.add(it)
+                }
             }
         }
         note("process start: CarPulse $version, pid ${android.os.Process.myPid()}")
@@ -57,6 +64,7 @@ object RunTrail {
                 val line = "process: importance ${st.importance} reason ${st.importanceReasonCode}, home app $home"
                 note(line)
                 SsmTrace.log(line, keep = true)
+                HomeWatch.check(app, home)
             }
         }
     }
@@ -80,6 +88,21 @@ object RunTrail {
         io.execute { runCatching { f.setLastModified(System.currentTimeMillis()) } }
     }
 
+    /** How the person or the system ends a run on purpose: no crash after these. */
+    private val CLEAN_ENDS = listOf("exit by the user", "service: destroyed", "activity: destroyed, finishing=true")
+
+    /**
+     * Did the run before end abruptly: back within [ABRUPT_MS] of its last sign of life (a crash and a sticky restart,
+     * not a night asleep), and its last event is not a clean end.
+     */
+    fun abrupt(text: String, aliveMs: Long, nowMs: Long): Boolean {
+        val last = text.lines().lastOrNull { it.isNotBlank() } ?: return false
+        if (aliveMs <= 0 || nowMs - aliveMs !in 0..ABRUPT_MS) return false
+        return CLEAN_ENDS.none { last.contains(it) }
+    }
+
+    const val ABRUPT_MS = 10 * 60_000L
+
     /**
      * What the log says about the run before: when it last showed life ([aliveMs], the file's time) against this start
      * ([nowMs]), and its last [SHOWN] events. Null when there was nothing.
@@ -92,6 +115,19 @@ object RunTrail {
         val shown = ls.takeLast(SHOWN)
         val cut = if (ls.size > shown.size) "  … ${ls.size - shown.size} earlier\n" else ""
         return "the previous run: last sign of life $alive$ago, its last events:\n$cut" + shown.joinToString("\n") { "  $it" }
+    }
+}
+
+/** A repeated event in the trail: once per [everyMs] for the same key, at once for a new one. */
+class TrailThrottle(private val everyMs: Long) {
+    private var key: String? = null
+    private var atMs = 0L
+
+    @Synchronized
+    fun due(k: String, nowMs: Long): Boolean {
+        if (k == key && nowMs - atMs < everyMs) return false
+        key = k; atMs = nowMs
+        return true
     }
 }
 
@@ -223,7 +259,9 @@ object ExitInfo {
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> readTrace(r)?.let { nativeLines(it, NATIVE_LINES) }
                 else -> null
             }
-            SsmTrace.log(if (trace.isNullOrEmpty()) head else "$head\n" + trace.joinToString("\n") { "  $it" }, keep = true)
+            val text = if (trace.isNullOrEmpty()) head else "$head\n" + trace.joinToString("\n") { "  $it" }
+            SsmTrace.log(text, keep = true)
+            if (r.reason in KEPT_REASONS) CrashHistory.add(text)
         }
     }
 
@@ -236,6 +274,9 @@ object ExitInfo {
             buf.toByteArray()
         }
     }.getOrNull()
+
+    /** A crash, a native crash, an ANR: kept for the next logs as well (see [CrashHistory]). */
+    private val KEPT_REASONS = setOf(4, 5, 6)
 
     fun reasonName(r: Int): String = when (r) {
         1 -> "exit self"

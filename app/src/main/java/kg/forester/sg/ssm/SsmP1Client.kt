@@ -6,39 +6,61 @@ import java.io.IOException
 
 /**
  * SSM1 — the pre-1999 Subaru diagnostics protocol (16-bit JECS ECUs on an L-series/XT, SVX, early Legacy Turbo,
- * EJ18/EJ20G/EJ22 SF/GC/GF, …). 1953 baud 8N1 on a K-line, where SSM2 is 4800. Not framed: one request byte on
- * the wire picks an address, then the ECU streams that address's byte over and over until stopped. Addresses
- * are swapped one at a time.
+ * EJ18/EJ20G/EJ22 SF/GC/GF, …). 1953 baud 8E1 (even parity, as FreeSSM's SerialPassThroughDiagInterface sets it; SSM2
+ * is 4800 8N1), on the OBD socket's vendor pins 12 and 13 as a 5 V UART with separate lines. Not framed: one request
+ * on the wire picks an address, then the ECU streams `<addr hi> <addr lo> <data>` over and over until stopped.
+ * Addresses are swapped one at a time.
  *
  * ELM327 adapters cannot do 1953 baud, OpenPort 2.0 would need its own baud override: this client is for a plain
- * FTDI/CH340/CP210x KKL cable and OpenPort 1.3 only.
+ * FTDI/CH340/CP210x serial cable.
  *
- * Sources: FreeSSM (GPL, https://github.com/Comer352L/FreeSSM) src/SSMP1*.cpp. All timings and the GET_ID
- * acceptance rules are from that reference — their heuristics around stray bytes and buffer-overflow sync come
- * from testing on real cars, no reason to reinvent them.
+ * One reader per port: usb-serial's read with no timeout parks a single UsbRequest of the port in requestWait(), and on
+ * an FTDI it does not even come back between the chip's 16 ms status packets, so a reader told to stop goes on reading
+ * until a real byte comes. A second reader started next to it made every SSM1 probe of 1.0-beta14 fail at once with
+ * «Waiting for USB request failed» (Kit22Rus, FT232R, 2026-11-22). So a port that already has a reader (the SSM2
+ * transport's) lends it ([feed]); only a port nobody reads gets a reader of this client's own.
+ *
+ * Sources: FreeSSM (GPL, https://github.com/Comer352L/FreeSSM) src/SSMP1*.cpp and SerialPassThroughDiagInterface.cpp.
+ * All timings and the GET_ID acceptance rules are from that reference.
  */
-class SsmP1Client(private val port: UsbSerialPort) {
+class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = null) {
+
+    /** A reader already running on the port, lent to this client: what it reads goes to the sink while one is set. */
+    interface Feed {
+        fun lend(sink: ((ByteArray) -> Unit)?)
+        /** The lent reader's failure, if it has stopped on one. */
+        val readError: Exception?
+    }
 
     private val inbox = java.io.ByteArrayOutputStream()
     private val lock = Object()
     @Volatile private var io: SerialInputOutputManager? = null
     @Volatile private var ioError: Exception? = null
+    /** The address the ECU was last asked to stream (its echo in a stream is no ROM id), -1 before any. */
+    private var streamedAddr = -1
 
-    fun open() {
+    /** Writes the trace lines; the tests catch them here. */
+    var trace: (String) -> Unit = { SsmTrace.log(it) }
+
+    private fun onData(data: ByteArray) { synchronized(lock) { inbox.write(data) } }
+
+    fun open(dtr: Boolean = true, rts: Boolean = true) {
         try {
-            port.setParameters(BAUD, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            port.setParameters(BAUD, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_EVEN)
         } catch (e: Exception) {
             throw IOException("SSM1: кабель не берёт скорость 1953 бод", e)
         }
-        runCatching { port.dtr = true }
-        runCatching { port.rts = true }
+        runCatching { port.dtr = dtr }
+        runCatching { port.rts = rts }
+        if (feed != null) { feed.lend(::onData); return }
         io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) { synchronized(lock) { inbox.write(data) } }
+            override fun onNewData(data: ByteArray) = onData(data)
             override fun onRunError(e: Exception) { ioError = e }
         }).also { it.readTimeout = 0; it.start() }
     }
 
     fun close() {
+        if (feed != null) { feed.lend(null); return }
         runCatching { io?.stop() }
         io = null
     }
@@ -48,11 +70,14 @@ class SsmP1Client(private val port: UsbSerialPort) {
     private fun snapshot(): ByteArray = synchronized(lock) { inbox.toByteArray() }
 
     private fun send(bytes: ByteArray) {
-        ioError?.let { throw IOException(it) }
+        (feed?.readError ?: ioError)?.let { throw IOException(it) }
         port.write(bytes, 1000)
+        // the write returns once USB has the bytes; at 1953 baud they take 5.6 ms each on the line (11 bits with the
+        // parity), and FreeSSM counts its pauses from their end
+        Thread.sleep(txMs(bytes.size))
     }
 
-    /** Sends GET_ID (0x00) + address + extralen. The address is the standard SSM1 ID query location, 0x0000 for ECU. */
+    /** Sends GET_ID (0x00) + address + extralen. */
     private fun sendGetId(addr: Int, extralen: Int) =
         send(byteArrayOf(CMD_GET_ID.toByte(), ((addr shr 8) and 0xFF).toByte(), (addr and 0xFF).toByte(), extralen.toByte()))
 
@@ -64,6 +89,7 @@ class SsmP1Client(private val port: UsbSerialPort) {
         val three = cmd == CMD_READ_AIRCON || cmd == CMD_READ_4WS
         send(if (three) byteArrayOf(cmd.toByte(), ((addr shr 8) and 0xFF).toByte(), (addr and 0xFF).toByte())
              else byteArrayOf(cmd.toByte(), ((addr shr 8) and 0xFF).toByte(), (addr and 0xFF).toByte(), 0))
+        streamedAddr = addr
     }
 
     /**
@@ -73,35 +99,51 @@ class SsmP1Client(private val port: UsbSerialPort) {
      *   the id comes once, followed by data, so two queries that give the same three bytes confirm it.
      * The query is the one the Select Monitor sends (00 46 48 49, after a read to start the stream; confirmed on a
      * GC8 by P1kachu/ssm1-gc8), then FreeSSM's (00 00 00 00) for a unit that ignores that one.
+     *
+     * [verbose]: every step's bytes go to the trace (what the line carried before any request, the answer to the read,
+     * to each query), so one log shows whether anything talks at 1953 baud on these pins at all.
      */
-    fun getId(): ByteArray? {
+    fun getId(verbose: Boolean = false): ByteArray? {
+        if (verbose) {
+            clear()
+            Thread.sleep(T_LISTEN_MS)
+            trace("SSM1 line before any request (${T_LISTEN_MS} ms): ${heard(snapshot())}")
+        }
         for ((addr, extra) in listOf(0x4648 to 0x49, 0x0000 to 0x00)) {
-            val a = queryId(addr, extra) ?: continue
+            val a = queryId(addr, extra, verbose) ?: continue
             if (a[0].toInt() and 0xF0 == 0x70) return a // already confirmed by its repeat
-            val b = queryId(addr, extra) ?: continue
+            val b = queryId(addr, extra, verbose) ?: continue
             if (a.contentEquals(b)) return a
+            if (verbose) trace("SSM1 id not confirmed: ${a.toHex()} then ${b.toHex()}")
         }
         return null
     }
 
-    private fun queryId(addr: Int, extra: Int): ByteArray? {
-        runCatching { sendStopTalking() }
+    private fun queryId(addr: Int, extra: Int, verbose: Boolean): ByteArray? {
+        sendStopTalking()
         Thread.sleep(T_IC_WAIT_MS)
+        clear()
         sendReadAddress(CMD_READ_ENGINE, 0x0000)
-        Thread.sleep(T_IC_WAIT_MS)
+        if (verbose) {
+            // the unit's stream of address 0000 (`00 00 dd` over and over) shows an SSM1 unit even if it ignores GET_ID
+            Thread.sleep(T_STREAM_LOOK_MS)
+            val s = snapshot()
+            trace("SSM1 78 00 00 00 → ${heard(s)}" + if (streams(s, 0x0000)) ", the unit streams address 0000" else "")
+        } else Thread.sleep(T_IC_WAIT_MS)
         clear()
         sendGetId(addr, extra)
         val deadline = System.currentTimeMillis() + T_ID_TOTAL_MS
         var found: ByteArray? = null
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(20)
-            val r = extractId(snapshot()) ?: continue
-            if (r.second) return r.first
+            val r = extractId(snapshot(), streamedAddr) ?: continue
+            if (r.second) { found = r.first; break }
             found = r.first
         }
+        if (verbose) trace("SSM1 00 %02X %02X %02X → ${heard(snapshot())}".format((addr shr 8) and 0xFF, addr and 0xFF, extra) +
+            (found?.let { ", id ${it.toHex()}" } ?: ""))
         return found
     }
-
 
     /**
      * Reads one memory byte at [addr] by switching the ECU's stream to that address and taking the first stable
@@ -114,19 +156,10 @@ class SsmP1Client(private val port: UsbSerialPort) {
         sendReadAddress(cmd, addr)
         Thread.sleep(T_IC_WAIT_MS)
         clear()
-        val hb = ((addr shr 8) and 0xFF).toByte()
-        val lb = (addr and 0xFF).toByte()
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             Thread.sleep(15)
-            val b = snapshot()
-            if (b.size < 6) continue
-            // find `hb lb ?` and confirm the same `hb lb ?` follows: if both `?` match, that byte is the value
-            for (k in 0..b.size - 6) {
-                if (b[k] == hb && b[k + 1] == lb && b[k + 3] == hb && b[k + 4] == lb && b[k + 2] == b[k + 5]) {
-                    return b[k + 2].toInt() and 0xFF
-                }
-            }
+            value(snapshot(), addr)?.let { return it }
         }
         return null
     }
@@ -138,12 +171,15 @@ class SsmP1Client(private val port: UsbSerialPort) {
         /**
          * FreeSSM's acceptance, from the front of [buf] (at most MAX_BYTES_DROPPED stray bytes skipped): a `7x` head
          * whose three bytes repeat (true: confirmed), or an `Ax 01|10` head (false: one sighting, the caller asks again).
+         * [streamed]: the address the unit streamed last; its own blocks (`dd hi lo` read from the middle, a data byte
+         * of 7x) repeat as well and are no id.
          */
-        internal fun extractId(buf: ByteArray): Pair<ByteArray, Boolean>? {
+        internal fun extractId(buf: ByteArray, streamed: Int = -1): Pair<ByteArray, Boolean>? {
             for (i in 0 until minOf(buf.size, MAX_BYTES_DROPPED + 1)) {
                 val h = buf[i].toInt() and 0xF0
                 if (h == 0x70 && buf.size - i >= 6) {
                     val id = buf.copyOfRange(i, i + 3)
+                    if (streamed >= 0 && (id[1].toInt() and 0xFF) == (streamed shr 8) and 0xFF && (id[2].toInt() and 0xFF) == streamed and 0xFF) continue
                     for (j in i + 3..buf.size - 3) if (buf[j] == id[0] && buf[j + 1] == id[1] && buf[j + 2] == id[2]) return id to true
                 } else if (h == 0xA0 && buf.size - i >= 3 && (buf[i + 1].toInt() == 0x01 || buf[i + 1].toInt() == 0x10)) {
                     return buf.copyOfRange(i, i + 3) to false
@@ -151,6 +187,38 @@ class SsmP1Client(private val port: UsbSerialPort) {
             }
             return null
         }
+
+        /** The data byte of [addr] out of a stream: `hi lo dd` twice in a row with the same `dd`, or null. */
+        internal fun value(b: ByteArray, addr: Int): Int? {
+            val hb = ((addr shr 8) and 0xFF).toByte()
+            val lb = (addr and 0xFF).toByte()
+            for (k in 0..b.size - 6) {
+                if (b[k] == hb && b[k + 1] == lb && b[k + 3] == hb && b[k + 4] == lb && b[k + 2] == b[k + 5]) {
+                    return b[k + 2].toInt() and 0xFF
+                }
+            }
+            return null
+        }
+
+        /**
+         * The unit streams [addr]: its `hi lo` comes back every third byte, at least three times. Not a run of zeros alone:
+         * that is what a line held low (a break) or a floating input gives, and it would pass for address 0000.
+         */
+        internal fun streams(b: ByteArray, addr: Int): Boolean {
+            if (b.all { it.toInt() == 0 }) return false
+            val hb = ((addr shr 8) and 0xFF).toByte()
+            val lb = (addr and 0xFF).toByte()
+            for (k in 0..b.size - 8) if (b[k] == hb && b[k + 1] == lb && b[k + 3] == hb && b[k + 4] == lb && b[k + 6] == hb && b[k + 7] == lb) return true
+            return false
+        }
+
+        /** "12 bytes: 00 00 3C 00 00 3C …" for the trace (at most [HEARD_MAX] of them shown). */
+        internal fun heard(b: ByteArray): String =
+            if (b.isEmpty()) "nothing" else "${b.size} bytes: " + b.copyOf(minOf(b.size, HEARD_MAX)).toHex(" ") +
+                (if (b.size > HEARD_MAX) " …" else "") + if (b.size > 1 && b.all { it.toInt() == 0 }) " (zeros only: a line held low or floating?)" else ""
+
+        /** How long [n] bytes take on the line at 1953 baud 8E1 (11 bits each), rounded up. */
+        internal fun txMs(n: Int): Long = (n * 11 * 1000 + BAUD - 1L) / BAUD
 
         const val BAUD = 1953
 
@@ -175,7 +243,11 @@ class SsmP1Client(private val port: UsbSerialPort) {
         const val T_ID_TOTAL_MS = 700L
         /** Max stray bytes to drop while waiting for the ID head byte. */
         const val MAX_BYTES_DROPPED = 15
-        /** A single memory byte: 1953 baud, 3 bytes per block ≈ 65/s, so 400 ms catches several. */
+        /** A single memory byte: 1953 baud, 3 bytes per block ≈ 59/s, so 500 ms catches several. */
         const val T_READ_TIMEOUT_MS = 500L
+        /** [getId] verbose: the quiet line listened to first, and the stream of address 0000 looked at (FreeSSM's T_RECDATA_CHANGE_MAX is 150). */
+        const val T_LISTEN_MS = 250L
+        const val T_STREAM_LOOK_MS = 200L
+        const val HEARD_MAX = 24
     }
 }

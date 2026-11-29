@@ -3033,6 +3033,7 @@ Forester SH (атмо)	Forester SH (NA)
 микрофон молчит: его занял другой ассистент или он выключен, жду…	the microphone is silent: another assistant took it or it is off, waiting…
 идёт звонок: микрофон отдан телефону	a call is on: the microphone is left to the phone
 микрофон занят другим приложением, жду…	another app is using the microphone, waiting…
+после звонка микрофон свободен ещё {} мин. Вернуть сейчас: выключите и включите ассистента	after a call the microphone stays free for {} more min. To get it back now, switch the assistant off and on
 микрофон недоступен, пробую снова…	microphone unavailable, trying again…
 ошибка микрофона: {}	microphone error: {}
 Хорошо	OK
@@ -4031,6 +4032,13 @@ ATmega328P (Nano или Uno)	ATmega328P (Nano or Uno)
 {} Плата ответила: SensorBox, {}, прошивка {}, входы {}	{} The board answered: SensorBox, {}, firmware {}, inputs {}
 {} Но плата не отвечает как SensorBox. Если это своя прошивка не SensorBox, так и должно быть; если SensorBox, проверьте скорость Serial # и ответ на «?»	{} But the board doesn't answer as a SensorBox. If this is your own non-SensorBox firmware, that's expected; if SensorBox, check Serial speed # and the answer to “?”
 Плата не найдена на USB. Подключите её к магнитоле	Board not found on USB. Connect it to the head unit
+Видно только кабель ЭБУ, по нему сейчас идёт опрос. Подключите плату к магнитоле	Only the ECU cable is there, and the ECU is being polled through it. Connect the board to the head unit
+Забираю порт у опроса ЭБУ	Taking the port from the ECU polling
+Плата перестала отвечать во время прошивки. Переподключите её к магнитоле напрямую, без разветвителя, и прошейте ещё раз	The board stopped answering during flashing. Reconnect it to the head unit directly, without a hub, and flash again
+Порт платы занят другим приложением. Закройте программы, которые работают с USB, и прошейте ещё раз	The board's port is busy with another app. Close the apps that use USB and flash again
+Плата не отвечает по USB. Переподключите её к магнитоле напрямую, без разветвителя, и прошейте ещё раз	The board doesn't answer over USB. Reconnect it to the head unit directly, without a hub, and flash again
+Не удалось открыть USB-устройство. Переподключите плату и прошейте ещё раз	Couldn't open the USB device. Reconnect the board and flash again
+Это похоже на кабель ЭБУ, а не на плату: устройство повторяет всё, что ему отправили. Отключите кабель ЭБУ на время прошивки и прошейте ещё раз	This looks like the ECU cable, not the board: the device repeats everything sent to it. Unplug the ECU cable while flashing and flash again
 На USB несколько похожих устройств, и непонятно, какое из них плата. Откройте «Датчики и экраны», чтобы приложение узнало плату, или на время прошивки отключите кабель ЭБУ	Several similar devices on USB, and it isn't clear which is the board. Open “Sensors and screens” so the app recognises the board, or disconnect the ECU cable while flashing
 Нет доступа к USB-устройству. Нажмите «Прошить» ещё раз и в окне Android поставьте галочку «по умолчанию» и ОК	No access to the USB device. Press “Flash” again and in the Android window tick “by default” and OK
 Не удалось открыть USB-устройство	Couldn't open the USB device
@@ -5010,7 +5018,7 @@ K-линия занята другим прибором: только слуша
 Скачиваю базу obdex: {} из {} МБ	Downloading the obdex base: {} of {} MB
 Скачиваю базу obdex: {} МБ	Downloading the obdex base: {} MB
 Subaru до 1999 года (SSM1)	Subaru up to 1999 (SSM1)
-Impreza GC/GF и Forester SF5 по 1998 год, ранние Legacy, SVX: старый протокол SSM1, приложение узнаёт его само. Он идёт по контактам 12 и 13 разъёма OBD сигналом 5 В, а линия K у таких машин не подключена, поэтому обычный KKL-кабель (и VAG KKL с переключателем) их не видит. Нужен USB-UART на FT232R или CH340 с уровнем 5 В: TX адаптера на контакт 12, RX на контакт 13, масса на 4 и 5. VAG KKL 409.1 на FT232RL можно переделать, схема у Нориясу Мори: grove-design-service.com/ssm	Impreza GC/GF and Forester SF5 up to 1998, early Legacy, SVX: the old SSM1 protocol, which the app finds by itself. It runs on pins 12 and 13 of the OBD socket at 5 V, and the K-line of these cars is not connected, so a plain KKL cable (and a VAG KKL with a switch) can't see them. You need a 5 V USB-UART on an FT232R or CH340: the adapter's TX to pin 12, RX to pin 13, ground to 4 and 5. A VAG KKL 409.1 on an FT232RL can be rewired, the diagram is by Noriyasu Mori: grove-design-service.com/ssm
+Impreza GC/GF и Forester SF5 по 1998 год, ранние Legacy, SVX: старый протокол SSM1, приложение узнаёт его само. Он идёт по контактам 12 и 13 разъёма OBD сигналом 5 В, а линия K у таких машин не подключена, поэтому обычный KKL-кабель (и VAG KKL с переключателем) их не видит. Нужен USB-UART на FT232R или CH340 с уровнем 5 В: TX адаптера на контакт 12, RX на контакт 13 и резистор 4,7 кОм от RX к 5 В адаптера, масса на 4 и 5, контакт 16 (12 В) не подключать. Переключатель «На линии другой прибор (Blitz и т.п.)» выключите. VAG KKL 409.1 на FT232RL можно переделать, схема у Нориясу Мори: grove-design-service.com/ssm	Impreza GC/GF and Forester SF5 up to 1998, early Legacy, SVX: the old SSM1 protocol, which the app finds by itself. It runs on pins 12 and 13 of the OBD socket at 5 V, and the K-line of these cars is not connected, so a plain KKL cable (and a VAG KKL with a switch) can't see them. You need a 5 V USB-UART on an FT232R or CH340: the adapter's TX to pin 12, RX to pin 13 with a 4.7 kOhm resistor from RX to the adapter's 5 V, ground to 4 and 5, pin 16 (12 V) left unconnected. Turn the «Another device on the line (Blitz etc.)» switch off. A VAG KKL 409.1 on an FT232RL can be rewired, the diagram is by Noriyasu Mori: grove-design-service.com/ssm
 Найден старый ЭБУ, ROM {}	Old ECU found, ROM {}
 Старый ЭБУ (SSM1) не отвечает. Зажигание включено?	The old ECU (SSM1) does not answer. Is the ignition on?
 АКПП: у старых ЭБУ (SSM1) не читается	Gearbox: not read on old ECUs (SSM1)
@@ -5652,3 +5660,52 @@ ATF крупно со стрелкой и тревогой, селектор, г
 Не гасить экран	Keep the screen on
 Пока приложение на экране, телефон или планшет не засыпает и не блокируется, как с навигатором	While the app is on the screen, the phone or tablet doesn't go to sleep or lock, like with a navigator
 Не удалось открыть каталог станций	Couldn't open the station catalogue
+// thermostat and AVCS sides (fix/ideas)
+AVCS впуск, левый	AVCS intake, left
+AVCS лев.	AVCS left
+AVCS впуск, левый − правый	AVCS intake, left − right
+AVCS Л−П	AVCS L−R
+AVCS выпуск, левый	AVCS exhaust, left
+AVCS вып. Л	AVCS exh. L
+AVCS выпуск, правый	AVCS exhaust, right
+AVCS вып. П	AVCS exh. R
+AVCS впуск, правый	AVCS intake, right
+впуск Л {} П {}	intake L {} R {}
+выпуск Л {} П {}	exhaust L {} R {}
+разница #°	gap #°
+С холодным термостатом антифриз на трассе зимой держится ниже 80°. Предупреждение о холодном моторе и проверка термостата считают прогрев по нему, перегрев считается как обычно	With a cold thermostat the coolant stays below 80° on the highway in winter. The cold engine warning and the thermostat check go by it, overheating is judged as usual
+штатный	stock
+Обычно хватает одной стороны: распредвалы поворачиваются вместе, а K-Line медленная. Обе стороны: ещё левый впускной и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении от 12° приходит предупреждение	One side is usually enough: the camshafts turn together and the K-Line is slow. Both sides: the left intake too and, where the ECU gives them, the exhausts. Shown in the AVCS card, the live values and the log, with a warning when they are 12° or more apart
+одна сторона	one side
+обе стороны	both sides
+Этот ЭБУ отдаёт только одну сторону AVCS	This ECU gives only one AVCS side
+По температуре антифриза из ЭБУ: любой EJ заканчивает прогревное обогащение смеси на 80°. Подсказка пропадает, когда антифриз дойдёт до 80° или прогреется масло. Если антифриз потом опустится на трассе, мотор в этой поездке уже считается прогретым. С холодным термостатом выберите его в Настройки, Система, Доработки машины: порог станет ниже.	By coolant temperature from the ECU: any EJ ends warm-up enrichment at 80°. The hint goes away when the coolant reaches 80° or the oil warms up. If the coolant drops on the highway later, the engine still counts as warm for this drive. With a cold thermostat pick it in Settings, System, Car mods: the line goes lower.
+Время прогрева считается от холодного пуска (ОЖ ниже 45°) до 80°. Если за 20 минут движения ОЖ ниже 72° — предупреждение о термостате. С холодным термостатом (Настройки, Система, Доработки машины) оба порога ниже: прогрев до его температуры минус 4°, проверка на 10° ниже неё.	Warm-up time counts from a cold start (coolant below 45°) to 80°. If coolant is below 72° after 20 minutes on the move, a thermostat warning. With a cold thermostat (Settings, System, Car mods) both lines are lower: warm-up to its temperature minus 4°, the check 10° below it.
+Датчик уровня от ЭБУ{}	ECU fuel level sender{}
+, сейчас {}	, now {}
+Отметьте на стоянке: бак залит до горловины или почти пустой. С двумя точками уровень идёт по датчику, заправки уточняют его дальше. Точные литры можно вписать в поле Сейчас в баке	Mark it parked: the tank filled to the neck or nearly empty. With two points the level goes by the sender, the refills refine it further. Exact litres can go into the In the tank now field
+Бак полный сейчас	Tank full now
+Отмечено: полный бак	Marked: full tank
+Бак пустой сейчас	Tank empty now
+Отмечено: пустой бак	Marked: empty tank
+Точки датчика: {}	Sender points: {}
+Сбросить точки датчика	Reset the sender points
+Точки сброшены, обучение начнётся заново	Points reset, learning starts over
+# Ом = # л	# Ohm = # l
+# В = # л	# V = # l
+CarPulse больше не главный экран: Android снимает этот выбор, когда приложение аварийно закрывается. Вернуть: Настройки → Система → «Главный экран магнитолы»	CarPulse is no longer the home screen: Android drops that choice when the app crashes. To set it again: Settings → System → “Head unit home screen”
+Связь прервалась на {} из {} МБ, продолжаю (попытка {} из {})…	Connection lost at {} of {} MB, going on (try {} of {})…
+Связь прервалась на {} из {} МБ. Скачанное сохранено: нажмите «Скачать и установить», и скачивание продолжится с этого места	Connection lost at {} of {} MB. What came is kept: press “Download and install” and the download goes on from there
+Скачиваю… {} из {} МБ	Downloading… {} of {} MB
+Скачиваю… {} МБ	Downloading… {} MB
+Не вышло: адрес приёма не известен	Failed: the receiver's address is not known
+Журнал сохранён и уйдёт сам, когда будет связь	The log is kept and will go by itself when there is a connection
+Журнал разработчику не отправился: {}	The log to the developer didn't go: {}
+Журнал, который не ушёл в прошлый раз, отправлен	The log that didn't go last time has been sent
+Каталог станций прислал непонятный ответ. Проверьте интернет и нажмите Повторить	The station catalogue sent an answer that makes no sense. Check the internet and press Retry
+Каталог станций не открылся: сертификат сервера не подходит к дате на магнитоле. Проверьте дату и время	The station catalogue didn't open: the server's certificate doesn't fit the head unit's date. Check the date and time
+Каталог станций не открылся: магнитола не приняла защищённое соединение с сервером radio-browser.info. Проверьте дату и время	The station catalogue didn't open: the head unit refused the secure connection to radio-browser.info. Check the date and time
+Каталог станций не открылся: сервер radio-browser.info не находится. Проверьте интернет	The station catalogue didn't open: the radio-browser.info server can't be found. Check the internet
+Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
+Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
+Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later

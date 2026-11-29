@@ -9,6 +9,15 @@ import java.util.Locale
 
 /** The earliest code of the process, before any activity or service: the crash handler goes in here. */
 class CarPulseApp : Application() {
+    /**
+     * Before the content providers (androidx.startup, the FileProvider) and Application.onCreate: a crash there showed
+     * Android's dialog and left no trace of ours.
+     */
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        runCatching { CrashLog.install(this, base) }
+    }
+
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
@@ -18,7 +27,11 @@ class CarPulseApp : Application() {
         // main thread that logs where it is stuck before Android's ANR kills the process
         RunTrail.start(this, CrashLog.version)
         MainWatch.start()
-        Thread({ ExitInfo.logNew(this) }, "exit-info").apply { isDaemon = true; start() }
+        Thread({
+            ExitInfo.logNew(this)
+            // the only trace of a native crash on Android 10 units (no ExitInfo there): the system log of our own uid
+            runCatching { SystemLogCrashes.scan(this) }
+        }, "exit-info").apply { isDaemon = true; start() }
         // Before any service or activity: Android brings EcuService back by itself (a sticky service after the head unit's
         // sleep or a killed process) and its fields read Repo.settings while it is being constructed, before its onCreate.
         // beta11 crashed that way at ignition off (BK7Y68V2 and Роман, 2026-11-18): «lateinit property settings has not
@@ -42,14 +55,20 @@ object CrashLog {
     var version = "?"
         private set
 
-    fun install(app: Application) {
+    /** [ctx]: the base context while the application is still being attached (its own methods don't work yet). */
+    fun install(app: Application, ctx: android.content.Context = app) {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         if (prev is Handler) return
-        val ver = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "?"
+        val ver = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
         version = ver
-        runCatching { SsmTrace.init(app) }
-        Thread.setDefaultUncaughtExceptionHandler(Handler(app.filesDir, ver, prev))
-        restore(app.filesDir)?.let { SsmTrace.log("the previous run crashed:\n$it", keep = true) }
+        runCatching { SsmTrace.init(ctx) }
+        CrashHistory.init(ctx.filesDir)
+        Thread.setDefaultUncaughtExceptionHandler(Handler(ctx.filesDir, ver, prev))
+        restore(ctx.filesDir)?.let {
+            SsmTrace.log("the previous run crashed:\n$it", keep = true)
+            // kept for the logs of the next runs too: a second crash soon after must not take this one with it
+            CrashHistory.add("the run before crashed:\n$it")
+        }
     }
 
     /** The stack trace as it goes to the log: the thread, the exception and its causes, cut at [MAX_LINES]. */
