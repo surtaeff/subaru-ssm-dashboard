@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta14",
- "name": "1.0-beta14",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta14/subaru-ssm-dashboard.apk",
- "size": 141083462,
- "notes": "Окно установки обновления появляется, даже если подтверждение пришло, пока приложение было свёрнуто, и в Приложениях снова видны все иконки магнитолы (например, «Перезагрузка»).",
+ "tag": "v1.0-beta15",
+ "name": "1.0-beta15",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta15/subaru-ssm-dashboard.apk",
+ "size": 141112142,
+ "notes": "Холодный термостат и AVCS с обеих сторон, старые Subaru (SSM1) на кабелях FTDI, быстрый опрос с добавленными параметрами, микрофон в звонках, обновление продолжается после обрыва связи, запись причин вылетов.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "e74b08ddc490af96a45af81c87eced30ccf67f2e19dbe9c4a9c0af2bc8fcfac4"
+ "sha256": "bc501a6fc9ddb29cb771d3857045eb68f6266392fdc0cb22c1a7b8d689ef46e1"
 }
