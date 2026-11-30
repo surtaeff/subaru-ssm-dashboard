@@ -70,7 +70,8 @@ object UsbDeviceRegistry {
             }.getOrNull()
         }).filter { d ->
             val dev = d.device
-            d.ports.isNotEmpty() && !isEcuAdapter(dev) && !ScreenLink.isScreen(dev.vendorId) && !SensorBoxLink.isArduino(dev.vendorId)
+            d.ports.isNotEmpty() && !isEcuAdapter(dev) && !ScreenLink.isScreen(dev.vendorId) && !SensorBoxLink.isArduino(dev.vendorId) &&
+                !SensorBoxLink.isUnitChip(d)
         }
     }
 }

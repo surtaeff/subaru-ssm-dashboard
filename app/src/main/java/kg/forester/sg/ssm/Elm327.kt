@@ -95,6 +95,13 @@ class ElmCanTransport(private val elm: Elm327) : SsmTransport {
     override val isCan = true
     override val maxReadAddrs = 1 // A8 00 + one 3-byte address fills the single frame
     private var dest = -1
+    /**
+     * A read of one address gets one frame back, and the ELM327 (v1.3 on) takes a digit after the bytes for how many
+     * answers to wait for: it gives the answer as soon as that one has come instead of waiting out its timeout for
+     * more. With one request per address that wait was in every one of them (VWBNW9VF: 95 ms each, 2.8 s a round).
+     * Null until tried, false for good once the adapter refuses it («?»).
+     */
+    private var countTaken: Boolean? = null
 
     fun open() {
         elm.cmd("ATSP6"); elm.cmd("ATCAF1"); elm.cmd("ATH0")
@@ -108,10 +115,35 @@ class ElmCanTransport(private val elm: Elm327) : SsmTransport {
             elm.cmd("ATSH$tx"); elm.cmd("ATCRA$rx")
             this.dest = dest
         }
-        val r = runCatching { elm.cmd(Elm327.hex(body), 3000) }.getOrNull() ?: return null
+        val one = oneFrame(body) && countTaken != false
+        val plain = { runCatching { elm.cmd(Elm327.hex(body), 3000) }.getOrNull() }
+        var r = runCatching { elm.cmd(Elm327.hex(body) + if (one) " 1" else "", 3000) }.getOrNull()
+        if (one && countTaken == null) {
+            when {
+                // no prompt at all, a refusal, or no answer only with the digit: once without it. An answer then puts it
+                // down to the digit (a clone that hangs on it, or takes it but gives up too soon); none either and the
+                // ECU is just silent, the digit tried again later
+                r == null || r.trim() == "?" || Elm327.isError(r) -> {
+                    val refused = r?.trim() == "?"
+                    r = plain() ?: return null
+                    if (refused || !Elm327.isError(r)) {
+                        countTaken = false
+                        SsmTrace.log("ELM: no answer count after the request, waiting out its timeout")
+                    }
+                }
+                else -> {
+                    countTaken = true
+                    SsmTrace.log("ELM: answer count taken, no wait after each answer")
+                }
+            }
+        }
+        if (r == null) return null
         if (Elm327.isError(r)) return null
         return parse(r)?.takeUnless { it.isNotEmpty() && it[0] == 0x7F.toByte() }
     }
+
+    /** A8 00 and one address: E8 and one byte come back, a single frame. */
+    private fun oneFrame(body: ByteArray) = body.size == 5 && body[0] == 0xA8.toByte() && body[1] == 0x00.toByte()
 
     /** Single frame: one hex line. Multi-frame (ATCAF1): a length line, then "0:…", "1:…" lines. */
     private fun parse(r: String): ByteArray? {

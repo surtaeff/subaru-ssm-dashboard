@@ -84,7 +84,11 @@ object SensorBoxLink {
             listOf(0x0036, 0x0037).forEach { addProduct(0x2341, it, com.hoho.android.usbserial.driver.CdcAcmSerialDriver::class.java) }
         })
 
-    fun drivers(usb: UsbManager): List<UsbSerialDriver> = prober.findAllDrivers(usb)
+    /** Every serial device but a head unit's own chip (see [UsbPick.isUnitChip]): no loop, no flasher opens that one. */
+    fun drivers(usb: UsbManager): List<UsbSerialDriver> = prober.findAllDrivers(usb).filterNot(::isUnitChip)
+
+    fun isUnitChip(d: UsbSerialDriver) = UsbPick.isUnitChip(
+        runCatching { d.device.manufacturerName }.getOrNull(), runCatching { d.device.productName }.getOrNull())
 
     /** Arduino, arduino.org and SparkFun boards with their own USB (Uno R3, Mega, Leonardo, Micro, Pro Micro): never an ECU cable. */
     fun isArduino(vid: Int) = vid == 0x2341 || vid == 0x2A03 || vid == 0x1B4F

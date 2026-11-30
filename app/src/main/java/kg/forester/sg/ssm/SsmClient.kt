@@ -145,7 +145,15 @@ abstract class KLineTransport : SsmTransport {
         synchronized(lock) {
             lastRxMs = System.currentTimeMillis()
             // while the ECU streams nobody waits in [exchange]: the answers would only pile up
-            if (streamSink == null) { inbox.write(data); inboxMs = lastRxMs }
+            if (streamSink == null) {
+                inbox.write(data); inboxMs = lastRxMs
+                // a chip that is no cable (a head unit's own, see SsmTrace.hexHead) can pour bytes in without end: each
+                // wait copied the whole inbox every 15 ms, a megabyte of zeros made a 2 s wait last 12 s
+                if (inbox.size() > INBOX_MAX) {
+                    val b = inbox.toByteArray()
+                    inbox.reset(); inbox.write(b, b.size - INBOX_KEEP, INBOX_KEEP)
+                }
+            }
             stream.write(data)
             scan()
         }
@@ -433,7 +441,7 @@ abstract class KLineTransport : SsmTransport {
                 }
             }
         }
-        SsmTrace.log("timeout, got ${all.size} bytes: ${all.toHex(" ")}")
+        SsmTrace.log("timeout, got ${all.size} bytes: ${SsmTrace.hexHead(all)}")
         if (all.size >= packet.size && all.copyOf(packet.size).contentEquals(packet)) heardEcho = true
         if (dest == SsmClient.ECU && ecuMute()) longGapOn()
         return null
@@ -529,6 +537,9 @@ abstract class KLineTransport : SsmTransport {
         /** No byte this long: the stream has stopped. */
         const val STREAM_QUIET_MS = 120L
         const val BREAK_SETTLE_MS = 50L
+        /** The inbox past this many bytes keeps only its last [INBOX_KEEP]: an echo and an answer take under 1 KB. */
+        const val INBOX_MAX = 8192
+        const val INBOX_KEEP = 2048
         /** Our requests kept for their echoes (see [sent]), and for how long. */
         const val SENT_KEPT = 8
         const val SENT_MAX_AGE_MS = 10_000L

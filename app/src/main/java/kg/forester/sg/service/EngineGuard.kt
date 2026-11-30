@@ -570,6 +570,13 @@ class EngineGuard {
     }
 
     /**
+     * This ROM's own values that move with the pedal and feed alerts as they happen: the FBKC, the manifold pressure the
+     * boost gauge takes (see [fastMap]) and the AFR it asks for. A cable of one address per request reads them every
+     * round, not in turn with the rest (see SlowPoll).
+     */
+    fun pedalRoles(): List<RrParam> = listOfNotNull(roles["fbkc"], fastMap(roles), roles["afrTarget"]).distinct()
+
+    /**
      * What of this ROM's own values the dyno's short list can carry: the FBKC (one borrowed from a sibling ROM doesn't
      * count, its live pull needs the stale P23 too) and the direct manifold pressure.
      */
