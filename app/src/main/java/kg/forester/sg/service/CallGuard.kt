@@ -314,6 +314,15 @@ object CallGuard {
     }
 
     /**
+     * The head unit's own call state says a call is on ([UnitPhone], NWD's `bt_phone_status`), whatever the assistant
+     * does: the ECU loop lets go of the cable for the call (EcuService.callPause). Cheap, any thread.
+     */
+    fun unitCallOn(ctx: Context): Boolean {
+        val v = runCatching { android.provider.Settings.System.getString(ctx.contentResolver, NWD_PHONE) }.getOrNull() ?: return false
+        return synchronized(unitPhone) { unitPhone.see(v, SystemClock.elapsedRealtime()) } != null
+    }
+
+    /**
      * A head unit's own call state in a system setting (NWD: `bt_phone_status`, 0 no call, 2 dialling or ringing,
      * 3 talking). What it reads at the first look is taken for «no call» too (a call on just as the app starts is rare,
      * and a unit whose idle value is not 0 must not keep the assistant deaf); one value held for [UNIT_CALL_MAX_MS] is

@@ -374,6 +374,12 @@ class EcuService : Service() {
             }
             SsmTrace.enabled = s.traceEnabled
             SsmTrace.polling = false
+            if (callPause()) {
+                Repo.link.value = LinkState.NO_ECU
+                Repo.linkMessage.value = "Идёт звонок: связь с ЭБУ на паузе, чтобы собеседник вас слышал"
+                delay(1000)
+                continue
+            }
             tracker.tick(System.currentTimeMillis())
             // per connection: an error before this one's ECU init is not the previous ROM's or its stream's
             activeRomId = null
@@ -1147,6 +1153,8 @@ class EcuService : Service() {
         var transportKline = true
         // demo switched on: leave the car (the demo loop takes over)
         while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
+            // a call on the head unit: the cable is let go (see callPause), the loop above waits for the call's end
+            if (callPause()) return
             val kline = buses[busIdx % buses.size]
             if (transport == null || transportKline != kline) {
                 transport?.close()
@@ -1353,7 +1361,7 @@ class EcuService : Service() {
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
             var retrySeen = Repo.fastPollRetry.value
             try { while (scope.isActive && failures < 5 && !Repo.settings.demo && capsSeen == Repo.capsVersion.value &&
-                SensorBoxLink.ecuLease?.permitted != false) {
+                SensorBoxLink.ecuLease?.permitted != false && !callPause()) {
                 syncListenOnly(transport)
                 if (transport.passive) {
                     // the other tester's request has stopped the stream already
@@ -1582,6 +1590,11 @@ class EcuService : Service() {
                 if ((transport as? kg.forester.sg.ssm.KLineTransport)?.longGap == true) longGapRoms += init.romId
             }
             SsmTrace.polling = false
+            if (callPaused) {
+                Repo.link.value = LinkState.NO_ECU
+                logger?.close(); logger = null
+                return
+            }
             if (capsSeen != Repo.capsVersion.value) {
                 SsmTrace.log("capability bits changed: connecting again")
                 continue
@@ -1621,6 +1634,25 @@ class EcuService : Service() {
                 }
             }
         }
+    }
+
+    /** The ECU link let go for a call on the head unit (see [callPause]). */
+    private var callPaused = false
+
+    /**
+     * A call on the head unit, as its own call state shows (NWD's bt_phone_status, CallGuard.unitCallOn): the ECU link
+     * is let go for the call and comes back after it. Максим (Ruen16, NWD Allwinner K2401, CH340 cable, 2026-11-30):
+     * since CarPulse came the other side of a call did not hear him with the ignition on, did with it off, also with
+     * the voice assistant off, and the cable dropped off USB a few seconds into each call. With the ignition on the
+     * cable talks to the ECU without a break; this tells whether that traffic is what silences the call's microphone.
+     */
+    private fun callPause(): Boolean {
+        val on = CallGuard.unitCallOn(this)
+        if (on != callPaused) {
+            callPaused = on
+            SsmTrace.log(if (on) "a call on the head unit: the ECU link let go for the call" else "the call is over: the ECU link again", keep = true)
+        }
+        return on
     }
 
     private var wasPassive = false
