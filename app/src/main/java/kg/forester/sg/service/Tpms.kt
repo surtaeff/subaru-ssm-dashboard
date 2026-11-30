@@ -28,35 +28,120 @@ object Tpms {
     private var cb: ScanCallback? = null
     private val unknown = HashSet<String>()
     private val history = HashMap<String, ArrayDeque<Pair<Long, Float>>>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var app: Context? = null
+    /** Failed starts in a row, for the pause before the next try ([RETRY_MS]). */
+    private var fails = 0
+    private var retry: Runnable? = null
+    /** Bluetooth devices heard since the scan began, and those of them named TPMS: the log's line after a minute. */
+    private val heard = HashSet<String>()
+    private val heardTpms = HashSet<String>()
+    @Volatile private var heardSaid = false
+
+    /** What the search is doing, for the Tyres tab: empty while it listens and nothing is wrong. */
+    val status = kotlinx.coroutines.flow.MutableStateFlow("")
+
+    /** Pauses before the next start after a failed one: the unit's Bluetooth is often not up yet right after boot. */
+    internal val RETRY_MS = longArrayOf(10_000L, 30_000L, 60_000L, 5 * 60_000L)
+
+    internal fun retryDelay(fails: Int): Long = RETRY_MS[(fails - 1).coerceIn(0, RETRY_MS.size - 1)]
 
     fun permitted(ctx: Context) = if (Build.VERSION.SDK_INT >= 31)
         ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
     else ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    @SuppressLint("MissingPermission")
+    /**
+     * Starts listening, on the main thread. A scan that fails (DMHB8RKL's NWD unit, beta16: «TPMS scan failed 3» a
+     * second after boot, the Bluetooth stack not up yet) is tried again after a pause, and the switch in the settings
+     * starts it over; before, a failed scan stayed «on» and nothing was heard until the app restarted.
+     */
     fun start(ctx: Context) {
-        if (cb != null || !Repo.settings.tpms || !permitted(ctx)) return
-        val scanner = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.bluetoothLeScanner ?: return
-        val c = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult) = handle(result)
-            override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { handle(it) }
-            override fun onScanFailed(errorCode: Int) { SsmTrace.log("TPMS scan failed $errorCode") }
-        }
-        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
-        runCatching { scanner.startScan(null, settings, c); cb = c }.onFailure { SsmTrace.log("TPMS: $it") }
+        app = ctx.applicationContext
+        main.post { begin() }
     }
 
     @SuppressLint("MissingPermission")
+    private fun begin() {
+        val ctx = app ?: return
+        if (cb != null || !Repo.settings.tpms || !permitted(ctx)) return
+        retry?.let { main.removeCallbacks(it) }; retry = null
+        val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        if (adapter == null) {
+            if (status.value != NO_BT) SsmTrace.log("TPMS: no Bluetooth on this unit")
+            status.value = NO_BT
+            return
+        }
+        val scanner = adapter.bluetoothLeScanner
+        if (scanner == null || !adapter.isEnabled) {
+            failed("Bluetooth is off (state ${adapter.state})", "Bluetooth выключен, жду…")
+            return
+        }
+        val c = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) = handle(result)
+            override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { handle(it) }
+            override fun onScanFailed(errorCode: Int) {
+                main.post {
+                    if (cb !== this) return@post
+                    cb = null
+                    // 1 is «already started»: the scan is on after all
+                    if (errorCode == SCAN_FAILED_ALREADY_STARTED) { cb = this; return@post }
+                    runCatching { scanner.stopScan(this) }
+                    failed("scan failed $errorCode", "поиск не запустился (ошибка $errorCode), пробую снова…")
+                }
+            }
+        }
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build()
+        runCatching { scanner.startScan(null, settings, c) }
+            .onSuccess {
+                cb = c
+                heard.clear(); heardTpms.clear(); heardSaid = false
+                if (fails > 0) SsmTrace.log("TPMS: scan started after $fails failed tries")
+                fails = 0
+                status.value = ""
+                main.postDelayed({
+                    if (cb === c && !heardSaid) {
+                        heardSaid = true
+                        SsmTrace.log("TPMS: a minute of scan heard ${heard.size} Bluetooth devices, ${heardTpms.size} named TPMS")
+                    }
+                }, 60_000L)
+            }
+            .onFailure { failed("$it", "поиск не запустился, пробую снова…") }
+    }
+
+    private fun failed(why: String, say: String) {
+        fails++
+        val wait = retryDelay(fails)
+        // the first tries and then about once an hour: a unit whose Bluetooth never comes up mustn't fill the log
+        if (fails <= RETRY_MS.size || fails % 12 == 0) SsmTrace.log("TPMS $why, try $fails, again in ${wait / 1000} s")
+        status.value = say
+        val r = Runnable { retry = null; begin() }
+        retry = r
+        main.postDelayed(r, wait)
+    }
+
     fun stop(ctx: Context) {
+        app = ctx.applicationContext
+        main.post { end() }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun end() {
+        retry?.let { main.removeCallbacks(it) }; retry = null
+        fails = 0
+        status.value = ""
         val c = cb ?: return
         cb = null
-        runCatching { (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter.bluetoothLeScanner.stopScan(c) }
+        runCatching { (app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.bluetoothLeScanner?.stopScan(c) }
     }
+
+    private const val SCAN_FAILED_ALREADY_STARTED = 1
+    private const val NO_BT = "в магнитоле нет Bluetooth для датчиков"
 
     @SuppressLint("MissingPermission")
     private fun handle(r: ScanResult) {
         val rec = r.scanRecord ?: return
         val name = runCatching { rec.deviceName ?: r.device.name }.getOrNull() ?: ""
+        noteHeard(r.device.address, name)
         val md = rec.manufacturerSpecificData
         for (i in 0 until md.size()) {
             val company = md.keyAt(i)
@@ -70,6 +155,18 @@ object Tpms {
             val raw = (0 until md.size()).joinToString(" ") { "%04X:%s".format(md.keyAt(it), md.valueAt(it).toHex()) }
             SsmTrace.log("TPMS unknown $name ${r.device.address}: $raw")
         }
+    }
+
+    /** The first minute of a scan: how many devices it heard at all, so a log tells a deaf scan from no sensors. */
+    private fun noteHeard(address: String, name: String) {
+        if (heardSaid) return
+        main.post { noteHeardNow(address, name) }
+    }
+
+    private fun noteHeardNow(address: String, name: String) {
+        if (heardSaid) return
+        heard += address
+        if (name.contains("TPMS", true)) heardTpms += address
     }
 
     private fun le32(d: ByteArray, at: Int) =

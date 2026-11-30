@@ -40,6 +40,11 @@ import kg.forester.sg.ssm.SsmTrace
  *   longer one), and after Alice the music usually comes back, which ends the hold at once;
  * - our player held back, or a recorder that went within a second: 3 s, as before.
  * The long holds end early when the music that stopped during the call plays again (the unit gives the sound back).
+ *
+ * The same unit keeps its Bluetooth app's call state in a system setting ([UnitPhone], `bt_phone_status`): 0 with no
+ * call, 2 while it dials or rings, 3 while it talks (beta16 log of 2026-11-30, two calls). The call was still not
+ * heard with the assistant letting go of the microphone 30 ms after the Bluetooth app began to record, so this is
+ * taken as a firm sign: it may come before that app opens the microphone, and it ends with the call.
  */
 object CallGuard {
     /** After the call: the hang-up tone and the unit switching the audio back, before the microphone is opened again. */
@@ -54,6 +59,9 @@ object CallGuard {
     internal const val MEDIA_QUIET_MS = 5000L
     /** Another app's capture on this long is no call but a voice service always on: listened over after that. */
     internal const val RECORDER_MAX_MS = 20 * 60_000L
+    /** The unit's call state stuck this long on one value is no call any more (see [UnitPhone]). */
+    internal const val UNIT_CALL_MAX_MS = 90 * 60_000L
+    private const val NWD_PHONE = "bt_phone_status"
     private const val MAX_LINES = 80
     private const val OTHER_APP = "another app records"
     private const val HFP_AUDIO = "android.bluetooth.headsetclient.profile.action.AUDIO_STATE_CHANGED"
@@ -66,6 +74,7 @@ object CallGuard {
 
     /** The call going on now, or the last one, and the hold after it. */
     private val hold = CallHold()
+    private val unitPhone = UnitPhone()
     @Volatile private var holdSaid = false
     /** Our capture's session while the assistant holds the microphone, 0 when it doesn't. */
     @Volatile private var ours = 0
@@ -269,6 +278,11 @@ object CallGuard {
             scoAudio -> "Bluetooth SCO audio on"
             else -> null
         }
+        val phone = runCatching { android.provider.Settings.System.getString(ctx.contentResolver, NWD_PHONE) }.getOrNull()
+        val unitCall = synchronized(unitPhone) {
+            val was = unitPhone.last
+            unitPhone.see(phone, now).also { if (phone != null && was != null && phone != was) line("call guard: $NWD_PHONE $was -> $phone") }
+        }
         val s = synchronized(lock) {
             val ids = others.map { it.session }.toSet()
             firstSeen.keys.retainAll(ids)
@@ -276,7 +290,8 @@ object CallGuard {
             for (id in ids) firstSeen.getOrPut(id) { now }
             // what records when the assistant first looks is there for its own reasons (a call already on is rare)
             if (!looked) { looked = true; ignored += ids }
-            callSigns(mode, others, ignored, firstSeen, sounds, playerHeld && now - playerHeldMs < RECORDER_MAX_MS, bt, now)
+            callSigns(mode, others, ignored, firstSeen, sounds, playerHeld && now - playerHeldMs < RECORDER_MAX_MS, bt, now) +
+                listOfNotNull(unitCall)
         }
         note(ctx, s, mode, others, now)
         return s
@@ -296,6 +311,28 @@ object CallGuard {
         if (playerHeld) s += "our player held back"
         if (bt != null) s += bt
         return s
+    }
+
+    /**
+     * A head unit's own call state in a system setting (NWD: `bt_phone_status`, 0 no call, 2 dialling or ringing,
+     * 3 talking). What it reads at the first look is taken for «no call» too (a call on just as the app starts is rare,
+     * and a unit whose idle value is not 0 must not keep the assistant deaf); one value held for [UNIT_CALL_MAX_MS] is
+     * stuck, no call. Pure, for the tests.
+     */
+    internal class UnitPhone {
+        private var idle: String? = null
+        var last: String? = null
+            private set
+        private var sinceMs = 0L
+
+        /** The setting [v] at [now] (null: the unit has none): the sign of a call going on, or null. */
+        fun see(v: String?, now: Long): String? {
+            if (v == null) return null
+            if (idle == null) idle = v
+            if (v != last) { last = v; sinceMs = now }
+            if (v == "0" || v == idle || now - sinceMs >= UNIT_CALL_MAX_MS) return null
+            return "the unit's phone in a call ($NWD_PHONE $v)"
+        }
     }
 
     internal fun isCallSource(source: Int) = when (source) {

@@ -183,4 +183,42 @@ class CallGuardTest {
         assertEquals(listOf("global.gone 1 -> -", "system.bt_call_state 0 -> 2", "system.new - -> x"), CallGuard.SettingsDiff.diff(a, b))
         assertTrue(CallGuard.SettingsDiff.diff(a, a).isEmpty())
     }
+
+    @Test fun theNwdCallStateIsAFirmSignThatEndsWithTheCall() {
+        val u = CallGuard.UnitPhone()
+        // DMHB8RKL's unit: 0 with no call, 2 dialling or ringing, 3 talking
+        assertEquals(null, u.see("0", 0L))
+        val ring = u.see("2", 1_000L)
+        assertTrue(ring != null && ring.contains("bt_phone_status 2"))
+        assertFalse(CallGuard.faint(listOf(ring!!)))
+        assertTrue(u.see("3", 20_000L) != null)
+        assertTrue(u.see("3", 30 * 60_000L) != null)
+        assertEquals(null, u.see("0", 31 * 60_000L))
+        // a unit with no such setting
+        assertEquals(null, CallGuard.UnitPhone().see(null, 0L))
+    }
+
+    @Test fun theNwdCallStateSeenFirstOrStuckIsNoCall() {
+        val u = CallGuard.UnitPhone()
+        // a unit whose idle value is not 0: what the first look reads is no call
+        assertEquals(null, u.see("1", 0L))
+        assertEquals(null, u.see("1", 60_000L))
+        assertTrue(u.see("3", 70_000L) != null)
+        assertEquals(null, u.see("1", 80_000L))
+        // one value held past the longest call: stuck
+        val v = CallGuard.UnitPhone()
+        v.see("0", 0L)
+        assertTrue(v.see("2", 1_000L) != null)
+        assertEquals(null, v.see("2", 1_000L + CallGuard.UNIT_CALL_MAX_MS))
+    }
+
+    @Test fun aFirmUnitSignEndsTheHoldThreeSecondsAfterTheCall() {
+        val h = CallGuard.CallHold()
+        val sign = listOf("the unit's phone in a call (bt_phone_status 3)")
+        h.seen(0L, sign, false)
+        h.seen(60_000L, sign, false)
+        assertEquals(CallGuard.CallHold.Kind.FIRM, h.kind)
+        assertTrue(h.on(60_000L + CallGuard.AFTER_CALL_MS - 1, false))
+        assertFalse(h.on(60_000L + CallGuard.AFTER_CALL_MS, false))
+    }
 }

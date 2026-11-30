@@ -344,10 +344,11 @@ fun TurboCard(info: String, m: Modifier) {
 @Composable
 fun TyresCard(info: String, m: Modifier) {
     val t by Repo.tyres.collectAsState()
+    val searching by kg.forester.sg.service.Tpms.status.collectAsState()
     val min = Repo.settings.tpmsMinBar
     Card(m, Lucide.Disc3, "Давление в шинах", info) {
         if (t.isEmpty()) {
-            FitText(if (Repo.settings.tpms) "ищу датчики…" else "включите в «Мониторинг» → «Шины»", LocalCar.current.secondary, Modifier.align(Alignment.Center), C.Sub, maxLines = 3)
+            FitText(if (Repo.settings.tpms) searching.ifEmpty { "ищу датчики…" } else "включите в «Мониторинг» → «Шины»", LocalCar.current.secondary, Modifier.align(Alignment.Center), C.Sub, maxLines = 3)
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
             listOf("FL" to "FR", "RL" to "RR").forEach { (a, b) ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {

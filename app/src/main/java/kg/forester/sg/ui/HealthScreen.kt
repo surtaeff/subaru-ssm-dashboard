@@ -1049,6 +1049,7 @@ private fun ServiceDialog(item: ServiceItem, onClose: () -> Unit) {
 private fun TyresTab() {
     val ctx = LocalContext.current
     val tyres by Repo.tyres.collectAsState()
+    val tpmsStatus by Tpms.status.collectAsState()
     val s = Repo.settings
     var on by remember { mutableStateOf(s.tpms) }
     var min by remember { mutableStateOf("%.1f".format(Locale.US, s.tpmsMinBar)) }
@@ -1068,12 +1069,18 @@ private fun TyresTab() {
                     if (v) Tpms.start(ctx) else Tpms.stop(ctx)
                 }
             }
+            if (on && tpmsStatus.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                T(tpmsStatus, 12.sp, C.Orange)
+            }
             Spacer(Modifier.height(10.dp))
             NumberField("Предупреждать ниже, бар", min) { min = it; it.toFloatOrNull()?.takeIf { v -> v in 0.5f..4f }?.let { v -> s.tpmsMinBar = v } }
             Spacer(Modifier.height(10.dp))
             T("Датчик 1 — переднее левое, 2 — переднее правое, 3 — заднее левое, 4 — заднее правое. Если перепутали — нажмите " +
                 "на одно колесо, потом на другое: датчики поменяются местами. Предупреждение придёт и при медленной утечке " +
-                "(минус 0,15 бар за 5–10 минут). Неизвестные датчики с «TPMS» в имени пишутся в журнал обмена — пришлите его, добавлю поддержку.", 11.sp, C.Sub)
+                "(минус 0,15 бар за 5–10 минут). Неизвестные датчики с «TPMS» в имени пишутся в журнал обмена — пришлите его, добавлю поддержку. " +
+                "Комплекты со своим экраном (на солнечной батарее, в прикуриватель) обычно работают на 433 МГц и говорят только со своим экраном: " +
+                "магнитола их не слышит. Нужны датчики с Bluetooth, те, что работают с приложением на телефоне.", 11.sp, C.Sub)
         }
         Panel(Modifier.weight(1.2f).fillMaxHeight()) {
             PanelTitle(Lucide.Disc3, "Колёса")
