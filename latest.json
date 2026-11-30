@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta15",
- "name": "1.0-beta15",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta15/subaru-ssm-dashboard.apk",
- "size": 141112142,
- "notes": "Холодный термостат и AVCS с обеих сторон, старые Subaru (SSM1) на кабелях FTDI, быстрый опрос с добавленными параметрами, микрофон в звонках, обновление продолжается после обрыва связи, запись причин вылетов.",
+ "tag": "v1.0-beta16",
+ "name": "1.0-beta16",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta16/subaru-ssm-dashboard.apk",
+ "size": 141116602,
+ "notes": "Кабель на Teyes CC3 после запуска мотора, вылет из-за журнала, данные через ELM327 обновляются чаще.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "bc501a6fc9ddb29cb771d3857045eb68f6266392fdc0cb22c1a7b8d689ef46e1"
+ "sha256": "9bbad460b90c2a7c09b03ef9bb3499e06de27bd5bab3026f686f9157d2d53723"
 }
