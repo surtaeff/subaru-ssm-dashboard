@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta16",
- "name": "1.0-beta16",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta16/subaru-ssm-dashboard.apk",
- "size": 141116602,
- "notes": "Кабель на Teyes CC3 после запуска мотора, вылет из-за журнала, данные через ELM327 обновляются чаще.",
+ "tag": "v1.0-beta17",
+ "name": "1.0-beta17",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta17/subaru-ssm-dashboard.apk",
+ "size": 141118148,
+ "notes": "AVCS с обеих сторон видно и на Моём экране, и подпись, если ЭБУ вторую сторону не отдаёт.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "9bbad460b90c2a7c09b03ef9bb3499e06de27bd5bab3026f686f9157d2d53723"
+ "sha256": "37779daff5c14904d9990d4489be71c4b79a9281cc69bcfd989a706d39b75b89"
 }

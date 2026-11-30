@@ -6,7 +6,7 @@
 
 Сделано и проверено на **Subaru Forester SG5 2003 (JDM, EJ20 turbo, 4EAT)** с магнитолой **Teyes CC3** (Android 10, 1280×720). Владельцы Forester SG/SH, Impreza, Legacy и других Subaru пользуются и присылают отзывы.
 
-> **[⬇️ Скачать 1.0-beta16](https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta16/carpulse-1.0-beta16.apk)** · [что нового](https://github.com/surtaeff/subaru-ssm-dashboard/releases/tag/v1.0-beta16) · [история версий](docs/changelog-0.9.md) · [руководство (PDF)](docs/manual-ru.pdf) · [💬 группа в Telegram](https://t.me/carpulse_app)
+> **[⬇️ Скачать 1.0-beta17](https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta17/carpulse-1.0-beta17.apk)** · [что нового](https://github.com/surtaeff/subaru-ssm-dashboard/releases/tag/v1.0-beta17) · [история версий](docs/changelog-0.9.md) · [руководство (PDF)](docs/manual-ru.pdf) · [💬 группа в Telegram](https://t.me/carpulse_app)
 >
 > Ставится поверх любой беты 0.9 и 1.0, данные сохраняются. Дальше обновляться можно прямо в приложении: Настройки → Система → «Обновление приложения». Версия 0.8 подписана другим ключом: перед установкой удалите её (поездки и заправки удалятся).
 
@@ -24,7 +24,14 @@
 | **Доп датчики на Arduino** | **Цветной USB-экран** |
 | ![Доп датчики](docs/screenshots/sensorbox.png) | ![Цветной экран](docs/screenshots/usbscreen.png) |
 
-## 🆕 Новое в 1.0-beta16
+## 🆕 Новое в 1.0-beta17
+
+Небольшая правка по сообщению из группы.
+
+- **AVCS с обеих сторон на Моём экране.** Строка с левой и правой стороной (впуск Л и П, где ЭБУ отдаёт, ещё выпуск) была только под карточкой AVCS на Главной. Теперь она есть и на Моём экране.
+- **Если ЭБУ не отдаёт вторую сторону,** под карточкой так и написано, а не пустое место, которое похоже на неисправность.
+
+## Новое в 1.0-beta16
 
 Исправления по вашим журналам: кабель на Teyes CC3, вылет из-за журнала и более частые данные через ELM327.
 
