@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import kg.forester.sg.data.MyBoard
@@ -63,8 +65,13 @@ fun MyScreen() {
             }
             // this card's own value: a reading recomposes the cards whose number changed
             val v = metricSlot(ctx, t.id to avail) { ind.read(it) }
+            // «AVCS: обе стороны»: the other sides under the number, as on the home card (Ego's SG on 1.0-beta16 read the
+            // left intake, and «Мой экран» showed only the right one)
+            val sub by remember(t.id) { derivedStateOf {
+                if (t.id != "avcs") null else ctx.value.let { c -> Metrics.avcsSidesText(c.guard.avcsInL, c.e.avcsDeg, c.guard.avcsExL, c.guard.avcsExR, c.guard.avcsOthersMissing) }
+            } }
             ValueCard(CardValue(ind.icon, ind.title, null, ind.min, ind.max, ind.unit, ind.format, info, ind.warnAbove, live = v, warnRule = ind.warnRule), t.style, m) {
-                MiniGauge(ind.icon, ind.title, v.value, ind.min, ind.max, ind.unit, ind.format, m, info = info, warnRule = ind.warnRule)
+                MiniGauge(ind.icon, ind.title, v.value, ind.min, ind.max, ind.unit, ind.format, m, sub = sub, info = info, warnRule = ind.warnRule)
             }
         }
     }

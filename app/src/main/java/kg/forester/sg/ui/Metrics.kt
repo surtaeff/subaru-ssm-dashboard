@@ -204,12 +204,13 @@ object Metrics {
      * The other sides under the AVCS card: «впуск Л 30° П 29° · выпуск Л 5° П 6°», and how far the intakes are apart when
      * that is a warning. Null while only the standard (right intake) value is read.
      */
-    fun avcsSidesText(inL: Float?, inR: Float?, exL: Float?, exR: Float?): String? {
+    fun avcsSidesText(inL: Float?, inR: Float?, exL: Float?, exR: Float?, othersMissing: Boolean = false): String? {
         fun d(v: Float?) = v?.let { "%.0f°".format(it) } ?: "—"
         val parts = ArrayList<String>()
         if (inL != null) parts += "впуск Л ${d(inL)} П ${d(inR)}"
         if (exL != null || exR != null) parts += "выпуск Л ${d(exL)} П ${d(exR)}"
-        if (parts.isEmpty()) return null
+        // «обе стороны» on and the ECU lists no other camshaft: said, not a blank line that looks like a fault
+        if (parts.isEmpty()) return if (othersMissing) "вторую сторону ЭБУ не отдаёт" else null
         val diff = avcsDiff(inL, inR)
         if (diff != null && kotlin.math.abs(diff) >= AVCS_DIFF_WARN) parts += "разница %.0f°".format(kotlin.math.abs(diff))
         return parts.joinToString(" · ")

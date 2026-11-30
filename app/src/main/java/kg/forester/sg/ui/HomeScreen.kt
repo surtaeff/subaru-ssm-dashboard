@@ -295,7 +295,7 @@ private fun HomeTile(
             // «AVCS: обе стороны»: the number stays the standard one (the right intake), the line under it gives the rest
             val guard = Repo.guard.collectAsState()
             val sides by remember { androidx.compose.runtime.derivedStateOf {
-                guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR) }
+                guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR, g.avcsOthersMissing) }
             } }
             BarCard(st, "home.$id", icon, title, live.slot { it.avcsDeg }, -10f, 50f, "°", "%.0f", m, extra = sides)
         }

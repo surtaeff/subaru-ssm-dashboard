@@ -45,6 +45,8 @@ class AvcsSidesTest {
         assertEquals("впуск Л 30° П 29° · выпуск Л 5° П 6°", Metrics.avcsSidesText(30f, 29f, 5f, 6f))
         assertEquals("впуск Л 30° П 16° · разница 14°", Metrics.avcsSidesText(30f, 16f, null, null))
         assertEquals("впуск Л 30° П —", Metrics.avcsSidesText(30f, null, null, null))
+        assertEquals("вторую сторону ЭБУ не отдаёт", Metrics.avcsSidesText(null, 30f, null, null, othersMissing = true))
+        assertEquals("впуск Л 0° П -1°", Metrics.avcsSidesText(0f, -1f, null, null, othersMissing = false))
         assertEquals(-14f, Metrics.avcsDiff(16f, 30f)!!, 0f)
         assertNull(Metrics.avcsDiff(null, 30f))
     }

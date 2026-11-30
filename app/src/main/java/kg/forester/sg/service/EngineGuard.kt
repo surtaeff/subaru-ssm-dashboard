@@ -49,6 +49,8 @@ data class GuardState(
     val avcsInL: Float? = null,
     val avcsExL: Float? = null,
     val avcsExR: Float? = null,
+    /** «AVCS: обе стороны» is on, and this ECU lists none of the other camshafts: the card says so instead of nothing. */
+    val avcsOthersMissing: Boolean = false,
     val thermostat: String = "",
     val coolantMax: Int? = null,
     val atfMax: Int? = null,
@@ -59,7 +61,7 @@ data class GuardState(
  * kept is what was learned or decided (IAM, the turbo latch, the cool-down).
  */
 fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null,
-    avcsInL = null, avcsExL = null, avcsExR = null)
+    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false)
 
 /** Highest (and lowest) values since the start of the trip or the last reset. */
 data class Peaks(
@@ -554,6 +556,7 @@ class EngineGuard {
             oilC = oil, oilEstimated = oilEcu == null, cold = cold, turbo = turbo, turboCar = turboCar, heat = heat, cooldownSec = cooldown,
             warmupMin = warmupMin ?: g.warmupMin, warmC = warmC,
             avcsInL = avcsInL, avcsExL = avcsExL, avcsExR = avcsExR,
+            avcsOthersMissing = s.avcsBoth && AVCS_ROLES.keys.none { it in roles } && roles.isNotEmpty(),
             thermostat = when {
                 coldStartMs != 0L -> "прогрев: ${(now - coldStartMs) / 60_000} мин, ОЖ ${c ?: "—"}°"
                 warmupMin != null -> "последний прогрев до %d°: %.0f мин".format(warmC, warmupMin)
