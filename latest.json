@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta18",
- "name": "1.0-beta18",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta18/subaru-ssm-dashboard.apk",
- "size": 141119008,
- "notes": "Микрофон при звонке на магнитолах NWD отдаётся раньше, поиск датчиков давления повторяется сам.",
+ "tag": "v1.0-beta19",
+ "name": "1.0-beta19",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta19/subaru-ssm-dashboard.apk",
+ "size": 141119046,
+ "notes": "Во время звонка на магнитолах NWD связь с ЭБУ на паузе, чтобы собеседник слышал водителя.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "956684ab099338d83e0896e118491b464036cf2900d4e55d5367b3e1b81b45d7"
+ "sha256": "a6a9eee2e05a7972d5624702604825b01e3d9402fdba2acfd9a8ca306a3ca828"
 }

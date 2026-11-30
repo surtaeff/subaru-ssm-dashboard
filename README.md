@@ -6,7 +6,7 @@
 
 Сделано и проверено на **Subaru Forester SG5 2003 (JDM, EJ20 turbo, 4EAT)** с магнитолой **Teyes CC3** (Android 10, 1280×720). Владельцы Forester SG/SH, Impreza, Legacy и других Subaru пользуются и присылают отзывы.
 
-> **[⬇️ Скачать 1.0-beta18](https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta18/carpulse-1.0-beta18.apk)** · [что нового](https://github.com/surtaeff/subaru-ssm-dashboard/releases/tag/v1.0-beta18) · [история версий](docs/changelog-0.9.md) · [руководство (PDF)](docs/manual-ru.pdf) · [💬 группа в Telegram](https://t.me/carpulse_app)
+> **[⬇️ Скачать 1.0-beta19](https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta19/carpulse-1.0-beta19.apk)** · [что нового](https://github.com/surtaeff/subaru-ssm-dashboard/releases/tag/v1.0-beta19) · [история версий](docs/changelog-0.9.md) · [руководство (PDF)](docs/manual-ru.pdf) · [💬 группа в Telegram](https://t.me/carpulse_app)
 >
 > Ставится поверх любой беты 0.9 и 1.0, данные сохраняются. Дальше обновляться можно прямо в приложении: Настройки → Система → «Обновление приложения». Версия 0.8 подписана другим ключом: перед установкой удалите её (поездки и заправки удалятся).
 
@@ -24,7 +24,13 @@
 | **Доп датчики на Arduino** | **Цветной USB-экран** |
 | ![Доп датчики](docs/screenshots/sensorbox.png) | ![Цветной экран](docs/screenshots/usbscreen.png) |
 
-## 🆕 Новое в 1.0-beta18
+## 🆕 Новое в 1.0-beta19
+
+Ещё одна правка звонков на магнитолах NWD.
+
+- **Во время звонка связь с ЭБУ на паузе.** На магнитоле NWD собеседник не слышал водителя только при включённом зажигании, даже с выключенным ассистентом. При включённом зажигании кабель всё время обменивается данными с ЭБУ, и через несколько секунд после начала звонка USB-кабель отваливался. Теперь на время звонка CarPulse отпускает кабель, а после звонка подключается снова. На экране в это время написано, что связь на паузе.
+
+## Новое в 1.0-beta18
 
 Правки по сообщениям из группы: звонки на магнитолах NWD и датчики давления в шинах.
 
