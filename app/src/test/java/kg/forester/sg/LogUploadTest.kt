@@ -90,6 +90,28 @@ class LogUploadTest {
         assertFalse(answerOf("ok").unconfirmed)
     }
 
+    @Test fun onlyTheReceiversOwnRedirectCountsAsDelivered() {
+        val key = "00112233445566778899aabbccddeeff"
+        // a 302 whose page redirects again (a sign-in): not taken, the log stays to go again
+        var r: LogUpload.Result? = null
+        withServer({ _ -> Ans(302, location = "/result") }, { _ -> Ans(302, location = "/signin") }) { base -> r = LogUpload.Http.post(base, "ABCD2345", key, "QUJD") }
+        assertFalse(r!!.ok)
+        // a 302 to another host whose page fails: nothing says the receiver ran
+        var port = 0
+        val other = runCatching {
+            var out: LogUpload.Result? = null
+            withServer({ _ -> Ans(302, location = "http://localhost:$port/result") }, { _ -> Ans(500, "x") }) { base ->
+                port = java.net.URL(base).port
+                out = LogUpload.Http.post(base, "ABCD2345", key, "QUJD")
+            }
+            out!!
+        }
+        assertFalse(other.getOrNull()?.ok == true)
+        // its own host (Apps Script's echo page in real life) failing after the 302: delivered, unconfirmed
+        val own = answerOf("x", code = 503)
+        assertTrue(own.ok); assertTrue(own.unconfirmed)
+    }
+
     @Test fun theSameUploadHasTheSameIdEachTime() {
         val a = LogUpload.uploadId("QUJD")
         assertEquals(a, LogUpload.uploadId("QUJD"))

@@ -197,14 +197,20 @@ object LogUpload {
                 val next = runCatching { URL(first, to) }.getOrNull() ?: return Result(false, "плохой адрес ответа")
                 // never down to plain http, and not to somewhere else with a login page
                 if (next.protocol != first.protocol) return Result(false, "ответ по другому протоколу")
+                // only a redirect to the receiver's own result page says it has run: Apps Script's echo host, or the
+                // receiver's own. One elsewhere (a sign-in page of a receiver not open to anyone) says nothing
+                val own = next.host.equals(first.host, ignoreCase = true) || next.host.lowercase().endsWith(".googleusercontent.com")
                 val g = next.openConnection() as HttpURLConnection
                 try {
                     g.instanceFollowRedirects = false
                     g.connectTimeout = 10_000; g.readTimeout = 20_000
                     val gc = g.responseCode
+                    // a redirect again is no result page but a sign-in or another site: not taken
+                    if (gc in 300..399 || !own) return if (gc in 200..299) answer(readShort(g)) else Result(false, "ответ $gc")
                     if (gc !in 200..299) return delivered("its page answered $gc")
                     return answer(readShort(g))
                 } catch (e: java.io.IOException) {
+                    if (!own) throw e
                     return delivered(e.toString())
                 } finally {
                     g.disconnect()
