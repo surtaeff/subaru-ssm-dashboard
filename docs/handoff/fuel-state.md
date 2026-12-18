@@ -65,13 +65,12 @@ Build/test only through `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh 
 - `:app:compileDebugKotlin` was **green** before the last small edits (RefillBook older-refill branch, `per100` use in TripTracker, LpgUi override copy, Db `allTotals` removal).
 
 ## IN PROGRESS / exact next step
-1. Run the targeted tests (a background run may still be queued; its log is at `/private/tmp/claude-501/s/941442678238/scratchpad/fuel_t1.log`):
-   `gbuild.sh <wt> :app:testDebugUnitTest --tests 'kg.forester.sg.LpgSwitchTest' --tests 'kg.forester.sg.RefillBookTest' --tests 'kg.forester.sg.FuelInputTest' --tests 'kg.forester.sg.DbMigrationTest' --tests 'kg.forester.sg.LpgWiringTest' --tests 'kg.forester.sg.FuelBoardTest' --tests 'kg.forester.sg.SettingsMapTest' --tests 'kg.forester.sg.DistanceUnitsTest' --tests 'kg.forester.sg.I18nCoverageTest' --tests 'kg.forester.sg.CheckEngineTest' --tests 'kg.forester.sg.InnovateTest' --tests 'kg.forester.sg.RateParityTest'`
-   - None of the new tests has run yet. Expect a few assertion fixes.
-2. Fix failures, then run the full `:app:testDebugUnitTest`. Note pre-existing failures separately.
-3. Self-review the diff, then make the final commit (no push).
-   - Don't stage `.claude-flow/` or the pre-existing `.kotlin/errors` deletions.
-   - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- The targeted tests are **green**: LpgSwitch 15, RefillBook 17, FuelInput 6, DbMigration 5 (not skipped; sqlite3 found), LpgWiring 7, FuelBoard, SettingsMap, DistanceUnits, I18nCoverage, CheckEngine, Innovate, RateParity.
+- Next:
+  1. Run the full `:app:testDebugUnitTest` and note any pre-existing failures.
+  2. Make the final review commit (no push).
+     - Don't stage `.claude-flow/` or the pre-existing `.kotlin/errors` deletions.
+     - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## REMAINS / not done
 - Voice commands for LPG: skipped (not trivial; marked optional).
