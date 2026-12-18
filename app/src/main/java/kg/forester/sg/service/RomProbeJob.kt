@@ -96,14 +96,24 @@ object RomProbeJob {
         Repo.defsVersion.value++
     }
 
-    /** One sample: every request in one hold of the lock; null when the connection is gone. */
-    private suspend fun sample(client: SsmClient, reqs: List<IntArray>): List<ByteArray?>? = EcuLink.mutex.withLock {
-        if (EcuLink.client !== client) return@withLock null
+    /**
+     * One sample; null when the connection is gone. The lock is taken for each request, not for the sample: one is 20-40
+     * requests with 8 donors (about 3-5 s of a 4800 baud line), and held for all of them it froze the live values and
+     * the guard's checks that long, nine times over. The mutex is fair, so the poll's read goes in between.
+     */
+    private suspend fun sample(client: SsmClient, reqs: List<IntArray>): List<ByteArray?>? {
         var refused = 0
-        reqs.map { r ->
-            if (refused >= REFUSALS) null
-            else runCatching { client.read(r) }.getOrNull().also { if (it == null) refused++ }
+        val out = ArrayList<ByteArray?>(reqs.size)
+        for (r in reqs) {
+            if (refused >= REFUSALS) { out += null; continue }
+            val got = EcuLink.mutex.withLock {
+                if (EcuLink.client !== client) return null
+                runCatching { client.read(r) }.getOrNull()
+            }
+            if (got == null) refused++
+            out += got
         }
+        return out
     }
 
     private suspend fun run(client: SsmClient, rom: String, donors: List<RomProbe.Donor>, tries: Int) {
@@ -119,7 +129,13 @@ object RomProbeJob {
             delay(1000)
         }
         status.value = "Подбираю адреса для ROM $rom: сверяю с похожими прошивками"
-        val out = RomProbe.probe(donors, { reqs -> sample(client, reqs) }, { delay(GAP_MS) }) ?: return
+        // the poll by plain requests meanwhile: each of ours would stop the stream (EcuLink.sideReads)
+        EcuLink.sideReads = client
+        val out = (try {
+            RomProbe.probe(donors, { reqs -> sample(client, reqs) }, { delay(GAP_MS) })
+        } finally {
+            if (EcuLink.sideReads === client) EcuLink.sideReads = null
+        }) ?: return
         SsmTrace.log("rom probe $rom: anchors " + out.tallies.entries.joinToString(" ") { "${it.key}=${it.value.m}/${it.value.n}" }, keep = true)
         // nothing said either way (the engine stopped meanwhile): no try counted, the next connection probes again
         if (!out.said) return
