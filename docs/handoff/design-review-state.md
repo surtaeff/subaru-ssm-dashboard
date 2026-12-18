@@ -35,12 +35,17 @@ LookSheet, MainActivity (diff), call sites (Home BarCard, My, Drive), BuiltInPre
    «Синий LED», «Лепестки», «Светлая», op 40 vs 100). Plates keep ≥ 75 % in a light theme (plateAlpha, tested).
 
 Emulator: «Синий LED» preset in demo now shows «Загрузка форсунок ↓1 Ø15 ↑32» (was «↓— Ø— ↑—»).
-Builds: after 1–8 full compile + 1716 unit tests passed + assembleDebug (build2). Build after 9–10: see below.
+Emulator after 10: «Светлая» + «Лепестки» + op 40 — plates dark, names and min/max readable (prefs restored afterwards).
+Builds: after 1–8 full compile + 1716 unit tests + assembleDebug passed; after 9–10 (HEAD 4b2b977) full compile +
+1717 unit tests (0 failures) + assembleDebug passed.
+
+## Status: review done
+Not checked on the emulator: the narrow (< 900 dp) layout (`wm density 240` didn't switch it; fix 9 is by code reading).
 
 ## Verified OK / refuted
 - Flash (2.5 Hz): state read only in draw (lookFrame onDrawBehind) — no recomposition; LaunchedEffect only on warn cards.
-- Debug extras (lookTest): gated by FLAG_DEBUGGABLE at runtime like pretendCodes; release is not debuggable. (Pre-existing
-  `demo`/`skipSetup` extras are NOT gated — outside this package.)
+- Debug extras (lookTest): gated by FLAG_DEBUGGABLE at runtime like pretendCodes; release is not debuggable. Pre-existing
+  (in 7ae1bf9, exported launcher activity): `demo`, `linkdemo`, `skipSetup` are read in release too — outside this package.
 - sendFile on IO with applicationContext: has FLAG_ACTIVITY_NEW_TASK → fine.
 - beta19 reads the first 8192 bytes of a file and finds «CPP1:» code at the top; image prefix «CPPBG1:» doesn't contain
   «CPP1:»; extract() stops at the check → old versions read new files. Old files/codes (no look) leave the look as is.
