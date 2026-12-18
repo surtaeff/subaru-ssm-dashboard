@@ -6,6 +6,7 @@ import kg.forester.sg.service.GuardState
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.TcuSnapshot
 import kg.forester.sg.ui.Metrics
+import kg.forester.sg.ui.plateAlpha
 import kg.forester.sg.ui.warmBadgeOn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -55,5 +56,13 @@ class TripFiguresTest {
         // no oil figure: only the guard's own call
         assertFalse(warmBadgeOn("oil", running = true, cold = false, oilC = null))
         assertFalse(warmBadgeOn("battery", running = true, cold = true, oilC = 30f))
+    }
+
+    /** A light theme washes the picture out towards white: a styled card's dark plate stays dark enough for its light text. */
+    @Test fun platesStayDarkInALightTheme() {
+        assertEquals(0.75f, plateAlpha(0.4f, lightTheme = true), 0f)
+        assertEquals(0.9f, plateAlpha(0.9f, lightTheme = true), 0f)
+        // a dark theme dims the picture towards black: the slider is the driver's
+        assertEquals(0.4f, plateAlpha(0.4f, lightTheme = false), 0f)
     }
 }

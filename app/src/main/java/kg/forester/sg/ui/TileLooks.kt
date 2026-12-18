@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +80,15 @@ fun ProvideLook(board: String, overBackground: Boolean = true, content: @Composa
     val look = looks[board] ?: BoardLook()
     CompositionLocalProvider(LocalBoardLook provides look, LocalCardAlpha provides if (overBackground) look.cardAlpha else 1f, content = content)
 }
+
+/**
+ * A styled card's plate is dark in every theme, its text light. Over a background in a light theme the picture is washed
+ * out towards white (ScreenWallpaper), so a see-through plate turns grey and its names and min/max fall to about 2:1:
+ * there the plate keeps at least [LIGHT_PLATE_MIN] (5:1 and more for the palest text over a white picture).
+ */
+internal const val LIGHT_PLATE_MIN = 0.75f
+
+internal fun plateAlpha(cardAlpha: Float, lightTheme: Boolean): Float = if (lightTheme) maxOf(cardAlpha, LIGHT_PLATE_MIN) else cardAlpha
 
 /** Room round a styled card's frame for its glow: the glow stays inside the card's own cell. */
 private val GLOW_PAD = 6.dp
@@ -282,7 +292,7 @@ fun LookCard(
     val density = LocalDensity.current
     // one frame modifier while these stay: a new one (a card recomposed for its sub line, a «Динамика» card for every
     // reading) would throw the frame's cache away and make its path and brushes again
-    val alpha = LocalCardAlpha.current
+    val alpha = plateAlpha(LocalCardAlpha.current, C.palette.bg.luminance() > 0.5f)
     val frame = remember(spec, flat, alpha, warn, flash, warnColor) {
         Modifier.lookFrame(spec, flat, alpha, warn, flash, warnColor)
     }
