@@ -222,8 +222,8 @@ object RelayEngine {
 
     /**
      * A timed press goes to the box as its own pulse (P), not as «on»: the box then switches the output off by itself
-     * [PULSE_BACKSTOP_MS] after the press's end even when the app dies or the cable comes out mid-press, whatever the
-     * output's «если связи нет» (with «оставить как было» an «O 1» would stay on for good). In a working app its own
+     * [PULSE_BACKSTOP_MS] after the press's end even when the app dies or the cable comes out mid-press (with «если связи
+     * нет: оставить как было» an «O 1» would stay on for good; «включить» is the output's own choice and still wins). In a working app its own
      * «O» at the end comes first, so the output goes back to its rules without a gap. The box takes at most 60 s.
      */
     fun pulseCmd(ch: Int, until: Long, now: Long) = "P $ch ${(until - now + PULSE_BACKSTOP_MS).coerceIn(1L, 60_000L)}"

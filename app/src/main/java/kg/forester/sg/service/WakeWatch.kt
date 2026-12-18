@@ -121,9 +121,10 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
     fun start(scope: CoroutineScope) {
         this.scope = scope
-        // a service started by the boot counts as a wake for «при пуске двигателя»; started later (Android bringing a
-        // killed one back mid-drive, an update) it waits for the engine to stop and start
-        SystemClock.elapsedRealtime().let { armEngineStart(it, wake = it < BOOT_WAKE_MS) }
+        // a service started by the boot or by an ACC on of the manifest's receiver counts as a wake for «при пуске
+        // двигателя»; started otherwise (Android bringing a killed one back mid-drive, an update) it waits for the
+        // engine to stop and start
+        SystemClock.elapsedRealtime().let { armEngineStart(it, wake = it < BOOT_WAKE_MS || it - broadcastWakeAt < SAME_WAKE_MS) }
         MusicOnStart.start(ctx, scope, "start")
         val f = IntentFilter().apply {
             ACTIONS.forEach { addAction(it) }
@@ -186,6 +187,12 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
         /** A service started this soon after the unit booted: the boot was the wake. */
         private const val BOOT_WAKE_MS = 3 * 60_000L
+
+        /** When [BootReceiver] last had a boot or an ACC on (elapsedRealtime): the process may have died in the sleep. */
+        @Volatile private var broadcastWakeAt = Long.MIN_VALUE / 2
+
+        /** [BootReceiver]: a boot or ACC on came, the service it starts is a wake's (not an update's or Android's restart). */
+        fun broadcastWake() { broadcastWakeAt = SystemClock.elapsedRealtime() }
 
         private fun armEngineStart(now: Long, wake: Boolean = true) = synchronized(engineStart) { engineStart.arm(now, wake) }
 

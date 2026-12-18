@@ -3212,6 +3212,8 @@ class BootReceiver : BroadcastReceiver() {
         val s = Repo.settings
         // after an update the service was running before: it comes back whatever the autostart says
         val updated = intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        // «при пуске двигателя»: the service this starts belongs to a wake, a running engine may be a remote start's
+        if (!updated) WakeWatch.broadcastWake()
         // Android 12+ refuses a foreground service started from the background (ACC_ON is no boot broadcast): logged, the
         // app's own start or the activity brings it up then
         if (updated || s.autostartService || s.autostartApp) {

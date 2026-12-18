@@ -27,6 +27,8 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
   mid-drive armed it with the engine running → app popped over navigation 2 s later. Now: a service start >3 min after
   boot arms with wake=false (needs the engine seen stopped first); and never opens while the car moves (>5 km/h, ECU
   speed or fresh GPS). Tests aServiceRestartMidDriveOpensNothing, neverWhileTheCarMoves.
+  Follow-up: BootReceiver (BOOT/QUICKBOOT/ACC_ON, not MY_PACKAGE_REPLACED) marks WakeWatch.broadcastWake(), so a
+  service it starts within 60 s still arms as a wake (remote start after the process died in the sleep keeps working).
 - F3 CONFIRMED→FIXED (ux review: no timed press under all-off). A press made while «Всё выключить» was on stayed in
   Relays.timed and switched the output on when the rules were given back within its time. Relays.pulse is now a no-op
   under allOff. Test RelayPulseTest.noPressUnderAllOff.
