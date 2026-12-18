@@ -36,14 +36,22 @@ Preset looks like DashSSM, but better, on the widget screens (Главная, М
 - en.tsv lines for all new strings
 - Tests written: TileScaleTest, TripStatsTest, BoxBlurTest, BoardLookTest, PresetLookTest
 
-## In progress / next step
-1. DONE: unit tests all pass (af96145). Debug extras for screenshots: `am start -n kg.forester.sg/.MainActivity --ez demo true
-   --ez skipSetup true --es openscreen Mine --es preset "myTiles#0"` (index in the «Оформление» group: My 0 Кокпит, 1 Неон,
-   2 Лёд, 3 Красный неон, 4 Синий LED; Home 0 Кокпит, 1 Неон, 2 Красный неон), `--es look "myTiles=t=red;bg=b:redlines"`,
-   `--es lookPicture "myTiles=test.png"` (file in the app's files dir, e.g. pushed with run-as).
-2. Screenshots on emulator-5554 (1280×720): install debug APK, demo data, each look → /private/tmp/claude-501/s/941442678238/scratchpad/shots/design/
-   (+ one with an owner's image behind «Красный неон», pushed to the device gallery only, not bundled).
-3. Desktop mock of the owner's images (scratchpad/mock/LookMock.java) for dim/legibility numbers.
+## State: feature complete, verified on the emulator (wip/design, see git log)
+- Unit tests all pass (TileScale 11, TripStats 4, BoxBlur 3, BoardLook 7, PresetLook 14, plus every existing suite).
+- Emulator 1280×720 (API 34) screenshots in /private/tmp/claude-501/s/941442678238/scratchpad/shots/design/.
+- Fixed after the emulator pass: gallery import refused every picture (bounds-only decode returns null); bars of scales
+  holding zero light from zero; a low zone is not lit red under normal values; «-0.0»; ticks give way to a bigger number in
+  dense grids; a veil behind the rail over a picture.
+- Debug extras for screenshots: `am start -n kg.forester.sg/.MainActivity --ez demo true --ez skipSetup true --es openscreen
+  Mine --es preset "myTiles#0"` (index in the «Оформление» group: My 0 Кокпит, 1 Неон, 2 Лёд, 3 Красный неон, 4 Синий LED;
+  Home 0 Кокпит, 1 Неон, 2 Красный неон); `--es look "'myTiles=v=1;t=red;bg=u;dim=35;op=70'"` (inner quotes: the device
+  shell splits on «;»); `--es lookPicture "myTiles=fuji.png"` (file copied into the app's files dir with run-as);
+  `--ei demohot 22` (overheat flash), `--ei demohot -55` after force-stop (cold start, «ПРОГРЕВ»).
+- Owner's test images were pushed to the emulator only (/data/local/tmp, app files); never in the repo or APK.
+
+## Next (optional)
+- Look at a LOW-tier unit (flat frames, no glow, half-res RGB565 wallpaper, no blur) — not checked on a device.
+- Fuel/АКПП screens and Drive presets with looks are not done.
 
 ## Remains / known gaps
 - Fuel and АКПП screens have no looks (by design).
