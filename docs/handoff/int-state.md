@@ -17,6 +17,7 @@ summary). The real patch was re-made from the main checkout's uncommitted MainAc
 | 2 | wip/ecu@91dc7a2 | cf49a46 | none | OK |
 | 3 | wip/fuel@aed4bc6 | 3634780 | en.tsv | OK |
 | 4 | wip/ux@fd247c0 | fd35468 (+5c8ac3f test) | en.tsv, MainActivity, Repo, LogColumns, HeaderPlan, Metrics | OK + 9 targeted test classes 75/75 |
+| 5 | wip/design@4452804 | 3808ad1 | en.tsv | OK + 9 design/λ test classes 60/60 |
 
 ## Conflict resolutions
 Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if a hunk differs):
@@ -36,7 +37,14 @@ Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if 
   - en.tsv: «ещё {} с» was in both with different English («{} s more» fuel, «{} s left» ux): one key serves the LPG
     warm-up countdown and the timed press countdown → «{} s left».
 
+- design (4452804): only en.tsv. Auto-merged EngineGuard checked by hand: ecu (afCorrHi/afLearnHi roles, fineTrim,
+  camSkewText, RomRaider.borrowed), ux (sw64_* roles, DefogLog.feed/reset, Alerts.newTrip() in newTrip) and design
+  (tripStats, rangeSample/RANGE_KEYS, tripAvg reset in newTrip) all present.
+
 ## Semantic fixes (not flagged by git)
+- design × ux, λ: design's styled cards show the trip average from Repo.tripAvg (kept in AFR); ux converts the trip
+  min/max for "afr" in tripRangeState but design's tripAvgState only knew DistanceUnits → «Ø14.6» beside «↓0.92 ↑1.05»
+  with «Смесь: λ». tripAvgState now converts "afr" through Mixture.shown like tripRangeState (resolve_design.py).
 - fuel × ux, CSV full names: fuel's titles «Топливо: 0 бензин, 1 прогрев, 2 газ» / «Расход газа, л/ч (м³/ч)» broke ux's
   «name, unit» rule (LogFullNamesTest.aUnitInTheNameIsTheColumnsUnit; fullName would read «Топливо: 0 бензин»). Now
   «Топливо: 0 бензин / 1 прогрев / 2 газ» and «Расход газа, л/ч или м³/ч», LogColumns.unit("gas_lh") = «л/ч или м³/ч»
