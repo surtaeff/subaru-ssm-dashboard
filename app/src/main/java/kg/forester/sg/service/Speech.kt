@@ -179,7 +179,7 @@ object Speech {
     /** Another voice was picked: drop the loaded one and get the new one (a Supertonic speaker is just another sid). */
     fun switchVoice(ctx: Context) {
         val v = current
-        if (v.engine != Engine.SYSTEM) system?.let { s -> system = null; systemReady = false; runCatching { s.shutdown() } }
+        if (v.engine != Engine.SYSTEM) system?.let { s -> synchronized(systemLock) { system = null; systemReady = false }; runCatching { s.shutdown() } }
         if (v.engine != Engine.SYSTEM && tts != null && loaded == v.pack) { status.value = "готов (${title(v)})"; return }
         worker.execute { unload() }
         status.value = ""
@@ -195,21 +195,32 @@ object Speech {
         status.value = "подключаю голос Android…"
         system = TextToSpeech(app) { st ->
             val s = system ?: return@TextToSpeech
-            val lang = if (st == TextToSpeech.SUCCESS) runCatching { s.setLanguage(locale()) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-                else TextToSpeech.LANG_NOT_SUPPORTED
-            systemReady = lang != TextToSpeech.LANG_MISSING_DATA && lang != TextToSpeech.LANG_NOT_SUPPORTED
             runCatching {
                 s.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             }
-            val engine = runCatching { s.engines.firstOrNull { it.name == s.defaultEngine }?.label }.getOrNull()
-            status.value = when {
-                st != TextToSpeech.SUCCESS -> "на магнитоле нет синтеза речи Android"
-                !systemReady -> "в голосе Android нет русского: установите Google TTS или RHVoice"
-                else -> "готов (голос Android" + (engine?.let { ": $it" } ?: "") + ")"
+            // onInit comes on the main thread, and setLanguage reads every voice the engine has (see Alerts.ttsSetup)
+            Alerts.ttsSetup.execute {
+                val lang = if (st == TextToSpeech.SUCCESS) runCatching { s.setLanguage(locale()) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                    else TextToSpeech.LANG_NOT_SUPPORTED
+                val ready = lang != TextToSpeech.LANG_MISSING_DATA && lang != TextToSpeech.LANG_NOT_SUPPORTED
+                val engine = runCatching { s.engines.firstOrNull { it.name == s.defaultEngine }?.label }.getOrNull()
+                synchronized(systemLock) {
+                    // another voice was picked meanwhile and this engine shut down
+                    if (system !== s) return@execute
+                    systemReady = ready
+                    status.value = when {
+                        st != TextToSpeech.SUCCESS -> "на магнитоле нет синтеза речи Android"
+                        !ready -> "в голосе Android нет русского: установите Google TTS или RHVoice"
+                        else -> "готов (голос Android" + (engine?.let { ": $it" } ?: "") + ")"
+                    }
+                }
             }
         }
     }
+
+    /** Keeps the head unit's voice set up off the main thread from marking one that was just let go as ready. */
+    private val systemLock = Any()
 
     /**
      * Not touched outside the [worker]: a phrase being made holds it, so the voice is let go only when nothing is
