@@ -31,5 +31,12 @@ Reviewer: independent adversarial review of 483ce4f (diff 7ae1bf9..483ce4f). Loc
    (no try) when < 3 of 4 target samples got any answer. Tests theEcuSilentAfterTheAnchorsDecidesNothing,
    anchorsAloneAreNoFinding; disagreeingDonors… adjusted (ambiguous IAM alone is now no finding).
 
+3. CONFIRMED (minor), fix in working tree: RomRaiderXml.exportBase dropped the new gauge_min/gauge_max, so the
+   documented "read back it is the base" no longer held for gauge scales (merge doesn't compare them, so the
+   round-trip test still passed). Fix: export the attributes; round-trip test checks gauges.
+
+Fixes 1 and 2 committed (bcc63b9, b5c7e95); RomProbeTest 17/17 + BlockReadTest 5/5 green with them; the three new or
+changed RomProbe tests fail against 483ce4f's RomProbe.kt (verified), i.e. they catch finding 2.
+
 ## Next
-- Build + RomProbeTest, commit fixes 1 and 2, full unit suite, final report.
+- Full compile + unit suite with fix 3, commit it, final report.
