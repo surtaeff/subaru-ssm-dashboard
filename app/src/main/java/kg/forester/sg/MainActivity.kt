@@ -116,6 +116,34 @@ enum class Screen(val title: String, val icon: ImageVector) {
     Settings("Настройки", Lucide.SlidersHorizontal),
 }
 
+/**
+ * Debug builds only, to see the screen looks with no taps: adb … --es preset "myTiles#0" (the first ready preset
+ * of the «Оформление» group, with its look); … --es look "myTiles=t=red;bg=b:redlines;dim=35;op=70"; … --es lookPicture "myTiles=test.png" (a picture pushed
+ * to the app's own files folder, external or internal, taken as that screen's background).
+ */
+private fun android.app.Activity.lookTest(i: android.content.Intent) {
+    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+    // "myTiles#0": the first of that screen's «Оформление» presets; or a whole id, "myTiles/Неон"
+    i.getStringExtra("preset")?.let { id ->
+        val looks = kg.forester.sg.data.BuiltInPresets.of(id.substringBefore('#')).filter { it.group == kg.forester.sg.data.G_LOOKS }
+        val p = if ('#' in id) looks.getOrNull(id.substringAfter('#').toIntOrNull() ?: -1)
+        else kg.forester.sg.data.BuiltInPresets.all.firstOrNull { it.id == id }
+        if (p != null) {
+            val b = kg.forester.sg.data.Boards.byKey(p.board)
+            kg.forester.sg.data.PresetStore.apply(kg.forester.sg.data.RepoPresetHost, p.board, kg.forester.sg.data.PresetLayout.format(b, p.tiles, p.free), p.extras)
+        }
+    }
+    i.getStringExtra("look")?.let { v ->
+        val board = v.substringBefore('=')
+        kg.forester.sg.data.BoardLooks.set(board, kg.forester.sg.data.BoardLook.parse(v.substringAfter('=')))
+    }
+    i.getStringExtra("lookPicture")?.let { v ->
+        val name = v.substringAfter('=')
+        val f = listOfNotNull(getExternalFilesDir(null), filesDir).map { java.io.File(it, name) }.firstOrNull { it.isFile }
+        if (f != null) kg.forester.sg.ui.Wallpapers.onPicked(this, v.substringBefore('='), android.net.Uri.fromFile(f))
+    }
+}
+
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */
 private fun android.app.Activity.pretendCodes(i: android.content.Intent) {
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("openscreen")?.let { Repo.openScreen.value = System.nanoTime() to it }
@@ -150,6 +178,7 @@ class MainActivity : ComponentActivity() {
         // adb: … --ez linkdemo true: a made-up Link G4X on a CANable (what a sports-ECU car would see)
         if (intent?.hasExtra("linkdemo") == true) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
         intent?.let(::pretendCodes)
+        intent?.let(::lookTest)
         if (intent?.getBooleanExtra("skipSetup", false) == true) Repo.settings.setupDone = true
         window.dragsLikeFinger()
         testVin(intent)
@@ -247,6 +276,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("demo")) Repo.settings.demo = intent.getBooleanExtra("demo", false)
         if (intent.hasExtra("linkdemo")) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
         pretendCodes(intent)
+        lookTest(intent)
         testVin(intent)
         testAlert(intent)
         voiceTest(intent)
