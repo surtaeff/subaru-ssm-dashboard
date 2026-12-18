@@ -92,6 +92,35 @@ internal object AppIcons {
 }
 
 /**
+ * [pkg]'s name as the launcher shows it, read off the main thread (it loads that app's resources) and kept for the
+ * process; null until then.
+ */
+@Composable
+internal fun appLabelOf(pkg: String): String? {
+    val ctx = LocalContext.current
+    val label = remember(pkg) { mutableStateOf(kg.forester.sg.data.AppLabels.cached(pkg)) }
+    androidx.compose.runtime.LaunchedEffect(pkg) {
+        if (label.value == null) label.value = withContext(Dispatchers.IO) {
+            kg.forester.sg.data.AppLabels.get(pkg) { Shortcuts.labelOrNull(ctx, it) }
+        }
+    }
+    return label.value
+}
+
+/** [icon] drawn into a bitmap of [px] off the main thread and kept in [AppIcons] under [key]; null until then. */
+@Composable
+internal fun appIconOf(key: String, px: Int, icon: () -> android.graphics.drawable.Drawable?): androidx.compose.ui.graphics.ImageBitmap? {
+    val k = "$key@$px"
+    val bmp = remember(k) { mutableStateOf(AppIcons.cache.get(k)) }
+    androidx.compose.runtime.LaunchedEffect(k) {
+        if (bmp.value == null) bmp.value = withContext(Dispatchers.Default) {
+            runCatching { icon()?.toBitmap(px, px)?.asImageBitmap() }.getOrNull()?.also { AppIcons.cache.put(k, it) }
+        }
+    }
+    return bmp.value
+}
+
+/**
  * The head unit's own launcher: any other home-screen app (Teyes' com.android.launcher8 first when present),
  * skipping us and the system's FallbackHome.
  */

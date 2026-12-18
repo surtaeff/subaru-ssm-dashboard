@@ -176,8 +176,8 @@ object MediaSessions {
             it.playbackState?.state == PlaybackState.STATE_PLAYING && it.packageName != ctx.packageName &&
                 !isBt(it.packageName) && !it.packageName.startsWith("com.syu.")
         } ?: return null
-        val pm = ctx.packageManager
-        val name = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(c.packageName, 0)).toString() }.getOrDefault(c.packageName)
+        // asked every few seconds while another app plays (the mini player, Media): its name is read once
+        val name = kg.forester.sg.data.AppLabels.get(c.packageName) { kg.forester.sg.data.Shortcuts.labelOrNull(ctx, it) }
         return c.packageName to name
     }
 

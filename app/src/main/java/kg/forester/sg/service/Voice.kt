@@ -523,6 +523,16 @@ object Voice {
         execute(command)
     }
 
+    /** An app being looked up by its name (APP_OPEN, off the main thread): an own phrase's next step waits for it. */
+    private var appLookup: kotlinx.coroutines.Job? = null
+
+    /** [block] on the main thread once the app lookup under way, if any, has opened its app: the steps keep their order. */
+    private fun afterAppLookup(block: () -> Unit) {
+        val j = appLookup?.takeIf { it.isActive } ?: return block()
+        // looked at again when its turn comes: the step before may have started a lookup of its own
+        j.invokeOnCompletion { main.post { afterAppLookup(block) } }
+    }
+
     /** "Поехали" without a place: the next phrase (within 8 s, no name needed) is where to. */
     private var awaitingDestination = false
 
@@ -530,7 +540,7 @@ object Voice {
         // the driver's own phrase: its commands one after another, a moment apart for the answers to be said
         if (ownAllowed && !awaitingDestination) grammar.ownFor(cmd, own(app))?.let { (o, steps) ->
             android.util.Log.i("Voice", "own: ${o.phrase} → $steps")
-            steps.forEachIndexed { i, step -> main.postDelayed({ execute(step, ownAllowed = false) }, i * 1800L) }
+            steps.forEachIndexed { i, step -> main.postDelayed({ afterAppLookup { execute(step, ownAllowed = false) } }, i * 1800L) }
             return
         }
         if (awaitingDestination) {
@@ -735,8 +745,11 @@ object Voice {
             VoiceIntent.READ_VALUE -> readValue(c.target ?: "")
             VoiceIntent.APP_OPEN -> {
                 val q = c.query.orEmpty()
-                val a = Shortcuts.installedApps(app).firstOrNull { similar(it.label.lowercase(), q) || it.label.lowercase().startsWith(q) }
-                if (a != null) { say(a.label); openApp(a.pkg) } else say("Не нашёл приложение «$q»")
+                // every app's name loads its resources (seconds on a weak unit): looked up off the main thread, answered on it
+                appLookup = scope.launch {
+                    val a = Shortcuts.installedApps(app, icons = false).firstOrNull { similar(it.label.lowercase(), q) || it.label.lowercase().startsWith(q) }
+                    main.post { if (a != null) { say(a.label); openApp(a.pkg) } else say("Не нашёл приложение «$q»") }
+                }
             }
             VoiceIntent.CANCEL -> say("Хорошо")
             VoiceIntent.HELP -> speak("Например: поехали домой, громче, следующая, найди заправку, какая температура")

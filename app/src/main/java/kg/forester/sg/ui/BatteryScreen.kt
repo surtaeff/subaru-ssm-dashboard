@@ -65,7 +65,10 @@ private fun chargeVerdict(v: Float?) = when {
 
 @Composable
 fun BatteryScreen() {
-    val e by Repo.live.collectAsState()
+    val live = Repo.live.collectAsState()
+    // the two readings shown, read where they are shown: the ECU's other readings don't compose the screen again
+    val batteryV by remember(live) { androidx.compose.runtime.derivedStateOf { live.value.batteryV } }
+    val altDutyPct by remember(live) { androidx.compose.runtime.derivedStateOf { live.value.altDutyPct } }
     val b by Repo.battery.collectAsState()
     val version by Repo.dataVersion.collectAsState()
     var week by remember { mutableStateOf(false) }
@@ -90,7 +93,7 @@ fun BatteryScreen() {
             Panel(Modifier.weight(1f).fillMaxHeight(), padding = 14.dp) {
                 CardHead(Lucide.Battery, "Сейчас", "напряжение сети", C.Blue, "Сейчас")
                 Spacer(Modifier.weight(1f))
-                val v = e.batteryV
+                val v = batteryV
                 ValueLine(v, if (v == null) C.Text else if (v < 12f || v > 15f) C.Red else if (v < 12.4f) C.Orange else C.Text)
                 Spacer(Modifier.height(6.dp))
                 VoltScale(v)
@@ -123,7 +126,7 @@ fun BatteryScreen() {
                 b.chargingV, chargeVerdict(b.chargingV), 0, Modifier.weight(1f),
                 extra = b.chargingMinV?.let {
                     Lucide.Activity to ("%.2f…%.2f В".format(b.chargingMinV, b.chargingMaxV) +
-                        (e.altDutyPct?.takeIf { d -> d > 0f }?.let { d -> " · загрузка %.0f %%".format(d) } ?: ""))
+                        (altDutyPct?.takeIf { d -> d > 0f }?.let { d -> " · загрузка %.0f %%".format(d) } ?: ""))
                 },
                 extra2 = listOfNotNull(b.chargeIdleV?.let { "ХХ %.2f".format(it) }, b.chargeRevV?.let { "2–3 тыс. %.2f В".format(it) })
                     .joinToString(" · ").takeIf { it.isNotEmpty() }?.let { Lucide.Gauge to it })

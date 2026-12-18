@@ -203,6 +203,36 @@ internal fun setUpOsm(ctx: Context) {
 }
 
 /**
+ * An OpenStreetMap view whose tiles' provider is made off the main thread: it asks the system for a permission over
+ * binder, opens the tile cache's database and looks for offline archives, which held the main thread 4 s on a weak
+ * unit. Null until then (a frame or a few); [setUp] runs on it once. Resumed when made, paused and let go with the
+ * composition, whatever stage it got to.
+ */
+@Composable
+internal fun rememberOsmMap(setUp: MapView.() -> Unit): MapView? {
+    val ctx = LocalContext.current
+    val made = remember { mutableStateOf<MapView?>(null) }
+    LaunchedEffect(Unit) {
+        var tiles: org.osmdroid.tileprovider.MapTileProviderBasic? = null
+        val ready = try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                setUpOsm(ctx)
+                // what MapView(ctx) itself would make, on the application's context
+                org.osmdroid.tileprovider.MapTileProviderBasic(ctx.applicationContext, TileSourceFactory.MAPNIK).also { tiles = it }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // left before the view was made (withContext waits for the block): nothing else would let the provider,
+            // its database and its receiver, go
+            tiles?.detach()
+            throw e
+        }
+        made.value = MapView(ctx, ready).apply(setUp).also { it.onResume() }
+    }
+    DisposableEffect(Unit) { onDispose { made.value?.let { it.onPause(); it.onDetach() } } }
+    return made.value
+}
+
+/**
  * Mini-map in the style of a game radar: our own OpenStreetMap map (another app's map cannot be shown inside
  * this one), centred on the GPS position and turned so the course points up (or north up), with the player
  * arrow in the middle. A tap opens the navigator (the "Навигатор" shortcut, else any map app).
@@ -211,32 +241,32 @@ internal fun setUpOsm(ctx: Context) {
  */
 @Composable
 fun MiniMapCard(styleText: String, modifier: Modifier, onStyle: (String) -> Unit) {
+    val map = rememberOsmMap {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(false)
+        isClickable = false
+        zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+    }
+    // the card's room stays empty for the moment the map takes to be set up
+    if (map == null) Box(modifier) else MiniMapOn(map, styleText, modifier, onStyle)
+}
+
+@Composable
+private fun MiniMapOn(map: MapView, styleText: String, modifier: Modifier, onStyle: (String) -> Unit) {
     val ctx = LocalContext.current
     var picking by remember { mutableStateOf(false) }
     if (picking) MapStylePicker(styleText, onStyle) { picking = false }
     val cfg = remember(styleText) { MapCfg.parse(styleText) }
     val look = cfg.look
     val gps by Repo.gps.collectAsState()
-    val map = remember {
-        setUpOsm(ctx)
-        MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(false)
-            isClickable = false
-            zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-        }
-    }
-    DisposableEffect(map) {
-        map.onResume()
-        onDispose { map.onPause(); map.onDetach() }
-    }
     val lat = gps?.lat
     val rig = remember { CameraRig(map) }
     DisposableEffect(rig) { onDispose { SmoothDriver.drop(rig) } }
     LaunchedEffect(gps) { gps?.let { rig.onFix(it) } }
+    // the bars are read where they are drawn: a new reading (several a second) repaints them and composes nothing
     val fuel = fuelFraction()
-    val volts by Repo.live.collectAsState()
-    val armour = volts.batteryV?.let { ((it - 11.5f) / 3f).coerceIn(0f, 1f) }
+    val live = Repo.live.collectAsState()
+    val armour = remember(live) { androidx.compose.runtime.derivedStateOf { live.value.batteryV?.let { ((it - 11.5f) / 3f).coerceIn(0f, 1f) } } }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val belowBars = look.bars == MapBars.BELOW
         val d = minOf(maxWidth, if (belowBars) maxHeight / 1.14f else maxHeight)
@@ -271,7 +301,7 @@ fun MiniMapCard(styleText: String, modifier: Modifier, onStyle: (String) -> Unit
                 // frame and arrow on top of the map, so they also take the taps (the map itself never pans)
                 Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { openNavigator(ctx) }, onLongPress = { picking = true }) }) {
                     val heading = rig.heading.floatValue
-                    drawMapFrame(look, if (cfg.northUp) 0f else heading, if (cfg.northUp) heading else 0f, fuel, armour)
+                    drawMapFrame(look, if (cfg.northUp) 0f else heading, if (cfg.northUp) heading else 0f, fuel.value, armour.value)
                 }
                 if (look.bars == MapBars.ARC) {
                     // what the GTA IV ring halves mean: fuel on the left, battery on the right
@@ -297,11 +327,12 @@ fun MiniMapCard(styleText: String, modifier: Modifier, onStyle: (String) -> Unit
     }
 }
 
+/** Fuel left as a part of the tank, as a state to read while drawing (the trip changes with every reading). */
 @Composable
-private fun fuelFraction(): Float? {
-    val ts by Repo.trip.collectAsState()
+private fun fuelFraction(): androidx.compose.runtime.State<Float?> {
+    val ts = Repo.trip.collectAsState()
     val tank = Repo.settings.tankL
-    return ts.fuelLeftL?.takeIf { tank > 0 }?.let { (it / tank).toFloat().coerceIn(0f, 1f) }
+    return remember(ts, tank) { androidx.compose.runtime.derivedStateOf { ts.value.fuelLeftL?.takeIf { tank > 0 }?.let { (it / tank).toFloat().coerceIn(0f, 1f) } } }
 }
 
 /** Icon on a dark disc that says what a health / armour bar shows (fuel, battery). */
@@ -313,8 +344,9 @@ private fun BarIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, col: 
 }
 
 @Composable
-private fun HudBar(f: Float?, col: Color, modifier: Modifier) {
+private fun HudBar(fill: androidx.compose.runtime.State<Float?>, col: Color, modifier: Modifier) {
     Canvas(modifier.fillMaxSize()) {
+        val f = fill.value
         drawRect(Color(0xCC0D0F11))
         drawRect(col.copy(alpha = 0.3f), Offset(size.height * 0.2f, size.height * 0.2f), Size(size.width - size.height * 0.4f, size.height * 0.6f))
         if (f != null) drawRect(col, Offset(size.height * 0.2f, size.height * 0.2f), Size((size.width - size.height * 0.4f) * f, size.height * 0.6f))
@@ -475,14 +507,17 @@ private val KnownMapApps = listOf(
     "com.waze", "net.osmand.plus", "net.osmand", "com.sygic.aura", "cityguide.probki.net", "app.organicmaps",
 )
 
-/** Installed apps the mini-map can open: the known navigators first, then anything that opens a map link. */
+/**
+ * Installed apps the mini-map can open: the known navigators first, then anything that opens a map link. Their names
+ * (no icons: the chooser has none) load each app's resources: off the main thread.
+ */
 fun mapApps(ctx: Context): List<kg.forester.sg.data.InstalledApp> {
     val pm = ctx.packageManager
     val geo = pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0")), 0).map { it.activityInfo.packageName }
     val pkgs = (KnownMapApps.filter { pm.getLaunchIntentForPackage(it) != null } + geo)
         .distinct().filter { it != ctx.packageName && pm.getLaunchIntentForPackage(it) != null }
     return pkgs.map { p ->
-        kg.forester.sg.data.InstalledApp(Shortcuts.appLabel(ctx, p), p, runCatching { pm.getApplicationIcon(p) }.getOrNull())
+        kg.forester.sg.data.InstalledApp(kg.forester.sg.data.AppLabels.get(p) { Shortcuts.labelOrNull(ctx, it) }, p, null)
     }
 }
 
@@ -490,7 +525,11 @@ fun mapApps(ctx: Context): List<kg.forester.sg.data.InstalledApp> {
 @Composable
 fun MapAppChooser() {
     val ctx = LocalContext.current
-    val apps = remember { mapApps(ctx) }
+    // null while they are looked up: «none found» only once that is known
+    val found by androidx.compose.runtime.produceState<List<kg.forester.sg.data.InstalledApp>?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { mapApps(ctx) }
+    }
+    val apps = found ?: emptyList()
     var current by remember { mutableStateOf(Repo.settings.mapApp) }
     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
     androidx.compose.foundation.layout.FlowRow(
@@ -499,7 +538,7 @@ fun MapAppChooser() {
         Chip("Кнопка «Навигатор»", current.isEmpty(), { current = ""; Repo.settings.mapApp = "" })
         apps.forEach { a -> Chip(a.label, current == a.pkg, { current = a.pkg; Repo.settings.mapApp = a.pkg }) }
     }
-    if (apps.isEmpty()) T("Навигаторы не найдены: установите, например, Яндекс Навигатор или Google Карты.", 12.sp, C.Sub)
+    if (found?.isEmpty() == true) T("Навигаторы не найдены: установите, например, Яндекс Навигатор или Google Карты.", 12.sp, C.Sub)
 }
 
 /**

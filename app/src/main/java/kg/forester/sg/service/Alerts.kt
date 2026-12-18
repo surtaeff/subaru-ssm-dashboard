@@ -47,7 +47,6 @@ object Alerts {
         if (tts != null) return
         tts = TextToSpeech(ctx.applicationContext) { status ->
             val t = tts ?: return@TextToSpeech
-            ttsReady = status == TextToSpeech.SUCCESS && speaksChosen(t)
             t.setOnUtteranceProgressListener(progress)
             // like a navigator's voice: over the music, not at the notification volume
             runCatching {
@@ -55,8 +54,18 @@ object Alerts {
                     .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
             }
+            // onInit comes on the main thread, and the language check is slow (see ttsSetup)
+            if (status == TextToSpeech.SUCCESS) ttsSetup.execute { ttsReady = speaksChosen(t) }
         }
     }
+
+    /**
+     * The system voices' setup, one at a time: setLanguage and the voice read every voice the engine has over binder,
+     * each with a Java-serialised Locale, which held the main thread 4–5 s on weak units (Android 8.1, Google TTS).
+     */
+    internal val ttsSetup = java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+    ) { r -> Thread(r, "tts-setup").apply { isDaemon = true } }.apply { allowCoreThreadTimeOut(true) }
 
     /**
      * Shows (and says) [text] unless the same [id] was raised less than [cooldownMs] ago; a more serious [level]
@@ -120,7 +129,8 @@ object Alerts {
     /** The language was changed: the head unit's voice follows, whether it can or not. */
     fun languageChanged(ctx: Context) {
         val t = tts
-        if (t != null) ttsReady = speaksChosen(t)
+        // after the start's own check, never across it
+        if (t != null) ttsSetup.execute { ttsReady = speaksChosen(t) }
         if (Repo.settings.voiceAlerts) Speech.prepare(ctx)
     }
 

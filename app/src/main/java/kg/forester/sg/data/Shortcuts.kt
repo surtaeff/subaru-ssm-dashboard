@@ -85,13 +85,13 @@ object Shortcuts {
      * package (shortcuts and voice launch packages). Before, the drawer kept whichever icon of the package came first,
      * and that order is not fixed, so an icon could vanish after an update or a restart.
      */
-    fun installedApps(ctx: Context, perActivity: Boolean = false): List<InstalledApp> {
+    fun installedApps(ctx: Context, perActivity: Boolean = false, icons: Boolean = true): List<InstalledApp> {
         val pm = ctx.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val all = pm.queryIntentActivities(intent, 0)
             .filter { it.activityInfo.packageName != ctx.packageName }
             .map {
-                InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName, runCatching { it.loadIcon(pm) }.getOrNull(),
+                InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName, if (icons) runCatching { it.loadIcon(pm) }.getOrNull() else null,
                     if (perActivity) it.activityInfo.name else null)
             }
         return (if (perActivity) all.distinctBy { it.key } else all.distinctBy { it.pkg }).sortedBy { it.label.lowercase() }
@@ -102,10 +102,13 @@ object Shortcuts {
         (if (a.activity != null) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.activity)
         else ctx.packageManager.getLaunchIntentForPackage(a.pkg))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    fun appLabel(ctx: Context, pkg: String): String = runCatching {
+    fun appLabel(ctx: Context, pkg: String): String = labelOrNull(ctx, pkg) ?: pkg
+
+    /** Loads that app's resources: seconds on a weak unit, so never on the main thread (see [AppLabels]). */
+    fun labelOrNull(ctx: Context, pkg: String): String? = runCatching {
         val pm = ctx.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    }.getOrNull()
 
     /**
      * Opens the app. Split mode puts it in the left half (split-screen primary) and our app takes the

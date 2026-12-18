@@ -94,7 +94,6 @@ import kg.forester.sg.service.Place
 import kg.forester.sg.service.Routing
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
-import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -204,6 +203,23 @@ private const val ROUTE_EVERY_MS = 3000L
 /** [interactive] false: a preview (the settings window), a tap does nothing there. */
 @Composable
 fun NavClusterCard(info: String, m: Modifier, style: String = "", interactive: Boolean = true) {
+    // the user agent and the tile folders are set where the map is made (setUpOsm)
+    val map = rememberOsmMap {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(false)
+        isClickable = false
+        isTilesScaledToDpi = true
+        zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+    }
+    if (map == null) {
+        // the card's ground on its own for the moment the map takes to be set up
+        val id = remember(style) { NavCfg.parse(style).map }
+        Box(m.clip(RoundedCornerShape(18.dp)).background((ClusterMaps.firstOrNull { it.id == id } ?: ClusterMaps.first()).bg))
+    } else NavClusterOn(map, info, m, style, interactive)
+}
+
+@Composable
+private fun NavClusterOn(map: MapView, info: String, m: Modifier, style: String, interactive: Boolean) {
     val ctx = LocalContext.current
     val cfg = remember(style) { NavCfg.parse(style) }
     val look = ClusterMaps.firstOrNull { it.id == cfg.map } ?: ClusterMaps.first()
@@ -212,28 +228,10 @@ fun NavClusterCard(info: String, m: Modifier, style: String = "", interactive: B
     val hint by NavGuidance.hint.collectAsState()
     val metrics = rememberMetricCtx()
     val avail by Repo.rrAvailable.collectAsState()
-    val map = remember {
-        Configuration.getInstance().apply {
-            userAgentValue = ctx.packageName // required by the OpenStreetMap tile servers
-            osmdroidBasePath = ctx.filesDir.resolve("osmdroid")
-            osmdroidTileCache = ctx.cacheDir.resolve("osmdroid-tiles") // tiles seen once work offline later
-        }
-        MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(false)
-            isClickable = false
-            isTilesScaledToDpi = true
-            zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-        }
-    }
     // the way driven: a thin quiet line behind; the route ahead: a wide soft line and a sharp one on top, in the accent colour
     val trail = remember { Polyline(map).also { map.overlayManager.add(it) } }
     val glow = remember { Polyline(map).also { map.overlayManager.add(it) } }
     val line = remember { Polyline(map).also { map.overlayManager.add(it) } }
-    DisposableEffect(map) {
-        map.onResume()
-        onDispose { map.onPause(); map.onDetach() }
-    }
     val route by Routing.route.collectAsState()
     val progress by Routing.progress.collectAsState()
     // 2GIS's dashboard service while the card is on screen (not in the settings preview)
