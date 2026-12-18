@@ -735,8 +735,11 @@ object Voice {
             VoiceIntent.READ_VALUE -> readValue(c.target ?: "")
             VoiceIntent.APP_OPEN -> {
                 val q = c.query.orEmpty()
-                val a = Shortcuts.installedApps(app).firstOrNull { similar(it.label.lowercase(), q) || it.label.lowercase().startsWith(q) }
-                if (a != null) { say(a.label); openApp(a.pkg) } else say("Не нашёл приложение «$q»")
+                // every app's name loads its resources (seconds on a weak unit): looked up off the main thread, answered on it
+                scope.launch {
+                    val a = Shortcuts.installedApps(app, icons = false).firstOrNull { similar(it.label.lowercase(), q) || it.label.lowercase().startsWith(q) }
+                    main.post { if (a != null) { say(a.label); openApp(a.pkg) } else say("Не нашёл приложение «$q»") }
+                }
             }
             VoiceIntent.CANCEL -> say("Хорошо")
             VoiceIntent.HELP -> speak("Например: поехали домой, громче, следующая, найди заправку, какая температура")

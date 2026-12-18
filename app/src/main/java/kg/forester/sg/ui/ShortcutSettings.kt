@@ -31,12 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import com.composables.icons.lucide.*
 import kg.forester.sg.data.InstalledApp
 import kg.forester.sg.data.Shortcut
@@ -48,7 +46,10 @@ fun ShortcutSettings() {
     val ctx = LocalContext.current
     val items by Shortcuts.list.collectAsState()
     var editing by remember { mutableStateOf<Shortcut?>(null) }
-    val apps = remember { Shortcuts.installedApps(ctx) }
+    // every app's name and icon: loading them on the main thread held it into an ANR on a phone; an empty list until then
+    val apps by androidx.compose.runtime.produceState(emptyList<InstalledApp>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Shortcuts.installedApps(ctx) }
+    }
 
     Row(Modifier.fillMaxSize()) {
         Panel(Modifier.width(470.dp).fillMaxHeight()) {
@@ -72,7 +73,8 @@ fun ShortcutSettings() {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             T(sc.label, 15.sp, maxLines = 1)
-                            T("${Shortcuts.appLabel(ctx, sc.pkg)} · ${if (sc.split) "рядом" else "весь экран"}", 11.sp, C.Sub, maxLines = 1)
+                            val mode = if (sc.split) "рядом" else "весь экран"
+                            T(appLabelOf(sc.pkg)?.let { "$it · $mode" } ?: mode, 11.sp, C.Sub, maxLines = 1)
                         }
                         IconTap(Lucide.ArrowUp, "Выше", { Shortcuts.save(ctx, items.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0)
                         IconTap(Lucide.ArrowDown, "Ниже", { Shortcuts.save(ctx, items.toMutableList().apply { add(i + 1, removeAt(i)) }) }, enabled = i < items.size - 1)
@@ -144,7 +146,7 @@ private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: 
                             .padding(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val bmp = remember(a.pkg) { runCatching { a.icon?.toBitmap(64, 64)?.asImageBitmap() }.getOrNull() }
+                        val bmp = appIconOf(a.pkg, 64) { a.icon }
                         if (bmp != null) Image(bmp, null, Modifier.size(28.dp)) else Spacer(Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
                         T(a.label, 14.sp, maxLines = 1)

@@ -100,6 +100,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -116,6 +117,7 @@ import kotlin.math.sin
 @Composable
 fun MediaScreen() {
     val ctx = LocalContext.current
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val audio by remember { AudioPlatforms.state(ctx) }.collectAsState()
     val scope = rememberCoroutineScope()
     val modes = listOf(
@@ -161,7 +163,9 @@ fun MediaScreen() {
     var other by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
-            other = MediaSessions.playingApp(ctx)?.takeIf { it.first != Repo.settings.musicApp || mode != "apps" }
+            life.awaitShown()
+            // the sessions and the player's name are asked over binder: off the main thread
+            other = withContext(Dispatchers.IO) { MediaSessions.playingApp(ctx) }?.takeIf { it.first != Repo.settings.musicApp || mode != "apps" }
             delay(2000)
         }
     }
@@ -745,13 +749,14 @@ private fun FilesPanel() {
     val st by LocalMusic.state.collectAsState()
     var roots by remember { mutableStateOf(emptyList<LocalMusic.Root>()) }
     var dir by remember { mutableStateOf(st.folder.takeIf { it.isNotEmpty() }?.let(::File)) }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     // a stick put in while the screen is open shows up within a few seconds; a stick can be slow, so off the main thread
     LaunchedEffect(Unit) {
         val last = dir
         val gone = last != null && withContext(Dispatchers.IO) { !last.isDirectory }
         roots = withContext(Dispatchers.IO) { LocalMusic.roots(ctx) }
         if (dir === last && (last == null || gone)) dir = roots.firstOrNull()?.dir
-        while (true) { delay(4000); roots = withContext(Dispatchers.IO) { LocalMusic.roots(ctx) } }
+        while (true) { delay(4000); life.awaitShown(); roots = withContext(Dispatchers.IO) { LocalMusic.roots(ctx) } }
     }
     var favVersion by remember { mutableStateOf(0) }
     val root = roots.filter { r -> dir?.path?.startsWith(r.dir.path) == true }.maxByOrNull { it.dir.path.length }
@@ -951,10 +956,20 @@ private fun rememberCover(art: Bitmap?, artist: String, title: String): Bitmap? 
 internal fun playerState(ctx: Context, pkg: String): PlayerState =
     MediaSessions.controllerOf(ctx, pkg)?.let { playerState(it) } ?: PlayerState()
 
-private fun appLabel(ctx: Context, pkg: String): String = when (pkg) {
+/**
+ * Waits while the app is off the screen (a navigator in front, the display off): what the screen's polls find shows
+ * nowhere then, and their binder calls went on behind the navigator all drive. Shown again, it goes on at once.
+ */
+private suspend fun androidx.lifecycle.Lifecycle.awaitShown() {
+    currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+}
+
+/** Another player's name is read off the main thread ([appLabelOf]): empty until then. */
+@Composable
+private fun appLabel(pkg: String): String = when (pkg) {
     "" -> ""
     "fyt" -> "Плеер магнитолы"
-    else -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
+    else -> appLabelOf(pkg) ?: ""
 }
 
 /** The stock player's keys, or a player's session (not started yet: opens it). For the player and the mini player. */
@@ -969,9 +984,11 @@ private fun AppsHero() {
     val m by Fyt.music.collectAsState()
     val pkg = remember { Repo.settings.musicApp }
     var ext by remember { mutableStateOf(PlayerState()) }
-    LaunchedEffect(pkg) { while (true) { ext = if (pkg.isNotEmpty() && pkg != "fyt") playerState(ctx, pkg) else PlayerState(); delay(1000) } }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    // the sessions are asked over binder: off the main thread
+    LaunchedEffect(pkg) { while (true) { life.awaitShown(); ext = if (pkg.isNotEmpty() && pkg != "fyt") withContext(Dispatchers.IO) { playerState(ctx, pkg) } else PlayerState(); delay(1000) } }
     val stock = pkg == "fyt"
-    val label = remember(pkg) { appLabel(ctx, pkg) }
+    val label = appLabel(pkg)
     fun control(block: (android.media.session.MediaController.TransportControls) -> Unit) = appControl(ctx, pkg, block)
     val playing = if (stock) m.source == "music" && m.playing else ext.playing
     fun prev() { if (stock) Fyt.prev() else if (pkg.isNotEmpty()) control { it.skipToPrevious() } }
@@ -1006,9 +1023,14 @@ private fun AppsPanel(stockPlayer: Boolean) {
     val ctx = LocalContext.current
     var pkg by remember { mutableStateOf(Repo.settings.musicApp) }
     var allowed by remember { mutableStateOf(MediaSessions.allowed(ctx)) }
-    LaunchedEffect(Unit) { while (true) { allowed = MediaSessions.allowed(ctx); delay(2000) } }
-    val players = remember { MediaSessions.players(ctx) }
-    val label = remember(pkg) { appLabel(ctx, pkg) }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) { while (true) { life.awaitShown(); allowed = withContext(Dispatchers.IO) { MediaSessions.allowed(ctx) }; delay(2000) } }
+    // each player's name loads its resources: off the main thread, null until then
+    val found by androidx.compose.runtime.produceState<List<Pair<String, String>>?>(null) {
+        value = withContext(Dispatchers.IO) { MediaSessions.players(ctx) }
+    }
+    val players = found ?: emptyList()
+    val label = appLabel(pkg)
     PanelBox(Lucide.LayoutGrid, "Плееры", trailing = {
         if (pkg.isNotEmpty()) Pill("Открыть", Lucide.ExternalLink, height = 38.dp) { if (pkg == "fyt") Fyt.openMusic() else MediaSessions.open(ctx, pkg) }
     }) {
@@ -1026,7 +1048,7 @@ private fun AppsPanel(stockPlayer: Boolean) {
             Spacer(Modifier.height(10.dp))
         }
         val tiles = buildList { if (stockPlayer) add("fyt" to "Плеер магнитолы"); addAll(players) }
-        if (tiles.isEmpty()) T("Плееров не нашёл: установите Яндекс Музыку, VK Музыку или другой", 14.sp, C.Sub)
+        if (tiles.isEmpty() && found != null) T("Плееров не нашёл: установите Яндекс Музыку, VK Музыку или другой", 14.sp, C.Sub)
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val cols = 3
             val w = (maxWidth - 8.dp * (cols - 1)) / cols
