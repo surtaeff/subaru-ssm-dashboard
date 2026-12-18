@@ -59,6 +59,9 @@ var HASH_RE = /[0-9a-f]{64}/;
 var KEEP_DAYS = 30;
 // the same 32 symbols as DeviceId.ALPHABET in the app: no 0, O, 1, I
 var ID_RE = /^[2-9A-HJ-NP-Z]{8}$/;
+// the app's id of one upload (a hash of its body, 1.0-beta20 on): the same upload sent again after a lost answer is not
+// a second file. Older apps send none and are taken as before.
+var UID_RE = /^[0-9a-f]{16}$/;
 
 function doPost(e) {
   try {
@@ -73,12 +76,16 @@ function doPost(e) {
 
     var key = (e.parameter && e.parameter.key) || '';
     var hash = KEY_RE.test(key) ? sha256_(key) : '';
+    var uid = (e.parameter && e.parameter.uid) || '';
+    if (!UID_RE.test(uid)) uid = '';
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
     try {
-      if (!idUnderLimit_(id)) return reply_('id limit');
       var root = folder_();
       var existing = findFolder_(root, id);
+      // already here: the answer to the first send was lost on the way back, the app sent it again
+      if (uid !== '' && existing && hasUpload_(existing, uid)) return reply_('ok');
+      if (!idUnderLimit_(id)) return reply_('id limit');
       var owner = existing ? ownerHash_(existing) : '';
       var verified = hash !== '' && hash === owner;
       if (!countToday_(verified)) return reply_('day limit');
@@ -91,7 +98,8 @@ function doPost(e) {
       }
       var stamp = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd_HH-mm-ss');
       var tag = hash !== '' ? hash.substring(0, 6) : 'no-key';
-      target.createFile(Utilities.newBlob(bytes, 'application/gzip', 'log-' + stamp + '-' + tag + '.txt.gz'));
+      var name = 'log-' + stamp + '-' + tag + (uid !== '' ? '-' + uid : '') + '.txt.gz';
+      target.createFile(Utilities.newBlob(bytes, 'application/gzip', name));
       keepNewest_(target);
     } finally {
       lock.releaseLock();
@@ -149,6 +157,21 @@ function sha256_(text) {
 function ownerHash_(dir) {
   var m = HASH_RE.exec(dir.getDescription() || '');
   return m ? m[0] : '';
+}
+
+// the uid in a file name of this id's folder or its unverified one. By listing, not searchFiles: Drive's «title contains»
+// matches only the start of a word of the name, and a file just made may not be in its search index yet. Each folder
+// holds MAX_FILES_PER_ID files at most (keepNewest_), so the listing is as cheap
+function hasUpload_(dir, uid) {
+  if (namesHave_(dir, uid)) return true;
+  var u = findFolder_(dir, UNVERIFIED);
+  return u ? namesHave_(u, uid) : false;
+}
+
+function namesHave_(dir, text) {
+  var files = dir.getFiles();
+  while (files.hasNext()) if (files.next().getName().indexOf(text) >= 0) return true;
+  return false;
 }
 
 function findFolder_(parent, name) {

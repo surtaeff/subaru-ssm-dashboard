@@ -26,15 +26,33 @@ class ElmObd(private val elm: Elm327) : ObdLink {
     override val name get() = "ELM327, OBD-II" + (PROTOCOLS[protocol]?.let { " ($it)" } ?: "")
     override val isCan get() = protocol in setOf("6", "7", "8", "9")
 
-    /** Resets the SSM settings and lets the ELM find the car's protocol (up to ~10 s on the first request). */
+    /**
+     * Resets what the SSM transports set and lets the ELM find the car's protocol. A full reset (ATZ), not ATD: the SSM
+     * K-line transport left ISO 9141 at 4800 baud (ATIB48), the init bypassed (ATBI) and Subaru's header, and a clone that
+     * keeps any of it after ATD never wakes a Toyota's ISO 9141 / KWP unit (5-baud init at 10400 baud). The first request
+     * waits for the whole search (the slow inits take 5-7 s each, the ELM tries them in turn), and is asked once more
+     * after a bus init that failed or a search that found nothing (see [firstAnswer]).
+     */
     fun open(): Boolean {
-        elm.cmd("ATD"); elm.cmd("ATE0"); elm.cmd("ATL0"); elm.cmd("ATS0"); elm.cmd("ATH0")
-        elm.cmd("ATAT1"); elm.cmd("ATSP0")
-        val r = runCatching { elm.cmd("0100", 15000) }.getOrNull() ?: return false
-        if (Elm327.isError(r) || !r.filter { it.isLetterOrDigit() }.contains("4100")) return false
-        protocol = runCatching { elm.cmd("ATDPN") }.getOrDefault("").trim().removePrefix("A")
-        SsmTrace.log("OBD protocol $protocol")
-        return true
+        runCatching { elm.cmd("ATZ", 4000) }.onFailure { elm.cmd("ATD") }
+        // the reset's echo and timeout back to what Elm327.open set (the SSM session after a failed try needs them too)
+        elm.cmd("ATE0"); elm.cmd("ATL0"); elm.cmd("ATS0"); elm.cmd("ATH0")
+        elm.cmd("ATAT1"); elm.cmd("ATST FF"); elm.cmd("ATSP0")
+        for (attempt in 1..2) {
+            val r = runCatching { elm.cmd("0100", SEARCH_MS) }.getOrNull()
+            when (firstAnswer(r)) {
+                First.OK -> {
+                    protocol = runCatching { elm.cmd("ATDPN") }.getOrDefault("").trim().removePrefix("A")
+                    SsmTrace.log("OBD protocol $protocol")
+                    return true
+                }
+                // still searching when the wait ran out: a request now would only stop the search
+                First.TIMEOUT -> { SsmTrace.log("OBD: no answer to 0100 in ${SEARCH_MS / 1000} s"); return false }
+                First.AGAIN -> if (attempt == 1) SsmTrace.log("OBD: ${oneLine(r)} on 0100, asking once more")
+            }
+        }
+        SsmTrace.log("OBD: no protocol found")
+        return false
     }
 
     /** The header [requestTo] set: the next plain request goes back to the functional 7DF. */
@@ -101,7 +119,30 @@ class ElmObd(private val elm: Elm327) : ObdLink {
 
     override fun close() {}
 
+    /** What the first request (0100) brought: the car's answer, nothing worth a second try, or a reason to try again. */
+    enum class First { OK, AGAIN, TIMEOUT }
+
     companion object {
+        /** The first request's wait: the ELM's automatic search through every protocol, the slow inits included. */
+        const val SEARCH_MS = 20_000L
+
+        /**
+         * The answer to the first 0100 after ATSP0, as the ELM prints it: «SEARCHING...» and then the data, or
+         * «BUS INIT: ...OK» and the data (an ISO 9141 / KWP car), or what went wrong: «UNABLE TO CONNECT» (no protocol
+         * answered), «BUS INIT: ...ERROR», «NO DATA», «STOPPED» (a byte came in during the search), «?», «CAN ERROR».
+         * Any of those is worth one more try (a slow unit misses the first 5-baud init now and then); null is the wait
+         * running out, with the search maybe still going.
+         */
+        fun firstAnswer(r: String?): First {
+            if (r == null) return First.TIMEOUT
+            val lines = r.split('\r', '\n').map { it.trim().replace(" ", "").uppercase() }
+            // the data line: 41 00 and four bytes (with ATH0; the header's bytes before it with ATH1 on some clones)
+            if (lines.any { l -> l.length >= 12 && l.contains("4100") && l.all { it in "0123456789ABCDEF" } }) return First.OK
+            return First.AGAIN
+        }
+
+        private fun oneLine(r: String?) = r.orEmpty().replace('\r', ' ').replace('\n', ' ').trim().ifEmpty { "nothing" }
+
         /** ATRV's answer ("12.4V", some clones "12,4V" or "12.4 V"), volts; null for an error or a value no car has. */
         fun parseVolts(r: String): Float? {
             if (Elm327.isError(r)) return null

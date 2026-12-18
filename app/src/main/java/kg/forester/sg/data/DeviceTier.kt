@@ -157,6 +157,9 @@ class RetryPause(private val firstMs: Long, private val maxMs: Long) {
         next = 0L
         pause = firstMs
     }
+
+    /** How long until [due] (0 when it is now). */
+    @Synchronized fun waitMs(nowMs: Long) = (next - nowMs).coerceAtLeast(0L)
 }
 
 /**

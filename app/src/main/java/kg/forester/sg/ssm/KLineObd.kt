@@ -2,7 +2,6 @@ package kg.forester.sg.ssm
 
 import com.hoho.android.usbserial.driver.FtdiSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
-import com.hoho.android.usbserial.util.SerialInputOutputManager
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -32,7 +31,7 @@ interface KLinePort {
  */
 class UsbKLinePort(private val port: UsbSerialPort) : KLinePort {
     private val rx = LinkedBlockingQueue<Byte>()
-    private var io: SerialInputOutputManager? = null
+    private var reading: PortReader.Attachment? = null
     @Volatile private var ioError: Exception? = null
     private var latency = -1
 
@@ -43,10 +42,8 @@ class UsbKLinePort(private val port: UsbSerialPort) : KLinePort {
         (port as? FtdiSerialDriver.FtdiSerialPort)?.let { f ->
             runCatching { latency = f.latencyTimer; f.latencyTimer = 1 }
         }
-        io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) { for (b in data) rx.offer(b) }
-            override fun onRunError(e: Exception) { ioError = e }
-        }).also { it.readTimeout = 0; it.start() }
+        // the port's one reader, the SSM transport's a moment ago (see [PortReader])
+        reading = PortReader.of(port).attach({ data -> for (b in data) rx.offer(b) }) { ioError = it }
     }
 
     override fun setBaud(baud: Int) = port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
@@ -65,7 +62,8 @@ class UsbKLinePort(private val port: UsbSerialPort) : KLinePort {
 
     /** Stops reading and gives the chip back as it was (the SSM session after this one runs at 4800 on it); the port itself stays open. */
     override fun close() {
-        runCatching { io?.stop() }
+        reading?.detach()
+        reading = null
         runCatching { port.setBreak(false) }
         if (latency > 0) (port as? FtdiSerialDriver.FtdiSerialPort)?.let { runCatching { it.latencyTimer = latency } }
     }
