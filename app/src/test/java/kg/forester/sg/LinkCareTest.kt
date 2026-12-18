@@ -189,6 +189,14 @@ class LinkCareTest {
         assertEquals(listOf(MuteLadder.Step.LINE_LOW), l.steps(rom))
     }
 
+    @Test fun gentleHoldsOnlyWhileTheCableIsHeardOnTheLine() {
+        assertTrue(GentleConnect.holds(true, 0))
+        assertTrue(GentleConnect.holds(true, GentleConnect.ECHOLESS_ROUNDS - 1))
+        // no echo round after round: another cable on the same chip, an SSM1 car, an ELM327: the search goes on
+        assertFalse(GentleConnect.holds(true, GentleConnect.ECHOLESS_ROUNDS))
+        assertFalse(GentleConnect.holds(false, 0))
+    }
+
     private fun source(path: String) = java.io.File("src/main/java/kg/forester/sg/$path").readText()
 
     @Test fun theMuteAndAccFixesAreWiredIn() {
@@ -205,6 +213,16 @@ class LinkCareTest {
         assertTrue(rec.contains("muteLadder.episode(rom, results)"))
         assertFalse(rec.contains("muteLadder.done("))
         assertTrue(rec.contains("step == MuteLadder.Step.LINE_LOW && UnitPower.state.keyOff("))
+    }
+
+    @Test fun theGentleConnectFailSafeIsWiredIn() {
+        val svc = source("service/EcuService.kt")
+        // gentle mode: levels, SSM1 and the ELM327 question go by GentleConnect.holds
+        assertTrue(svc.contains("if (!GentleConnect.holds(levelsKept, noEchoRounds)) transport.setLineMode(lineMode)"))
+        assertTrue(svc.contains("!p1Kkl.openPort13 && !GentleConnect.holds(gentle, noEchoRounds)"))
+        assertTrue(svc.contains("GentleConnect.on(s.gentleConnect, s.lastRomId) && elmAskAgain != id"))
+        // a car marked as another make gets its K-line OBD-II try on a KKL although a Subaru's ROM is remembered
+        assertTrue(svc.contains("(Repo.settings.lastRomId.isEmpty() || kg.forester.sg.data.CarKind.other.value)"))
     }
 
     // ---- a silent stream restart that was the key after all

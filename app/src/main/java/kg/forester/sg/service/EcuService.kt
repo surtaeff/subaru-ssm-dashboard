@@ -527,9 +527,10 @@ class EcuService : Service() {
                             else -> if (s.lineShared) 0 else when (val known = s.usbKind(id)) {
                                 null -> (UsbStreams.probeElm(port) ?: 0).also { s.setUsbKind(id, it) }
                                 // a cable known as a KKL on a known SSM2 car with «Бережное подключение»: no «ATI» at
-                                // 38400 baud on its K-line (it reached the other units; see GentleConnect)
-                                0 -> if (GentleConnect.on(s.gentleConnect, s.lastRomId)) 0
-                                    else UsbStreams.probeElm(port, quick = true)?.also { s.setUsbKind(id, it) } ?: 0
+                                // 38400 baud on its K-line (it reached the other units; see GentleConnect), unless its
+                                // session heard no echo at all (elmAskAgain)
+                                0 -> if (GentleConnect.on(s.gentleConnect, s.lastRomId) && elmAskAgain != id) 0
+                                    else { elmAskAgain = null; UsbStreams.probeElm(port, quick = true)?.also { s.setUsbKind(id, it) } ?: 0 }
                                 else -> known
                             }
                         }
@@ -1167,6 +1168,13 @@ class EcuService : Service() {
     /** The steps tried on a mute, and how each went per ROM this run (see [MuteLadder]). */
     private val muteLadder = MuteLadder()
 
+    /**
+     * A cable known as a KKL whose gentle session heard no echo (see GentleConnect.holds): the next open asks it the
+     * ELM327 question after all. [elmAskedAgain]: the cables asked so, once each per run of the service.
+     */
+    @Volatile private var elmAskAgain: String? = null
+    private val elmAskedAgain = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
     /** Wall clock of the last sample with the engine turning (rpm above 0). */
     @Volatile private var engineSeenMs = 0L
 
@@ -1329,11 +1337,12 @@ class EcuService : Service() {
                     continue
                 }
                 // next: other DTR/RTS levels for a cable with a chip inside, else the other bus. A known SSM2 car with
-                // «Бережное подключение» keeps the levels this cable answered on (the rounds count on as before)
+                // «Бережное подключение» keeps the levels this cable answered on (the rounds count on as before), while
+                // the cable is heard on the line (see GentleConnect.holds)
                 val modes = transport.lineModes
                 val roundDone = if (modes > 1) {
                     ++lineMode
-                    if (!levelsKept) transport.setLineMode(lineMode)
+                    if (!GentleConnect.holds(levelsKept, noEchoRounds)) transport.setLineMode(lineMode)
                     lineMode % modes == 0
                 } else {
                     busIdx++
@@ -1345,6 +1354,19 @@ class EcuService : Service() {
                 // no echo round after round: the box loop asks the device whether it is the SensorBox (once per wake)
                 if (roundDone && klineOnly) noEchoRounds = if (roundEcho) 0 else noEchoRounds + 1
                 if (roundDone && klineOnly && SensorBoxLink.ecuNoEcho(noEchoRounds)) return
+                // «Бережное подключение» skipped the ELM327 question for a cable known as a KKL; one that echoes nothing
+                // may be an ELM327 on the same USB chip now (VID:PID is all the key there is): asked once per run of the
+                // service, on the next open
+                val kklNow = transport as? kg.forester.sg.ssm.KklTransport
+                if (roundDone && gentle && !GentleConnect.holds(gentle, noEchoRounds) && kklNow != null && !kklNow.openPort13 &&
+                    !kklNow.listenOnly && Repo.settings.adapter == "auto") {
+                    val id = openDevice
+                    if (id != null && Repo.settings.usbKind(id) == 0 && elmAskedAgain.add(id)) {
+                        SsmTrace.log("KKL $id: no echo for $noEchoRounds rounds, asking once whether it is an ELM327 after all")
+                        elmAskAgain = id
+                        return
+                    }
+                }
                 // a KKL cable echoing on a live line, the ECU that spoke a minute ago silent to every request: on a
                 // Legacy BP with an FTDI cable it stayed so for minutes and answered at once after the cable was
                 // plugged in again. Reopening the USB device alone did not wake it (beta24 logs): the re-plug also leaves the
@@ -1371,8 +1393,10 @@ class EcuService : Service() {
                 // the K-line OBD init (fast and 5-baud, the line pulsed with breaks) only on a live K-line: the cable heard its
                 // own SSM requests back (no echo: the ignition off, or not a K-line at all but a head unit's own USB-serial
                 // chip, which pulses hung the USB of some units), never for a Subaru that has spoken SSM through this app
-                // (its silence is the ignition off), and at most every two minutes
-                val obdOk = kl == null || (echo && Repo.settings.lastRomId.isEmpty() && System.currentTimeMillis() - obdTriedMs > 120_000)
+                // (its silence is the ignition off) unless the car is marked as another make now (CarKind: the setting, its
+                // VIN; a Subaru's ROM from before stays remembered), and at most every two minutes
+                val obdOk = kl == null || (echo && (Repo.settings.lastRomId.isEmpty() || kg.forester.sg.data.CarKind.other.value) &&
+                    System.currentTimeMillis() - obdTriedMs > 120_000)
                 if (roundDone) { kl?.heardEcho = false; if (kl != null && !obdOk) SsmTrace.log("K-line OBD try skipped: echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}") }
                 // a car known as another make (CarKind): OBD-II at the first silent init, not after a whole round of SSM
                 val otherFirst = !obdFailed && kg.forester.sg.data.CarKind.other.value && silentRounds == 0
@@ -1398,7 +1422,8 @@ class EcuService : Service() {
                 // another device's gets nothing sent.
                 val p1Kkl = transport as? kg.forester.sg.ssm.KklTransport
                 // not on a known SSM2 car with «Бережное подключение»: its 1953-baud bytes reach the other units too
-                if (roundDone && p1Kkl != null && !p1Kkl.openPort13 && !gentle &&
+                // (while the cable is heard on the line: an SSM1 car gives it no echo, see GentleConnect.holds)
+                if (roundDone && p1Kkl != null && !p1Kkl.openPort13 && !GentleConnect.holds(gentle, noEchoRounds) &&
                     kg.forester.sg.ssm.SsmP1Probe.Policy.due(silentRounds, echoThisRound, ecuSpoke, p1Kkl.listenOnly, ssmP1Probes)) {
                     // a car already known to be SSM1: back to its own session (the ignition was off a while)
                     if (Repo.settings.ssm1Rom.isNotEmpty()) { SsmTrace.log("SSM2 silent, back to SSM1"); return }
@@ -1415,6 +1440,8 @@ class EcuService : Service() {
                 continue
             }
             silentRounds = 0
+            // the cable is on the line: its silent rounds without an echo start again from none (GentleConnect.holds)
+            noEchoRounds = 0
             ecuSpoke = true
             lineHeldLow = false
             obdFailed = false

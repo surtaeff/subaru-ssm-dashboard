@@ -132,4 +132,16 @@ class UnitPower(private val clock: () -> Long = { android.os.SystemClock.elapsed
 object GentleConnect {
     fun on(setting: Boolean, lastRomId: String): Boolean = setting && lastRomId.isNotEmpty()
 
+    /**
+     * Whether gentle mode ([on]) still holds the search back in a session whose cable has gone [echolessRounds] silent
+     * rounds in a row without its own requests coming back. It holds while the cable is heard on a live K-line (where
+     * the other units are). With no echo the cable is not on the line as it is set: other DTR/RTS levels (another cable
+     * on the same chip, whose levels were kept), an SSM1 car (its own pins, no echo) or no KKL at all (an ELM327 on the
+     * same USB chip) — or the ignition off, when nothing on the line listens. Then the search of before goes on, or a
+     * car or cable changed under a known one is never found.
+     */
+    fun holds(on: Boolean, echolessRounds: Int): Boolean = on && echolessRounds < ECHOLESS_ROUNDS
+
+    /** Silent rounds without an echo after which gentle mode stops holding the search back (about 40 s on a KKL). */
+    const val ECHOLESS_ROUNDS = 2
 }
