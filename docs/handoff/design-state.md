@@ -37,7 +37,10 @@ Preset looks like DashSSM, but better, on the widget screens (Главная, М
 - Tests written: TileScaleTest, TripStatsTest, BoxBlurTest, BoardLookTest, PresetLookTest
 
 ## In progress / next step
-1. Run `:app:testDebugUnitTest`, fix failures (incl. I18nCoverageTest, BuiltInPresetsTest, PaletteTest).
+1. DONE: unit tests all pass (af96145). Debug extras for screenshots: `am start -n kg.forester.sg/.MainActivity --ez demo true
+   --ez skipSetup true --es openscreen Mine --es preset "myTiles#0"` (index in the «Оформление» group: My 0 Кокпит, 1 Неон,
+   2 Лёд, 3 Красный неон, 4 Синий LED; Home 0 Кокпит, 1 Неон, 2 Красный неон), `--es look "myTiles=t=red;bg=b:redlines"`,
+   `--es lookPicture "myTiles=test.png"` (file in the app's files dir, e.g. pushed with run-as).
 2. Screenshots on emulator-5554 (1280×720): install debug APK, demo data, each look → /private/tmp/claude-501/s/941442678238/scratchpad/shots/design/
    (+ one with an owner's image behind «Красный неон», pushed to the device gallery only, not bundled).
 3. Desktop mock of the owner's images (scratchpad/mock/LookMock.java) for dim/legibility numbers.
