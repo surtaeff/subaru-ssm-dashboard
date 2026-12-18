@@ -292,31 +292,31 @@ internal fun etaText(leftS: Double, leftM: Double, nowMs: Long = System.currentT
  */
 @Composable
 fun NavMapCard(info: String, m: Modifier) {
+    val map = rememberOsmMap {
+        setTileSource(TileSourceFactory.MAPNIK)
+        setMultiTouchControls(false)
+        isClickable = false
+        isTilesScaledToDpi = true
+        zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+        overlayManager.tilesOverlay.setColorFilter(mapRecolour(MapLow, MapHigh))
+        overlayManager.tilesOverlay.loadingBackgroundColor = MapBg.toArgb()
+        overlayManager.tilesOverlay.loadingLineColor = MapBg.toArgb()
+    }
+    // the card's frame on its own for the moment the map takes to be set up
+    if (map == null) Box(m.clip(RoundedCornerShape(18.dp)).background(MapBg).border(1.dp, C.Border, RoundedCornerShape(18.dp)))
+    else NavMapOn(map, info, m)
+}
+
+@Composable
+private fun NavMapOn(map: MapView, info: String, m: Modifier) {
     val ctx = LocalContext.current
     val accent = C.Violet
     val gps by Repo.gps.collectAsState()
     var zoom by remember { mutableFloatStateOf(Repo.settings.mapCardZoom) }
     var northUp by remember { mutableStateOf(Repo.settings.mapCardNorth) }
-    val map = remember {
-        setUpOsm(ctx)
-        MapView(ctx).apply {
-            setTileSource(TileSourceFactory.MAPNIK)
-            setMultiTouchControls(false)
-            isClickable = false
-            isTilesScaledToDpi = true
-            zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-            overlayManager.tilesOverlay.setColorFilter(mapRecolour(MapLow, MapHigh))
-            overlayManager.tilesOverlay.loadingBackgroundColor = MapBg.toArgb()
-            overlayManager.tilesOverlay.loadingLineColor = MapBg.toArgb()
-        }
-    }
     // the route ahead: a wide soft line and a sharp one on top, in the accent colour
     val glow = remember { Polyline(map).also { map.overlayManager.add(it) } }
     val line = remember { Polyline(map).also { map.overlayManager.add(it) } }
-    DisposableEffect(map) {
-        map.onResume()
-        onDispose { map.onPause(); map.onDetach() }
-    }
     val rig = remember { CameraRig(map) }
     DisposableEffect(rig) { onDispose { SmoothDriver.drop(rig) } }
     // 2GIS's turn and arrival while it guides (its map frames are the cluster's, never asked for here)
