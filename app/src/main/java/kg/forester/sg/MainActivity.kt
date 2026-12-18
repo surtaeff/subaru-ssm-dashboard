@@ -341,6 +341,12 @@ class MainActivity : ComponentActivity() {
         kg.forester.sg.service.WakeWatch.appOnScreen = false
     }
 
+    // Home, recents or another app opened from here: «при пуске двигателя» leaves the driver's app in front
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        kg.forester.sg.service.WakeWatch.userLeft()
+    }
+
     // with background work off, the service (polling, logging) stops once the app leaves the screen
     override fun onStop() {
         super.onStop()
@@ -953,6 +959,12 @@ private fun TopBar(screen: Screen, logo: Boolean) {
     val topCfg by Repo.topBar.collectAsState()
     val wanted = remember(topCfg) { kg.forester.sg.ui.BottomBarCfg.parse(topCfg).take(kg.forester.sg.ui.BottomBarCfg.TOP_MAX).size }
     val showLogo = logo && kg.forester.sg.ui.logoShown()
+    // the driver's own icons: the mobile network where there is a modem, the first app shortcuts
+    val icons by Repo.topIcons.collectAsState()
+    val modem = remember { kg.forester.sg.data.MobileSignal.present(ctx) }
+    val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
+    val mobile = icons.mobile && modem
+    val apps = minOf(icons.apps, shortcuts.size)
     // in a wider face the same name takes more of the row
     // a theme's own wider type needs the room for the caption under the name too, at its smaller size
     val carHeader = kg.forester.sg.ui.rememberCarHeader()
@@ -963,6 +975,7 @@ private fun TopBar(screen: Screen, logo: Boolean) {
         val plan = kg.forester.sg.ui.headerPlan(
             maxWidth.value, car.tap.value, car.label.asDp().value, car.secondary.asDp().value,
             showLogo, demoOn, pill != null, wanted, titleChars, kg.forester.sg.ui.rememberCheckEngineShown(),
+            extraDp = (if (mobile) kg.forester.sg.ui.mobileIconDp(22f) else 0f) + apps * kg.forester.sg.ui.topShortcutDp(car.tap.value),
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
           // the left part is the one that gives way: a Row measures what has no weight first, so the buttons, the clock and
@@ -988,11 +1001,16 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             if (pill != null && plan.statusDp > 0f) kg.forester.sg.ui.StatusPill(pill, Modifier.width(plan.statusDp.dp))
           }
             if (plan.checkDp > 0f) kg.forester.sg.ui.CheckEngineIcon()
+            if (apps > 0) kg.forester.sg.ui.TopShortcuts(apps)
             kg.forester.sg.ui.ThemeButton(22.dp)
             Spacer(Modifier.width(16.dp))
             if (plan.readings) {
                 TopReadings()
                 Spacer(Modifier.width(18.dp))
+            }
+            if (mobile) {
+                kg.forester.sg.ui.MobileIcon(22.dp)
+                Spacer(Modifier.width(12.dp))
             }
             kg.forester.sg.ui.GpsIcon(22.dp)
             Spacer(Modifier.width(12.dp))

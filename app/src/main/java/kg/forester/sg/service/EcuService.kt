@@ -1755,16 +1755,18 @@ class EcuService : Service() {
         extras(snap, now, route.rules)
         // merged rows stay out of the log: old values with a new time. DynoStore keeps the fast samples
         if (merged) { /* the file goes on with the next full read */ }
-        else if (Repo.settings.logEnabled && (snap.rpm ?: 0) > 0 && !Repo.linkDemo.value) {
+        // «Запись лога кнопкой обогрева»: then a press of the rear defogger starts the file and its release ends it (DefogLog)
+        else if (DefogLog.logWanted(Repo.settings.logByDefogger, Repo.settings.logEnabled) && (snap.rpm ?: 0) > 0 && !Repo.linkDemo.value) {
             // the ticked parameters are extra columns: a new file when the choice changes
             // the other AVCS sides, when asked for, are logged like a ticked parameter: no column of their own otherwise
             val extras = LogColumns.extras(Repo.rrPolled.value, guard.roleIds(), Repo.internalWatch.value - guard.avcsIds(), Repo.settings.watchIds)
-            if (logger != null && (logger?.extras != extras || logger?.columns?.map { it.key } != LogColumns.enabled().map { it.key })) {
+            if (logger != null && (logger?.extras != extras || logger?.columns?.map { it.key } != LogColumns.enabled().map { it.key } ||
+                    logger?.fullNames != Repo.settings.logFullNames)) {
                 logger?.close(); logger = null
             }
             val l = logger ?: CsvLogger(this, extras).also { logger = it; Repo.logFile.value = it.file.name }
             l.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
-        } else if (logger != null && (snap.rpm ?: 0) == 0) {
+        } else if (logger != null && ((snap.rpm ?: 0) == 0 || Repo.settings.logByDefogger)) {
             logger?.close(); logger = null
         }
         updateNotification()
@@ -1833,6 +1835,8 @@ class EcuService : Service() {
     /** Engine guard, G-meter, acceleration timer: everything that only reads the samples. */
     private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true) {
         faultWatch.sample(snap.rpm, now)
+        // «Открывать приложение при пуске двигателя»: a real engine only, the demos' made-up rpm opens nothing
+        if (!Repo.settings.demo && !Repo.linkDemo.value) WakeWatch.engineSample(this, snap.rpm)
         runCatching { guard.process(snap, Repo.tcu.value, now, rules) }.onFailure { SsmTrace.log("guard: $it") }
         val s = Repo.settings
         if (s.feature("motion")) runCatching { Motion.process(snap, Repo.gps.value, now) }
@@ -3228,6 +3232,8 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList()) {
     private val w: FileWriter
     private var lines = 0
     val columns: List<LogColumn> = LogColumns.enabled()
+    /** The header's style when the file began: a change starts a new file, as a change of columns does. */
+    val fullNames = Repo.settings.logFullNames
     /** The start: now, down to the whole second the file name shows. */
     private val t0 = System.currentTimeMillis() / 1000 * 1000
 
@@ -3236,7 +3242,8 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList()) {
         val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(t0)) + ".csv"
         file = File(dir, name)
         w = FileWriter(file)
-        w.write(LogColumns.header(columns.map { it.key } + extras.map { p -> "${p.id} ${p.nameEn} ${p.units}".trim().replace(',', ' ') }) + "\n")
+        // a ticked parameter has its full RomRaider name either way: «P12 Engine Speed rpm»
+        w.write(LogColumns.header(LogColumns.names(columns, fullNames) + extras.map { p -> "${p.id} ${p.nameEn} ${p.units}".trim().replace(',', ' ') }) + "\n")
     }
 
     fun write(s: kg.forester.sg.ssm.EcuSnapshot, g: GpsFix?, lh: Double, t: TcuSnapshot?, extra: Map<String, Double> = emptyMap()) {

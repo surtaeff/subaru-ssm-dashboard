@@ -212,7 +212,7 @@ private fun cardName(id: String, names: CardNames): String = when (id) {
     "@oilP" -> "Давление масла"
     "@oil" -> "Температура масла"
     "@egt" -> "Температура выхлопа"
-    "@afr" -> "Смесь (AFR)"
+    "@afr" -> kg.forester.sg.data.Mixture.label("Смесь (AFR)")
     "@fuelP" -> "Давление топлива"
     else -> names[id]?.first ?: Metrics.of(id, emptyList())?.title ?: ExtraCards[id]?.first ?: id
 }

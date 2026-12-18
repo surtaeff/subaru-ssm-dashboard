@@ -115,6 +115,7 @@ object AlertKinds {
         AlertKind("home-lost", OTHER, "CarPulse больше не главный экран", "Android снял выбор после аварийного закрытия"),
         AlertKind("splitHelp", OTHER, "Подсказка о разделении экрана", "Как открывать приложения рядом без root"),
         AlertKind("log-upload", OTHER, "Журнал не отправился", "Отправка журнала разработчику не удалась"),
+        AlertKind("defogLog", OTHER, "Лог кнопкой обогрева", "Запись лога началась или остановилась кнопкой заднего стекла"),
     )
 
     private val byKey = ALL.associateBy { it.key }

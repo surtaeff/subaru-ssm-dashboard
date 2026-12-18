@@ -43,6 +43,7 @@ import kg.forester.sg.data.lhNow
 /** The home cards' names, with the SensorBox outputs' widgets set up now. */
 val HomeTileInfo: Map<String, Pair<String, androidx.compose.ui.graphics.vector.ImageVector>> get() = (HomeTileBase + outWidgetNames())
     .let { m -> if (!kg.forester.sg.data.DistanceUnits.miles) m else m.mapValues { (_, v) -> kg.forester.sg.data.DistanceUnits.label(v.first) to v.second } }
+    .let { m -> if (!kg.forester.sg.data.Mixture.lambda) m else m.mapValues { (_, v) -> kg.forester.sg.data.Mixture.label(v.first) to v.second } }
     // the 3D car is for every car (a make nobody can name gets the stand-in); the night road only for another make
     .let { if (kg.forester.sg.data.CarKind.other.value) it else it - kg.forester.sg.data.HomeLayout.ROAD }
 
@@ -274,9 +275,11 @@ private fun HomeTile(
         "afr" -> {
             // a constant 14.7 from an ECU with no A/F sensor is no reading; 11.1–11.3 on boost is the stock sensor's floor
             val noWb by kg.forester.sg.service.RulesHost.noWideband.collectAsState()
-            val afr = live.slot(noWb) { if (noWb) null else it.afr }
+            // as the driver chose to see it, AFR or λ (see Mixture); the floor below is judged in AFR, as read
+            val afr = live.slot(noWb) { if (noWb) null else kg.forester.sg.data.Mixture.shown(it.afr) }
             val floor = live.pick { e -> e.afr?.let { it in 11.1f..11.35f } == true && (e.gaugeKpa ?: 0f) > 30f }
-            BarCard(st, "home.$id", icon, title, afr, 10f, 20f, "", "%.1f", m, empty = if (noWb) "нет ШДК" else "—",
+            val mx = kg.forester.sg.data.Mixture
+            BarCard(st, "home.$id", icon, title, afr, mx.shown(10f), mx.shown(20f), "", mx.format("%.1f"), m, empty = if (noWb) "нет ШДК" else "—",
                 extra = if (floor) "предел штатного датчика, смесь может быть богаче" else null)
         }
         "afcorr" -> BarCard(st, "home.$id", icon, title, live.slot { it.afCorrPct }, -25f, 25f, "%", "%+.1f", m, rule = Warn.of("afcorr"))
@@ -445,7 +448,8 @@ fun tripRangeState(key: String, value: State<Float?>): State<Pair<Float, Float>?
         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
             if (!on) null else all.value[key]?.let { kept ->
                 // kept in metric, like all that is kept; the value beside it is as shown
-                val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k -> kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first, kept.second) } ?: kept
+                val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k -> kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first, kept.second) }
+                    ?: if (key == "afr") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
                 val v = value.value
                 minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
             }

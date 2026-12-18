@@ -392,7 +392,7 @@ private val SportLabels = mapOf(
 
 /** The short label a value is printed with, also for the editor. */
 fun sportLabel(id: String, avail: List<kg.forester.sg.ssm.RrParam>): String =
-    SportLabels[id] ?: Metrics.of(id, avail)?.short?.uppercase() ?: id
+    SportLabels[id]?.let(kg.forester.sg.data.Mixture::label) ?: Metrics.of(id, avail)?.short?.uppercase() ?: id
 
 /** The values as States, each changing on its own, read by its [Cell] alone: a reading doesn't recompose the page. */
 @Composable

@@ -44,7 +44,7 @@ object PerfLog {
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US).format(java.util.Date(t0))
         val f = File(dir, "$title $stamp.csv")
         f.bufferedWriter().use { w ->
-            w.write(LogColumns.header(keys) + "\n")
+            w.write(LogColumns.header(LogColumns.names(columns, Repo.settings.logFullNames)) + "\n")
             part.forEach { w.write(LogColumns.line(it.ms, t0, it.line) + "\n") }
         }
         f.name

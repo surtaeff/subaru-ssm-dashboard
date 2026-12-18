@@ -77,11 +77,6 @@ private class LogData(val t: DoubleArray, val startMs: Long?, val series: List<L
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
 }
 
-private val UNITS = listOf(
-    "_kmh" to kg.forester.sg.data.DistanceUnits.STORED_SPEED, "_c" to "°C", "_v" to "В", "_pct" to "%", "_kpa" to "кПа", "_deg" to "°", "_gs" to "г/с",
-    "_ms" to "мс", "_lh" to "л/ч", "_m" to "м", "_g" to "g", "_grev" to "г/об", "_ohm" to "Ом", "_rpm" to "об/мин",
-)
-
 private val COLORS get() = listOf(C.Blue, C.Orange, C.Green, C.Violet)
 
 /** The rows of a log under its header: blank and one-cell lines dropped (the same rule when a piece is cut out). */
@@ -161,7 +156,8 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         return LogData(t, wall, list, sep, tc)
     }
     val known = LogColumns.all.associateBy { it.key }
-    val keys = head.map { it.trim() }.toSet()
+    // a log written with «Полные названия столбцов» reads as one with the short ones
+    val keys = head.map { LogColumns.keyOf(it) }.toSet()
     val series = (1 until head.size).mapNotNull { c ->
         // a RomRaider parameter that repeats a regular column (older logs wrote both): shown once, under the regular name
         val param = Regex("^([PE]\\d+) ").find(head[c].trim())?.groupValues?.get(1)?.let { rr[it] }
@@ -170,12 +166,9 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         if (head[c].trim() == LogColumns.EPOCH_MS || head[c].trim() == LogColumns.T_MS) return@mapNotNull null
         val v = FloatArray(rows.size) { rows[it].getOrNull(c)?.toFloatOrNull() ?: Float.NaN }
         if (v.all { it.isNaN() }) return@mapNotNull null
-        val key = head[c].trim()
+        val key = LogColumns.keyOf(head[c])
         val col = known[key]
-        val unit = when (key) {
-            "rpm" -> "об/мин"
-            else -> UNITS.firstOrNull { key.endsWith(it.first) }?.second ?: ""
-        }
+        val unit = LogColumns.unit(key)
         // the file stays in metric; a chart of it speaks the driver's unit
         fun shownValues(u: String): FloatArray = kg.forester.sg.data.DistanceUnits.kindOf(u)?.let { k -> FloatArray(v.size) { i -> if (v[i].isNaN()) v[i] else kg.forester.sg.data.DistanceUnits.shown(k, v[i]) } } ?: v
         when {

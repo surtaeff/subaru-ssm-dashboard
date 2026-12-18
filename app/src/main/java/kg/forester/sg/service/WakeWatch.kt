@@ -34,6 +34,38 @@ class SleepWakes {
 }
 
 /**
+ * «Открывать приложение при пуске двигателя»: whether to bring the app up when the engine has run [holdMs] above
+ * [rpmOn]. Armed when the service starts and at every ACC on or sleep gap, then decided once: a remote starter cuts
+ * ACC while cranking, so the unit sleeps and wakes again within the minute (the wake's 60 s guard swallowed that
+ * second wake, and the driver had to tap the icon each time). Not when the app is already in front, not when the
+ * driver has left it for another app since ([userLeft]: navigation stays), not when the engine first ran more than
+ * [windowMs] after the wake (a drive going on). A stall and restart in the same ignition starts nothing.
+ */
+class EngineStartFront(private val holdMs: Long = 2000L, private val windowMs: Long = 5 * 60_000L, private val rpmOn: Int = 400) {
+    private var armedAt = NOT_ARMED
+    private var left = false
+    private var runSince = 0L
+
+    fun arm(now: Long) { armedAt = now; left = false; runSince = 0L }
+
+    /** The driver chose another app (Home, recents, a shortcut): the app stays where it is until the next wake. */
+    fun userLeft() { left = true }
+
+    /** One sample of the engine speed; true: bring the app to the front now. */
+    fun sample(rpm: Int?, now: Long, onScreen: Boolean): Boolean {
+        if (armedAt == NOT_ARMED) return false
+        if ((rpm ?: 0) <= rpmOn) { runSince = 0L; return false }
+        if (runSince == 0L) runSince = now
+        if (now - runSince < holdMs) return false
+        val open = !onScreen && !left && runSince - armedAt <= windowMs
+        armedAt = NOT_ARMED
+        return open
+    }
+
+    private companion object { const val NOT_ARMED = Long.MIN_VALUE }
+}
+
+/**
  * Notices the head unit waking up from ACC sleep while the service is still alive. Head units don't cold-boot,
  * so BOOT_COMPLETED rarely comes, and since Android 8 the FYT "ACC on" broadcasts don't reach receivers declared
  * in the manifest; registered here at run time they do. As a fallback, a jump in deep-sleep time between two
@@ -76,6 +108,8 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
     fun start(scope: CoroutineScope) {
         this.scope = scope
+        // a service started by the boot or the app counts as a wake for «при пуске двигателя»
+        armEngineStart(SystemClock.elapsedRealtime())
         MusicOnStart.start(ctx, scope, "start")
         val f = IntentFilter().apply {
             ACTIONS.forEach { addAction(it) }
@@ -108,6 +142,8 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
     private fun wake(why: String) {
         val now = SystemClock.elapsedRealtime()
+        // every ACC on, even the second one within the minute that the guards below let through only once
+        if (why in ACC_ACTIONS || why.startsWith(SLEEP_GAP)) armEngineStart(now)
         if (sleepWakes.take(why, now)) onSleptWake()
         if (now - lastWakeMs < 60_000) return // the screen, ACC and the sleep gap all come at once
         lastWakeMs = now
@@ -132,23 +168,41 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         /** Set by [MainActivity] between onResume and onPause. */
         @Volatile var appOnScreen = false
 
+        private val engineStart = EngineStartFront()
+
+        private fun armEngineStart(now: Long) = synchronized(engineStart) { engineStart.arm(now) }
+
+        /** [MainActivity.onUserLeaveHint]: the driver went to another app; a screen going dark or a sleep is no such choice. */
+        fun userLeft() = synchronized(engineStart) { engineStart.userLeft() }
+
+        /** Each engine sample of a real link: the app comes up once the engine runs, if the driver asked for it. */
+        fun engineSample(ctx: Context, rpm: Int?) {
+            if (!Repo.settings.openOnEngineStart) return
+            val open = synchronized(engineStart) { engineStart.sample(rpm, SystemClock.elapsedRealtime(), appOnScreen) }
+            if (open) bringToFront(ctx, "engine start")
+        }
+
         /** Brings the dashboard up after a wake if the driver asked for it (needs «поверх других приложений»). */
         fun openApp(ctx: Context) {
             if (!Repo.settings.autostartApp) return
+            bringToFront(ctx, "wake")
+        }
+
+        private fun bringToFront(ctx: Context, why: String) {
             if (Build.VERSION.SDK_INT >= 29 && !android.provider.Settings.canDrawOverlays(ctx)) {
-                SsmTrace.log("wake: no overlay permission, the app can't open itself")
+                SsmTrace.log("$why: no overlay permission, the app can't open itself")
                 return
             }
             // already in front: starting it again only races the Teyes launcher waking at the same moment, after
             // which bits of the launcher's widgets could stay drawn over the dashboard until a restart
-            if (appOnScreen) { SsmTrace.log("wake: the app is already on screen"); return }
-            SsmTrace.log("wake: opening the app")
+            if (appOnScreen) { SsmTrace.log("$why: the app is already on screen"); return }
+            SsmTrace.log("$why: opening the app")
             runCatching {
                 ctx.startActivity(
                     Intent(ctx, MainActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
                 )
-            }.onFailure { SsmTrace.log("wake: open failed $it") }
+            }.onFailure { SsmTrace.log("$why: open failed $it") }
         }
     }
 }

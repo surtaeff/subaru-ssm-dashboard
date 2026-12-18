@@ -5881,3 +5881,48 @@ Android снял выбор после аварийного закрытия	And
 // ui/InfoTexts.kt
 Группы проверок включаются и выключаются в Настройки → «Функции», каждое предупреждение отдельно — в Мониторинг → «Предупреждения» или кнопкой «Не показывать такие» на самом баннере.	Groups of checks are switched on and off in Settings → «Features», each warning on its own in Monitoring → «Warnings» or by «Don't show these» on the banner itself.
 Повторяются не чаще, чем раз в несколько минут (у каждого свой интервал). Выключенные справа сюда не попадают, кроме опасных: они остаются в списке со значком перечёркнутого колокольчика.	They repeat no more often than every few minutes (each has its own interval). Those switched off on the right don't come here, except dangerous ones: they stay in the list with a crossed-out bell.
+// ui/LogSettingsScreens.kt
+Состав смеси как AFR (норма на бензине 14,7) или как лямбда (норма 1,00): λ = AFR / 14,7. На карточках, графиках, в шкалах и порогах. В логе CSV остаётся AFR (его ждут программы для настройки), лямбду можно добавить отдельным столбцом. Правила выходов SensorBox задаются в AFR	How rich the mixture is, as AFR (14.7 is stoichiometric on petrol) or as lambda (1.00): λ = AFR / 14.7. On cards, charts, in scales and thresholds. The CSV log keeps AFR (tuning software expects it); lambda can be added as a separate column. SensorBox output rules are set in AFR
+λ (лямбда)	λ (lambda)
+Полные названия столбцов	Full column names
+Вместо коротких rpm, coolant_c пишется «Обороты (об/мин)», «Темп. ОЖ (°C)»: удобно читать в Excel или Google Таблицах. Программы для настройки (RomRaider, MegaLogViewer, EcuEdit) и скрипты привыкли к коротким, для настройщика лучше оставить выключенным. Просмотр логов в приложении читает оба вида	Instead of short rpm, coolant_c the header says “Обороты (об/мин)”, “Темп. ОЖ (°C)” (in Russian): easy to read in Excel or Google Sheets. Tuning software (RomRaider, MegaLogViewer, EcuEdit) and scripts expect the short ones, so leave it off for a tuner. The app's own log viewer reads both
+ЛЯМБДА	LAMBDA
+λ под наддувом	λ under boost
+График: смесь (λ)	Chart: mixture (λ)
+Смесь (λ)	Mixture (λ)
+// ui/LogSettingsScreens.kt
+идёт запись	recording
+нет связи с ЭБУ	no link to the ECU
+ЭБУ не сообщает эту кнопку	the ECU doesn't report this button
+обогрев уже включён: выключите и включите	the defogger is already on: switch it off and on
+ждёт нажатия	waiting for a press
+Запись лога кнопкой обогрева заднего стекла	Log with the rear defogger button
+Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах	Defogger on: a new file starts; off: the file is closed, voice and banner confirm it. While this is on, the log is written only this way, with the engine running. The defogger usually switches itself off after about 15 minutes, and the file ends with it. Not every car's ECU reports the button
+// service/DefogLog.kt
+Запись лога началась	Logging started
+Запись лога остановлена	Logging stopped
+// data/AlertKinds.kt
+Лог кнопкой обогрева	Log by the defogger button
+Запись лога началась или остановилась кнопкой заднего стекла	Logging started or stopped by the rear window button
+// ui/LogSettingsScreens.kt
+Открывать приложение при пуске двигателя	Open the app when the engine starts
+Для автозапуска и магнитол, которые гаснут, пока крутит стартер: приборы выходят на экран, когда мотор проработал 2 секунды. Один раз за пуск и только если с включения магнитолы прошло не больше 5 минут. Если вы уже открыли другое приложение, например навигатор, оно останется на экране	For remote start and head units that go dark while the starter cranks: the gauges come to the screen once the engine has run for 2 seconds. Once per start, and only within 5 minutes of the head unit switching on. If you've already opened another app, navigation for example, it stays on screen
+Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.	For this, switch on “Run in background” and “Start on power-up” above: without them the app won't learn of the start.
+// ui/LogSettingsScreens.kt
+Мобильная сеть в верхней строке	Mobile network in the top bar
+Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android 10 и новее	Signal level and 2G–5G next to GPS. A tap opens the SIM and mobile network settings. The network type shows on Android 10 and newer
+У этого устройства нет модема: значок показывать нечему	This device has no modem: the icon has nothing to show
+Кнопки запуска в верхней строке	Launch buttons in the top bar
+Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь	No launch buttons yet: add them in Settings → Launch buttons, the first ones show up here
+Первые кнопки из Настройки → Кнопки запуска, в том же порядке: {}. На узком экране они теснят показатели верхней панели	The first buttons from Settings → Launch buttons, in the same order: {}. On a narrow screen they take room from the top bar's values
+// ui/RelaysUi.kt
+ещё {} с	{} s left
+Кнопка на {} с	Button for {} s
+Включить на время	Switch on for a while
+Включить на {} с	On for {} s
+Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» и защита платы действуют и здесь. Не дольше {} с{}	Switches the output on for the chosen time, then it goes back to its rules. “Never turn on” blocks, “Turn all off” and the board's protection apply here too. No longer than {} s{}
+ и не дольше «Не держать включённым» ({} с).	 and no longer than “Don't keep on longer than” ({} s).
+// service/RelayEngine.kt
+Включено кнопкой на время: ещё {} с	On by the button for a while: {} s left
+// ui/StatusIcons.kt
+Мобильная сеть	Mobile network
