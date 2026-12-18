@@ -99,7 +99,9 @@ object RomRaiderXml {
             for (k in 0 until c.length()) {
                 val cv = c.getJSONArray(k)
                 sb.append("$pad  <conversion units=\"${esc(cv.getString(0))}\" expr=\"${esc(cv.getString(1))}\" format=\"${esc(cv.getString(2))}\"" +
-                    cv.getString(3).takeIf { it.isNotEmpty() }?.let { " storagetype=\"${esc(it)}\"" }.orEmpty() + " />\n")
+                    cv.getString(3).takeIf { it.isNotEmpty() }?.let { " storagetype=\"${esc(it)}\"" }.orEmpty() +
+                    // the gauge scale where the base has one (the default scale on «Датчики»): read back it is the base
+                    (if (cv.length() >= 6) " gauge_min=\"${cv.get(4)}\" gauge_max=\"${cv.get(5)}\"" else "") + " />\n")
             }
             sb.append("$pad</conversions>\n")
         }
