@@ -154,5 +154,43 @@
     ]
    ]
   }
+ },
+ "ge": {
+  "name": "Impreza GE sedan 2007-2011",
+  "dims": {
+   "length": 4.58,
+   "width": 1.74,
+   "height": 1.47,
+   "wheelbase": 2.62,
+   "track": 1.495
+  },
+  "tyre": {
+   "diameter": 0.632,
+   "width": 0.205,
+   "rim_in": 16,
+   "spokes": 10
+  },
+  "photos": [
+   {
+    "file": "photos/ge/front_rgba.png",
+    "role": "front"
+   },
+   {
+    "file": "photos/ge/rear_rgba.png",
+    "role": "rear"
+   }
+  ],
+  "belt": 0.64,
+  "render": {
+   "plate_front_z": 0.5,
+   "plate_rear_z": 0.62,
+   "exhausts": [
+    [
+     -0.35,
+     2.27,
+     0.27
+    ]
+   ]
+  }
  }
 }

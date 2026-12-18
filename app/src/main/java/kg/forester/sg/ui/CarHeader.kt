@@ -51,6 +51,8 @@ fun car3dFor(car: String): String? {
         }
         "IMPREZA" in u || "WRX" in u -> when {
             (year ?: 2005) <= 2007 -> if ("STI" in u) "GD" else "GG"
+            // GH hatch / GE sedan generation (the hatch, the commoner WRX of those years, stands for both)
+            (year ?: 2010) <= 2011 && "STI" !in u -> "GH"
             (year ?: 2010) <= 2014 -> "GV"
             else -> "VA"
         }

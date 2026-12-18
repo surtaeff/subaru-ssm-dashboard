@@ -696,37 +696,36 @@ def apply_regions(regions, photos, P, bvh, labl, codes, face_verts, step=1.5, mi
     return labl
 
 
-def apply_ortho_regions(regions, bvh, labl, codes, face_verts, step=0.005, min_cos=0.05):
+def apply_ortho_regions(regions, P, N, bvh, labl, codes, min_cos=0.05, tol=0.015):
     """Outlines drawn in metres on the body's own orthographic views (render_ortho.py): side (u = y, v = z;
     applied from both sides), front (u = x, from -Y) and rear (u = -x, from +Y); front/rear outlines are
-    mirrored to the other half. Rays along the view direction label the first faces they hit (if they face
-    the viewer). No photo-to-mesh mismatch: the outline lands where it was drawn."""
+    mirrored to the other half. A vertex takes the label when its view coordinates fall inside the outline and
+    the view sees it (it faces the viewer and is the first thing a ray along the view direction meets), so the
+    material border follows the outline at vertex resolution. No photo-to-mesh mismatch."""
     for reg in regions.get("ortho", []):
         poly = np.asarray(reg["poly"], float)
-        u0, v0 = poly.min(0)
-        u1, v1 = poly.max(0)
-        gu, gv = np.meshgrid(np.arange(u0, u1 + 1e-9, step), np.arange(v0, v1 + 1e-9, step))
-        pts = np.c_[gu.ravel(), gv.ravel()]
-        pts = pts[in_poly(pts, poly)]
         code = codes[reg["label"]]
-        rays = []
+        mc = reg.get("min_cos", 0.35 if reg["view"] == "side" else min_cos)
         if reg["view"] == "side":
-            for sx in (1, -1):
-                rays += [((sx * 5.0, u, v), (-sx, 0, 0)) for u, v in pts]
+            uv = P[:, [1, 2]]
+            cases = [(np.array([-1.0, 0, 0]), P[:, 0] > 0), (np.array([1.0, 0, 0]), P[:, 0] < 0)]  # ray dirs
         else:
-            sy = -1 if reg["view"] == "front" else 1
-            for u, v in pts:
-                x = u if reg["view"] == "front" else -u
-                rays += [((x, sy * 6.0, v), (0, -sy, 0)), ((-x, sy * 6.0, v), (0, -sy, 0))]
+            sy = -1.0 if reg["view"] == "front" else 1.0
+            ux = P[:, 0] if reg["view"] == "front" else -P[:, 0]
+            uv = np.c_[np.abs(ux) * np.sign(poly[:, 0].mean() or 1.0), P[:, 2]]  # both halves
+            cases = [(np.array([0, -sy, 0.0]), np.ones(len(P), bool))]
+        inside = in_poly(uv, poly)
         n = 0
-        for o, d in rays:
+        for d, half in cases:
+            cand = np.where(inside & half & (N @ -d > mc))[0]
             dv = Vector(d)
-            hit = bvh.ray_cast(Vector(o), dv, 20.0)
-            if hit[0] is None or -hit[1].dot(dv) < min_cos:
-                continue
-            labl[face_verts[hit[2]]] = code
-            n += 1
-        log("  ortho %s %s: %d rays, %d labelled" % (reg["view"], reg["label"], len(rays), n))
+            for i in cand:
+                o = Vector(P[i] - d * 5.0)
+                hit = bvh.ray_cast(o, dv, 10.0)
+                if hit[0] is not None and hit[3] > 5.0 - tol:
+                    labl[i] = code
+                    n += 1
+        log("  ortho %s %s: %d vertices" % (reg["view"], reg["label"], n))
     return labl
 
 
@@ -946,9 +945,9 @@ else:
     # the side the front photo shows is the one to keep
     keep_pos = photos[0]["cam"][0][0] > 0
     symmetrize(keep_pos)
-    if CFG.get("smooth_iter", 8):  # the generator's surfaces are lumpy: a volume-preserving Laplacian pass
+    if CFG.get("smooth_iter", 16):  # the generator's surfaces are lumpy: a volume-preserving Laplacian pass
         m = car.modifiers.new("smooth", "LAPLACIANSMOOTH")
-        m.iterations = CFG.get("smooth_iter", 8)
+        m.iterations = CFG.get("smooth_iter", 16)
         m.lambda_factor = CFG.get("smooth_lambda", 1.0)
         m.lambda_border = 0.0
         m.use_volume_preserve = True
@@ -1081,7 +1080,7 @@ if REGIONS:
     face_verts = [lp_v[a:a + n] for a, n in zip(lp_start, lp_tot)]
     if REGIONS.get("photos"):
         labl = apply_regions(REGIONS, photos, P, bvh, labl, CODES, face_verts)
-    labl = apply_ortho_regions(REGIONS, bvh, labl, CODES, face_verts)
+    labl = apply_ortho_regions(REGIONS, P, N, bvh, labl, CODES)
     labl = smooth_labels(labl, edges, NLAB, 2)
     nd = [drop_islands(labl, edges, k, PAINT, CFG.get("min_island_reg", 40)) for k in range(1, NLAB) if k not in (3, 4)]
     log("regions from", REG_PATH, "small patches dropped", sum(nd))
@@ -1105,7 +1104,7 @@ ca.data.foreach_set("color_srgb", np.c_[col, np.ones(len(col))].ravel().astype(n
 
 # ---------------------------------------------------------------- materials per face
 gp = new_mat("GenPaint", (0.6, 0.6, 0.62), rough=0.3, coat=1.0)
-gg = new_mat("GenGlass", (0.012, 0.014, 0.018), rough=0.04, spec=0.35)
+gg = new_mat("GenGlass", (0.01, 0.011, 0.014), rough=0.05, spec=CFG.get("pane_spec", 0.06))
 gt = new_mat("GenTrim", (1, 1, 1), rough=0.45)
 nt = gt.node_tree
 cn = nt.nodes.new("ShaderNodeVertexColor")
@@ -1120,9 +1119,14 @@ if REGIONS:  # no photo colours: trim is plain black plastic
     nt.links.remove(nt.nodes["Principled BSDF"].inputs["Base Color"].links[0])
     nt.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.025, 0.025, 0.027, 1)
     nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.55
-lamp_c = new_mat("GenLampClear", (0.75, 0.77, 0.8), rough=0.08, metal=0.85)
+lamp_c = new_mat("GenLampClear", (0.8, 0.82, 0.86), rough=0.06, metal=1.0)
 lamp_r = new_mat("GenLampRed", (0.42, 0.015, 0.02), rough=0.12, coat=1.0)
 lamp_a = new_mat("GenLampAmber", (0.75, 0.32, 0.02), rough=0.12, coat=1.0)
+for m_, em, k_ in ((lamp_c, (0.85, 0.88, 0.95, 1), 0.35), (lamp_r, (0.9, 0.02, 0.02, 1), 0.6),
+                   (lamp_a, (1.0, 0.45, 0.02, 1), 0.5)):  # lamps glow a little so they read at turntable size
+    b_ = m_.node_tree.nodes["Principled BSDF"]
+    b_.inputs["Emission Color"].default_value = em
+    b_.inputs["Emission Strength"].default_value = k_
 chrome = new_mat("GenChrome", (0.9, 0.9, 0.92), rough=0.12, metal=1.0)
 grille = new_mat("GenGrille", (0.012, 0.012, 0.014), rough=0.3)
 for m in (gp, gg, gt, liner, cabin, lamp_c, lamp_r, lamp_a, chrome, grille):
@@ -1166,6 +1170,41 @@ for p in car.data.polygons:
     p.use_smooth = True
 car.data.update()
 log("faces per material: " + " ".join("%s %d" % (car.data.materials[k].name, (face_lab == k).sum()) for k in range(NLAB) if (face_lab == k).any()))
+
+# the cabin is only seen dimly through tinted glass: split it off and thin it out (render time)
+if CFG.get("cabin_ratio", 0.12) < 1:
+    bm = bmesh.new()
+    bm.from_mesh(car.data)
+    cab_faces = [f for f in bm.faces if f.material_index == 4]
+    cab = bmesh.new()
+    vmap = {}
+    for f in cab_faces:
+        vs = []
+        for v in f.verts:
+            if v.index not in vmap:
+                vmap[v.index] = cab.verts.new(v.co)
+            vs.append(vmap[v.index])
+        try:
+            cab.faces.new(vs)
+        except ValueError:
+            pass
+    bmesh.ops.delete(bm, geom=cab_faces, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.to_mesh(car.data)
+    bm.free()
+    me = bpy.data.meshes.new("GenCabin")
+    cab.to_mesh(me)
+    cab.free()
+    co = bpy.data.objects.new("GenCabinMesh", me)
+    bpy.context.scene.collection.objects.link(co)
+    co.data.materials.append(cabin)
+    m = co.modifiers.new("dec", "DECIMATE")
+    m.ratio = CFG.get("cabin_ratio", 0.12)
+    bpy.context.view_layer.objects.active = co
+    bpy.ops.object.modifier_apply(modifier="dec")
+    for p_ in co.data.polygons:
+        p_.use_smooth = True
+    log("cabin split off: %d faces after decimation; body %d faces" % (len(co.data.polygons), len(car.data.polygons)))
 
 # camera fits for the record
 json.dump({os.path.basename(ph["path"]): {"iou": round(float(ph["iou"]), 3), "cam": [list(map(float, v)) for v in ph["cam"]]}

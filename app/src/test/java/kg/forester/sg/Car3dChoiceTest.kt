@@ -68,6 +68,16 @@ class Car3dChoiceTest {
         assertEquals("BM", car3dFromEcu(CAR3D_UNKNOWN, false, "USDM Legacy GT 2005 MT"))
     }
 
+    @Test fun theBodiesMadeFromPhotosHaveTheirYears() {
+        assertEquals("GH", car3dFromEcu("SG", false, "USDM Impreza WRX 2009 MT"))
+        assertEquals("GH", car3dFromEcu("GV", false, "EDM Impreza 2.0R 2008 AT"))
+        assertEquals("GG", car3dFromEcu("SG", false, "ADM Impreza WRX 2007 MT"))
+        // STI of those years stays the GV (no GR body), later Imprezas too
+        assertEquals("GV", car3dFromEcu("SG", false, "USDM Impreza STi 2009 MT"))
+        assertEquals("GV", car3dFromEcu("SG", false, "EDM Impreza 2.0i 2012 CVT"))
+        assertTrue(CarModels3d.any { it.first == "GH" })
+    }
+
     @Test fun anInstallOnAKnownCarIsNotChanged() {
         // same answer as the stored one: nothing moves on the first connection after the update
         assertEquals("GD", car3dFromEcu("GD", false, "USDM Impreza STi 2005 MT"))

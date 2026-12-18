@@ -53,6 +53,7 @@ val CarModels3d = listOf(
     "GG" to "Impreza WRX Wagon (GG)",
     "GD" to "Impreza WRX STI (GD)",
     "GV" to "Impreza WRX STI (GV)",
+    "GH" to "Impreza GH (2007–2011)",
     "22B" to "Impreza 22B STi",
     "GC" to "Impreza Coupe WRX Type R (GC)",
     CAR3D_UNKNOWN to "Porsche 992 GT3 R",
