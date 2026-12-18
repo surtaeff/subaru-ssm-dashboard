@@ -72,10 +72,12 @@ data class TripState(
     /** [fuelLeftL] comes from the ECU's fuel sender, not from counting since the refill. */
     val fuelFromSensor: Boolean = false,
     val rangeKm: Double? = null,
+    /** The gas side, null without a gas system (see [kg.forester.sg.service.LpgNow]). */
+    val lpg: kg.forester.sg.service.LpgNow? = null,
 )
 
 /** The trip's totals stay, the readings of the moment go: no instantaneous consumption without a car. */
-fun TripState.afterLinkLoss() = copy(instLh = 0.0, instKnown = false, instPer100 = null)
+fun TripState.afterLinkLoss() = copy(instLh = 0.0, instKnown = false, instPer100 = null, lpg = lpg?.copy(instLh = 0.0, instPer100 = null))
 
 /** The instantaneous consumption in l/h, null when there is none (the link was lost). */
 val TripState.lhNow: Double? get() = if (instKnown) instLh else null
@@ -121,15 +123,98 @@ class Settings(ctx: Context) {
         }
     }
 
-    /** Fuel calculation correction, learned from full-to-full refills. */
+    /** Fuel calculation correction, learned from full-to-full refills or typed in; within [kg.forester.sg.service.FuelCal.K_RANGE]. */
     var fuelK: Double
         get() {
             val v = p.getFloat("fuelK", 1f).toDouble()
-            // the calibration of older versions could run far off: start over instead of sitting at a limit
-            if (v !in 0.7..1.4) { p.edit().putFloat("fuelK", 1f).apply(); return 1.0 }
+            // a value no version could have stored (a broken file): start over instead of counting with it
+            if (v.isNaN() || v !in kg.forester.sg.service.FuelCal.K_RANGE) { p.edit().putFloat("fuelK", 1f).apply(); return 1.0 }
             return v
         }
-        set(v) = p.edit().putFloat("fuelK", v.toFloat()).apply()
+        set(v) = p.edit().putFloat("fuelK", v.coerceIn(kg.forester.sg.service.FuelCal.K_RANGE).toFloat()).apply()
+
+    /**
+     * The coefficient a full-to-full interval asked for when it was too far off to be taken (data fault or not), 0 =
+     * none: when the next one asks for about the same, it was no fault (see FuelCal.step).
+     */
+    var fuelOddK: Double
+        get() = p.getFloat("fuelOddK", 0f).toDouble()
+        set(v) = p.edit().putFloat("fuelOddK", v.toFloat()).apply()
+
+    // ---- the gas system (ГБО), off unless the driver turns it on; see service/Lpg.kt
+
+    var lpgEnabled: Boolean
+        get() = p.getBoolean("lpg", false)
+        set(v) { p.edit().putBoolean("lpg", v).apply(); Repo.lpgOn.value = v }
+
+    /** Methane (CNG, counted in m³) rather than propane-butane (litres). */
+    var lpgMethane: Boolean
+        get() = p.getString("lpgType", "propane") == "methane"
+        set(v) = p.edit().putString("lpgType", if (v) "methane" else "propane").apply()
+
+    var lpgSwitchC: Int
+        get() = p.getInt("lpgSwitchC", kg.forester.sg.service.LpgCalc.SWITCH_C)
+        set(v) = p.edit().putInt("lpgSwitchC", v).apply()
+
+    var lpgDelayS: Int
+        get() = p.getInt("lpgDelayS", kg.forester.sg.service.LpgCalc.DELAY_S)
+        set(v) = p.edit().putInt("lpgDelayS", v).apply()
+
+    var lpgMinRpm: Int
+        get() = p.getInt("lpgMinRpm", kg.forester.sg.service.LpgCalc.MIN_RPM)
+        set(v) = p.edit().putInt("lpgMinRpm", v).apply()
+
+    /** The gas tank's volume as written on it (litres of water), or the m³ of methane the cylinders hold full; 0 = unknown. */
+    var lpgTankL: Double
+        get() = p.getFloat("lpgTankL", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgTankL", v.toFloat()).apply()
+
+    /** How full a full gas tank is, % of [lpgTankL]: 80 for propane (the multivalve's cut-off), 100 for methane. */
+    var lpgFillPct: Int
+        get() = p.getInt("lpgFillPct", kg.forester.sg.service.LpgCalc.defaultFill(lpgMethane))
+        set(v) = p.edit().putInt("lpgFillPct", v).apply()
+
+    /** Gas a litre of petrol: litres of propane or m³ of methane; learned from full gas refills like [fuelK]. */
+    var lpgK: Double
+        get() {
+            val v = p.getFloat("lpgK", 0f).toDouble()
+            return if (v.isNaN() || v !in kg.forester.sg.service.LpgCalc.K_RANGE) kg.forester.sg.service.LpgCalc.defaultK(lpgMethane) else v
+        }
+        set(v) = p.edit().putFloat("lpgK", v.coerceIn(kg.forester.sg.service.LpgCalc.K_RANGE).toFloat()).apply()
+
+    var lpgOddK: Double
+        get() = p.getFloat("lpgOddK", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgOddK", v.toFloat()).apply()
+
+    /** Gas price a litre (a m³ of methane), the currency as for petrol; 0 = not set. */
+    var lpgPrice: Double
+        get() = p.getFloat("lpgPrice", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgPrice", v.toFloat()).apply()
+
+    var lpgOverride: kg.forester.sg.service.LpgOverride
+        get() = kg.forester.sg.service.LpgOverride.of(p.getString("lpgMode", "auto")!!)
+        set(v) { p.edit().putString("lpgMode", v.key).apply(); Repo.lpgVersion.value++ }
+
+    /** Gas in the tank right after the last gas refill (or as typed in); -1 = not known. */
+    var lpgAtRefillL: Double
+        get() = p.getFloat("lpgAtRefill", -1f).toDouble()
+        set(v) = p.edit().putFloat("lpgAtRefill", v.toFloat()).apply()
+
+    var lpgUsedSinceRefillL: Double
+        get() = p.getFloat("lpgUsedSinceRefill", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgUsedSinceRefill", v.toFloat()).apply()
+
+    var lpgUsedSinceFullL: Double
+        get() = p.getFloat("lpgUsedSinceFull", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgUsedSinceFull", v.toFloat()).apply()
+
+    var lpgHadFull: Boolean
+        get() = p.getBoolean("lpgHadFull", false)
+        set(v) = p.edit().putBoolean("lpgHadFull", v).apply()
+
+    /** What the switch goes by, as set now. */
+    val lpgRules: kg.forester.sg.service.LpgRules
+        get() = kg.forester.sg.service.LpgRules(lpgSwitchC, lpgDelayS, lpgMinRpm, lpgOverride)
 
     /** Real speed / ECU speed, learned from GPS. */
     var speedK: Double
@@ -1001,6 +1086,10 @@ object Repo {
     /** Satellites used in the fix and seen, from GnssStatus (the header's satellite icon); 0 to 0 before the first report. */
     val gnssSats = MutableStateFlow(0 to 0)
     val trip = MutableStateFlow(TripState())
+    /** The gas system (ГБО) is turned on (see [Settings.lpgEnabled]). */
+    val lpgOn = MutableStateFlow(false)
+    /** Bumped when the driver picks another fuel by hand («Авто / Всегда бензин / Всегда газ»). */
+    val lpgVersion = MutableStateFlow(0)
     val dataVersion = MutableStateFlow(0L) // bump to make screens re-query the DB
     val logFile = MutableStateFlow<String?>(null)
 
@@ -1161,6 +1250,7 @@ object Repo {
             dialStyles.value = settings.tachStyle to settings.speedoStyle
             clusterSize.value = settings.clusterSize
             keepScreenOn.value = settings.keepScreenOn
+            lpgOn.value = settings.lpgEnabled
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)
             kg.forester.sg.ui.C.applyTheme(settings.accentTheme)
             kg.forester.sg.ssm.SsmTrace.enabled = settings.traceEnabled

@@ -75,7 +75,8 @@ private val HomeTileBase: Map<String, Pair<String, androidx.compose.ui.graphics.
     "car3d" to ("3D-машина" to Lucide.Car),
     "minimap" to ("Мини-карта" to Lucide.Map),
     kg.forester.sg.data.HomeLayout.ROAD to ("Ночная дорога" to Lucide.Route),
-) + ExtraCards + kg.forester.sg.data.MORE_VALUES.mapNotNull { id -> Metrics.of(id, emptyList())?.let { id to (it.title to it.icon) } }
+) + ExtraCards + kg.forester.sg.data.MORE_VALUES.mapNotNull { id -> Metrics.of(id, emptyList())?.let { id to (it.title to it.icon) } } +
+    Metrics.lpgValues.associate { it.id to (it.title to it.icon) }
 
 @Composable
 fun HomeScreen() {

@@ -288,6 +288,8 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     private var bucketStart = 0L
     private var bucketFuel = 0.0
     private var bucketKm = 0.0
+    private var bucketGas = 0.0
+    private var bucketGasEq = 0.0
 
     private val speedWindow = ArrayDeque<Pair<Long, Double>>()
     private var speedK = s.speedK
@@ -307,14 +309,36 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     private var sensorLeftL: Double? = null
     private val levelFilter = FuelLevelFilter()
     private var lhShown = 0.0
+    /** Petrol burnt and not yet added to the settings' counters; on gas nothing comes here. */
     private var pendingFuel = 0.0
+    /** The same for gas (ГБО). */
+    private var pendingGas = 0.0
+    /** The gas system's switch, guessed from the readings (see LpgSwitch). */
+    private val lpg = LpgSwitch()
 
     private fun flushFuel() {
-        if (pendingFuel <= 0.0) return
-        s.usedSinceRefillL += pendingFuel
-        s.usedSinceFullL += pendingFuel
-        pendingFuel = 0.0
+        if (pendingFuel <= 0.0 && pendingGas <= 0.0) return
+        // under the refills' lock: a refill resets these counters, and a read-add-write across it would undo that
+        synchronized(RefillBook.lock) {
+            if (pendingFuel > 0.0) {
+                s.usedSinceRefillL += pendingFuel
+                s.usedSinceFullL += pendingFuel
+                pendingFuel = 0.0
+            }
+            if (pendingGas > 0.0) {
+                s.lpgUsedSinceRefillL += pendingGas
+                s.lpgUsedSinceFullL += pendingGas
+                pendingGas = 0.0
+            }
+        }
     }
+
+    /** A refill is being entered: what was burnt up to now goes to the counters first. */
+    @Synchronized
+    fun flushNow() = flushFuel()
+    private val flushRef: () -> Unit = { flushNow() }
+    // after the line above: an init block runs in its place among the properties
+    init { RefillBook.flush = flushRef }
     private var lastSpeedKSave = 0L
 
     @Synchronized
@@ -342,6 +366,18 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         // a bridged gap: the mean of both ends over the whole silence, not 2 s at the new sample's rate
         val dFuel = if (bridge != null) (lastLh + lh) / 2 * bridge / 3600.0 else lh * dt / 3600.0
         val dKm = if (bridge != null) (lastSpeed + speed) / 2 * bridge / 3600.0 else speed * dt / 3600.0
+        // with a gas system the same petrol figure is gas times k while the gas ECU has switched: the petrol tank
+        // stays as it is (a gas ECU emulates the petrol injectors, so the petrol ECU's metering goes on)
+        val lpgOn = s.lpgEnabled
+        val rules = if (lpgOn) s.lpgRules else LpgRules()
+        val gasLeft = if (lpgOn) LpgCalc.left(s.lpgAtRefillL, s.lpgUsedSinceRefillL, pendingGas) else null
+        val step = lpg.step(now, engineOn, e.coolantC, e.rpm ?: 0, gasLeft, lpgOn, rules)
+        if (step.ranOut) Alerts.raise(
+            "lpgEmpty", "Газ в баллоне закончился по расчёту: дальше считаю бензин. Если газ ещё есть, отметьте заправку газа " +
+                "или впишите остаток в «Настройки → Машина и адаптер → ГБО (газ)»", Alerts.Level.INFO, 30 * 60_000L,
+        )
+        val split = LpgCalc.split(dFuel, step.mode, if (step.mode == FuelMode.GAS) s.lpgK else 1.0)
+        val gasKm = if (step.mode == FuelMode.GAS) dKm else 0.0
 
         if (engineOn) {
             lastEngineOnMs = now
@@ -386,16 +422,19 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
                 hardBrake = t.hardBrake + hardB,
                 maxBoostKpa = maxOf(t.maxBoostKpa, (e.gaugeKpa ?: 0f).toDouble()),
                 maxRpm = maxOf(t.maxRpm, e.rpm ?: 0),
+                gasL = t.gasL + split.gasL,
+                gasKm = t.gasKm + gasKm,
+                gasEqL = t.gasEqL + split.gasEqL,
             )
             trip = t
         }
         lastSpeed = speed
         lastLh = lh
 
-        if (dFuel > 0) {
-            pendingFuel += dFuel // written to the settings every 30 s, not 4 times a second (flash wear)
-        }
-        addToBucket(now, dFuel, dKm)
+        // written to the settings every 30 s, not 4 times a second (flash wear)
+        if (split.petrolL > 0) pendingFuel += split.petrolL
+        if (split.gasL > 0) pendingGas += split.gasL
+        addToBucket(now, dFuel, dKm, split.gasL, split.gasEqL)
         if (e.fuelLevelPct != null && s.tankL > 0) {
             // OBD-II gives the level in percent already
             sensorLeftL = e.fuelLevelPct / 100.0 * s.tankL
@@ -430,13 +469,14 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
             } else null
             boxProgress.value = if (line == null) null else boxCal.progress(s.tankL)
         }
-        sensorLeftL = levelFilter.feed(sensorLeftL, dFuel, dt)
+        // the sender's level goes down by the petrol only: on gas the tank's level holds
+        sensorLeftL = levelFilter.feed(sensorLeftL, split.petrolL, dt)
 
         if (now - lastSaveMs > 30_000) save(now)
         // the number on screen is smoothed over ~1.5 s; the trip totals above use the raw flow. By time, not per
         // sample: the fast poll's 12 samples a second would make it three times as jumpy
         lhShown += (lh - lhShown) * (dt / 0.8).coerceAtMost(1.0)
-        publish(lhShown, speed)
+        publish(lhShown, speed, now)
     }
 
     /**
@@ -451,6 +491,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         if (accelFromMs != 0L) accelFromMs += d
         lastSaveMs += d
         lastSpeedKSave += d
+        lpg.shift(d)
         val w = speedWindow.map { (it.first + d) to it.second }
         speedWindow.clear(); speedWindow.addAll(w)
         flushBucket()
@@ -472,7 +513,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
                 trip = null
             }
             flushBucket()
-            publish(0.0, 0.0)
+            publish(0.0, 0.0, now)
         }
     }
 
@@ -484,7 +525,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         s.currentTripId = 0
         onNewTrip(System.currentTimeMillis())
         Repo.touch()
-        publish(0.0, 0.0)
+        publish(0.0, 0.0, System.currentTimeMillis())
     }
 
     @Synchronized
@@ -492,6 +533,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         flushFuel()
         save(System.currentTimeMillis())
         flushBucket()
+        if (RefillBook.flush === flushRef) RefillBook.flush = null
     }
 
     private fun save(now: Long) {
@@ -523,22 +565,24 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         }
     }
 
-    private fun addToBucket(now: Long, dFuel: Double, dKm: Double) {
+    private fun addToBucket(now: Long, dFuel: Double, dKm: Double, dGas: Double, dGasEq: Double) {
         val slot = now / 10_000 * 10_000
         if (bucketStart != 0L && slot != bucketStart) flushBucket()
         if (bucketStart == 0L) bucketStart = slot
         bucketFuel += dFuel
         bucketKm += dKm
+        bucketGas += dGas
+        bucketGasEq += dGasEq
     }
 
     private fun flushBucket() {
         if (bucketStart != 0L && (bucketFuel > 0 || bucketKm > 0)) {
-            db.addBucket(Bucket(bucketStart, bucketFuel, bucketKm))
+            db.addBucket(Bucket(bucketStart, bucketFuel, bucketKm, bucketGas, bucketGasEq))
         }
-        bucketStart = 0L; bucketFuel = 0.0; bucketKm = 0.0
+        bucketStart = 0L; bucketFuel = 0.0; bucketKm = 0.0; bucketGas = 0.0; bucketGasEq = 0.0
     }
 
-    private fun publish(lh: Double, speed: Double) {
+    private fun publish(lh: Double, speed: Double, now: Long) {
         // the learned fuel sender wins when the ECU has one; otherwise count from the refills (SG)
         val left = sensorLeftL
             ?: if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0) else null
@@ -553,6 +597,23 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
             fuelLeftL = left,
             fuelFromSensor = sensorLeftL != null,
             rangeKm = left?.let { it / avg * 100 },
+            lpg = if (s.lpgEnabled) lpgNow(lh, speed, now, t, past, avg) else null,
+        )
+    }
+
+    /** The gas side for the screens: the count's level and range, the burn now while on gas, what the switch waits for. */
+    private fun lpgNow(lh: Double, speed: Double, now: Long, t: Trip?, past: List<Trip>, petrolPer100: Double): LpgNow {
+        val k = s.lpgK
+        val rules = s.lpgRules
+        val left = LpgCalc.left(s.lpgAtRefillL, s.lpgUsedSinceRefillL, pendingGas)
+        val measured = LpgCalc.measuredPer100(t, past)
+        val per100 = LpgCalc.per100(t, past, k, petrolPer100)
+        val onGas = lpg.mode == FuelMode.GAS
+        return LpgNow(
+            mode = lpg.mode, override = rules.override, methane = s.lpgMethane, leftL = left,
+            usableL = LpgCalc.usable(s.lpgTankL, s.lpgFillPct), rangeKm = left?.let { it / per100 * 100 }, avgPer100 = measured,
+            instLh = if (onGas) lh * k else 0.0, instPer100 = if (onGas && speed >= 20) lh * k / speed * 100 else null,
+            wait = lpg.waiting(now, rules), empty = left != null && left <= 0.0, switchC = rules.switchC,
         )
     }
 }

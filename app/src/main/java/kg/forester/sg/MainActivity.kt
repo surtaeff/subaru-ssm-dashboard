@@ -963,6 +963,7 @@ private fun TopBar(screen: Screen, logo: Boolean) {
         val plan = kg.forester.sg.ui.headerPlan(
             maxWidth.value, car.tap.value, car.label.asDp().value, car.secondary.asDp().value,
             showLogo, demoOn, pill != null, wanted, titleChars, kg.forester.sg.ui.rememberCheckEngineShown(),
+            kg.forester.sg.ui.rememberLpgBadge(),
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
           // the left part is the one that gives way: a Row measures what has no weight first, so the buttons, the clock and
@@ -988,6 +989,7 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             if (pill != null && plan.statusDp > 0f) kg.forester.sg.ui.StatusPill(pill, Modifier.width(plan.statusDp.dp))
           }
             if (plan.checkDp > 0f) kg.forester.sg.ui.CheckEngineIcon()
+            if (plan.gasDp > 0f) kg.forester.sg.ui.LpgBadge(Modifier.width(plan.gasDp.dp))
             kg.forester.sg.ui.ThemeButton(22.dp)
             Spacer(Modifier.width(16.dp))
             if (plan.readings) {

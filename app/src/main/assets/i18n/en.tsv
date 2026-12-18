@@ -5709,3 +5709,169 @@ CarPulse больше не главный экран: Android снимает э�
 Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
 Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
 Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later
+// service/Lpg.kt
+ГАЗ	GAS
+Всегда бензин (выбрано вручную)	Always petrol (set by hand)
+Всегда газ (выбрано вручную)	Always gas (set by hand)
+Всегда газ: ждём запуска мотора	Always gas: waiting for the engine to start
+На газу	On gas
+Прогрев до газа{}	Warming up for gas{}
+ещё {} с	{} s more
+ОЖ до {} °C	coolant to {} °C
+обороты от {}	revs from {}
+Газ закончился по расчёту: на бензине	Gas ran out by the count: on petrol
+На бензине	On petrol
+// service/RefillBook.kt
+м³	m³
+Заправка раньше последней в журнале: записана, остаток и коэффициент не пересчитаны	Refill older than the last one in the log: recorded, level and coefficient not recalculated
+В баллоне	In the gas tank
+Добавлено {}. {} ≈ {}	Added {}. {} ≈ {}
+Коэффициент газа	Gas coefficient
+«Настройки → Машина и адаптер → ГБО (газ)»	“Settings → Car and adapter → LPG (gas)”
+«Настройки → Машина и адаптер → Топливо»	“Settings → Car and adapter → Fuel”
+Полный баллон отмечен. Калибровка газа будет после следующей заправки до отсечки.	Full gas tank marked. Gas calibration comes after the next fill to the cut-off.
+Полный баллон отмечен. Для калибровки мало проехали на газу, коэффициент не менялся.	Full gas tank marked. Too little driven on gas to calibrate, the coefficient didn't change.
+Калибровка: факт {}, расчёт {} → коэф. {}	Calibration: actual {}, calculated {} → coeff. {}
+. По этой заправке нужен {}: за раз коэффициент меняется не больше чем на # %, остальное поправят следующие	. This refill asks for {}: the coefficient moves at most # % at a time, the next refills do the rest
+. Это предел коэффициента: проверьте настройки расчёта (форсунки, объём мотора)	. This is the coefficient's limit: check the calculation settings (injectors, engine size)
+Расчёт ({}) слишком далёк от факта ({}): похоже на сбой данных, калибровка пропущена. Если расход и правда такой, впишите {} в {}. Если следующая заправка до полного покажет то же, он поправится сам.	Calculation ({}) is too far from actual ({}): looks like a data glitch, calibration skipped. If the consumption really is like that, enter {} in {}. If the next full refill shows the same, it corrects itself.
+Вторая заправка до полного подряд показывает то же расхождение (факт {}, расчёт {}): это не сбой, коэффициент поправлен до {}	The second full refill in a row shows the same gap (actual {}, calculated {}): not a glitch, the coefficient is set to {}
+Остаток в баллоне	Gas left
+Остаток в баке	Fuel left
+{} поправлен на {}	{} corrected by {}
+Заправка отмечена «до полного»: остаток считается от полного {}, следующая калибровка — от этой заправки	Refill marked “full”: the level counts from a full {}, the next calibration starts from this refill
+баллона	gas tank
+бака	tank
+Отметка «до полного» в журнале изменилась: следующая заправка до полного начнёт новый отсчёт, коэффициент по ней не изменится	The “full” marks in the log changed: the next full refill starts a new count, the coefficient won't change by it
+Проверьте остаток газа в настройках ГБО	Check the gas left in the LPG settings
+Проверьте остаток в баке («Сейчас в баке» в настройках)	Check the fuel left (“Now in the tank” in the settings)
+// service/FuelInput.kt
+{}: впишите число ({})	{}: enter a number ({})
+{}: «{}» — не число	{}: “{}” is not a number
+{}: от {} до {} (вписано {})	{}: from {} to {} (entered {})
+Объём бака	Tank size
+Цена топлива	Fuel price
+Форсунки, cc/мин (пусто — штатные)	Injectors, cc/min (empty: stock)
+Время открытия форсунок, мс (пусто — 0,6)	Injector opening time, ms (empty: 0.6)
+Сейчас в баке	Now in the tank
+Температура переключения	Switch temperature
+Задержка после запуска	Delay after start
+Обороты переключения	Switch revs
+Газа в полных баллонах	Gas in full cylinders
+Объём баллона	Gas tank size
+Заправка до	Fill up to
+Цена газа	Gas price
+Сейчас в баллоне	Now in the gas tank
+// service/TripTracker.kt
+Газ в баллоне закончился по расчёту: дальше считаю бензин. Если газ ещё есть, отметьте заправку газа или впишите остаток в «Настройки → Машина и адаптер → ГБО (газ)»	The gas tank is empty by the count: counting petrol from now on. If there is gas left, add a gas refill or enter the level in “Settings → Car and adapter → LPG (gas)”
+// service/LogColumns.kt
+ГБО	LPG
+Топливо: 0 бензин, 1 прогрев, 2 газ	Fuel: 0 petrol, 1 warm-up, 2 gas
+Расход газа, л/ч (м³/ч)	Gas consumption, l/h (m³/h)
+// ui/LpgUi.kt
+ГБО: на чём едем	LPG: what we run on
+Газ после прогрева: ОЖ от {} °C, через {} с после запуска{}	Gas after the warm-up: coolant from {} °C, {} s after the start{}
+, при оборотах от {}	, at revs from {}
+Всегда бензин	Always petrol
+Газ не считается: баллон пуст или ГБО выключено кнопкой	Gas isn't counted: the tank is empty or LPG is switched off by its button
+Всегда газ	Always gas
+Весь расход считается газом сразу после запуска	All consumption counts as gas right after the start
+ГБО: газ	LPG: gas
+ГБО выключено: включите его в «Настройки → Машина и адаптер → ГБО (газ)» или уберите виджет	LPG is off: turn it on in “Settings → Car and adapter → LPG (gas)” or remove the widget
+Остаток газа не известен: отметьте заправку газа «до полного» или впишите остаток в настройках ГБО	Gas left unknown: mark a gas refill “to the cut-off” or enter the level in the LPG settings
+Газ в баллоне	Gas in the tank
+Запас хода на газу	Range on gas
+Средний расход газа	Average gas consumption
+На газу за поездку	On gas this trip
+Газа за поездку	Gas this trip
+Газ за поездку	Gas this trip
+Стоимость газа	Gas cost
+Экономия на газу	Savings on gas
+Впишите цену газа в настройках ГБО: будут стоимость и экономия	Enter the gas price in the LPG settings: the cost and savings will show
+Газобаллонное оборудование	LPG / gas equipment
+Учитывать газ отдельно от бензина: пока машина на газу, бензин в баке не убывает. Когда ГБО переключается на газ, приложение угадывает по прогреву, времени после запуска и оборотам	Count gas apart from petrol: while the car runs on gas, petrol in the tank doesn't go down. The app guesses when the LPG system switches to gas by the warm-up, the time since the start and the revs
+Пропан-бутан, литры	Propane-butane, litres
+Метан, м³	Methane, m³
+Режим	Mode
+Температура ОЖ для перехода на газ, °C	Coolant temperature to switch to gas, °C
+Задержка после запуска, с	Delay after start, s
+Обороты для перехода, об/мин (0 — любые)	Revs to switch, rpm (0: any)
+Как в настройках блока ГБО: обычно 30–40 °C, 30–90 с и переход при наборе оборотов. На холостых после перехода газ остаётся	As in the LPG unit's settings: usually 30–40 °C, 30–90 s and the switch on rising revs. Once on gas it stays on gas at idle
+Газа в полных баллонах, м³	Gas in full cylinders, m³
+Объём баллона по шильдику, л	Gas tank size from its plate, l
+Заправка до, % объёма	Fill up to, % of volume
+Мультиклапан пропанового баллона отсекает заправку на 80 % объёма: баллон 60 л берёт около 48 л газа	A propane tank's multivalve stops the filling at 80 % of its volume: a 60 l tank takes about 48 l of gas
+Коэффициент газа: м³ на 1 л бензина	Gas coefficient: m³ per 1 l of petrol
+Коэффициент газа: л газа на 1 л бензина	Gas coefficient: l of gas per 1 l of petrol
+Пропан обычно 1,15–1,25, метан около 1,0. Уточняется сам по двум заправкам газа «до отсечки», как бензиновый по полным бакам	Propane is usually 1.15–1.25, methane about 1.0. Refines itself from two gas refills “to the cut-off”, as the petrol one does from full tanks
+Цена газа за {}, {}	Gas price per {}, {}
+Сейчас в баллоне, {} (если знаете)	Now in the gas tank, {} (if you know)
+Не сохранено:\n{}	Not saved:\n{}
+// ui/RefillEditor.kt
+Больше	More
+Меньше	Less
+Заправка газа	Gas refill
+Дата и время	Date and time
+Сколько залил, {}	Amount added, {}
+Цена за {}, {}	Price per {}, {}
+До отсечки (полный баллон)	To the cut-off (full gas tank)
+До полного бака	Full tank
+По этой заправке: залито {}, по расчёту {} → коэффициент {} (сейчас {})	This refill: put in {}, calculated {} → coefficient {} (now {})
+Коэффициент {} применён	Coefficient {} applied
+Коэффициент при изменении не пересчитывается. Остаток поправится на разницу литров, если заправка после последней полной	Changes don't recalculate the coefficient. The level is corrected by the difference in litres if the refill is after the last full one
+Заправка изменена	Refill changed
+Удалить заправку?	Delete the refill?
+Запись пропадёт из журнала. Коэффициент не изменится	The record leaves the log. The coefficient won't change
+Заправка удалена	Refill deleted
+// ui/FuelScreen.kt
+{}/ч	{}/h
+На газу · {}/ч	On gas · {}/h
+Бензин за поездку	Petrol this trip
+Бензин, л	Petrol, l
+Цена за {}, {} (необязательно)	Price per {}, {} (optional)
+До отсечки (полный баллон, для калибровки)	To the cut-off (full gas tank, for calibration)
+Дата и время: сейчас	Date and time: now
+Введите, сколько газа залито	Enter how much gas was added
+Коэффициент газа: {}	Gas coefficient: {}
+Нажмите на заправку в журнале, чтобы изменить дату, литры или удалить её.	Tap a refill in the log to change its date or litres or delete it.
+бензин	petrol
+газ	gas
+// ui/LogSettingsScreens.kt
+Множитель расчётного расхода. Приложение показывает меньше, чем заправляете, — увеличьте: заправили 50 л, а расчёт 40 л → 1,25 × текущий. Уточняется сам по двум заправкам до полного бака	A multiplier of the calculated consumption. The app shows less than you fill up: raise it. Filled 50 l, calculated 40 l → 1.25 × the current one. Refines itself from two full-tank refills
+// ui/Metrics.kt
+Расход газа сейчас	Gas consumption now
+Газ сейчас	Gas now
+м³/100 км	m³/100 km
+// ui/ExtraCards.kt
+// ui/CarSetup.kt
+ГБО (газ)	LPG (gas)
+// ui/InfoTexts.kt
+Газ при установленном ГБО: на чём едет машина, остаток газа и запас хода на нём, средний расход газа, поездка на газу, её стоимость и экономия против бензина.	Gas with LPG fitted: what the car runs on, the gas left and the range on it, the average gas consumption, the trip on gas, its cost and the savings against petrol.
+Протокол ЭБУ не знает о газе: переход угадывается так же, как его делает блок ГБО, — мотор прогрет до заданной температуры ОЖ, прошло время после запуска и обороты дошли до порога. Пока машина на газу, расход из ЭБУ (MAF, время впрыска) умножается на коэффициент газа и идёт в газ, бензин в баке не убывает. Нажатие — выбор «Авто / Всегда бензин / Всегда газ».	The ECU protocol knows nothing of gas: the switch is guessed the way the LPG unit makes it: the engine warmed up to the set coolant temperature, the time since the start passed and the revs reached the threshold. While the car runs on gas, the ECU's consumption (MAF, injection time) is multiplied by the gas coefficient and goes to gas; petrol in the tank doesn't go down. A tap picks “Auto / Always petrol / Always gas”.
+Пропан обычно расходуется на 15–25 % больше бензина по объёму, метан — около 1 м³ на литр бензина. Коэффициент газа уточняется по двум заправкам газа «до отсечки».	Propane usually takes 15–25 % more than petrol by volume, methane about 1 m³ per litre of petrol. The gas coefficient refines itself from two gas refills “to the cut-off”.
+Сколько газа в баллоне по расчёту: литры пропана или м³ метана, и процент от полной заправки.	How much gas is in the tank by the count: litres of propane or m³ of methane, and the percent of a full fill.
+Газ после последней заправки газа минус насчитанный с неё расход на газу. Полная заправка = объём баллона × процент заправки (80 % у пропана). Датчик уровня газа приложение не читает.	Gas after the last gas refill minus the consumption counted since. A full fill = tank size × fill percent (80 % for propane). The app doesn't read a gas level sensor.
+«—», пока уровень ни разу не задан: отметьте заправку газа «до отсечки» или впишите остаток в настройках ГБО.	“—” while the level was never set: mark a gas refill “to the cut-off” or enter the level in the LPG settings.
+Сколько ещё можно проехать на газу в баллоне.	How far the gas in the tank still goes.
+Остаток газа / средний расход газа за последние 300 км на газу × 100. Пока на газу проехано меньше 20 км — по среднему бензиновому расходу, умноженному на коэффициент газа.	Gas left / average gas consumption over the last 300 km on gas × 100. Under 20 km on gas: by the average petrol consumption times the gas coefficient.
+Средний расход газа на 100 км пути на газу: литры пропана или м³ метана.	Average gas consumption per 100 km on gas: litres of propane or m³ of methane.
+Газ / километры на газу за последние 300 км на газу. Показывается после 20 км на газу. Метан — всегда м³ на 100 км.	Gas / km on gas over the last 300 km on gas. Shows after 20 km on gas. Methane is always m³ per 100 km.
+Пропан — на 15–25 % больше бензинового расхода.	Propane: 15–25 % more than the petrol consumption.
+Сколько проехано на газу в текущей поездке.	How far the current trip went on gas.
+Пробег поездки, пока приложение считает, что машина на газу.	The trip's distance while the app counts the car as on gas.
+Сколько газа ушло за текущую поездку.	How much gas the current trip used.
+Расход из ЭБУ, пока машина на газу, × коэффициент газа.	The ECU's consumption while on gas × the gas coefficient.
+Сколько стоил газ этой поездки.	What this trip's gas cost.
+Газ за поездку × цена газа из настроек ГБО.	Gas this trip × the gas price from the LPG settings.
+Сколько сэкономлено за поездку против езды на бензине.	How much the trip saved against driving on petrol.
+Бензин, который ушёл бы вместо газа, по цене бензина минус газ по цене газа.	The petrol the gas replaced at the petrol price minus the gas at the gas price.
+Сколько бензина ушло из бака за поездку: прогрев и всё, что проехано не на газу.	How much petrol left the tank this trip: the warm-up and everything not driven on gas.
+Расход из ЭБУ, пока машина на бензине. Газ этой поездки — на карточке «ГБО: газ».	The ECU's consumption while on petrol. This trip's gas is on the “LPG: gas” card.
+Остаток газа в баллоне по расчёту, литры (м³ у метана).	Gas left in the tank by the count, litres (m³ for methane).
+Газ после последней заправки газа минус насчитанный расход на газу.	Gas after the last gas refill minus the consumption counted on gas.
+Расход газа сейчас на 100 км, пока машина на газу.	Gas consumption now per 100 km, while on gas.
+Расход из ЭБУ × коэффициент газа / скорость × 100; на бензине и ниже 20 км/ч — «—».	ECU consumption × gas coefficient / speed × 100; on petrol and under 20 km/h: “—”.
+Сколько ещё можно проехать на газу.	How far you can still go on gas.
+Остаток газа / средний расход газа × 100.	Gas left / average gas consumption × 100.
+// service/RefillBook.kt
+Заправка раньше последней в журнале: записана, коэффициент не пересчитан	Refill older than the last one in the log: recorded, coefficient not recalculated

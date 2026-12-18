@@ -545,7 +545,8 @@ internal fun KnockDetails() {
     val log = remember(g.iam) {
         runCatching { JSONArray(Repo.settings.iamLog) }.getOrNull()?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty().reversed()
     }
-    val refills = rememberQuery(Unit) { runCatching { Repo.db.refills() }.getOrDefault(emptyList()) }.value ?: emptyList()
+    // petrol ones only: a gas refill says nothing of the petrol the knock is about
+    val refills = rememberQuery(Unit) { runCatching { Repo.db.refills(gas = false) }.getOrDefault(emptyList()) }.value ?: emptyList()
     val iam = g.iam
     Row(verticalAlignment = Alignment.Bottom) {
         T(iam?.let { "%.2f".format(it) } ?: "—", 34.sp, iam?.let { iamColor(it.toDouble()) } ?: C.Sub, FontWeight.Bold)

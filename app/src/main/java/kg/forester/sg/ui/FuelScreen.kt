@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -168,19 +169,22 @@ val FuelCards: CardNames = linkedMapOf(
     "trip" to ("Информация о поездке" to Lucide.Timer),
     "modes" to ("Расход по режимам" to Lucide.ChartPie),
     "recent" to ("Последние поездки" to Lucide.Route),
+    kg.forester.sg.data.LPG_CARD to ("ГБО: газ" to Lucide.Cylinder),
 )
 
 /** Row heights: the gauge, the tank and the chart a little taller than the trip's row, as in the fixed layout. */
 internal fun fuelRowWeight(t: TileCfg) = if (t.id == "inst" || t.id == "tank" || t.id == "chart") 1.2f else 1f
 
-internal val FuelEdit = BoardEdit(FuelBoard, rowWeight = ::fuelRowWeight, effective = ::fuelEffective)
+internal val FuelEdit = BoardEdit(FuelBoard, rowWeight = ::fuelRowWeight, effective = { saved, small -> fuelEffective(saved, small, Repo.lpgOn.value) })
 
 /** An editable board, as «Динамика» and «АКПП»: long press on a card to move, size, remove or add. */
 @Composable
 private fun CurrentTab(allTimeHere: Boolean, totals: Pair<Double, Double>?) {
     val ts by Repo.trip.collectAsState()
     val version by Repo.dataVersion.collectAsState()
-    BoardScreen(FuelEdit, FuelCards, ::fuelRowWeight, leading = { PresetsChip(FuelEdit, ::fuelRowWeight, FuelCards) }) { cfg, m ->
+    // the factory layout has the gas card while the gas system is on
+    val lpgOn by Repo.lpgOn.collectAsState()
+    BoardScreen(FuelEdit, FuelCards, ::fuelRowWeight, leading = { PresetsChip(FuelEdit, ::fuelRowWeight, FuelCards) }, factoryKey = lpgOn) { cfg, m ->
         when (cfg.id) {
             "inst" -> InstCard(ts, m)
             "tank" -> TankCard(ts, allTimeHere, totals, m)
@@ -188,6 +192,7 @@ private fun CurrentTab(allTimeHere: Boolean, totals: Pair<Double, Double>?) {
             "trip" -> TripInfoPanel(ts.trip, m)
             "modes" -> ModesPanel(ts.trip, m)
             "recent" -> RecentTripsPanel(version, m)
+            kg.forester.sg.data.LPG_CARD -> LpgCard(m)
         }
     }
 }
@@ -215,7 +220,7 @@ private fun rememberTextWidth(): (String, TextUnit, Boolean) -> Dp {
  * is measured and drawn. [fill]: it takes the whole width (a row with its figure at the end).
  */
 @Composable
-private fun FirstThatFits(modifier: Modifier = Modifier, fill: Boolean = false, content: @Composable () -> Unit) {
+internal fun FirstThatFits(modifier: Modifier = Modifier, fill: Boolean = false, content: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(content, modifier) { ms, c ->
         if (ms.isEmpty()) return@Layout layout(c.minWidth, c.minHeight) {}
         // a little to spare: a slanted face's last letter reaches past its advance
@@ -230,7 +235,7 @@ private fun FirstThatFits(modifier: Modifier = Modifier, fill: Boolean = false, 
 
 /** Children one under another, [gap] apart, as many as fit the height whole: the rest is left out, not cut in half. */
 @Composable
-private fun WhileTheyFit(modifier: Modifier = Modifier, gap: Dp = 5.dp, content: @Composable () -> Unit) {
+internal fun WhileTheyFit(modifier: Modifier = Modifier, gap: Dp = 5.dp, content: @Composable () -> Unit) {
     androidx.compose.ui.layout.Layout(content, modifier) { ms, c ->
         val g = gap.roundToPx()
         val loose = c.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
@@ -255,7 +260,7 @@ private fun WhileTheyFit(modifier: Modifier = Modifier, gap: Dp = 5.dp, content:
  * icon; [trailing] and the «i» at the end. (PanelTitle wraps a long name to a second line, which the cards here can't spare.)
  */
 @Composable
-private fun FuelTitle(icon: ImageVector, title: String, short: String? = null, info: String = title, trailing: @Composable () -> Unit = {}) {
+internal fun FuelTitle(icon: ImageVector, title: String, short: String? = null, info: String = title, trailing: @Composable () -> Unit = {}) {
     val p = C.palette
     val band = p.titleBand
     val tracking = if (p.titleTracking > 0f) androidx.compose.ui.unit.TextUnit(p.titleTracking, androidx.compose.ui.unit.TextUnitType.Em) else TextUnit.Unspecified
@@ -283,7 +288,7 @@ private fun FuelTitle(icon: ImageVector, title: String, short: String? = null, i
 
 /** A number in bold at the label size with its unit beside it at the secondary size: both read at a glance. */
 @Composable
-private fun Figure(value: String, unit: String, color: Color = C.Text, size: TextUnit = LocalCar.current.label) {
+internal fun Figure(value: String, unit: String, color: Color = C.Text, size: TextUnit = LocalCar.current.label) {
     val car = LocalCar.current
     Row {
         T(value, size, color, FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
@@ -296,7 +301,7 @@ private fun Figure(value: String, unit: String, color: Color = C.Text, size: Tex
 
 /** A line of the tank card: the name and the figure in one line where they fit, the figure under the name where not. */
 @Composable
-private fun StatLine(
+internal fun StatLine(
     label: String, value: String, unit: String, title: String, info: String, size: TextUnit = LocalCar.current.label,
     /** The unit in short («л/100» for «л/100 км»), tried before the figure goes under the name. */
     shortUnit: String? = null,
@@ -334,6 +339,22 @@ private fun InstCard(ts: kg.forester.sg.data.TripState, modifier: Modifier) {
     val car = LocalCar.current
     Panel(modifier, padding = 12.dp) {
         FuelTitle(Lucide.Fuel, "Текущий расход", "Сейчас")
+        // on gas the ring is the gas burnt (litres or m³ per 100 km whatever the distance unit: gas has no mpg of its own)
+        val gas = ts.lpg?.takeIf { it.mode == kg.forester.sg.service.FuelMode.GAS }
+        if (gas != null) {
+            val u = if (gas.methane) "м³" else "л"
+            RingGauge(
+                ((gas.instPer100 ?: 0.0) / 25.0).toFloat(),
+                fmt(gas.instPer100?.let { Metrics.gasPer100Shown(it, gas.methane) } ?: gas.instLh),
+                if (gas.instPer100 != null) Metrics.gasPer100Unit(gas.methane, long = true) else "$u/ч",
+                Modifier.weight(1f).fillMaxWidth(),
+            )
+            FirstThatFits(Modifier.align(Alignment.CenterHorizontally)) {
+                T("На газу · ${fmt(gas.instLh)} $u/ч", car.secondary, C.Blue, maxLines = 1)
+                T("На газу", car.secondary, C.Blue, maxLines = 1)
+            }
+            return@Panel
+        }
         val per100 = ts.instPer100
         RingGauge(
             ((per100 ?: 0.0) / 20.0).toFloat(),
@@ -530,6 +551,9 @@ private fun ChartPanel(version: Long, modifier: Modifier) {
     }
 }
 
+/** What a trip's fuel cost: its petrol and its gas (ГБО), each at its price. */
+internal fun tripCost(t: Trip): Double = t.petrolL * Repo.settings.pricePerL + t.gasL * Repo.settings.lpgPrice
+
 /** A figure of the trip card: [label] or, where it doesn't fit, [short]; [info] has the whole story under the «i». */
 private class TripStat(val icon: ImageVector, val label: String, val short: String?, val value: String, val unit: String, val info: String)
 
@@ -557,8 +581,10 @@ private fun TripInfoPanel(trip: Trip?, modifier: Modifier) {
             if (trip != null && trip.per100 == null && trip.durationS > 30)
                 TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(trip.fuelL / (trip.durationS / 3600.0)), "л/ч", "Ср. расход")
             else TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(du0.consumption(trip?.per100)), du0.consumptionUnit, "Ср. расход"),
-            TripStat(Lucide.Droplet, "Топливо", null, fmt(trip?.fuelL), "л", "Топливо"),
-            TripStat(Lucide.Banknote, "Стоимость", "Сумма", fmt(trip?.fuelL?.times(price), 0), Repo.settings.currency, "Стоимость"),
+            // with gas in the trip: the petrol that left the tank, and what both fuels cost (the gas card has the gas)
+            if (trip != null && trip.gasL > 0) TripStat(Lucide.Droplet, "Бензин", null, fmt(trip.petrolL), "л", "Бензин за поездку")
+            else TripStat(Lucide.Droplet, "Топливо", null, fmt(trip?.fuelL), "л", "Топливо"),
+            TripStat(Lucide.Banknote, "Стоимость", "Сумма", fmt(trip?.let { tripCost(it) }, 0), Repo.settings.currency, "Стоимость"),
         )
         // what the names and the figures take across, as this theme writes them: the tiles are laid out by it
         val measure = rememberTextWidth()
@@ -847,9 +873,18 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
                 )
                 row(
                     Triple(Lucide.Gauge, "Средняя скорость", if (parked) "—" else "${fmt(kg.forester.sg.data.DistanceUnits.speed(t.avgSpeed), 0)} ${kg.forester.sg.data.DistanceUnits.speedUnit}"),
-                    Triple(Lucide.Banknote, "Стоимость", "${fmt(t.fuelL * Repo.settings.pricePerL, 0)} $cur"),
+                    Triple(Lucide.Banknote, "Стоимость", "${fmt(tripCost(t), 0)} $cur"),
                     Triple(Lucide.Clock, "На холостых", "${(t.idleS / 60).toInt()} мин · ${fmt(t.idleL, 2)} л"),
                 )
+                if (t.gasL > 0) {
+                    val gu = if (Repo.settings.lpgMethane) "м³" else "л"
+                    val s = Repo.settings
+                    row(
+                        Triple(Lucide.Cylinder, "На газу", "${fmt(kg.forester.sg.data.DistanceUnits.distance(t.gasKm))} ${kg.forester.sg.data.DistanceUnits.distanceUnit} · ${fmt(t.gasL, 2)} $gu"),
+                        Triple(Lucide.Droplet, "Бензин", "${fmt(t.petrolL, 2)} л"),
+                        Triple(Lucide.Banknote, "Экономия на газу", if (s.lpgPrice > 0 && s.pricePerL > 0) "${fmt(kg.forester.sg.service.LpgCalc.saved(t.gasEqL, t.gasL, s.pricePerL, s.lpgPrice), 0)} $cur" else "—"),
+                    )
+                }
                 row(
                     Triple(Lucide.Gauge, "Макс. обороты", if (t.maxRpm > 0) "${t.maxRpm}" else "—"),
                     Triple(Lucide.Fan, "Макс. наддув", if (t.maxBoostKpa > 0) "%.2f бар".format(t.maxBoostKpa / 100) else "—"),
@@ -949,17 +984,30 @@ private fun HistoryTab() {
         Repo.db.buckets(from, 86_400_000L, java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()).toLong()).filter { it.km > 0.1 || it.fuelL > 0.05 }.reversed()
     }.value
     val days = read ?: emptyList()
+    val lpgOn by Repo.lpgOn.collectAsState()
+    // the gas column while the gas system is on or a day of the month had gas; «Топливо» is then the petrol
+    val gas = lpgOn || days.any { it.gasL > 0 }
+    val gu = if (Repo.settings.lpgMethane) "м³" else "л"
     Panel(Modifier.fillMaxSize()) {
         PanelTitle(Lucide.FileText, "История за 30 дней")
         Spacer(Modifier.height(8.dp))
-        HeaderRow(listOf("Дата", kg.forester.sg.data.DistanceUnits.label("Пробег, км"), "Топливо, л", kg.forester.sg.data.DistanceUnits.label("Расход, л/100"), "Стоимость, ${Repo.settings.currency}"), gap = 8.dp)
+        HeaderRow(
+            listOf("Дата", kg.forester.sg.data.DistanceUnits.label("Пробег, км"), if (gas) "Бензин, л" else "Топливо, л") +
+                (if (gas) listOf("Газ, $gu") else emptyList()) +
+                listOf(kg.forester.sg.data.DistanceUnits.label("Расход, л/100"), "Стоимость, ${Repo.settings.currency}"),
+            gap = 8.dp,
+        )
         LazyColumn {
             items(days) { b ->
+                // the engine's whole burn in petrol litres, gas included: the day's consumption reads as without gas
                 val per = if (b.km > 0.5) b.fuelL / b.km * 100 else null
                 DataRow(
                     listOf(
                         SimpleDateFormat("dd.MM.yyyy, EE", Locale("ru")).format(Date(b.timeMs)),
-                        fmt(kg.forester.sg.data.DistanceUnits.distance(b.km)), fmt(b.fuelL), fmt(kg.forester.sg.data.DistanceUnits.consumption(per)), fmt(b.fuelL * Repo.settings.pricePerL, 0)
+                        fmt(kg.forester.sg.data.DistanceUnits.distance(b.km)), fmt(if (gas) b.petrolL else b.fuelL),
+                    ) + (if (gas) listOf(fmt(b.gasL)) else emptyList()) + listOf(
+                        fmt(kg.forester.sg.data.DistanceUnits.consumption(per)),
+                        fmt(b.petrolL * Repo.settings.pricePerL + b.gasL * Repo.settings.lpgPrice, 0),
                     ),
                     gap = 8.dp,
                 )
@@ -972,11 +1020,19 @@ private fun HistoryTab() {
 @Composable
 private fun RefillsTab() {
     val version by Repo.dataVersion.collectAsState()
+    val lpgOn by Repo.lpgOn.collectAsState()
     val refills = rememberQuery(version) { Repo.db.refills() }.value ?: emptyList()
+    val s = Repo.settings
+    var gasPick by remember { mutableStateOf(false) }
+    val gas = gasPick && lpgOn
+    val u = if (gas && s.lpgMethane) "м³" else "л"
     var liters by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf(fmt(Repo.settings.pricePerL, 1)) }
+    var price by remember { mutableStateOf(fmt(s.pricePerL, 1)) }
     var full by remember { mutableStateOf(false) }
+    // null: now, as the refill is added; set by the steppers for one entered later
+    var time by remember { mutableStateOf<Long?>(null) }
     var msg by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Refill?>(null) }
 
     // the form at most 0.42 of the width: wider, it left the table's six columns too narrow for their names
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -985,108 +1041,88 @@ private fun RefillsTab() {
         Panel(Modifier.width(formW).fillMaxHeight()) {
             PanelTitle(Lucide.Fuel, "Новая заправка")
             Spacer(Modifier.height(12.dp))
-            NumField("Сколько залил, литров", liters) { liters = it }
-            Spacer(Modifier.height(10.dp))
-            NumField("Цена за литр, ${Repo.settings.currency} (необязательно)", price) { price = it }
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { full = !full }) {
-                Checkbox(full, { full = it }, colors = CheckboxDefaults.colors(checkedColor = C.Purple))
-                T("Залил до полного (для точной калибровки)", 14.sp)
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Accent)
-                    .clickable {
-                        val l = liters.replace(',', '.').toDoubleOrNull()
-                        val p = price.replace(',', '.').toDoubleOrNull() ?: Repo.settings.pricePerL
-                        if (l == null || l <= 0) {
-                            msg = "Введите литры"
-                        } else {
-                            msg = RefillLogic.add(l, p, full)
-                            liters = ""
-                        }
+            // the date's steppers make the form taller than a 7" screen: it scrolls
+            Column(Modifier.weight(1f).cueScroll(C.Card)) {
+                if (lpgOn) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Chip("Бензин", !gasPick, { if (gasPick) { gasPick = false; price = fmt(s.pricePerL, 1) } })
+                        Chip("Газ", gasPick, { if (!gasPick) { gasPick = true; price = s.lpgPrice.takeIf { it > 0 }?.let { fmt(it, 2) } ?: "" } })
                     }
-                    .padding(14.dp),
-                contentAlignment = Alignment.Center,
-            ) { T("Добавить", 16.sp, weight = FontWeight.SemiBold) }
-            Spacer(Modifier.height(10.dp))
-            T("Дата и время подставятся автоматически", 12.sp, C.Sub)
-            T(msg, 13.sp, C.Sub)
-            Spacer(Modifier.weight(1f))
-            T("Коэффициент расхода: ${fmt(Repo.settings.fuelK, 3)}", 12.sp, C.Sub)
-            T("Уточняется автоматически между двумя заправками до полного бака.", 12.sp, C.Sub)
+                    Spacer(Modifier.height(10.dp))
+                }
+                NumField(if (gas) "Сколько залил, $u" else "Сколько залил, литров", liters) { liters = it }
+                Spacer(Modifier.height(10.dp))
+                NumField("Цена за ${if (u == "м³") "м³" else "литр"}, ${s.currency} (необязательно)", price) { price = it }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { full = !full }) {
+                    Checkbox(full, { full = it }, colors = CheckboxDefaults.colors(checkedColor = C.Purple))
+                    T(if (gas) "До отсечки (полный баллон, для калибровки)" else "Залил до полного (для точной калибровки)", 14.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(if (time == null) "Дата и время: сейчас" else "Дата и время", 13.sp, C.Sub, modifier = Modifier.weight(1f))
+                    if (time != null) SmallAction("Сейчас", null) { time = null }
+                }
+                DateTimeStepper(time ?: System.currentTimeMillis(), { time = it })
+                Spacer(Modifier.height(10.dp))
+                ActionButton("Добавить", true) {
+                    val l = kg.forester.sg.service.FuelInput.number(liters)
+                    val p = kg.forester.sg.service.FuelInput.number(price)?.takeIf { it >= 0 } ?: if (gas) s.lpgPrice else s.pricePerL
+                    if (l == null || l <= 0 || l > 1000) {
+                        msg = if (gas) "Введите, сколько газа залито" else "Введите литры"
+                    } else {
+                        msg = kg.forester.sg.service.RefillBook.add(l, p, full, time ?: System.currentTimeMillis(), gas)
+                        liters = ""
+                        time = null
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                T(msg, 13.sp, C.Sub)
+                Spacer(Modifier.height(10.dp))
+                T("Коэффициент расхода: ${fmt(s.fuelK, 3)}", 12.sp, C.Sub)
+                if (lpgOn) T("Коэффициент газа: ${fmt(s.lpgK, 3)}", 12.sp, C.Sub)
+                T("Уточняется автоматически между двумя заправками до полного бака.", 12.sp, C.Sub)
+                T("Нажмите на заправку в журнале, чтобы изменить дату, литры или удалить её.", 12.sp, C.Sub)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Panel(Modifier.weight(1f).fillMaxHeight()) {
             PanelTitle(Lucide.FileText, "Заправки")
             Spacer(Modifier.height(8.dp))
+            // the fuel's column while the gas system is on or the journal has gas in it
+            val fuelCol = lpgOn || refills.any { it.gas }
             // each column as wide as its longest word needs (the date breaks between its day and its time): equal ones
             // broke «Полный» and «Литры» in the middle of the word
-            val heads = listOf("Дата", "Литры", "Цена", "Сумма", "Полный", "Расчёт, л")
+            val heads = listOf("Дата") + (if (fuelCol) listOf("Топливо") else emptyList()) + listOf("Литры", "Цена", "Сумма", "Полный", "Расчёт, л")
+            val samples = listOf("30.10.26") + (if (fuelCol) listOf("бензин") else emptyList()) + listOf("142.5", "62.5", "12656", "нет", "137.2")
             val measure = rememberTextWidth()
             val sec = LocalCar.current.secondary
-            val widths = heads.zip(listOf("30.10.26", "142.5", "62.5", "12656", "нет", "137.2")).map { (h, sample) ->
+            val widths = heads.zip(samples).map { (h, sample) ->
                 maxOf(h.split(' ').maxOf { measure(it, sec, false) }, measure(sample, (sec.value + 1f).sp, false)).value + 4f
             }
             HeaderRow(heads, widths, 8.dp)
             LazyColumn {
                 items(refills) { r: Refill ->
-                    DataRow(
-                        listOf(
-                            SimpleDateFormat("dd.MM.yy HH:mm", Locale.US).format(Date(r.timeMs)),
-                            fmt(r.liters), fmt(r.pricePerL), fmt(r.liters * r.pricePerL, 0),
-                            if (r.full) "да" else "нет", fmt(r.odoComputedL)
-                        ),
-                        widths, 8.dp,
-                    )
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = LocalMinTap.current).clip(RoundedCornerShape(8.dp)).clickable { editing = r },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        DataRow(
+                            listOf(SimpleDateFormat("dd.MM.yy HH:mm", Locale.US).format(Date(r.timeMs))) +
+                                (if (fuelCol) listOf(if (r.gas) "газ" else "бензин") else emptyList()) +
+                                listOf(
+                                    fmt(r.liters), fmt(r.pricePerL), fmt(r.liters * r.pricePerL, 0),
+                                    if (r.full) "да" else "нет", fmt(r.odoComputedL),
+                                ),
+                            widths, 8.dp,
+                        )
+                    }
                 }
             }
         }
     }
     }
-}
-
-object RefillLogic {
-    fun add(liters: Double, price: Double, full: Boolean): String {
-        val s = Repo.settings
-        s.pricePerL = price
-        val computed = s.usedSinceFullL
-        var note = "Заправка добавлена"
-        if (full) {
-            // Litres put in since the previous full tank (this one + partial refills in between).
-            val partials = Repo.db.refills().takeWhile { !it.full }.sumOf { it.liters }
-            val actual = liters + partials
-            if (s.hadFullRefill && computed >= 20 && actual >= 15 && actual / computed !in 0.5..2.0) {
-                // twice off is not a calibration error but bad data (e.g. a junk MAF reading counted as 250 l/h)
-                note = "Расчёт (${fmt(computed)} л) слишком далёк от факта (${fmt(actual)} л): похоже на сбой данных, " +
-                    "калибровка пропущена. Счёт начат заново с этого бака."
-            } else if (s.hadFullRefill && computed >= 20 && actual >= 15) {
-                // "Full" is never exactly full: only long intervals are trusted, one step is at most ±25 %
-                // and the coefficient as a whole stays within 0.7…1.4, so a bad refill can't run away.
-                val ratio = (actual / computed).coerceIn(0.8, 1.25)
-                s.fuelK = (s.fuelK * ratio).coerceIn(0.7, 1.4)
-                note = "Калибровка: факт ${fmt(actual)} л, расчёт ${fmt(computed)} л → коэф. ${fmt(s.fuelK, 3)}"
-            } else if (s.hadFullRefill) {
-                note = "Полный бак отмечен. Для калибровки мало проехали (нужно от 20 л), коэффициент не менялся."
-            } else {
-                note = "Полный бак отмечен. Калибровка будет после следующего полного бака."
-            }
-            s.hadFullRefill = true
-            s.usedSinceFullL = 0.0
-            if (s.tankL > 0) { s.fuelAtRefillL = s.tankL; s.fuelLevelKnown = true }
-        } else {
-            // Unknown previous level counts as empty; the estimate gets exact after a full tank.
-            if (s.fuelAtRefillL < 0) s.fuelLevelKnown = false
-            val left = if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL).coerceAtLeast(0.0) else 0.0
-            val after = left + liters
-            s.fuelAtRefillL = if (s.tankL > 0) after.coerceAtMost(s.tankL) else after
-            note = "Добавлено ${fmt(liters)} л. В баке ≈ ${fmt(s.fuelAtRefillL, 0)} л"
-        }
-        s.usedSinceRefillL = 0.0
-        Repo.db.addRefill(Refill(timeMs = System.currentTimeMillis(), liters = liters, pricePerL = price, full = full, odoComputedL = computed))
-        Repo.touch()
-        return note
-    }
+    editing?.let { r -> RefillEditDialog(r, onClose = { editing = null }) { note -> msg = note; editing = null } }
 }
 
 @Composable
@@ -1142,17 +1178,28 @@ private fun TripsTab() {
         PanelTitle(Lucide.Route, "Все поездки")
         Spacer(Modifier.height(8.dp))
         // the start («Сегодня, 08:15») is the longest; the time and the consumption are short
-        val widths = listOf(1.5f, 0.8f, 1f, 1f, 0.9f, 1.1f, 1.2f)
-        HeaderRow(listOf("Начало", "Время", kg.forester.sg.data.DistanceUnits.label("Пробег, км"), "Топливо, л", kg.forester.sg.data.DistanceUnits.consumptionUnit, "Ср. скорость", "Город/Трасса"), widths, 8.dp)
+        val lpgOn by Repo.lpgOn.collectAsState()
+        // with gas: «Бензин» and «Газ» in place of «Топливо»
+        val gas = lpgOn || trips.any { it.gasL > 0 }
+        val gu = if (Repo.settings.lpgMethane) "м³" else "л"
+        val widths = if (gas) listOf(1.5f, 0.8f, 1f, 0.9f, 0.8f, 0.9f, 1.1f, 1.2f) else listOf(1.5f, 0.8f, 1f, 1f, 0.9f, 1.1f, 1.2f)
+        HeaderRow(
+            listOf("Начало", "Время", kg.forester.sg.data.DistanceUnits.label("Пробег, км")) +
+                (if (gas) listOf("Бензин, л", "Газ, $gu") else listOf("Топливо, л")) +
+                listOf(kg.forester.sg.data.DistanceUnits.consumptionUnit, "Ср. скорость", "Город/Трасса"),
+            widths, 8.dp,
+        )
         LazyColumn {
             items(trips) { t ->
                 val d = t.durationS
                 val tot = (t.cityKm + t.hwyKm + t.mixKm).coerceAtLeast(0.001)
                 DataRow(
-                    listOf(
-                        dayLabel(t.startMs), "%d:%02d".format(d / 3600, d / 60 % 60), fmt(kg.forester.sg.data.DistanceUnits.distance(t.distanceKm)), fmt(t.fuelL),
-                        fmt(kg.forester.sg.data.DistanceUnits.consumption(t.per100)), fmt(kg.forester.sg.data.DistanceUnits.speed(t.avgSpeed), 0), "${(t.cityKm / tot * 100).toInt()}% / ${(t.hwyKm / tot * 100).toInt()}%"
-                    ),
+                    listOf(dayLabel(t.startMs), "%d:%02d".format(d / 3600, d / 60 % 60), fmt(kg.forester.sg.data.DistanceUnits.distance(t.distanceKm))) +
+                        (if (gas) listOf(fmt(t.petrolL), fmt(t.gasL)) else listOf(fmt(t.fuelL))) +
+                        listOf(
+                            fmt(kg.forester.sg.data.DistanceUnits.consumption(t.per100)), fmt(kg.forester.sg.data.DistanceUnits.speed(t.avgSpeed), 0),
+                            "${(t.cityKm / tot * 100).toInt()}% / ${(t.hwyKm / tot * 100).toInt()}%",
+                        ),
                     widths, 8.dp,
                 )
             }
@@ -1176,7 +1223,7 @@ fun DataRow(cols: List<String>, weights: List<Float> = emptyList(), gap: Dp = 0.
 }
 
 @Composable
-private fun NumField(label: String, value: String, onChange: (String) -> Unit) {
+internal fun NumField(label: String, value: String, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
