@@ -81,8 +81,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
         if (oldVersion < 2) createV2(db)
         if (oldVersion < 3) db.execSQL("ALTER TABLE trips ADD COLUMN idle_l REAL DEFAULT 0")
         if (oldVersion in 2..3) db.execSQL("ALTER TABLE battery ADD COLUMN info TEXT DEFAULT ''")
-        // the gas system (ГБО): columns added, nothing taken away; a column already there (a backup from a newer
-        // build restored and opened by this one, see onDowngrade) is left as it is
+        // the gas system (ГБО): columns added, nothing taken away; a column already there is left as it is (a backup
+        // of version 5 written as 4 for older builds, see BACKUP_AS; a newer database stamped 5, see VERSION)
         if (oldVersion < 5) V5_COLUMNS.forEach { (table, column) ->
             if (!hasColumn(db, table, column.substringBefore(' '))) db.execSQL(addColumnSql(table, column))
         }
@@ -104,7 +104,37 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
         }
 
     companion object {
+        /**
+         * The schema's version. NB with the empty [onDowngrade]: a newer database opened here is stamped with this
+         * version, and the newer build's own step from it runs again on it once that build is back. Every step of
+         * [onUpgrade] must therefore be one that may find its work already done (look before adding, IF NOT EXISTS).
+         */
         const val VERSION = 5
+
+        /**
+         * A backup's database of version [BACKUP_FROM] with no gas refills is written as version [BACKUP_AS] (see
+         * Backup.write), so 1.0-beta19 and older restore it instead of failing to open it ("can't downgrade"): version
+         * 5 only adds columns at the rows' ends, with defaults, and those builds read the rows by position and write
+         * them by name. Gas refills would read there as petrol ones (in the journal and the calibration): a database
+         * with any keeps 5. This build upgrades a relabelled copy back with nothing to do (the columns are looked for
+         * first). Only from 5: a later version's changes need their own check before it is relabelled.
+         */
+        const val BACKUP_FROM = 5
+        const val BACKUP_AS = 4
+
+        private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+        /**
+         * [head], a database file's first 100 bytes: its schema version (the user_version at offset 60, big-endian)
+         * set to [to] when it is [from]; true when changed. Anything but a SQLite header of version [from] is left as it is.
+         */
+        fun relabel(head: ByteArray, from: Int, to: Int): Boolean {
+            if (head.size < 100 || SQLITE_MAGIC.indices.any { head[it] != SQLITE_MAGIC[it] }) return false
+            val v = (60..63).fold(0) { acc, i -> (acc shl 8) or (head[i].toInt() and 0xff) }
+            if (v != from) return false
+            for (i in 0..3) head[60 + i] = (to ushr (24 - 8 * i)).toByte()
+            return true
+        }
 
         /** The tables of trips, refills and the charts' buckets as a new install makes them: the columns of each version in order. */
         val CREATE = listOf(

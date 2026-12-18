@@ -126,6 +126,59 @@ class DbMigrationTest {
         assertEquals(5, day[0].split('|').size)
     }
 
+    /** A copy of [db] as Backup.write puts it in the zip: its header relabelled when [older]. */
+    private fun backupCopy(db: File, older: Boolean): File {
+        val bytes = db.readBytes()
+        val head = bytes.copyOfRange(0, 100)
+        if (older) Db.relabel(head, Db.BACKUP_FROM, Db.BACKUP_AS)
+        return temp().apply { writeBytes(head + bytes.copyOfRange(100, bytes.size)) }
+    }
+
+    @Test fun aBackupWithoutGasRefillsOpensInTheOlderBuilds() {
+        assumeTrue("no sqlite3 tool here", sqlite != null)
+        val db = oldWithData()
+        run(db, upgrade)
+        run(db, "PRAGMA user_version=5")
+        // a trip and a petrol refill of this build, gas columns and all
+        run(db, "INSERT INTO trips(start,end,km,fuel,gas_l,gas_km,gas_eq_l) VALUES (3000,4000,10,1.2,0.5,4,0.4)")
+        run(db, "INSERT INTO refills(time,liters,price,full,computed,fuel,k) VALUES (3500,30,64,1,40,0,1.05)")
+        val copy = backupCopy(db, older = true)
+        // 1.0-beta19 sees its own version (no «can't downgrade»), a sound file and the rows by position as it reads them
+        assertEquals("4", run(copy, "PRAGMA user_version"))
+        assertEquals("ok", run(copy, "PRAGMA integrity_check"))
+        assertEquals("3|3500|30.0|64.0|1|40.0", run(copy, "SELECT * FROM refills ORDER BY time DESC").lines().first().split('|').take(6).joinToString("|"))
+        assertEquals("3000|4000|10.0|1.2", run(copy, "SELECT * FROM trips ORDER BY start DESC").lines().first().split('|').subList(1, 5).joinToString("|"))
+        // what 1.0-beta19 writes (by name, no gas columns) goes in with the defaults
+        run(copy, "INSERT INTO refills(time,liters,price,full,computed) VALUES (5000,20,65,0,10)")
+        run(copy, "INSERT INTO buckets(time,fuel,km) VALUES (30000,0.01,0.1)")
+        assertEquals("0|0.0", run(copy, "SELECT fuel,k FROM refills WHERE time=5000"))
+        // back in this build: onUpgrade from 4 finds every column there and adds none (a second ADD would fail)
+        val names = run(copy, "SELECT name FROM pragma_table_info('trips') UNION ALL SELECT name FROM pragma_table_info('refills') " +
+            "UNION ALL SELECT name FROM pragma_table_info('buckets')").lines().toSet()
+        Db.V5_COLUMNS.forEach { (_, c) -> assertTrue(c, c.substringBefore(' ') in names) }
+        // the data are the same bytes past the header
+        assertEquals(run(db, "SELECT COUNT(*) FROM refills"), run(backupCopy(db, older = false), "SELECT COUNT(*) FROM refills"))
+        assertEquals("5", run(backupCopy(db, older = false), "PRAGMA user_version"))
+    }
+
+    @Test fun onlyASqliteHeaderOfVersionFiveIsRelabelled() {
+        val head = ByteArray(100).also { "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(it) }
+        head[63] = 5
+        assertTrue(Db.relabel(head, 5, 4))
+        assertEquals(listOf<Byte>(0, 0, 0, 4), head.copyOfRange(60, 64).toList())
+        // already 4, a later version, not SQLite, too short: left alone
+        assertTrue(!Db.relabel(head, 5, 4))
+        head[63] = 6
+        assertTrue(!Db.relabel(head, 5, 4))
+        assertEquals(6.toByte(), head[63])
+        val other = head.copyOf().also { it[0] = 'X'.code.toByte(); it[63] = 5 }
+        assertTrue(!Db.relabel(other, 5, 4))
+        assertTrue(!Db.relabel(ByteArray(50), 5, 4))
+        // the backup relabels from 5 only: a later schema needs its own look before it is offered to older builds
+        assertEquals(5, Db.BACKUP_FROM)
+        assertEquals(4, Db.BACKUP_AS)
+    }
+
     @Test fun theVersionAndTheUpgradeStepAgree() {
         val src = listOf(File("src/main/java/kg/forester/sg/data/Db.kt"), File("app/src/main/java/kg/forester/sg/data/Db.kt")).first { it.exists() }.readText()
         assertEquals(5, Db.VERSION)
