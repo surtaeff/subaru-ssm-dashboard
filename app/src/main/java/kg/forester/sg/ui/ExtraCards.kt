@@ -288,7 +288,7 @@ fun PeaksCard(info: String, m: Modifier) {
             p.coolantC?.let { "ОЖ" to "$it°" },
             (p.atfC ?: tcu?.atfC)?.takeIf { p.atfC != null }?.let { "ATF" to "$it°" },
             p.knockDeg?.takeIf { it != 0f }?.let { "детонация" to "%.1f°".format(it) },
-            p.leanAfrUnderBoost?.let { "AFR под наддувом" to "%.1f".format(it) },
+            p.leanAfrUnderBoost?.let { kg.forester.sg.data.Mixture.label("AFR под наддувом") to kg.forester.sg.data.Mixture.text(it) },
         )
         Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.SpaceEvenly) {
             if (rows.isEmpty()) T("—", LocalCar.current.secondary, C.Sub)

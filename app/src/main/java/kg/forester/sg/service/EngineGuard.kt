@@ -206,6 +206,8 @@ class EngineGuard {
             // «AVCS: обе стороны»: the left intake (the standard AVCS byte 0x3C is the right one) and the exhausts where
             // the ECU lists them (its capability bits, RomRaider.available): 1 to 3 bytes more per poll, so only when asked
             *avcsRoles(Repo.settings.avcsBoth).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
+            // «Запись лога кнопкой обогрева»: the switch byte 0x64, one address for all eight bits, only while the option is on
+            *DefogLog.SWITCHES.mapNotNull { (bit, id) -> pick("sw64_$bit", id)?.takeIf { Repo.settings.logByDefogger }?.let { "sw64_$bit" to it } }.toTypedArray(),
         ).toMap() + CustomParam.STAND_IN.mapNotNull { r -> pick(r)?.let { r to it } }
         // «Engine oil temperature» first, then «Oil temperature», then the rest (measured, pulse sensor, calculated…)
         oilObdb = if (roles["oil"] != null) emptyList() else list
@@ -380,6 +382,8 @@ class EngineGuard {
         Repo.tripRange.value = emptyMap()
         iamStart = null
         iamLogged = false
+        // a red warning the driver switched off comes up once a trip: this is where a trip starts
+        Alerts.newTrip()
     }
 
     /** [rules] false: a merged frame of the dyno's fast poll (see [DynoPoll]), for the live state only, not the rules or the peaks. */
@@ -395,7 +399,7 @@ class EngineGuard {
         // A long pause in the samples is a key-off: the ECU just goes dark and no sample with the engine stopped comes, so
         // the oil estimate and the warm-up clock of the last drive must not carry over to a cold start (owner's SG,
         // 2026-11-18: 87° of oil after a long stand, falling slowly towards the cold coolant).
-        if (newSession(lastMs, now)) { oilEst = null; engineOnSince = 0L; coldStartMs = 0L; movingMsSinceCold = 0L; wasRunning = false }
+        if (newSession(lastMs, now)) { oilEst = null; engineOnSince = 0L; coldStartMs = 0L; movingMsSinceCold = 0L; wasRunning = false; DefogLog.reset() }
         val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 2f)
         lastMs = now
         val rpm = e.rpm ?: 0
@@ -409,6 +413,8 @@ class EngineGuard {
         else if (engineOnSince == 0L) engineOnSince = now
         val rr = Repo.rrValues.value
         fun v(role: String) = roles[role]?.let { rr[it.id] }?.toFloat()
+        // a merged frame of the dyno repeats the last full read: no sample of the button
+        if (rules) DefogLog.feed(s.logByDefogger, roles["sw64_${DefogLog.BIT}"] != null, DefogLog.SWITCHES.keys.associateWith { v("sw64_$it") })
 
         // --- IAM and knock corrections
         // a role read from a borrowed or user-typed address can be junk: keep only values that make sense for it

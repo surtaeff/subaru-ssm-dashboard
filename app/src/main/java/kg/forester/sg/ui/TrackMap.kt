@@ -23,7 +23,8 @@ class Track(val lat: DoubleArray, val lon: DoubleArray) {
         /** The gps_lat / gps_lon columns of a CSV log the app wrote; null without them. */
         fun read(f: File): Track? = runCatching {
             f.bufferedReader().use { r ->
-                val head = r.readLine()?.split(',') ?: return null
+                // short keys or «Полные названия столбцов»: the same columns
+                val head = r.readLine()?.split(',')?.map(kg.forester.sg.service.LogColumns::keyOf) ?: return null
                 val a = head.indexOf("gps_lat"); val b = head.indexOf("gps_lon")
                 if (a < 0 || b < 0) return null
                 val la = ArrayList<Double>(); val lo = ArrayList<Double>()

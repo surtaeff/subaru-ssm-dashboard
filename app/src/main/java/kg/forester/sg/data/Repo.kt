@@ -464,6 +464,19 @@ class Settings(ctx: Context) {
         get() = p.getString("logOff", "")!!.split(',').filter { it.isNotBlank() }.toSet()
         set(v) = p.edit().putString("logOff", v.joinToString(",")).apply()
 
+    /**
+     * «Запись лога кнопкой обогрева заднего стекла»: the CSV log only from a press of the defogger to its release
+     * (service.DefogLog); the switch byte is read only while this is on, hence the new pick of the guard's roles.
+     */
+    var logByDefogger: Boolean
+        get() = p.getBoolean("logByDefogger", false)
+        set(v) { p.edit().putBoolean("logByDefogger", v).apply(); Repo.featureVersion.value++ }
+
+    /** «Полные названия столбцов»: the CSV header in words with units (LogColumns.fullName); off, the short keys tools expect. */
+    var logFullNames: Boolean
+        get() = p.getBoolean("logFullNames", false)
+        set(v) = p.edit().putBoolean("logFullNames", v).apply()
+
     /** Built-in voice for the spoken warnings: "irina-hq" (female, full-precision Piper, default), "irina", "dmitri", "denis", "ruslan" (+"-hq"), "st-f1"… (Supertonic), "system". */
     var ttsVoice: String
         get() = p.getString("ttsVoice", "irina-hq")!!
@@ -581,6 +594,14 @@ class Settings(ctx: Context) {
     var voiceAlerts: Boolean
         get() = p.getBoolean("voiceAlerts", true)
         set(v) = p.edit().putBoolean("voiceAlerts", v).apply()
+
+    /** Warning kinds switched off or silenced one by one in «Предупреждения» (see [AlertMute]); also read as [Repo.alertMute]. */
+    var alertMute: AlertMute
+        get() = AlertMute(AlertMute.parse(str("alertsHidden", "")), AlertMute.parse(str("alertsSilent", "")))
+        set(v) {
+            p.edit().putString("alertsHidden", AlertMute.format(v.hidden)).putString("alertsSilent", AlertMute.format(v.silent)).apply()
+            Repo.alertMute.value = v
+        }
 
     /** Shift light: the screen edges flash from [shiftRpm]. */
     var shiftLight: Boolean
@@ -860,6 +881,11 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("keepScreenOn", true)
         set(v) { p.edit().putBoolean("keepScreenOn", v).apply(); Repo.keepScreenOn.value = v }
 
+    /** The header's own icons: the mobile network (MobileSignal) and how many of the side panel's app shortcuts (0–3). */
+    var topIcons: TopIcons
+        get() = TopIcons(p.getBoolean("topMobile", false), p.getInt("topShortcuts", 0).coerceIn(0, TopIcons.MAX_APPS))
+        set(v) { p.edit().putBoolean("topMobile", v.mobile).putInt("topShortcuts", v.apps).apply(); Repo.topIcons.value = v }
+
     /** Start the service when the head unit / phone starts or wakes up (ACC on). */
     var autostartService: Boolean
         get() = p.getBoolean("autostartService", !phone)
@@ -869,6 +895,11 @@ class Settings(ctx: Context) {
     var autostartApp: Boolean
         get() = p.getBoolean("autostartApp", false)
         set(v) { p.edit().putBoolean("autostartApp", v).apply() }
+
+    /** Bring the app to the front once the engine runs after a wake (service.EngineStartFront): for a remote start's dark cranking. */
+    var openOnEngineStart: Boolean
+        get() = p.getBoolean("openOnEngineStart", false)
+        set(v) { p.edit().putBoolean("openOnEngineStart", v).apply() }
 
     /** App the mini-map opens on a tap: a package, or "" for the "Навигатор" shortcut. */
     var mapApp: String
@@ -988,6 +1019,11 @@ class Settings(ctx: Context) {
     var distanceUnit: String
         get() = p.getString("distanceUnit", DistanceUnits.KM) ?: DistanceUnits.KM
         set(v) { p.edit().putString("distanceUnit", v).apply(); DistanceUnits.miles = v == DistanceUnits.MI }
+
+    /** «Смесь»: lambda instead of AFR where the mixture is shown; kept and logged in AFR all the same (see [Mixture]). */
+    var mixtureLambda: Boolean
+        get() = p.getBoolean("mixtureLambda", false)
+        set(v) { p.edit().putBoolean("mixtureLambda", v).apply(); Mixture.lambda = v }
 
     var textScale: Int
         get() = p.getInt("textScale", 100)
@@ -1144,6 +1180,7 @@ object Repo {
     val dialStyles = MutableStateFlow("neon" to "neon")
     val clusterSize = MutableStateFlow(1)
     val keepScreenOn = MutableStateFlow(true)
+    val topIcons = MutableStateFlow(TopIcons())
     /** Counts the times the Fast Poll switch was turned on: «try once more» for what the running service has learnt against the stream. */
     val fastPollRetry = MutableStateFlow(0)
     val carVersion = MutableStateFlow(0)
@@ -1174,6 +1211,8 @@ object Repo {
     val tripRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
     val maintenanceVersion = MutableStateFlow(0)
     val featureVersion = MutableStateFlow(0)
+    /** The warnings switched off one by one ([Settings.alertMute]): read by every raise, so kept here rather than parsed each time. */
+    val alertMute = MutableStateFlow(AlertMute())
     /** The ECU answers only standard OBD-II (no SSM): basic parameters, no transmission data. */
     val obdMode = MutableStateFlow(false)
     /** A pre-1999 engine unit read over SSM1 (the old Select Monitor protocol), or null. */
@@ -1242,6 +1281,7 @@ object Repo {
             uiScale.value = settings.uiScale
             textScale.value = settings.textScale
             DistanceUnits.miles = settings.distanceUnit == DistanceUnits.MI
+            Mixture.lambda = settings.mixtureLambda
             screenInches.value = settings.screenInches
             carTurbo.value = settings.carTurbo
             car3d.value = settings.car3d
@@ -1256,6 +1296,8 @@ object Repo {
             clusterSize.value = settings.clusterSize
             keepScreenOn.value = settings.keepScreenOn
             lpgOn.value = settings.lpgEnabled
+            topIcons.value = settings.topIcons
+            alertMute.value = settings.alertMute
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)
             kg.forester.sg.ui.C.applyTheme(settings.accentTheme)
             kg.forester.sg.ssm.SsmTrace.enabled = settings.traceEnabled

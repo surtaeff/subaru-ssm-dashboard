@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.lucide.*
 import kg.forester.sg.data.Derived
 import kg.forester.sg.data.DistanceUnits
+import kg.forester.sg.data.Mixture
 import kg.forester.sg.service.RulesHost
 import kg.forester.sg.data.Scales
 import kg.forester.sg.data.SensorBox
@@ -47,8 +48,8 @@ class Indicator(
     short: String,
     val icon: ImageVector,
     unit: String,
-    val format: String,
-    val min: Float,
+    format: String,
+    min: Float,
     max: Float,
     val group: String,
     warnAbove: Float? = null,
@@ -65,21 +66,37 @@ class Indicator(
     val kind: DistanceUnits.Kind? = null,
     /** A unit that can change at run time (gas: litres of propane or m³ of methane), instead of the fixed one. */
     private val unitNow: (() -> String)? = null,
+    /**
+     * The mixture: [source] gives AFR, and with «Смесь: λ» chosen ([Mixture]) the value, its scale, lines, format and
+     * names are lambda. Kept in AFR like everything kept (the trip's min and max, the log).
+     */
+    val mixture: Boolean = false,
+    /** A real λ to show in lambda mode instead of AFR / 14.7 (a wideband controller's own, whatever its stoichiometry). */
+    private val lambdaSource: ((MetricCtx) -> Float?)? = null,
     private val source: (MetricCtx) -> Float?,
 ) {
-    val read: (MetricCtx) -> Float? = if (kind == null) source else { c -> source(c)?.let { DistanceUnits.shown(kind, it) } }
-    val unit: String get() = kind?.let(DistanceUnits::unit) ?: unitNow?.invoke() ?: fixedUnit
-    val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: b }
+    private val lambdaNow get() = mixture && Mixture.lambda
+    val read: (MetricCtx) -> Float? = when {
+        kind != null -> { c -> source(c)?.let { DistanceUnits.shown(kind, it) } }
+        mixture -> { c -> if (!Mixture.lambda) source(c) else lambdaSource?.invoke(c) ?: Mixture.shown(source(c)) }
+        else -> source
+    }
+    val unit: String get() = kind?.let(DistanceUnits::unit) ?: unitNow?.invoke() ?: if (mixture) Mixture.unit(fixedUnit) else fixedUnit
+    val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: if (lambdaNow) Mixture.shown(b) else b }
     private val fixedUnit = unit
     private val fixedBelow = warnBelow
     private val fixedTitle = title
     private val fixedShort = short
-    val title: String get() = (if (kind != null) DistanceUnits.label(fixedTitle) else fixedTitle) + (markNow?.invoke() ?: "")
-    val short: String get() = fixedShort + (markNow?.invoke() ?: "")
+    private val fixedFormat = format
+    private val fixedMin = min
+    val title: String get() = (if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle) + (markNow?.invoke() ?: "")
+    val short: String get() = (if (mixture) Mixture.label(fixedShort) else fixedShort) + (markNow?.invoke() ?: "")
+    val format: String get() = if (mixture) Mixture.format(fixedFormat) else fixedFormat
+    val min: Float get() = if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
     private val fixedMax = max
-    val max: Float get() = maxNow?.invoke() ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: fixedMax
+    val max: Float get() = maxNow?.invoke() ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
     private val fixedWarn = warnAbove
-    val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn
+    val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn?.let { if (lambdaNow) Mixture.shown(it) else it }
     fun text(v: Float?) = v?.takeIf { !it.isNaN() }?.let { format.format(it) } ?: "—"
     fun warn(v: Float?) = WarnRule(warnAbove, warnBelow, warnAbs).hits(v)
     val warnRule: WarnRule get() = WarnRule(warnAbove, warnBelow, warnAbs)
@@ -110,8 +127,9 @@ object Metrics {
         Indicator("maf", "MAF", "MAF", Lucide.Wind, "г/с", "%.1f", 0f, 150f, "Топливо", maxNow = { Scales.maf.top.value }) { it.e.mafGs },
         Indicator("inj", "Впрыск", "Впрыск", Lucide.Syringe, "мс", "%.2f", 0f, 20f, "Топливо") { it.e.injPwMs },
         Indicator("injDuty", "Загрузка форсунок", "Форсунки", Lucide.Percent, "%", "%.0f", 0f, 100f, "Топливо", warnAbove = 85f) { it.e.injDutyPct },
-        Indicator("afr", "AFR", "AFR", Lucide.Flame, "", "%.1f", 10f, 20f, "Топливо") { it.e.afr },
-        Indicator("wideband_afr", "AFR ШДК (USB)", "AFR ШДК", Lucide.Flame, "", "%.2f", 7f, 23f, "ШДК USB") { it.wideband.afr(it.elapsedMs) },
+        Indicator("afr", "AFR", "AFR", Lucide.Flame, "", "%.1f", 10f, 20f, "Топливо", mixture = true) { it.e.afr },
+        Indicator("wideband_afr", "AFR ШДК (USB)", "AFR ШДК", Lucide.Flame, "", "%.2f", 7f, 23f, "ШДК USB", mixture = true,
+            lambdaSource = { it.wideband.lambda(it.elapsedMs) }) { it.wideband.afr(it.elapsedMs) },
         Indicator("wideband_lambda", "λ ШДК (USB)", "λ ШДК", Lucide.Flame, "λ", "%.3f", 0.5f, 1.6f, "ШДК USB") { it.wideband.lambda(it.elapsedMs) },
         // on a turbo car the IAT is read before the intercooler, so the number is relative (compare runs, not engines)
         Indicator("ve", "Наполнение VE (расчётное)", "VE", Lucide.Wind, "%", "%.0f", 0f, 130f, "Топливо") { c ->
@@ -281,6 +299,7 @@ object Metrics {
         return Indicator(
             "rr:${p.id}", p.name, p.name, iconOf(p), p.unitsRu,
             "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
+            mixture = Mixture.isAfrUnit(p.unitsRu),
         ) { it.rr[p.id]?.toFloat() }
     }
 
@@ -293,7 +312,7 @@ object Metrics {
         }
         return Indicator(
             "box_${s.input}", s.name, s.name.take(14), icon, s.unit, "%.${p.decimals}f", p.min, p.max, "Доп датчики",
-            warnAbove = s.warnAbove, warnBelow = s.warnBelow,
+            warnAbove = s.warnAbove, warnBelow = s.warnBelow, mixture = s.role == "afr" || Mixture.isAfrUnit(s.unit),
         ) { it.box[s.input]?.value }
     }
 
@@ -308,7 +327,8 @@ object Metrics {
             else -> Lucide.Cpu
         }
         val name = c.name.ifBlank { c.id }
-        return Indicator("can_${c.id}", name, name.take(14), icon, c.units, "%.${c.decimals}f", 0f, 100f, "Доп датчики") { it.rr[c.id]?.toFloat() }
+        return Indicator("can_${c.id}", name, name.take(14), icon, c.units, "%.${c.decimals}f", 0f, 100f, "Доп датчики",
+            mixture = c.role == "afr" || Mixture.isAfrUnit(c.units)) { it.rr[c.id]?.toFloat() }
     }
 
     /** The values worked out from the extra sensors whose sensors are set up now (see [derived]). */

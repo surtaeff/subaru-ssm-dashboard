@@ -87,6 +87,7 @@ fun LogScreen() {
                     enabled = it; Repo.settings.logEnabled = it
                 }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
             }
+            DefogLogSwitch()
             Spacer(Modifier.height(8.dp))
             T("Текущий файл: ${current ?: "—"}", 13.sp, C.Sub)
             T("Папка: Android/data/kg.forester.sg/files/logs", 13.sp, C.Sub)
@@ -187,7 +188,7 @@ fun LogScreen() {
                 LiveRow(Lucide.Percent, "Загрузка форсунок", e.injDutyPct?.let { fmtF(it, 0) }, "%"),
                 LiveRow(Lucide.Crosshair, "Коррекция A/F", e.afCorrPct?.let { fmtF(it) }, "%"),
                 LiveRow(Lucide.ChartLine, "Обучение A/F", e.afLearnPct?.let { fmtF(it) }, "%"),
-                LiveRow(Lucide.FlaskConical, "AFR", e.afr?.let { fmtF(it) }, ""),
+                LiveRow(Lucide.FlaskConical, kg.forester.sg.data.Mixture.label("AFR"), e.afr?.let { kg.forester.sg.data.Mixture.text(it) }, ""),
             )
             val ignition = listOf(
                 LiveRow(Lucide.Zap, "УОЗ", e.timingDeg?.let { fmtF(it) }, "°"),
@@ -324,6 +325,46 @@ private fun DistanceUnitChooser() {
     }
 }
 
+/** The header's own icons: the mobile network and the first app shortcuts (data.TopIcons). */
+@Composable
+private fun TopIconsSettings() {
+    val ctx = LocalContext.current
+    val icons by Repo.topIcons.collectAsState()
+    val modem = remember { kg.forester.sg.data.MobileSignal.present(ctx) }
+    val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
+    SwitchRow("Мобильная сеть в верхней строке", if (modem) "Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. " +
+        "Тип сети виден на Android 10 и новее" else "У этого устройства нет модема: значок показывать нечему", icons.mobile && modem) {
+        if (modem) Repo.settings.topIcons = icons.copy(mobile = it)
+    }
+    Spacer(Modifier.height(10.dp))
+    T("Кнопки запуска в верхней строке", 15.sp)
+    SettingHint(if (shortcuts.isEmpty()) "Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь"
+        else "Первые кнопки из Настройки → Кнопки запуска, в том же порядке: ${shortcuts.take(kg.forester.sg.data.TopIcons.MAX_APPS).joinToString(", ") { it.label }}. " +
+            "На узком экране они теснят показатели верхней панели")
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (0..kg.forester.sg.data.TopIcons.MAX_APPS).forEach { n ->
+            Chip(if (n == 0) "Нет" else "$n", icons.apps == n, { Repo.settings.topIcons = icons.copy(apps = n) })
+        }
+    }
+}
+
+/** «Смесь: AFR / λ»: only what is shown changes, see [kg.forester.sg.data.Mixture]. */
+@Composable
+private fun MixtureChooser() {
+    val s = kg.forester.sg.data.Repo.settings
+    val lambda = kg.forester.sg.data.Mixture.lambda
+    T("Смесь", 15.sp)
+    SettingHint("Состав смеси как AFR (норма на бензине 14,7) или как лямбда (норма 1,00): λ = AFR / 14,7. На карточках, графиках, " +
+        "в шкалах и порогах. В логе CSV остаётся AFR (его ждут программы для настройки), лямбду можно добавить отдельным столбцом. " +
+        "Правила выходов SensorBox задаются в AFR")
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Chip("AFR", !lambda, { s.mixtureLambda = false })
+        Chip("λ (лямбда)", lambda, { s.mixtureLambda = true })
+    }
+}
+
 /** «Внешний вид»: what the driver sees of the app. Left: the look; right: the screen's size and what is on it. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -357,6 +398,8 @@ private fun AppearanceSettings() {
             }
             SettingsSection("Единицы")
             DistanceUnitChooser()
+            Spacer(Modifier.height(12.dp))
+            MixtureChooser()
             SettingsSection("Меню и панели")
             var menu by remember { mutableStateOf(false) }
             T("Меню", 15.sp)
@@ -387,6 +430,8 @@ private fun AppearanceSettings() {
             }
             if (barEditor == "top") TopBarEditorDialog { barEditor = "" }
             if (barEditor == "bottom") BottomBarEditorDialog { barEditor = "" }
+            Spacer(Modifier.height(14.dp))
+            TopIconsSettings()
             Spacer(Modifier.height(14.dp))
             CarouselSettings()
             Spacer(Modifier.height(14.dp))
@@ -747,6 +792,7 @@ private fun BackgroundSettings() {
     var bg by remember { mutableStateOf(s.backgroundWork) }
     var auto by remember { mutableStateOf(s.autostartService) }
     var app by remember { mutableStateOf(s.autostartApp) }
+    var engine by remember { mutableStateOf(s.openOnEngineStart) }
     var music by remember { mutableStateOf(s.musicOnStart) }
     // re-read the system permissions when coming back from the system settings screens
     var resumed by remember { mutableStateOf(0) }
@@ -772,10 +818,20 @@ private fun BackgroundSettings() {
     SwitchRow("Открывать приложение при включении", "Показывать приборы сразу после включения", app) {
         app = it; s.autostartApp = it
     }
+    SwitchRow("Открывать приложение при пуске двигателя", "Для автозапуска и магнитол, которые гаснут, пока крутит стартер: приборы выходят на экран, " +
+        "когда мотор проработал 2 секунды. Один раз за пуск и только если с включения магнитолы прошло не больше 5 минут. " +
+        "Если вы уже открыли другое приложение, например навигатор, оно останется на экране", engine) {
+        engine = it; s.openOnEngineStart = it
+    }
+    // the engine is seen by the service only: with it stopped in the background nothing can notice the start
+    if (engine && (!bg || !auto)) {
+        T("Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.", 12.sp, C.Orange)
+        Spacer(Modifier.height(4.dp))
+    }
     SwitchRow("Включать музыку при запуске", "При включении магнитолы и при открытии приложения играет то, что выбрано в Медиа: USB, Bluetooth, радио или плеер", music) {
         music = it; s.musicOnStart = it
     }
-    if (app && !overlay) {
+    if ((app || engine) && !overlay) {
         T("Для автооткрытия Android требует разрешение «Поверх других приложений».", 12.sp, C.Orange)
         Spacer(Modifier.height(4.dp))
         Chip("Разрешить", false, {
@@ -785,7 +841,7 @@ private fun BackgroundSettings() {
         })
         Spacer(Modifier.height(8.dp))
     }
-    if ((auto || app) && kg.forester.sg.service.Fyt.present(ctx)) {
+    if ((auto || app || engine) && kg.forester.sg.service.Fyt.present(ctx)) {
         // FYT firmware (Teyes and others) stops third-party apps when it goes to sleep: nothing wakes them but the
         // driver, the launcher, or the firmware's own autostart list
         SettingHint("Если после сна магнитолы приложение не запускается само: в настройках магнитолы «Батарея» → «Управление " +
@@ -879,6 +935,13 @@ private fun FeatureSettings() {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             PanelTitle(Lucide.HeartPulse, "Защита мотора и предупреждения")
+            Spacer(Modifier.height(8.dp))
+            // one warning that annoys (a cold engine at every pull) is switched off alone, not its whole group below
+            var each by remember { mutableStateOf(false) }
+            val muted = Repo.alertMute.collectAsState().value.let { it.hidden.size + it.silent.size }
+            Chip("Каждое предупреждение отдельно" + if (muted > 0) " · выключено $muted" else "", false, { each = true }, Lucide.BellOff)
+            SettingHint("Показывать и говорить ли каждое из предупреждений. Тот же список — в Мониторинг → «Предупреждения». Ниже выключаются целые группы проверок")
+            if (each) AlertMuteSheet { each = false }
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 F("knock", "IAM и детонация", "Следить за IAM, FBKC, FLKC (читаются дополнительно, если есть в прошивке) и предупреждать о плохом бензине. После сброса ЭБУ и на малой нагрузке не пугает зря")
@@ -974,6 +1037,29 @@ internal fun SoundSettings() {
     }
 }
 
+/** «Запись лога кнопкой обогрева заднего стекла» and what the button is doing now (service.DefogLog). */
+@Composable
+private fun DefogLogSwitch() {
+    var on by remember { mutableStateOf(Repo.settings.logByDefogger) }
+    val st by kg.forester.sg.service.DefogLog.state.collectAsState()
+    val avail by Repo.rrAvailable.collectAsState()
+    // the ECU's list says whether it has the switch at all; an empty list is no link (or not the SSM)
+    val listed = avail.any { it.id == "S20" }
+    val (status, color) = when {
+        !on -> null to C.Sub
+        st.recording -> "идёт запись" to C.Green
+        avail.isEmpty() -> "нет связи с ЭБУ" to C.Sub
+        !listed -> "ЭБУ не сообщает эту кнопку: лог пишется как обычно" to C.Orange
+        st.on == true -> "обогрев уже включён: выключите и включите" to C.Sub
+        else -> "ждёт нажатия" to C.Sub
+    }
+    SwitchRow("Запись лога кнопкой обогрева заднего стекла", "Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, " +
+        "голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, " +
+        "с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах: без неё лог пишется как обычно", on, status, color) {
+        on = it; Repo.settings.logByDefogger = it
+    }
+}
+
 /** Which columns the CSV log gets; takes effect at once (a new file is started). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -1003,6 +1089,13 @@ private fun LogColumnsDialog(onClose: () -> Unit) {
                 }, Lucide.Wrench)
                 if (tunerOn) SettingHint("Как снять полезный лог: прогретый мотор, минута на холостых. Затем разгон в пол на 3-й или 4-й передаче " +
                     "от 2500 об/мин до отсечки (около 10 с) и разгон на половине газа 6–7 с. AFR пишется в единицах AFR, наддув в барах.")
+                // the header only: values, order and the Time column stay, so the app's own viewer reads both
+                var full by remember { mutableStateOf(Repo.settings.logFullNames) }
+                SwitchRow("Полные названия столбцов", "Вместо коротких rpm, coolant_c пишется «Обороты (об/мин)», «Темп. ОЖ (°C)»: удобно читать в Excel " +
+                    "или Google Таблицах. Программы для настройки (RomRaider, MegaLogViewer, EcuEdit) и скрипты привыкли к коротким, " +
+                    "для настройщика лучше оставить выключенным. Просмотр логов в приложении читает оба вида", full) {
+                    full = it; Repo.settings.logFullNames = it
+                }
                 groups.forEach { (g, cols) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val icon = when (g) {

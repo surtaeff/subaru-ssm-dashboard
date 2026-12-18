@@ -146,12 +146,16 @@ fun OutputWidget(id: String, m: Modifier) {
     val s = status[ch]
     val on = s?.want == true
     val col = Color(if (on) c.onColor else c.offColor)
+    val until = Relays.timed.collectAsState().value[ch]
     Panel(m, padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(outIcon(c.icon), null, tint = col, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             T(c.label.ifBlank { c.name }, 13.sp, C.Sub, maxLines = 1, modifier = Modifier.weight(1f))
-            T(when (c.manual) { Manual.AUTO -> "по правилам"; else -> "вручную" }, 12.sp, if (c.manual == Manual.AUTO) C.Violet else C.Orange)
+            // a timed press counts down: the engine's status, new each second while it runs, recomposes this
+            val left = until?.let { (it - System.currentTimeMillis() + 999) / 1000 }?.takeIf { it > 0 && on }
+            T(left?.let { "ещё $it с" } ?: when (c.manual) { Manual.AUTO -> "по правилам"; else -> "вручную" }, 12.sp,
+                if (left != null) C.Green else if (c.manual == Manual.AUTO) C.Violet else C.Orange)
         }
         Spacer(Modifier.height(6.dp))
         if (c.pwm(board) && c.widget == "knob") {
@@ -168,6 +172,11 @@ fun OutputWidget(id: String, m: Modifier) {
                 value = v, onValueChange = { v = it }, onValueChangeFinished = { Relays.setLevel(ch, v.toInt()) }, valueRange = 0f..100f,
                 colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = C.Violet, activeTrackColor = C.Violet),
             )
+        } else if (c.widget == "pulse") {
+            // «на N секунд»: a tap switches on for its time (again: off before it), a hold gives it back to the rules
+            ButtonFace(c, on, Modifier.fillMaxWidth().weight(1f).pointerInput(ch) {
+                detectTapGestures(onTap = { Relays.togglePulse(ch) }, onLongPress = { Relays.stopPulse(ch); Relays.auto(ch) })
+            }, blinking = s?.blink == true && on)
         } else {
             ButtonFace(c, on, Modifier.fillMaxWidth().weight(1f).pointerInput(ch) {
                 detectTapGestures(onTap = { Relays.toggle(ch) }, onLongPress = { Relays.auto(ch) })
@@ -356,6 +365,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
             Spacer(Modifier.width(6.dp))
         }
     }
+    PulseControl(c)
     if (confirmTest) CarAlertDialog(
         onDismissRequest = { confirmTest = false },
         title = { Text("Включить на 1 секунду?") },
@@ -411,6 +421,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
     T("Виджет на экран", 13.sp, C.Sub)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("Кнопка вкл/выкл", c.widget == "button", { Relays.put(c.copy(widget = "button")) }, Lucide.Power)
+        Chip("Кнопка на ${Relays.pulseSeconds(c)} с", c.widget == "pulse", { Relays.put(c.copy(widget = "pulse")) }, Lucide.Timer)
         val smooth = c.load == LoadKind.MOSFET || c.load == LoadKind.LED
         val dim = Modifier.alpha(if (smooth) 1f else 0.4f)
         Chip("Ползунок 0–100 %", c.widget == "slider", { if (smooth) Relays.put(c.copy(widget = "slider")) }, Lucide.SlidersHorizontal, dim)
@@ -492,6 +503,28 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
         c.icon == "fan" && c.lost == LostState.OFF -> Hint(Lucide.TriangleAlert, "Вентилятор лучше включить, когда связи нет: перегреться хуже, чем лишний раз покрутиться", C.Orange)
     }
     }
+}
+
+/**
+ * «Включить на N с»: the output on for a while by hand, then back to its rules (a spray before a run). The length
+ * chips, the press itself and what still applies: a «never if» rule, «Всё выключить», the box's guards.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PulseControl(c: OutChannel) {
+    val until = Relays.timed.collectAsState().value[c.ch]
+    val running = until != null && until > System.currentTimeMillis()
+    val secs = Relays.pulseSeconds(c)
+    Spacer(Modifier.height(8.dp))
+    T("Включить на время", 14.sp, C.Sub)
+    Spacer(Modifier.height(4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Relays.PULSE_CHOICES.forEach { n -> Chip("$n с", c.pulseS == n, { Relays.put(c.copy(pulseS = n)) }) }
+        Chip(if (running) "Остановить" else "Включить на $secs с", running, { Relays.togglePulse(c.ch) }, if (running) Lucide.Square else Lucide.Timer)
+    }
+    SettingHint("Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» " +
+        "и защита платы действуют и здесь. Не дольше ${Relays.MAX_PULSE_S} с" +
+        if (c.maxOnS in 1 until Relays.MAX_PULSE_S) " и не дольше «Не держать включённым» (${c.maxOnS} с)." else ".")
 }
 
 /** A part of a long page that opens on a tap: its title row is a full-width target. */

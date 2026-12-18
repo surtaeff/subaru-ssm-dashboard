@@ -42,6 +42,8 @@ fun headerPlan(
     totalDp: Float, tapDp: Float, labelDp: Float, secondaryDp: Float, logo: Boolean, demo: Boolean, status: Boolean, valuesWanted: Int, titleChars: Int = 8,
     check: Boolean = false,
     gas: Boolean = false,
+    /** The driver's own icons (the mobile network, app shortcuts): kept like the buttons, the values give way first. */
+    extraDp: Float = 0f,
 ): HeaderPlan {
     // «нет связи» whole: its text shrinks to three quarters of the secondary size in the column (FitText), never less
     val noLink = 9 * 0.56f * secondaryDp * 0.75f + 8f
@@ -49,7 +51,7 @@ fun headerPlan(
     val readings = 22f + READING_SLOT_EM * labelDp + 22f + 22f + READING_SLOT_EM * labelDp
     val gps = 22f + 22f * 0.7f * 0.62f * 8f
     // logo or its gap, the gap after the name, theme button, gap, gap, gps, gap, link button, gap, clock, gap, exit
-    val fixed = (if (logo) 96f + 16f else 4f) + 14f + tapDp + 16f + 18f + gps + 12f + tapDp + 22f + clock + 14f + tapDp
+    val fixed = (if (logo) 96f + 16f else 4f) + 14f + tapDp + 16f + 18f + gps + 12f + tapDp + 22f + clock + 14f + tapDp + extraDp
     var room = totalDp - fixed - noLink
     fun take(want: Float): Float = if (want > 0f && want <= room) { room -= want; want } else 0f
     val checkDp = take(if (check) tapDp else 0f)

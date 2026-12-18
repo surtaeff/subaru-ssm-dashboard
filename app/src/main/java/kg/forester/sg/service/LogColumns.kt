@@ -29,6 +29,7 @@ object LogColumns {
     const val WIDEBAND = "ШДК USB"
     /** The gas system's columns: offered only with it turned on, after all the others. */
     const val LPG = "ГБО"
+    const val LAMBDA = "lambda"
 
     val all: List<LogColumn> = listOf(
         LogColumn("rpm", "Обороты", "Двигатель") { i(it.s.rpm) },
@@ -88,6 +89,8 @@ object LogColumns {
         LogColumn("kca_deg", "P23: поправка УОЗ по детонации (сумма)", "Зажигание и детонация") { f(it.s.kcaDeg) },
         // the same boost in bar, the unit a tuner reads a pull in («Лог для настройщика»)
         LogColumn("boost_bar", "Наддув, бар", "Наддув") { f(it.s.gaugeKpa?.let { k -> k / 100f }, 3) },
+        // the mixture as λ beside the AFR column, which stays: offered only while «Смесь: λ» is chosen (see [offered])
+        LogColumn(LAMBDA, "λ (лямбда)", "Топливо") { f(it.s.afr?.let { a -> a / kg.forester.sg.data.Mixture.STOICH }, 3) },
     ) + listOf(
         // the USB wideband (Innovate LC-2): after the columns above, and only while it is switched on (see [offered]);
         // later additions go before it. Readers (LogViewer, TrackMap) find columns by header name, not by position
@@ -98,8 +101,8 @@ object LogColumns {
         LogColumn("wideband_demo", "ШДК: тестовые данные", WIDEBAND) { if (it.wideband.link == WidebandLinkState.DEMO) "1" else "0" },
     ) + listOf(
         // what the app takes the engine to burn: 0 petrol, 1 petrol while the gas ECU warms up, 2 gas
-        LogColumn("fuel_mode", "Топливо: 0 бензин, 1 прогрев, 2 газ", LPG) { Repo.trip.value.lpg?.mode?.code?.toString() ?: "" },
-        LogColumn("gas_lh", "Расход газа, л/ч (м³/ч)", LPG) { Repo.trip.value.lpg?.let { "%.3f".format(Locale.US, it.instLh) } ?: "" },
+        LogColumn("fuel_mode", "Топливо: 0 бензин / 1 прогрев / 2 газ", LPG) { Repo.trip.value.lpg?.mode?.code?.toString() ?: "" },
+        LogColumn("gas_lh", "Расход газа, л/ч или м³/ч", LPG) { Repo.trip.value.lpg?.let { "%.3f".format(Locale.US, it.instLh) } ?: "" },
     )
 
     /** Standard SSM addresses (RomRaider "P" parameters) that a regular column already logs, by column key. */
@@ -169,9 +172,15 @@ object LogColumns {
         return offered.filter { it in want }
     }
 
-    /** The columns there can be: the wideband's only while it is switched on. */
-    fun offered(widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow()): List<LogColumn> =
-        all.filter { (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) }
+    /**
+     * The columns there can be: the wideband's only while it is switched on, the gas system's only while it is on,
+     * λ only while the mixture is shown as λ (the AFR column is there either way: tuning tools and old scripts read it).
+     * With all three off the columns are those of before, in their order.
+     */
+    fun offered(
+        widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow(), lambda: Boolean = kg.forester.sg.data.Mixture.lambda,
+    ): List<LogColumn> =
+        all.filter { (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) }
 
     /** The gas system is on (false where the settings aren't loaded, as in the tests). */
     private fun lpgNow(): Boolean = runCatching { Repo.lpgOn.value }.getOrDefault(false)
@@ -190,6 +199,38 @@ object LogColumns {
     const val EPOCH_MS = "epoch_ms"
     /** 0.9-beta21's last column: ms from the start, when the first one was still the epoch. */
     const val T_MS = "t_ms"
+
+    /** The unit of the column [key] (the file is metric whatever the driver reads): by the end of the key, as written since 0.6. */
+    fun unit(key: String): String = when (key) {
+        "rpm" -> "об/мин"
+        // the gas system's: litres of propane or m³ of methane an hour, by the gas chosen (see Lpg)
+        "gas_lh" -> "л/ч или м³/ч"
+        else -> UNITS.firstOrNull { key.endsWith(it.first) }?.second ?: ""
+    }
+
+    private val UNITS = listOf(
+        "_kmh" to kg.forester.sg.data.DistanceUnits.STORED_SPEED, "_c" to "°C", "_v" to "В", "_pct" to "%", "_kpa" to "кПа", "_deg" to "°",
+        "_gs" to "г/с", "_ms" to "мс", "_lh" to "л/ч", "_m" to "м", "_g" to "g", "_grev" to "г/об", "_ohm" to "Ом", "_rpm" to "об/мин", "_bar" to "бар",
+    )
+
+    /**
+     * «Полные названия столбцов»: the column's Russian name and its unit in brackets, «Обороты (об/мин)», the way
+     * other programs write a unit (CsvRead.nameAndUnit splits it). The unit in the name («Впрыск, мс») moves into
+     * the brackets; no comma is left, so the header needs no quotes.
+     */
+    fun fullName(c: LogColumn): String {
+        val name = c.title.substringBefore(", ").replace(',', ' ').trim()
+        val u = unit(c.key)
+        return if (u.isEmpty()) name else "$name ($u)"
+    }
+
+    /** What the header says for [cols]: the short keys (what tuning tools and scripts expect) or [fullName]s. */
+    fun names(cols: List<LogColumn>, full: Boolean): List<String> = cols.map { if (full) fullName(it) else it.key }
+
+    private val byFullName by lazy { all.associate { fullName(it) to it.key } }
+
+    /** The key of a header cell, whichever way the file was written; the cell as it is when it is no column of ours. */
+    fun keyOf(header: String): String = header.trim().let { h -> byFullName[h] ?: h }
 
     /** A log's first line: [TIME], the [names] in between, [EPOCH_MS]. */
     fun header(names: List<String>): String = (listOf(TIME) + names + EPOCH_MS).joinToString(",")

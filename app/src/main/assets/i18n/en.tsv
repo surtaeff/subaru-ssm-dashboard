@@ -5789,7 +5789,7 @@ CS не задан	CS not set
 Всегда газ: ждём запуска мотора	Always gas: waiting for the engine to start
 На газу	On gas
 Прогрев до газа{}	Warming up for gas{}
-ещё {} с	{} s more
+ещё {} с	{} s left
 ОЖ до {} °C	coolant to {} °C
 обороты от {}	revs from {}
 Газ закончился по расчёту: на бензине	Gas ran out by the count: on petrol
@@ -5839,8 +5839,8 @@ CS не задан	CS not set
 Газ в баллоне закончился по расчёту: дальше считаю бензин. Если газ ещё есть, отметьте заправку газа или впишите остаток в «Настройки → Машина и адаптер → ГБО (газ)»	The gas tank is empty by the count: counting petrol from now on. If there is gas left, add a gas refill or enter the level in “Settings → Car and adapter → LPG (gas)”
 // service/LogColumns.kt
 ГБО	LPG
-Топливо: 0 бензин, 1 прогрев, 2 газ	Fuel: 0 petrol, 1 warm-up, 2 gas
-Расход газа, л/ч (м³/ч)	Gas consumption, l/h (m³/h)
+Топливо: 0 бензин / 1 прогрев / 2 газ	Fuel: 0 petrol / 1 warm-up / 2 gas
+Расход газа, л/ч или м³/ч	Gas consumption, l/h or m³/h
 // ui/LpgUi.kt
 ГБО: на чём едем	LPG: what we run on
 Газ после прогрева: ОЖ от {} °C, через {} с после запуска{}	Gas after the warm-up: coolant from {} °C, {} s after the start{}
@@ -5948,3 +5948,224 @@ CS не задан	CS not set
 Остаток газа / средний расход газа × 100.	Gas left / average gas consumption × 100.
 // service/RefillBook.kt
 Заправка раньше последней в журнале: записана, коэффициент не пересчитан	Refill older than the last one in the log: recorded, coefficient not recalculated
+// data/AlertKinds.kt
+Детонация и IAM	Knock and IAM
+Смесь и топливо	Mixture and fuel
+Холостой ход и датчики	Idle and sensors
+Охлаждение и прогрев	Cooling and warm-up
+Масло и выхлоп	Oil and exhaust
+АКПП и привод	Automatic gearbox and drive
+Шины (TPMS)	Tyres (TPMS)
+Аккумулятор и генератор	Battery and alternator
+IAM снизился	IAM dropped
+ЭБУ убавил угол зажигания: детонация или плохой бензин	The ECU took ignition timing away: knock or poor fuel
+IAM после сброса ЭБУ	IAM after an ECU reset
+Подсказка: после сброса угол подбирается заново	A hint: after a reset the timing is learned again
+Выученная коррекция (FLKC)	Learned knock correction (FLKC)
+ЭБУ стабильно снимает угол на одном режиме	The ECU keeps pulling timing in one load cell
+Откат зажигания (FBKC)	Timing pulled (FBKC)
+Мотор детонировал под нагрузкой, ЭБУ убрал угол	The engine knocked under load and the ECU pulled timing
+Детонация в одном цилиндре	Knock in one cylinder
+Чаще всего срабатывает один и тот же цилиндр	Mostly the same cylinder sets off the knock sensor
+Откаты на переключениях АКПП	Timing pulled at automatic shifts
+Похоже на ложную детонацию от щелчков коробки	Looks like false knock from the gearbox's clicks
+Перенаддув	Overboost
+Наддув выше обычного для этой машины	Boost above what is usual for this car
+Отсечка по наддуву	Boost fuel cut
+ЭБУ отключил топливо из-за превышения наддува	The ECU cut fuel for too much boost
+Наддув на пружине	Boost on the wastegate spring
+ЭБУ отключил управление наддувом после перенаддува	The ECU gave up boost control after an overboost
+Недодув	Underboost
+Наддув не дотягивает до цели или до обычного	Boost doesn't reach the target or the usual level
+Соленоид наддува на пределе	Boost solenoid at its limit
+Турбина или впуск не справляются с запросом ЭБУ	The turbo or the intake can't keep up with the ECU's request
+Наддув плавает	Boost wavers
+Скачет на разгоне: соленоид, шланги, пружина актуатора	It jumps during a pull: solenoid, hoses, actuator spring
+Турбина позже выходит на наддув	Turbo spools later
+Наддув приходит на более высоких оборотах, чем раньше	Boost comes at higher revs than it used to
+Замер спула	Spool measurement
+Сообщение, на каких оборотах набран 1 бар	A message at which revs 1 bar came
+Бедная смесь под наддувом	Lean under boost
+Смесь беднее цели на полной нагрузке	The mixture is leaner than its target at full load
+Интеркулер снимает мало тепла на разгоне	The intercooler takes little heat away during a pull
+Горячий воздух во впуске	Hot intake air
+На полном газу воздух намного горячее улицы	At full throttle the air is much hotter than outside
+Датчик давления на пределе	Pressure sensor at its limit
+Стандартный параметр не показывает наддув выше 255 кПа	The standard parameter doesn't show boost above 255 kPa
+Сколько подождать на холостых перед выключением	How long to idle before switching the engine off
+Бедная смесь	Lean mixture
+ЭБУ постоянно добавляет топливо: подсос воздуха	The ECU keeps adding fuel: an air leak
+Богатая смесь	Rich mixture
+ЭБУ постоянно убирает топливо	The ECU keeps taking fuel away
+Бедно на холостых	Lean at idle
+На холостых ЭБУ добавляет больше топлива, чем в движении	At idle the ECU adds more fuel than when driving
+Резкий уход смеси	Sudden mixture swing
+Коррекция смеси вдруг ушла из нормы	The fuel correction suddenly left its normal range
+Датчик состава смеси не работает	Air/fuel sensor not working
+ЭБУ не пользуется датчиком и работает вслепую	The ECU doesn't use the sensor and runs blind
+Коррекция смеси качается	Fuel correction swings
+От упора до упора на ровном газу: стареет датчик	Rail to rail at a steady throttle: the sensor is ageing
+Смесь после сброса ЭБУ	Mixture after an ECU reset
+Подсказка: коррекция включается не сразу	A hint: the correction doesn't come on at once
+Форсунки на пределе	Injectors at their limit
+Форсунки работают почти без пауз	The injectors are open almost all the time
+Датчик расхода воздуха завышает	MAF sensor reads high
+ЭБУ убирает топливо при большом расходе	The ECU takes fuel away at a high consumption
+Не в норме или не успевает за наддувом (SensorBox)	Out of range or not keeping up with boost (SensorBox)
+Пульсации давления топлива	Fuel pressure pulsing
+Размах на холостых: демпфер или шланг регулятора	Swing at idle: the damper or the regulator's hose
+ШДК: два одинаковых адаптера	Wideband: two identical adapters
+Не понятно, какой адаптер ШДК, а какой кабель ЭБУ	Not clear which adapter is the wideband and which the ECU cable
+Обороты холостого хода	Idle speed
+Высокие, низкие или плавающие на прогретом моторе	High, low or hunting on a warm engine
+Воздух на холостых	Air at idle
+Датчик расхода видит слишком много или мало воздуха	The MAF sees too much or too little air
+Слабое разрежение на холостых	Weak vacuum at idle
+Подсос воздуха, низкая компрессия или фазы	An air leak, low compression or valve timing
+AVCS не возвращается	AVCS doesn't return
+Фазорегулятор не встаёт на место на холостых	The cam phaser doesn't go back to its place at idle
+Распредвалы стоят по-разному	Camshafts out of step
+Левый и правый разошлись: ремень ГРМ или AVCS	Left and right have moved apart: timing belt or AVCS
+Датчик атмосферного давления	Barometric pressure sensor
+Показывает нереальное давление	Shows an impossible pressure
+Датчики температуры не сходятся	Temperature sensors disagree
+После ночи ОЖ и воздух должны быть одинаковыми	After a night the coolant and the air should read the same
+Перегрев	Overheating
+ОЖ 105° и выше	Coolant at 105° and above
+Мотор горячее обычного	Engine hotter than usual
+ОЖ от 102°	Coolant from 102°
+Горячо на скорости	Hot at speed
+На ходу ОЖ выше 100°	Coolant above 100° while driving
+Вентиляторы радиатора	Radiator fans
+В пробке греется: похоже, не включаются вентиляторы	Heats up in traffic: the fans seem not to come on
+Резкий рост температуры ОЖ	Sharp coolant rise
+За минуту на ровном ходу: воздух в системе	Within a minute at a steady pace: air in the system
+Мотор не прогревается в движении: термостат открыт	The engine doesn't warm up while driving: the thermostat is open
+Мотор не прогрет	Engine not warm
+Высокие обороты или полный газ на холодном моторе	High revs or full throttle on a cold engine
+Наддув на холодном моторе	Boost on a cold engine
+Под наддувом, пока масло холодное	Under boost while the oil is cold
+Ниже нормы для оборотов или почти нет (SensorBox)	Below normal for the revs, or almost none (SensorBox)
+Давление масла на 3500 об/мин	Oil pressure at 3500 rpm
+Ниже привычного на прогретом моторе	Lower than usual on a warm engine
+Температура выхлопа (EGT)	Exhaust temperature (EGT)
+Выше порога датчика	Above the sensor's limit
+Перегрев ATF	ATF overheating
+Масло в коробке выше 100°	Gearbox oil above 100°
+Датчик температуры ATF	ATF temperature sensor
+Показывает неправдоподобные значения	Shows implausible values
+Лампа температуры АКПП	Gearbox temperature lamp
+Блок АКПП сам видит перегрев или неисправность	The gearbox unit itself sees overheating or a fault
+Аварийный режим АКПП	Gearbox limp mode
+Коробка держит третью передачу	The gearbox stays in third
+Блокировка гидротрансформатора	Torque converter lock-up
+Проскальзывает при команде на блокировку	Slips while lock-up is commanded
+Пробуксовка на передаче	Slip in a gear
+Обороты выше обычного для скорости на полном газу	Revs higher than usual for the speed at full throttle
+Колёса крутятся по-разному	Wheels turn at different speeds
+Разный износ или давление спереди и сзади	Different wear or pressure front and rear
+Низкое давление в шине	Low tyre pressure
+Датчик колеса показывает давление ниже порога	A wheel's sensor shows pressure below the limit
+Шина теряет давление	Tyre losing pressure
+Давление колеса падает	A wheel's pressure is falling
+Генератор не заряжает	Alternator not charging
+Напряжение на работающем моторе низкое	Low voltage with the engine running
+Перезаряд	Overcharging
+Напряжение зарядки выше 15 В	Charging voltage above 15 V
+Умная зарядка Subaru	Subaru smart charging
+Подсказка: 12,5–13 В на ходу у этой машины норма	A hint: 12.5–13 V while driving is normal for this car
+Аккумулятор разряжен	Battery flat
+Напряжение на стоянке ниже 12,2 В	Parked voltage below 12.2 V
+Слабый пуск	Weak start
+Напряжение при пуске или после него	Voltage while cranking or after it
+Магнитола не выключается	Head unit stays on
+Связи с ЭБУ нет, а магнитола работает и разряжает АКБ	No link with the ECU, yet the head unit is on and drains the battery
+Подошёл срок по пробегу или дате	Due by mileage or date
+Тест-режим ЭБУ	ECU test mode
+Замкнуты разъёмы тест-режима под рулём	The test mode connectors under the dash are joined
+Результаты замеров	Run results
+Время разгона и торможения после замера	Acceleration and braking times after a run
+Время круга	Lap time
+Сообщение после каждого круга	A message after each lap
+Новая версия	New version
+Вышло обновление приложения	An app update is out
+CarPulse больше не главный экран	CarPulse is no longer the home screen
+Android снял выбор после аварийного закрытия	Android cleared the choice after a crash
+Подсказка о разделении экрана	Split screen hint
+Как открывать приложения рядом без root	How to open apps side by side without root
+Журнал не отправился	Log not sent
+Отправка журнала разработчику не удалась	Sending the log to the developer failed
+// ui/AlertMuteUi.kt
+Выключенное не показывается, не звучит и не попадает в журнал. Опасное (красное) всё равно покажется и прозвучит раз за поездку и всегда остаётся в журнале. Целые группы проверок выключаются в Настройки → «Функции». Выключить можно и прямо на баннере: «Не показывать такие»	What is off isn't shown, isn't spoken and doesn't go to the log. A dangerous (red) one still comes up and speaks once a trip and always stays in the log. Whole groups of checks are switched off in Settings → «Features». You can also switch one off right on its banner: «Don't show these»
+Включить все	Turn all on
+Голосовые предупреждения выключены: Настройки → «Звук и голос»	Voice warnings are off: Settings → «Sound and voice»
+Другие	Others
+Выключено на баннере	Switched off on the banner
+Опасное прозвучит раз за поездку	A dangerous one speaks once a trip
+Опасное покажется раз за поездку	A dangerous one shows once a trip
+Голосом	Spoken
+Каждое предупреждение отдельно	Each warning on its own
+// service/Alerts.kt
+«{}»: опасное покажется только раз за поездку. {}	«{}»: a dangerous one will show only once a trip. {}
+«{}» больше не показывается. {}	«{}» is no longer shown. {}
+Такие предупреждения больше не показываются. {}	Warnings like this are no longer shown. {}
+Вернуть: Мониторинг → Предупреждения	Turn back on: Monitoring → Warnings
+// ui/Overlays.kt
+Не показывать такие	Don't show these
+// ui/HealthScreen.kt
+Какие показывать	Which to show
+// ui/LogSettingsScreens.kt
+Каждое предупреждение отдельно{}	Each warning on its own{}
+Показывать и говорить ли каждое из предупреждений. Тот же список — в Мониторинг → «Предупреждения». Ниже выключаются целые группы проверок	Whether each of the warnings is shown and spoken. The same list is in Monitoring → «Warnings». Below, whole groups of checks are switched off
+// ui/InfoTexts.kt
+Группы проверок включаются и выключаются в Настройки → «Функции», каждое предупреждение отдельно — в Мониторинг → «Предупреждения» или кнопкой «Не показывать такие» на самом баннере.	Groups of checks are switched on and off in Settings → «Features», each warning on its own in Monitoring → «Warnings» or by «Don't show these» on the banner itself.
+Повторяются не чаще, чем раз в несколько минут (у каждого свой интервал). Выключенные справа сюда не попадают, кроме опасных: они остаются в списке со значком перечёркнутого колокольчика.	They repeat no more often than every few minutes (each has its own interval). Those switched off on the right don't come here, except dangerous ones: they stay in the list with a crossed-out bell.
+// ui/LogSettingsScreens.kt
+Состав смеси как AFR (норма на бензине 14,7) или как лямбда (норма 1,00): λ = AFR / 14,7. На карточках, графиках, в шкалах и порогах. В логе CSV остаётся AFR (его ждут программы для настройки), лямбду можно добавить отдельным столбцом. Правила выходов SensorBox задаются в AFR	How rich the mixture is, as AFR (14.7 is stoichiometric on petrol) or as lambda (1.00): λ = AFR / 14.7. On cards, charts, in scales and thresholds. The CSV log keeps AFR (tuning software expects it); lambda can be added as a separate column. SensorBox output rules are set in AFR
+λ (лямбда)	λ (lambda)
+Полные названия столбцов	Full column names
+Вместо коротких rpm, coolant_c пишется «Обороты (об/мин)», «Темп. ОЖ (°C)»: удобно читать в Excel или Google Таблицах. Программы для настройки (RomRaider, MegaLogViewer, EcuEdit) и скрипты привыкли к коротким, для настройщика лучше оставить выключенным. Просмотр логов в приложении читает оба вида	Instead of short rpm, coolant_c the header names each column in words with its unit, in Russian (engine speed (rpm), coolant temp. (°C)): easy to read in Excel or Google Sheets. Tuning software (RomRaider, MegaLogViewer, EcuEdit) and scripts expect the short ones, so leave it off for a tuner. The app's own log viewer reads both
+ЛЯМБДА	LAMBDA
+λ под наддувом	λ under boost
+График: смесь (λ)	Chart: mixture (λ)
+Смесь (λ)	Mixture (λ)
+// ui/LogSettingsScreens.kt
+идёт запись	recording
+нет связи с ЭБУ	no link to the ECU
+ЭБУ не сообщает эту кнопку: лог пишется как обычно	the ECU doesn't report this button: the log is written as usual
+обогрев уже включён: выключите и включите	the defogger is already on: switch it off and on
+ждёт нажатия	waiting for a press
+Запись лога кнопкой обогрева заднего стекла	Log with the rear defogger button
+Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах: без неё лог пишется как обычно	Defogger on: a new file starts; off: the file is closed, voice and banner confirm it. While this is on, the log is written only this way, with the engine running. The defogger usually switches itself off after about 15 minutes, and the file ends with it. Not every car's ECU reports the button: without it the log is written as usual
+// service/DefogLog.kt
+Запись лога началась	Logging started
+Запись лога остановлена	Logging stopped
+// data/AlertKinds.kt
+Лог кнопкой обогрева	Log by the defogger button
+Запись лога началась или остановилась кнопкой заднего стекла	Logging started or stopped by the rear window button
+// ui/LogSettingsScreens.kt
+Открывать приложение при пуске двигателя	Open the app when the engine starts
+Для автозапуска и магнитол, которые гаснут, пока крутит стартер: приборы выходят на экран, когда мотор проработал 2 секунды. Один раз за пуск и только если с включения магнитолы прошло не больше 5 минут. Если вы уже открыли другое приложение, например навигатор, оно останется на экране	For remote start and head units that go dark while the starter cranks: the gauges come to the screen once the engine has run for 2 seconds. Once per start, and only within 5 minutes of the head unit switching on. If you've already opened another app, navigation for example, it stays on screen
+Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.	For this, switch on “Run in background” and “Start on power-up” above: without them the app won't learn of the start.
+// ui/LogSettingsScreens.kt
+Мобильная сеть в верхней строке	Mobile network in the top bar
+Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android 10 и новее	Signal level and 2G–5G next to GPS. A tap opens the SIM and mobile network settings. The network type shows on Android 10 and newer
+У этого устройства нет модема: значок показывать нечему	This device has no modem: the icon has nothing to show
+Кнопки запуска в верхней строке	Launch buttons in the top bar
+Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь	No launch buttons yet: add them in Settings → Launch buttons, the first ones show up here
+Первые кнопки из Настройки → Кнопки запуска, в том же порядке: {}. На узком экране они теснят показатели верхней панели	The first buttons from Settings → Launch buttons, in the same order: {}. On a narrow screen they take room from the top bar's values
+// ui/RelaysUi.kt
+Кнопка на {} с	Button for {} s
+Включить на время	Switch on for a while
+Включить на {} с	On for {} s
+Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» и защита платы действуют и здесь. Не дольше {} с{}	Switches the output on for the chosen time, then it goes back to its rules. “Never turn on” blocks, “Turn all off” and the board's protection apply here too. No longer than {} s{}
+ и не дольше «Не держать включённым» ({} с).	 and no longer than “Don't keep on longer than” ({} s).
+// service/RelayEngine.kt
+Включено кнопкой на время: ещё {} с	On by the button for a while: {} s left
+// ui/StatusIcons.kt
+Мобильная сеть	Mobile network
+// data/AlertKinds.kt
+Газ закончился (ГБО)	Gas ran out (LPG)
+По расчёту баллон пуст: дальше расход считается бензином	The tank is empty by the count: consumption is counted as petrol from here on
+// service/LogColumns.kt
+л/ч или м³/ч	l/h or m³/h

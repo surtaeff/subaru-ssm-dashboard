@@ -47,7 +47,12 @@ import java.util.Date
 import java.util.Locale
 
 /** Cards of the "Динамика" screen, for the "add" menu. */
-val DriveCards: CardNames = linkedMapOf(
+/** The cards of «Динамика» by name; the mixture's chart is named as the driver sees it, AFR or λ ([kg.forester.sg.data.Mixture]). */
+val DriveCards: CardNames get() = DriveCardsBase.let { m ->
+    if (!kg.forester.sg.data.Mixture.lambda) m else m.mapValues { (_, v) -> kg.forester.sg.data.Mixture.label(v.first) to v.second }
+}
+
+private val DriveCardsBase: CardNames = linkedMapOf(
     "pedal" to ("Педаль газа" to Lucide.ChevronsUp),
     "throttle" to ("Дроссель" to Lucide.Disc),
     "boost" to ("Наддув" to Lucide.Fan),
@@ -129,7 +134,12 @@ fun DriveScreen() {
                     0f, 100f, "%.0f",
                 )
                 "chartBoost" -> Chart("Наддув, бар", rememberChart(Repo.history, ChartLine("наддув", C.Green) { it.boostBar }), 0f, boostTop, "%.2f")
-                "chartAfr" -> Chart("Смесь (AFR)", rememberChart(Repo.history, ChartLine("AFR", C.Orange) { it.afr }), 10f, 20f)
+                // AFR or λ as chosen; the chart starts over on a change, so its line has one unit
+                "chartAfr" -> androidx.compose.runtime.key(kg.forester.sg.data.Mixture.lambda) {
+                    val mx = kg.forester.sg.data.Mixture
+                    Chart(mx.label("Смесь (AFR)"), rememberChart(Repo.history, ChartLine(mx.label("AFR"), C.Orange) { mx.shown(it.afr) }),
+                        mx.shown(10f), mx.shown(20f), mx.format("%.1f"))
+                }
                 "chartTiming" -> Chart(
                     "Зажигание, °",
                     rememberChart(Repo.history, ChartLine("УОЗ", C.Blue) { it.timingDeg }, ChartLine("детонация", C.Red) { it.knockDeg }),

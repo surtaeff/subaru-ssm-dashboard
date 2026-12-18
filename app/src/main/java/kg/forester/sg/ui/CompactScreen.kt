@@ -164,7 +164,8 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
             val boostScale = boostTop
             // no turbo (or not known yet): no boost card, a missing card is less wrong than 0.00 бар (Repo.carTurbo, per connection)
             val turbo by Repo.carTurbo.collectAsState()
-            val metrics = remember(boostScale, cols, turbo) {
+            val lambda = kg.forester.sg.data.Mixture.lambda
+            val metrics = remember(boostScale, cols, turbo, lambda) {
                 val e = { live.value }
                 listOfNotNull(
                     Metric("Наддув", { fmtF(e().boostBar, 2) }, { "бар" }, { e().boostBar?.let { it / boostScale } }).takeIf { turbo },
@@ -173,7 +174,8 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                     Metric("ОЖ", { e().coolantC?.toString() ?: "—" }, { "°C" }, { e().coolantC?.let { (it - 40) / 70f } }, { Warn.of("coolant").hits(e().coolantC?.toFloat()) }),
                     Metric("ATF", { tcu.value?.atfC?.toString() ?: "—" }, { "°C" }, { tcu.value?.atfC?.let { it / 130f } }, { Warn.of("atf").hits(tcu.value?.atfC?.toFloat()) }),
                     Metric("Напряжение", { fmtF(e().batteryV, 1) }, { "В" }, { e().batteryV?.let { (it - 10f) / 5f } }, { Warn.of("battery").hits(e().batteryV) }),
-                    Metric("AFR", { fmtF(e().afr, 1) }, { "" }, { e().afr?.let { (it - 10f) / 10f } }),
+                    // AFR or λ as chosen (Mixture); the bar's place is the same either way
+                    Metric(kg.forester.sg.data.Mixture.label("AFR"), { kg.forester.sg.data.Mixture.text(e().afr) }, { "" }, { e().afr?.let { (it - 10f) / 10f } }),
                     Metric("Впуск", { e().intakeC?.toString() ?: "—" }, { "°C" }, { e().intakeC?.let { (it + 20) / 90f } }, { Warn.of("intake").hits(e().intakeC?.toFloat()) }),
                     Metric("Детонация", { fmtF(e().knockDeg, 1) }, { "°" }, { null }, { Warn.of("knock").hits(e().knockDeg) }),
                 ).take(if (cols == 3) 9 else 8)

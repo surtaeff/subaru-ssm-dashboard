@@ -1,6 +1,7 @@
 package kg.forester.sg.data
 
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -100,9 +101,11 @@ data class OutChannel(
     val offColor: Long = 0xFF64748B,
     /** Where a PWM output's level comes from: "" = its widget on the screen, "box_A3" = a potentiometer on the box. */
     val levelSrc: String = "",
+    /** «Включить на N с»: how long a press of that button keeps it on (capped, see [Relays.pulseSeconds]). */
+    val pulseS: Int = 10,
 ) {
-    /** A level below 100 % is PWM: only a MOSFET or an LED, and only on a pin with a timer. */
-    fun pwm(board: BoxBoard) = widget != "button" && (load == LoadKind.MOSFET || load == LoadKind.LED) && pin in board.pwmPins
+    /** A level below 100 % is PWM: only a MOSFET or an LED, and only on a pin with a timer. The timed button is on/off too. */
+    fun pwm(board: BoxBoard) = widget != "button" && widget != "pulse" && (load == LoadKind.MOSFET || load == LoadKind.LED) && pin in board.pwmPins
 
     /** The box's set-up command (firmware 3, see the sketch). */
     fun setup() = "C $ch ${pin.removePrefix("D")} ${if (activeLow) "L" else "H"} ${minOnS * 1000} ${minOffS * 1000} $maxOnS ${lost.code}" +
@@ -112,6 +115,7 @@ data class OutChannel(
         .put("low", activeLow).put("minOn", minOnS).put("minOff", minOffS).put("maxOn", maxOnS).put("lost", lost.name)
         .put("lostHold", lostHoldS).put("manual", manual.name).put("tpl", template).put("widget", widget).put("level", level)
         .put("label", label).put("onText", onText).put("offText", offText).put("onColor", onColor).put("offColor", offColor).put("levelSrc", levelSrc)
+        .put("pulse", pulseS)
         .put("rules", JSONArray().also { a -> rules.forEach { a.put(it.toJson()) } })
 
     companion object {
@@ -124,7 +128,7 @@ data class OutChannel(
             o.optJSONArray("rules")?.let { a -> List(a.length()) { OutRule.fromJson(a.getJSONObject(it)) } } ?: emptyList(),
             o.optString("tpl"), o.optString("widget", "button"), o.optInt("level", 100),
             o.optString("label"), o.optString("onText", "ВКЛ"), o.optString("offText", "выкл"),
-            o.optLong("onColor", 0xFF22C55E), o.optLong("offColor", 0xFF64748B), o.optString("levelSrc"),
+            o.optLong("onColor", 0xFF22C55E), o.optLong("offColor", 0xFF64748B), o.optString("levelSrc"), o.optInt("pulse", 10),
         )
     }
 }
@@ -231,7 +235,36 @@ object Relays {
     }
 
     fun put(c: OutChannel) { channels.value = (channels.value.filter { it.ch != c.ch } + c).sortedBy { it.ch }; save() }
-    fun remove(ch: Int) { channels.value = channels.value.filter { it.ch != ch }; save() }
+    fun remove(ch: Int) { channels.value = channels.value.filter { it.ch != ch }; stopPulse(ch); save() }
+
+    /**
+     * «Включить на N с» (a water spray on the intercooler at the lights before a run): until when each pressed output
+     * is on, epoch ms. In memory only: a restart of the app ends it. The rule engine still puts a «never if» rule and
+     * «Всё выключить» first, and the box keeps its own guards (min on and off, max on, failsafe).
+     */
+    val timed = MutableStateFlow<Map<Int, Long>>(emptyMap())
+
+    /** The longest press: a pump or a spray left running by a forgotten button empties the tank or floods the core. */
+    const val MAX_PULSE_S = 60
+    val PULSE_CHOICES = listOf(3, 5, 10, 20, 30, 60)
+
+    /** The press's length for [c]: its own, at most [MAX_PULSE_S] and at most the box's «не дольше». */
+    fun pulseSeconds(c: OutChannel): Int = c.pulseS.coerceIn(1, MAX_PULSE_S).let { if (c.maxOnS > 0) minOf(it, c.maxOnS) else it }
+
+    fun pulse(ch: Int, now: Long = System.currentTimeMillis()) {
+        // under «Всё выключить» a press is no press: it must not switch on later when the rules come back
+        if (allOff.value) return
+        val c = channel(ch) ?: return
+        // update: the engine's round drops the presses whose time is up on its own thread
+        timed.update { it + (ch to now + pulseSeconds(c) * 1000L) }
+    }
+
+    fun stopPulse(ch: Int) { if (ch in timed.value) timed.update { it - ch } }
+
+    fun pulsing(ch: Int, now: Long = System.currentTimeMillis()) = (timed.value[ch] ?: 0L) > now
+
+    /** The widget's tap on a timed button: on for its time, or off again before it. */
+    fun togglePulse(ch: Int) { if (pulsing(ch)) stopPulse(ch) else pulse(ch) }
     fun channel(ch: Int) = channels.value.firstOrNull { it.ch == ch }
 
     /** A widget button press: on and off by hand. */

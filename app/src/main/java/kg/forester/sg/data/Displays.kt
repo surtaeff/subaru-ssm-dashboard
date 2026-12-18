@@ -177,7 +177,9 @@ object Displays {
                 else -> null
             } ?: RuleSources.of(src)?.title ?: src
         }
-        return tr(t).uppercase(Locale("ru")).take(n).trimEnd()
+        // λ is no letter of the boards' fonts: the word instead
+        val named = if (Mixture.lambda && t == "AFR") "ЛЯМБДА" else t
+        return tr(named).uppercase(Locale("ru")).take(n).trimEnd()
     }
 
     /** A box sensor's name as a few words for a small screen: «Давление масла 0–10 бар» → «ДАВЛ МАСЛА». */
@@ -201,12 +203,18 @@ object Displays {
         val s = RuleSources.of(src) ?: return v?.let { "%.1f".format(Locale.US, it) } ?: "--"
         if (v == null) return "--"
         if (s.bool) return if (v >= 0.5f) "ВКЛ" else "ВЫКЛ"
+        // the mixture as the driver chose to see it (Mixture): λ has no unit to print
+        if (Mixture.lambda && mixtureSource(src)) return Mixture.LAMBDA_FORMAT.format(Locale.US, v / Mixture.STOICH)
         val miles = src == "speed"
         val num = "%.${s.decimals}f".format(Locale.US, if (miles) DistanceUnits.speed(v) else v)
         // AFR is already the name of the value: «14.7», not «14.7AFR»
         val unit = (if (miles) DistanceUnits.speedUnit else s.unit).replace(" ", "").uppercase(Locale("ru")).takeUnless { it == "AFR" } ?: ""
         return if (withUnit) num + unit else num
     }
+
+    /** [src] is the mixture in AFR: the ECU's, or a box input of the wideband's role or in AFR. */
+    private fun mixtureSource(src: String) = src == "afr" ||
+        SensorBox.slots.value.any { "box_${it.input}" == src && (it.role == "afr" || Mixture.isAfrUnit(it.unit)) }
 
     /** [t] in the middle of [places] characters (cut to them). */
     fun centre(t: String, places: Int) = t.take(places).let { v -> " ".repeat((places - v.length) / 2) + v }
@@ -333,6 +341,8 @@ object Displays {
         if (v == null) return "----"
         val s = RuleSources.of(src)
         if (s?.bool == true) return if (v >= 0.5f) " On" else "OFF"
+        // λ in two decimals, as everywhere it is shown: «1.00» fits the four digits
+        if (Mixture.lambda && mixtureSource(src)) return Mixture.LAMBDA_FORMAT.format(Locale.US, v / Mixture.STOICH).padStart(5)
         val temp = s?.unit == "°C"
         val digits = if (temp) 2 else 4
         var dec = (s?.decimals ?: 1)

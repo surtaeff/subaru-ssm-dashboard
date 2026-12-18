@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -54,12 +55,14 @@ class RuleRunner {
 
     fun pending(r: OutRule) = st[r.id]?.since?.let { it != NONE } == true
 
-    fun evaluate(c: OutChannel, value: (String) -> Float?, now: Long, allOff: Boolean): OutStatus {
+    /** [timedUntil]: «Включить на N с» was pressed, on until then (epoch ms); a «never if» rule and «Всё выключить» still win. */
+    fun evaluate(c: OutChannel, value: (String) -> Float?, now: Long, allOff: Boolean, timedUntil: Long? = null): OutStatus {
         if (allOff) return OutStatus(false, false, "Выключено кнопкой «Всё выключить»")
         for (r in c.rules) if (r.enabled && r.kind == RuleKind.BLOCK && step(r, value, now, false)) {
             val m = r.main!!
             return OutStatus(false, false, "Не включается: ${say(m.src)} ${value(m.src)?.let { num(m.src, it) } ?: "—"}, запрет ${if (m.above) "выше" else "ниже"} ${num(m.src, m.on)}")
         }
+        if (timedUntil != null && now < timedUntil) return OutStatus(true, false, "Включено кнопкой на время: ещё ${(timedUntil - now + 999) / 1000} с")
         when (c.manual) {
             Manual.ON -> return OutStatus(true, false, "Включено вручную")
             Manual.OFF -> return OutStatus(false, false, if (c.template == "button") "Выключено. Включается кнопкой" else "Выключено вручную")
@@ -165,8 +168,11 @@ object RelayEngine {
         if (runEdge.engineOn(Repo.live.value.rpm, Repo.link.value == kg.forester.sg.data.LinkState.CONNECTED)) runner.fire(OutEvent.ENGINE_ON, now, chans)
         val allOff = Relays.allOff.value
         val box = Relays.boxStates.value
+        // a press whose time is up is forgotten: the output goes back to its rules or the hand setting
+        if (Relays.timed.value.values.any { it <= now }) Relays.timed.update { t -> t.filterValues { it > now } }
+        val timed = Relays.timed.value
         Relays.status.value = chans.associate { c ->
-            c.ch to runner.evaluate(c, { value(it, now) }, now, allOff).copy(box = box.getOrNull(c.ch - 1))
+            c.ch to runner.evaluate(c, { value(it, now) }, now, allOff, timed[c.ch]).copy(box = box.getOrNull(c.ch - 1))
         }
         if (!SensorBoxLink.canDrive()) { session = -1; return }
         val hash = chans.map { it.setup() }.hashCode()
@@ -184,8 +190,11 @@ object RelayEngine {
         for (c in chans) {
             val s = Relays.status.value[c.ch] ?: continue
             val board = SensorBox.board.value
+            // on and pressed: only the timed press itself (allOff and a «never if» rule give want = false first)
+            val pressed = timed[c.ch]?.takeIf { s.want && it > now }
             val cmd = when {
                 !s.want -> "O ${c.ch} 0"
+                pressed != null -> pulseCmd(c.ch, pressed, now)
                 s.blink && c.load == kg.forester.sg.data.LoadKind.LED -> "B ${c.ch} 120 120"
                 c.pwm(board) && c.levelSrc.isNotEmpty() -> {
                     // a real potentiometer on the box sets the level
@@ -196,7 +205,9 @@ object RelayEngine {
                 c.pwm(board) && c.level < 100 -> "W ${c.ch} ${c.level * 255 / 100}"
                 else -> "O ${c.ch} 1"
             }
-            if (sent[c.ch] != cmd || (resend && !cmd.startsWith("B"))) { SensorBoxLink.send(cmd); sent[c.ch] = cmd }
+            // a press's command carries the time left, new every round: it is told again only with the resend
+            val key = if (pressed != null) "P ${c.ch} @$pressed" else cmd
+            if (sent[c.ch] != key || (resend && !cmd.startsWith("B"))) { SensorBoxLink.send(cmd); sent[c.ch] = key }
         }
         DisplayEngine.tick(now, session, ::value)
         if (now - lastBeat > 500) {
@@ -206,11 +217,24 @@ object RelayEngine {
         }
     }
 
+    /** How long after the app's own end of a timed press the box ends it by itself. */
+    const val PULSE_BACKSTOP_MS = 1500L
+
+    /**
+     * A timed press goes to the box as its own pulse (P), not as «on»: the box then switches the output off by itself
+     * [PULSE_BACKSTOP_MS] after the press's end even when the app dies or the cable comes out mid-press (with «если связи
+     * нет: оставить как было» an «O 1» would stay on for good; «включить» is the output's own choice and still wins). In a working app its own
+     * «O» at the end comes first, so the output goes back to its rules without a gap. The box takes at most 60 s.
+     */
+    fun pulseCmd(ch: Int, until: Long, now: Long) = "P $ch ${(until - now + PULSE_BACKSTOP_MS).coerceIn(1L, 60_000L)}"
+
     /** «Проверить 1 с»: one short pulse, the box's guards still apply. */
     fun test(ch: Int) = SensorBoxLink.send("P $ch 1000")
 
     fun panic(on: Boolean) {
         Relays.allOff.value = on
+        // a press doesn't come back with the rules
+        if (on) Relays.timed.value = emptyMap()
         if (on) SensorBoxLink.send("X")
         sent.clear()
     }
