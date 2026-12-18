@@ -6,11 +6,13 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
 ## Areas (status)
 - [x] 5 timed relay (safety) — F1 fixed
 - [x] 4 EngineStartFront (safety) — F2 fixed
-- [ ] 1 alert mute / routing
-- [ ] 2 λ maths / thresholds
-- [ ] 3 CSV full names / default header
-- [ ] 7 defogger log
-- [ ] 6 header icons / PhoneStateListener
+- [x] 1 alert mute / routing — no bug found (DANGER: never fully silent; once per trip = TripTracker trip start
+      + process start; ids tyre$wheel/leak$wheel uppercase FL..RR map; global voiceAlerts kept as master)
+- [x] 2 λ maths / thresholds — no bug found (Indicator converts min/max/warn; raw AFR kept for rules/log/box warn)
+- [x] 3 CSV full names / default header — no bug found (default header = keys; rotation on toggles; readers keyOf)
+- [x] 7 defogger log — no bug found (roles only while on; 0x64 deduped by RomRaider.readList; S18–S25 = 0x64 b7..b0)
+- [x] 6 header icons / PhoneStateListener — no leak found (single call site, users count, dispose unregisters)
+- merge: `git merge-tree wip/ux wip/perf` clean (Alerts.kt included)
 - [ ] i18n
 
 ## Findings
@@ -25,6 +27,9 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
   mid-drive armed it with the engine running → app popped over navigation 2 s later. Now: a service start >3 min after
   boot arms with wake=false (needs the engine seen stopped first); and never opens while the car moves (>5 km/h, ECU
   speed or fresh GPS). Tests aServiceRestartMidDriveOpensNothing, neverWhileTheCarMoves.
+- F3 CONFIRMED→FIXED (ux review: no timed press under all-off). A press made while «Всё выключить» was on stayed in
+  Relays.timed and switched the output on when the rules were given back within its time. Relays.pulse is now a no-op
+  under allOff. Test RelayPulseTest.noPressUnderAllOff.
 
 ## Next step
-F1/F2 committed; build not yet verified (compile running). Next: alerts mute/routing (Alerts.kt, AlertKinds.kt).
+F1–F3 committed; full build+tests running (scratchpad uxr-build2.log; F3 after it started → rerun needed).

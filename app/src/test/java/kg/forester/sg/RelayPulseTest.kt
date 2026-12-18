@@ -20,7 +20,7 @@ import org.junit.Test
 class RelayPulseTest {
     private fun tpl(id: String) = OutTemplates.all.first { it.id == id }.make(1, "D4")
 
-    @Before fun clean() { Relays.channels.value = emptyList(); Relays.timed.value = emptyMap() }
+    @Before fun clean() { Relays.channels.value = emptyList(); Relays.timed.value = emptyMap(); Relays.allOff.value = false }
     @After fun after() { clean() }
 
     @Test fun onForItsTimeThenBackToTheRules() {
@@ -79,6 +79,18 @@ class RelayPulseTest {
         // no such output: nothing
         Relays.pulse(7, now = 1_000)
         assertNull(Relays.timed.value[7])
+    }
+
+    @Test fun noPressUnderAllOff() {
+        Relays.channels.value = listOf(tpl("empty"))
+        Relays.allOff.value = true
+        Relays.pulse(1, now = 1_000)
+        assertNull(Relays.timed.value[1])
+        // the rules given back: nothing left over from the press that didn't count
+        Relays.allOff.value = false
+        assertFalse(Relays.pulsing(1, now = 2_000))
+        Relays.pulse(1, now = 2_000)
+        assertTrue(Relays.pulsing(1, now = 2_500))
     }
 
     @Test fun theTimedButtonIsNoLevel() {

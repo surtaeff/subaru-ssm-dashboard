@@ -252,6 +252,8 @@ object Relays {
     fun pulseSeconds(c: OutChannel): Int = c.pulseS.coerceIn(1, MAX_PULSE_S).let { if (c.maxOnS > 0) minOf(it, c.maxOnS) else it }
 
     fun pulse(ch: Int, now: Long = System.currentTimeMillis()) {
+        // under «Всё выключить» a press is no press: it must not switch on later when the rules come back
+        if (allOff.value) return
         val c = channel(ch) ?: return
         // update: the engine's round drops the presses whose time is up on its own thread
         timed.update { it + (ch to now + pulseSeconds(c) * 1000L) }
