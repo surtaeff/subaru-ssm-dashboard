@@ -115,6 +115,35 @@ class RomProbeTest {
         assertNull(runBlocking { RomProbe.probe(donors, { null }) {} })
     }
 
+    /**
+     * The ignition off right after the anchors (the same client, every request unanswered): nothing decided and no try
+     * counted. It used to come out «found» with the anchors alone, which is never due again: no IAM for that ROM for good.
+     */
+    @Test fun theEcuSilentAfterTheAnchorsDecidesNothing() {
+        val rom = "2F12044506"
+        val ram = Ram().apply { idle(); place(rom) }
+        val donors = RomProbe.donors(rom, byRom - rom, Anchor.entries.toSet(), RomProbe.DONORS)
+        var samples = 0
+        val out = runBlocking {
+            RomProbe.probe(donors, { reqs -> if (++samples <= RomProbe.ANCHOR_SAMPLES) ram.sampler()(reqs) else List(reqs.size) { null } }) {}
+        }!!
+        assertTrue("the anchors passed", out.tallies.values.any { it.confirmed })
+        assertNull(out.found)
+        assertFalse("no try counted", out.said)
+    }
+
+    /** Donors that passed, but no role plausible: no finding (tried again later), not a «found» with the anchors alone. */
+    @Test fun anchorsAloneAreNoFinding() {
+        val map = ext("E51", 0xFF1000, 4, "float", "x*0.1333224")
+        val load = ext("E32", 0xFF1004, 4, "float", "x")
+        val iam = ext("E31", 0xFF2000, 4, "float", "x", "multiplier")
+        val d = RomProbe.Donor("A", mapOf(Anchor.MAP to map, Anchor.LOAD to load), mapOf(RomProbe.Role.IAM to listOf(iam)))
+        val ok = mapOf(RomProbe.key(Anchor.MAP, map) to RomProbe.Tally(5, 5), RomProbe.key(Anchor.LOAD, load) to RomProbe.Tally(5, 5))
+        assertNull("IAM 3.7", RomProbe.decide(listOf(d), ok, mapOf(RomProbe.readKey(iam) to List(4) { 3.7 })))
+        assertNull("IAM unread", RomProbe.decide(listOf(d), ok, emptyMap()))
+        assertNotNull(RomProbe.decide(listOf(d), ok, mapOf(RomProbe.readKey(iam) to List(4) { 1.0 })))
+    }
+
     /** The anchors' formulas in the bundled base are the units the comparison assumes. */
     @Test fun anchorUnitsInTheBase() {
         val units = mapOf(Anchor.MAP to "kpa absolute", Anchor.LOAD to "g/rev", Anchor.IPW to "ms", Anchor.AFC to "%", Anchor.AFL to "%")
@@ -217,8 +246,8 @@ class RomProbeTest {
         val d1 = RomProbe.Donor("A", anchors, mapOf(RomProbe.Role.IAM to listOf(a1)))
         val d2 = RomProbe.Donor("B", anchors, mapOf(RomProbe.Role.IAM to listOf(a2)))
         val ok = mapOf(RomProbe.key(Anchor.MAP, map) to RomProbe.Tally(5, 5), RomProbe.key(Anchor.LOAD, load) to RomProbe.Tally(5, 5))
-        val both = RomProbe.decide(listOf(d1, d2), ok, mapOf(RomProbe.readKey(a1) to List(4) { 1.0 }, RomProbe.readKey(a2) to List(4) { 0.5 }))!!
-        assertNull("ambiguous", both.picks.firstOrNull { it.id == "E31" })
+        // ambiguous, and IAM the only role here: nothing found (see anchorsAloneAreNoFinding)
+        assertNull("ambiguous", RomProbe.decide(listOf(d1, d2), ok, mapOf(RomProbe.readKey(a1) to List(4) { 1.0 }, RomProbe.readKey(a2) to List(4) { 0.5 })))
         val one = RomProbe.decide(listOf(d1, d2), ok, mapOf(RomProbe.readKey(a1) to List(4) { 1.0 }, RomProbe.readKey(a2) to List(4) { 3.7 }))!!
         assertEquals(0xFF2000, one.picks.first { it.id == "E31" }.addr)
         assertEquals(listOf("A", "B"), one.donors)

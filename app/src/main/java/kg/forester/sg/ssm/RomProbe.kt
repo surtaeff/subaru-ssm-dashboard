@@ -196,7 +196,9 @@ object RomProbe {
 
     /**
      * The result from the anchor tallies and the targets' readings (by "id@addr", in sample order): each anchor confirmed
-     * by a passed donor, and each role whose plausible candidates all point at the same addresses.
+     * by a passed donor, and each role whose plausible candidates all point at the same addresses. Null without any role:
+     * anchors alone are no finding, and kept as one they ended the probing of that ROM for good (a found entry is never
+     * due again), also when the targets went unread because the ignition went off.
      */
     fun decide(donors: List<Donor>, tallies: Map<String, Tally>, readings: Map<String, List<Double>>): Found? {
         val ok = donors.mapNotNull { d -> passed(d, tallies)?.let { d to it } }
@@ -209,12 +211,15 @@ object RomProbe {
             val p = d.anchors.getValue(a)
             picks[p.id] = Pick(p.id, p.addr, p.len, p.bit)
         }
+        var roles = 0
         for (role in Role.entries) {
             val candidates = ok.mapNotNull { (d, _) -> d.targets[role] }.distinctBy { g -> g.joinToString { "${it.id}@${it.addr}" } }
             val good = candidates.filter { g -> g.all { p -> plausible(role, p, readings[readKey(p)].orEmpty()) } }
             val g = good.singleOrNull() ?: continue
             g.forEach { p -> picks[p.id] = Pick(p.id, p.addr, p.len, p.bit) }
+            roles++
         }
+        if (roles == 0) return null
         return Found(ok.map { it.first.rom }, picks.values.toList(), anchors.toList())
     }
 
@@ -254,12 +259,17 @@ object RomProbe {
         val targets = passed.flatMap { d -> d.targets.values.flatten() }.distinctBy { readKey(it) }
         val treqs = targetRequests(targets)
         val readings = HashMap<String, MutableList<Double>>()
+        var answered = 0
         repeat(TARGET_SAMPLES) {
             val got = sample(treqs) ?: return null
+            if (got.any { it != null }) answered++
             val m = memory(treqs, got)
             for (p in targets) if (p.addresses.all { it in m }) readings.getOrPut(readKey(p)) { ArrayList() } += valueOf(p, m)
             pause()
         }
+        // the ECU stopped answering before the targets were read (the ignition off, another tester on the line): nothing
+        // decided and no try counted, as with the engine stopped; the next connection probes again
+        if (answered < TARGET_SAMPLES - 1) return Outcome(null, "", false, tallies)
         val found = decide(donors, tallies, readings)
         return Outcome(found, if (found == null) "похожие прошивки не дали правдоподобных значений" else "", true, tallies)
     }
