@@ -672,15 +672,16 @@ private fun lookBoard(s: Screen): String? = when (s) {
     else -> null
 }
 
+/** [screen]'s content; [wallpaper] false where its background isn't drawn under it (the narrow window). */
 @Composable
-private fun ScreenBody(screen: Screen) {
+private fun ScreenBody(screen: Screen, wallpaper: Boolean = true) {
     when (screen) {
         Screen.Home -> Box {
-            kg.forester.sg.ui.ProvideLook("homeTiles") { HomeScreen() }
+            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { HomeScreen() }
             kg.forester.sg.ui.DiagonalPrompt()
         }
-        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles") { kg.forester.sg.ui.MyScreen() }
-        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles") { kg.forester.sg.ui.DriveScreen() }
+        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.MyScreen() }
+        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DriveScreen() }
         // the text's floor, and the player's own controls, which keep their sizes and places at a glance
         Screen.Media -> kg.forester.sg.ui.Parked(tap = 48.dp) { kg.forester.sg.ui.MediaScreen() }
         // the catalog read parked; the players are full-screen dialogs of their own
@@ -717,7 +718,8 @@ private fun NarrowScreen(screen: Screen, onMenu: () -> Unit) {
             val base = androidx.compose.ui.platform.LocalDensity.current
             val narrow = androidx.compose.ui.unit.Density(base.density * maxWidth.value / 980f, base.fontScale)
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides narrow) {
-                ScreenBody(screen)
+                // no screen background in the narrow window (App draws it only in the wide one): the cards stay solid
+                ScreenBody(screen, wallpaper = false)
             }
         }
     }

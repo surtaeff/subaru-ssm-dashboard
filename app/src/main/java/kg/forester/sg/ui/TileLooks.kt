@@ -68,12 +68,16 @@ val LocalBoardLook = compositionLocalOf { BoardLook() }
 /** How solid the panels are drawn: less than 1 over a screen's own background, so it shows through (see [Panel]). */
 val LocalCardAlpha = compositionLocalOf { 1f }
 
-/** [board]'s look for all that is drawn in [content]. */
+/**
+ * [board]'s look for all that is drawn in [content]. [overBackground] false where the screen's background isn't drawn
+ * (the narrow window beside a navigator, see MainActivity.NarrowScreen): the cards stay solid there, a see-through dark
+ * plate over the bare theme (a light one most of all) would leave its white numbers on grey.
+ */
 @Composable
-fun ProvideLook(board: String, content: @Composable () -> Unit) {
+fun ProvideLook(board: String, overBackground: Boolean = true, content: @Composable () -> Unit) {
     val looks by BoardLooks.flow().collectAsState()
     val look = looks[board] ?: BoardLook()
-    CompositionLocalProvider(LocalBoardLook provides look, LocalCardAlpha provides look.cardAlpha, content = content)
+    CompositionLocalProvider(LocalBoardLook provides look, LocalCardAlpha provides if (overBackground) look.cardAlpha else 1f, content = content)
 }
 
 /** Room round a styled card's frame for its glow: the glow stays inside the card's own cell. */
@@ -278,8 +282,9 @@ fun LookCard(
     val density = LocalDensity.current
     // one frame modifier while these stay: a new one (a card recomposed for its sub line, a «Динамика» card for every
     // reading) would throw the frame's cache away and make its path and brushes again
-    val frame = remember(spec, flat, look.cardAlpha, warn, flash, warnColor) {
-        Modifier.lookFrame(spec, flat, look.cardAlpha, warn, flash, warnColor)
+    val alpha = LocalCardAlpha.current
+    val frame = remember(spec, flat, alpha, warn, flash, warnColor) {
+        Modifier.lookFrame(spec, flat, alpha, warn, flash, warnColor)
     }
     BoxWithConstraints(modifier.fillMaxHeight().then(frame)) {
         val inset = if (flat) 1.dp else GLOW_PAD
