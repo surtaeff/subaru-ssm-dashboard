@@ -116,7 +116,8 @@ object RulesHost {
         override var spikeLastMs: Long
             get() = p.getLong("spikeLastMs", 0L)
             set(v) = p.edit().putLong("spikeLastMs", v).apply()
-        override fun lastRefillMs(): Long? = runCatching { Repo.db.refills().maxOfOrNull { it.timeMs } }.getOrNull()
+        // petrol: the rules about a refill are about the petrol tank (a gas one is not «заправка» to them)
+        override fun lastRefillMs(): Long? = runCatching { Repo.db.refills(gas = false).maxOfOrNull { it.timeMs } }.getOrNull()
         override fun iamBefore(timeMs: Long) = iamLogBefore(timeMs)
     }
 

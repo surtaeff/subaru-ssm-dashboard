@@ -63,10 +63,12 @@ class Indicator(
     private val warnNow: (() -> Float?)? = null,
     /** Speed, distance or consumption: [source] gives it in metric, everything here says it in the driver's unit. */
     val kind: DistanceUnits.Kind? = null,
+    /** A unit that can change at run time (gas: litres of propane or m³ of methane), instead of the fixed one. */
+    private val unitNow: (() -> String)? = null,
     private val source: (MetricCtx) -> Float?,
 ) {
     val read: (MetricCtx) -> Float? = if (kind == null) source else { c -> source(c)?.let { DistanceUnits.shown(kind, it) } }
-    val unit: String get() = kind?.let(DistanceUnits::unit) ?: fixedUnit
+    val unit: String get() = kind?.let(DistanceUnits::unit) ?: unitNow?.invoke() ?: fixedUnit
     val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: b }
     private val fixedUnit = unit
     private val fixedBelow = warnBelow
@@ -194,6 +196,31 @@ object Metrics {
         Indicator("avcsExR", "AVCS выпуск, правый", "AVCS вып. П", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель") { it.guard.avcsExR },
     )
 
+    /**
+     * The gas system's values (ГБО): offered in the lists only while it is turned on. The litres are the count's, from
+     * the gas refills; the burn on gas as [gasPer100Shown] gives it.
+     */
+    val lpgValues: List<Indicator> = listOf(
+        Indicator("lpgLeft", "Газ в баллоне", "Газ", Lucide.Cylinder, "л", "%.0f", 0f, 60f, "Топливо",
+            maxNow = { kg.forester.sg.service.LpgCalc.usable(Repo.settings.lpgTankL, Repo.settings.lpgFillPct).toFloat().takeIf { it > 0f } ?: 60f },
+            unitNow = { lpgUnit() }) { it.trip.lpg?.leftL?.toFloat() },
+        Indicator("lpgPer100", "Расход газа сейчас", "Газ сейчас", Lucide.Flame, "", "%.1f", 0f, 30f, "Топливо",
+            unitNow = { gasPer100Unit(Repo.settings.lpgMethane) }) { c -> c.trip.lpg?.let { l -> l.instPer100?.let { gasPer100Shown(it, l.methane) } }?.toFloat() },
+        Indicator("lpgRange", "Запас хода на газу", "На газу", Lucide.Flame, "км", "%.0f", 0f, 600f, "Топливо", kind = DistanceUnits.Kind.DISTANCE) { it.trip.lpg?.rangeKm?.toFloat() },
+    )
+
+    /** Litres of propane or m³ of methane. */
+    fun lpgUnit(): String = if (Repo.settings.lpgMethane) "м³" else "л"
+
+    /**
+     * Gas per 100 km as the driver reads it: propane in the distance unit's consumption (litres or mpg, as a car on
+     * LPG is quoted in the UK), methane in m³ per 100 km, which has no mpg.
+     */
+    fun gasPer100Shown(l100: Double, methane: Boolean): Double = if (methane) l100 else DistanceUnits.consumption(l100)
+
+    fun gasPer100Unit(methane: Boolean, long: Boolean = false): String =
+        if (methane) "м³/100 км" else if (long) DistanceUnits.consumptionUnitLong else DistanceUnits.consumptionUnit
+
     /** The two intake sides this many degrees apart: drawn as a warning (the guard speaks only after 15 s of a steady state). */
     const val AVCS_DIFF_WARN = 10f
 
@@ -216,7 +243,7 @@ object Metrics {
         return parts.joinToString(" · ")
     }
 
-    private val byId = (builtIn + avcsSides + derived.map { it.first }).associateBy { it.id }
+    private val byId = (builtIn + avcsSides + lpgValues + derived.map { it.first }).associateBy { it.id }
 
     /** A box pressure in bar, whatever unit its sensor was set up in. */
     fun fuelBar(v: Float, unit: String) = Derived.bar(v, unit)
@@ -303,7 +330,7 @@ object Metrics {
     fun all(avail: List<RrParam>, watch: Set<String>): List<Indicator> {
         val can = kg.forester.sg.data.CanChannels.list()
         val canIds = can.map { it.id }.toSet()
-        return builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + derivedNow() +
+        return builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + derivedNow() +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)
     }

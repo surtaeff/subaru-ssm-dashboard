@@ -176,7 +176,7 @@ private val ClusterParts = setOf("car3d", "tach", "speedo")
 val HomeEdit = BoardEdit(
     // the extra cards (Спорт-дисплей, G-метр…) and the output widgets have no needle look: they get their own buttons
     HomeLayout.board, HomeLayout.board.defaults.map { it.id }.toSet() - "car3d" - "minimap" - HomeLayout.ROAD -
-        kg.forester.sg.data.EXTRA_CARDS.toSet() - kg.forester.sg.data.OUT_WIDGETS.toSet(),
+        kg.forester.sg.data.EXTRA_CARDS.toSet() - kg.forester.sg.data.OUT_WIDGETS.toSet() - kg.forester.sg.data.LPG_CARD,
     gridBand = {
         val c = HomeLayout.clusterWeight(Repo.clusterSize.value)
         c / (c + 3f) to 3f / (c + 3f)
@@ -344,6 +344,7 @@ private fun cardGroup(id: String): String = when {
     id in setOf("gmeter", "incline", "peaks", "run") -> "Динамика и замеры"
     id in setOf("iam", "btarget", "turbo") -> "Защита мотора"
     id in setOf("tyres", "service") -> "Шины и ТО"
+    id in kg.forester.sg.data.LPG_CARDS -> "Топливо"
     id.startsWith("outw_") -> "Выходы: кнопки и регуляторы"
     Regex("^s\\d$").matches(id) -> "Свои датчики (Датчик 1–6)"
     else -> when (val g = Metrics.of(id, emptyList())?.group) {

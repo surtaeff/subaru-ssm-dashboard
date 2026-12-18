@@ -113,6 +113,14 @@ val GAUGE_PANELS = listOf("gforce", "p_tacho_blue", "p_tacho_orange", "p_tacho_t
  */
 val WIDGET_CARDS = listOf("navmap", "player", "gearsel")
 
+/**
+ * The gas system's values and card (ГБО, see ui/LpgUi.kt): on the home, «Мой экран» and «Расход» boards, switched off
+ * and offered only while the gas system is turned on in the settings.
+ */
+val LPG_VALUES = listOf("lpgLeft", "lpgPer100", "lpgRange")
+const val LPG_CARD = "lpg"
+val LPG_CARDS = LPG_VALUES + LPG_CARD
+
 /** Engine guard, performance and sensor cards (see ui/ExtraCards.kt), offered on the home and "Динамика" boards. */
 val EXTRA_CARDS = listOf("defi", "navcluster", "gmeter", "incline", "iam", "btarget", "peaks", "run", "turbo", "tyres", "service") + (1..6).map { "s$it" } + GAUGE_PANELS + WIDGET_CARDS
 
@@ -205,7 +213,8 @@ object HomeLayout {
             "pedal", "avcs", "map", "atm", "alt", "atf", "per100", "range", "tach", "speedo", "car3d", "minimap",
         ).map { TileCfg(it, false) } + TileCfg(ROAD, false, ROAD_SPAN) + EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, COLUMNS) ?: when (it) { "defi", in GAUGE_PANELS -> 2; "navcluster" -> 3; else -> 1 }) } +
             MORE_VALUES.map { TileCfg(it, false) } +
-            OUT_WIDGETS.map { TileCfg(it, false) },
+            OUT_WIDGETS.map { TileCfg(it, false) } +
+            LPG_CARDS.map { TileCfg(it, false, if (it == LPG_CARD) 2 else 1) },
         freeOnly = setOf("car3d"),
     )
 
@@ -414,16 +423,22 @@ val FuelBoard = Board(
     defaults = listOf(
         TileCfg("inst", true, 3), TileCfg("tank", true, 4), TileCfg("chart", true, 5),
         TileCfg("trip", true, 6), TileCfg("modes", true, 3), TileCfg("recent", true, 3),
+        TileCfg(LPG_CARD, false, 6),
     ),
 )
 
 /**
  * The «Текущий» tab on a 7" or 8" screen until the driver saves his own: the gauge and the tank figures over the trip,
- * the chart, the modes and the last trips to add. Anything saved is the saved one.
+ * the chart, the modes and the last trips to add. Anything saved is the saved one. With the gas system on ([lpg]) the
+ * gas card takes the place of the modes and the last trips (beside the trip on a small screen).
  */
-fun fuelEffective(saved: String, small: Boolean): String {
-    if (saved.isNotBlank() || !small) return saved
-    val on = listOf(TileCfg("inst", true, 5), TileCfg("tank", true, 7), TileCfg("trip", true, 12))
+fun fuelEffective(saved: String, small: Boolean, lpg: Boolean = false): String {
+    if (saved.isNotBlank() || (!small && !lpg)) return saved
+    val on = when {
+        !lpg -> listOf(TileCfg("inst", true, 5), TileCfg("tank", true, 7), TileCfg("trip", true, 12))
+        small -> listOf(TileCfg("inst", true, 5), TileCfg("tank", true, 7), TileCfg("trip", true, 7), TileCfg(LPG_CARD, true, 5))
+        else -> listOf(TileCfg("inst", true, 3), TileCfg("tank", true, 4), TileCfg("chart", true, 5), TileCfg("trip", true, 6), TileCfg(LPG_CARD, true, 6))
+    }
     return FuelBoard.format(on + FuelBoard.defaults.filter { d -> on.none { it.id == d.id } }.map { it.copy(on = false) })
 }
 
@@ -447,7 +462,8 @@ val MyBoard: Board by lazy {
     )
     val rest = (kg.forester.sg.ui.Metrics.builtIn.map { it.id } + kg.forester.sg.ui.Metrics.derivedIds).filter { id -> on.none { it.id == id } }.map { TileCfg(it, false, 3) } +
         EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, 12) ?: when (it) { "navcluster" -> 12; "defi", in GAUGE_PANELS -> 6; else -> 4 }) } + BOX_VALUES.map { TileCfg(it, false, 3) } +
-        CAN_VALUES.map { TileCfg(it, false, 3) } + OUT_WIDGETS.map { TileCfg(it, false, 3) }
+        CAN_VALUES.map { TileCfg(it, false, 3) } + OUT_WIDGETS.map { TileCfg(it, false, 3) } +
+        LPG_CARDS.map { TileCfg(it, false, if (it == LPG_CARD) 6 else 3) }
     Board("myTiles", 12, 12, stretch = true, defaults = on + rest)
 }
 

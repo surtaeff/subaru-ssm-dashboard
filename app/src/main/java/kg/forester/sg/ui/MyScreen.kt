@@ -22,6 +22,7 @@ private fun myCards(): CardNames {
         Metrics.derivedNow().associate { it.id to (it.title to it.icon) } +
         slots.map(Metrics::ofBox).associate { it.id to (it.title to it.icon) } +
         kg.forester.sg.data.CanChannels.list().map(Metrics::ofCan).associate { it.id to (it.title to it.icon) } + ExtraCards +
+        Metrics.lpgValues.associate { it.id to (it.title to it.icon) } +
         kg.forester.sg.data.Relays.channels.collectAsState().value.associate { "outw_${it.ch}" to (it.name to outIcon(it.icon)) }
 }
 
@@ -32,14 +33,14 @@ fun myRowWeight(t: TileCfg) = when {
     t.id == "navmap" || t.id == "gearsel" -> 2.4f
     t.id == "player" -> 1.6f
     t.id == "defi" || t.id in kg.forester.sg.data.GAUGE_PANELS -> 2.2f
-    t.id in kg.forester.sg.data.EXTRA_CARDS -> 1.1f
+    t.id in kg.forester.sg.data.EXTRA_CARDS || t.id == kg.forester.sg.data.LPG_CARD -> 1.1f
     t.style.isNotEmpty() -> 1.6f
     t.id.startsWith("outw_") -> 1.0f
     else -> 0.8f
 }
 
 internal val MyEdit by lazy {
-    BoardEdit(MyBoard, gaugeable = MyBoard.defaults.map { it.id }.filter { it !in kg.forester.sg.data.EXTRA_CARDS && !it.startsWith("outw_") }.toSet(), rowWeight = ::myRowWeight)
+    BoardEdit(MyBoard, gaugeable = MyBoard.defaults.map { it.id }.filter { it !in kg.forester.sg.data.EXTRA_CARDS && !it.startsWith("outw_") && it != kg.forester.sg.data.LPG_CARD }.toSet(), rowWeight = ::myRowWeight)
 }
 
 /**

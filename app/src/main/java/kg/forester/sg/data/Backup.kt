@@ -46,7 +46,22 @@ object Backup {
                 f.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
-            put(ctx.getDatabasePath(DB), "databases/$DB")
+            // without gas refills the database is written as the version 1.0-beta19 and older open (see Db.BACKUP_AS);
+            // when that can't be checked it stays as it is
+            val older = runCatching { Repo.db.refills(gas = true).isEmpty() }.getOrDefault(false)
+            val dbFile = ctx.getDatabasePath(DB)
+            if (dbFile.isFile) {
+                zip.putNextEntry(ZipEntry("databases/$DB"))
+                dbFile.inputStream().use { input ->
+                    val head = ByteArray(100)
+                    var n = 0
+                    while (n < head.size) { val r = input.read(head, n, head.size - n); if (r < 0) break; n += r }
+                    if (older && n == head.size) Db.relabel(head, Db.BACKUP_FROM, Db.BACKUP_AS)
+                    zip.write(head, 0, n)
+                    input.copyTo(zip)
+                }
+                zip.closeEntry()
+            }
             PREFS.forEach { put(File(dataDir(ctx), "shared_prefs/$it.xml"), "shared_prefs/$it.xml") }
             FILES.forEach { name ->
                 val f = File(ctx.filesDir, name)

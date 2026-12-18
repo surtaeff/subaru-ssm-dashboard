@@ -27,6 +27,8 @@ object LogColumns {
     private fun i(x: Int?) = x?.toString() ?: ""
 
     const val WIDEBAND = "ШДК USB"
+    /** The gas system's columns: offered only with it turned on, after all the others. */
+    const val LPG = "ГБО"
 
     val all: List<LogColumn> = listOf(
         LogColumn("rpm", "Обороты", "Двигатель") { i(it.s.rpm) },
@@ -94,6 +96,10 @@ object LogColumns {
         LogColumn("wideband_status", "Статус ШДК USB", WIDEBAND) { it.wideband.status(it.elapsedMs) },
         LogColumn("wideband_age_ms", "Возраст данных ШДК, мс", WIDEBAND) { r -> r.wideband.sample?.let { (r.elapsedMs - it.elapsedMs).coerceAtLeast(0).toString() } ?: "" },
         LogColumn("wideband_demo", "ШДК: тестовые данные", WIDEBAND) { if (it.wideband.link == WidebandLinkState.DEMO) "1" else "0" },
+    ) + listOf(
+        // what the app takes the engine to burn: 0 petrol, 1 petrol while the gas ECU warms up, 2 gas
+        LogColumn("fuel_mode", "Топливо: 0 бензин, 1 прогрев, 2 газ", LPG) { Repo.trip.value.lpg?.mode?.code?.toString() ?: "" },
+        LogColumn("gas_lh", "Расход газа, л/ч (м³/ч)", LPG) { Repo.trip.value.lpg?.let { "%.3f".format(Locale.US, it.instLh) } ?: "" },
     )
 
     /** Standard SSM addresses (RomRaider "P" parameters) that a regular column already logs, by column key. */
@@ -164,8 +170,11 @@ object LogColumns {
     }
 
     /** The columns there can be: the wideband's only while it is switched on. */
-    fun offered(widebandOn: Boolean = Wideband.config.value.enabled): List<LogColumn> =
-        if (widebandOn) all else all.filter { it.group != WIDEBAND }
+    fun offered(widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow()): List<LogColumn> =
+        all.filter { (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) }
+
+    /** The gas system is on (false where the settings aren't loaded, as in the tests). */
+    private fun lpgNow(): Boolean = runCatching { Repo.lpgOn.value }.getOrDefault(false)
 
     fun enabled(): List<LogColumn> {
         val off = Repo.settings.logOff

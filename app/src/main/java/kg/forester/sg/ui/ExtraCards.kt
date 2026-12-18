@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Cylinder
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.CircleGauge
 import com.composables.icons.lucide.Crosshair
@@ -72,7 +73,9 @@ val ExtraCards: Map<String, Pair<String, ImageVector>> = linkedMapOf(
     "turbo" to ("Турбина и масло" to Lucide.Activity),
     "tyres" to ("Давление в шинах" to Lucide.Disc3),
     "service" to ("Ближайшее ТО" to Lucide.Wrench),
-) + (1..6).associate { "s$it" to ("Датчик $it" to Lucide.ListChecks) } + GaugePanelCards + WidgetCards
+) + (1..6).associate { "s$it" to ("Датчик $it" to Lucide.ListChecks) } + GaugePanelCards + WidgetCards +
+    // not in EXTRA_CARDS: on the boards of its own (home, «Мой экран», «Расход»), not on «Динамика»
+    (kg.forester.sg.data.LPG_CARD to ("ГБО: газ" to Lucide.Cylinder))
 
 /** The card for [id] from [ExtraCards], or false if [id] is not one of them. [style]: the card's own settings, if it has any. */
 @Composable
@@ -93,6 +96,7 @@ fun ExtraCard(id: String, info: String, m: Modifier, style: String = ""): Boolea
         "navmap" -> NavMapCard(info, m)
         "player" -> PlayerCard(info, m)
         "gearsel" -> GearSelectorCard(info, m)
+        kg.forester.sg.data.LPG_CARD -> LpgCard(m)
         else -> {
             val k = id.removePrefix("s").toIntOrNull()
             if (!id.startsWith("s") || k == null) return false

@@ -111,6 +111,8 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                 FitText(kg.forester.sg.data.noLinkText(noLink) ?: rememberCarHeader().first, car.label, Modifier.weight(1f), if (noLink) C.Orange else C.Text, weight = FontWeight.Bold)
                 DemoPill(short = true)
                 if (rememberCheckEngineShown()) CheckEngineIcon()
+                // nothing on petrol: the mark takes no room then
+                LpgBadge()
                 ThemeButton(18.dp)
                 Spacer(Modifier.width(4.dp))
                 LinkIcon(18.dp)

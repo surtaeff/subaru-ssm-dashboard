@@ -151,6 +151,8 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             FuelSettings()
             // the fuel count by the manifold pressure (an ECU with neither MAF nor injection time) needs the engine size
             if (otherCar || kg.forester.sg.service.FuelCalc.source == "map" || s.engineLitres > 0f) EngineLitresField()
+            SettingsSection("ГБО (газ)")
+            LpgSettings()
         }
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             PanelTitle(Lucide.Usb, "Адаптер")

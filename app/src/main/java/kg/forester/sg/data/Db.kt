@@ -23,11 +23,23 @@ data class Trip(
     val maxBoostKpa: Double = 0.0,
     val maxRpm: Int = 0,
     val idleL: Double = 0.0,
+    /**
+     * With a gas system (ГБО): gas burnt (litres, m³ of methane), km driven on gas and the petrol that gas stands for.
+     * [fuelL] stays the engine's whole burn in petrol litres, gas included: the consumption, the modes and the range
+     * read the same with or without gas; the petrol that really left the tank is [petrolL].
+     */
+    val gasL: Double = 0.0,
+    val gasKm: Double = 0.0,
+    val gasEqL: Double = 0.0,
 ) {
     /** Never negative: trips saved before the clock-jump fix can end before they began. */
     val durationS: Long get() = ((endMs - startMs) / 1000).coerceAtLeast(0)
     val per100: Double? get() = if (distanceKm > 0.5) fuelL / distanceKm * 100 else null
     val avgSpeed: Double get() = if (durationS > 0) distanceKm / (durationS / 3600.0) else 0.0
+    /** Petrol that left the tank: the engine's burn less what ran on gas. */
+    val petrolL: Double get() = (fuelL - gasEqL).coerceAtLeast(0.0)
+    /** Gas per 100 km on gas, once there are 0.5 km of it. */
+    val gasPer100: Double? get() = if (gasKm > 0.5) gasL / gasKm * 100 else null
 }
 
 data class Refill(
@@ -37,29 +49,26 @@ data class Refill(
     val pricePerL: Double,
     val full: Boolean,
     val odoComputedL: Double, // computed fuel used since previous full refill
+    /** Gas (ГБО) rather than petrol: litres of propane or m³ of methane, its own counters and coefficient. */
+    val gas: Boolean = false,
+    /** The coefficient of this fuel when the refill was added, before it calibrated anything; 0 = not known (older rows). */
+    val kBefore: Double = 0.0,
 )
 
-/** 10-second consumption buckets for the charts. */
-data class Bucket(val timeMs: Long, val fuelL: Double, val km: Double)
+/** 10-second consumption buckets for the charts; as in [Trip], [gasEqL] is the part of [fuelL] burnt as gas, [gasL] that gas. */
+data class Bucket(val timeMs: Long, val fuelL: Double, val km: Double, val gasL: Double = 0.0, val gasEqL: Double = 0.0) {
+    val petrolL: Double get() = (fuelL - gasEqL).coerceAtLeast(0.0)
+}
 
 /** [info]: further numbers of the reading as "key=value;key=value" (parked_h, intake_c, crank_rpm, recovery_s, idle_v, rev_v…). */
 data class BatteryEvent(val timeMs: Long, val type: String, val value: Double, val extra: Double, val info: String = "") {
     fun num(key: String): Double? = info.split(';').firstOrNull { it.startsWith("$key=") }?.substringAfter('=')?.toDoubleOrNull()
 }
 
-class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
+class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL(
-            """CREATE TABLE trips(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER, end INTEGER,
-               km REAL, fuel REAL, city_km REAL, city_l REAL, hwy_km REAL, hwy_l REAL, mix_km REAL, mix_l REAL,
-               idle_s REAL, hard_accel INTEGER, hard_brake INTEGER, max_boost REAL, max_rpm INTEGER, idle_l REAL DEFAULT 0)"""
-        )
-        db.execSQL(
-            """CREATE TABLE refills(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, liters REAL,
-               price REAL, full INTEGER, computed REAL)"""
-        )
-        db.execSQL("CREATE TABLE buckets(time INTEGER PRIMARY KEY, fuel REAL, km REAL)")
+        CREATE.forEach(db::execSQL)
         createV2(db)
     }
 
@@ -72,6 +81,107 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
         if (oldVersion < 2) createV2(db)
         if (oldVersion < 3) db.execSQL("ALTER TABLE trips ADD COLUMN idle_l REAL DEFAULT 0")
         if (oldVersion in 2..3) db.execSQL("ALTER TABLE battery ADD COLUMN info TEXT DEFAULT ''")
+        // the gas system (ГБО): columns added, nothing taken away; a column already there is left as it is (a backup
+        // of version 5 written as 4 for older builds, see BACKUP_AS; a newer database stamped 5, see VERSION)
+        if (oldVersion < 5) V5_COLUMNS.forEach { (table, column) ->
+            if (!hasColumn(db, table, column.substringBefore(' '))) db.execSQL(addColumnSql(table, column))
+        }
+    }
+
+    /**
+     * A database from a newer build (a backup restored into this one, or the app taken back a version): its added
+     * columns don't hurt this build, which names the columns it reads. The default throws and the app can't start
+     * without its data being wiped; the trips and refills are worth more than a strict version check.
+     */
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+    private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean =
+        db.rawQuery("PRAGMA table_info($table)", null).use { c ->
+            val name = c.getColumnIndex("name")
+            var found = false
+            while (c.moveToNext()) if (c.getString(name).equals(column, ignoreCase = true)) found = true
+            found
+        }
+
+    companion object {
+        /**
+         * The schema's version. NB with the empty [onDowngrade]: a newer database opened here is stamped with this
+         * version, and the newer build's own step from it runs again on it once that build is back. Every step of
+         * [onUpgrade] must therefore be one that may find its work already done (look before adding, IF NOT EXISTS).
+         */
+        const val VERSION = 5
+
+        /**
+         * A backup's database of version [BACKUP_FROM] with no gas refills is written as version [BACKUP_AS] (see
+         * Backup.write), so 1.0-beta19 and older restore it instead of failing to open it ("can't downgrade"): version
+         * 5 only adds columns at the rows' ends, with defaults, and those builds read the rows by position and write
+         * them by name. Gas refills would read there as petrol ones (in the journal and the calibration): a database
+         * with any keeps 5. This build upgrades a relabelled copy back with nothing to do (the columns are looked for
+         * first). Only from 5: a later version's changes need their own check before it is relabelled.
+         */
+        const val BACKUP_FROM = 5
+        const val BACKUP_AS = 4
+
+        private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+
+        /**
+         * [head], a database file's first 100 bytes: its schema version (the user_version at offset 60, big-endian)
+         * set to [to] when it is [from]; true when changed. Anything but a SQLite header of version [from] is left as it is.
+         */
+        fun relabel(head: ByteArray, from: Int, to: Int): Boolean {
+            if (head.size < 100 || SQLITE_MAGIC.indices.any { head[it] != SQLITE_MAGIC[it] }) return false
+            val v = (60..63).fold(0) { acc, i -> (acc shl 8) or (head[i].toInt() and 0xff) }
+            if (v != from) return false
+            for (i in 0..3) head[60 + i] = (to ushr (24 - 8 * i)).toByte()
+            return true
+        }
+
+        /** The tables of trips, refills and the charts' buckets as a new install makes them: the columns of each version in order. */
+        val CREATE = listOf(
+            """CREATE TABLE trips(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER, end INTEGER,
+               km REAL, fuel REAL, city_km REAL, city_l REAL, hwy_km REAL, hwy_l REAL, mix_km REAL, mix_l REAL,
+               idle_s REAL, hard_accel INTEGER, hard_brake INTEGER, max_boost REAL, max_rpm INTEGER, idle_l REAL DEFAULT 0,
+               gas_l REAL DEFAULT 0, gas_km REAL DEFAULT 0, gas_eq_l REAL DEFAULT 0)""",
+            """CREATE TABLE refills(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, liters REAL,
+               price REAL, full INTEGER, computed REAL, fuel INTEGER DEFAULT 0, k REAL DEFAULT 0)""",
+            "CREATE TABLE buckets(time INTEGER PRIMARY KEY, fuel REAL, km REAL, gas REAL DEFAULT 0, gas_eq REAL DEFAULT 0)",
+        )
+
+        /** Version 5: the gas system's columns, appended in the order [CREATE] has them. */
+        val V5_COLUMNS = listOf(
+            "trips" to "gas_l REAL DEFAULT 0", "trips" to "gas_km REAL DEFAULT 0", "trips" to "gas_eq_l REAL DEFAULT 0",
+            "refills" to "fuel INTEGER DEFAULT 0", "refills" to "k REAL DEFAULT 0",
+            "buckets" to "gas REAL DEFAULT 0", "buckets" to "gas_eq REAL DEFAULT 0",
+        )
+
+        fun addColumnSql(table: String, column: String) = "ALTER TABLE $table ADD COLUMN $column"
+
+        // the queries by name, so the migration test runs them on an upgraded copy of the tables (DbMigrationTest)
+        const val TRIP_COLUMNS = "id,start,end,km,fuel,city_km,city_l,hwy_km,hwy_l,mix_km,mix_l,idle_s,hard_accel,hard_brake," +
+            "max_boost,max_rpm,idle_l,gas_l,gas_km,gas_eq_l"
+        const val REFILL_COLUMNS = "id,time,liters,price,full,computed,fuel,k"
+
+        fun tripsSql(limit: Int) = "SELECT $TRIP_COLUMNS FROM trips ORDER BY start DESC LIMIT $limit"
+
+        /** Newest first; [gas] null: both fuels. */
+        fun refillsSql(gas: Boolean?) =
+            "SELECT $REFILL_COLUMNS FROM refills" + (if (gas == null) "" else " WHERE fuel=${if (gas) 1 else 0}") + " ORDER BY time DESC, id DESC"
+
+        /** Petrol (the engine's burn less what ran on gas) and gas from a time on. */
+        const val USED_SINCE_SQL = "SELECT COALESCE(SUM(fuel-gas_eq),0), COALESCE(SUM(gas),0) FROM buckets WHERE time>=?"
+
+        fun bucketsSql(stepMs: Long, offMs: Long) =
+            "SELECT ((time+$offMs)/$stepMs)*$stepMs-$offMs AS t, SUM(fuel), SUM(km), SUM(gas), SUM(gas_eq) FROM buckets WHERE time>=? GROUP BY t ORDER BY t"
+
+        /** The buckets before [before] merged into [step] slots: every column summed, or the gas would be lost on the way. */
+        fun compactSql(step: Long, before: Long) = listOf(
+            "DROP TABLE IF EXISTS agg",
+            "CREATE TEMP TABLE agg AS SELECT (time/$step)*$step AS t, SUM(fuel) AS f, SUM(km) AS k, SUM(gas) AS g, SUM(gas_eq) AS ge " +
+                "FROM buckets WHERE time<$before GROUP BY t",
+            "DELETE FROM buckets WHERE time<$before",
+            "INSERT INTO buckets(time,fuel,km,gas,gas_eq) SELECT t, f, k, g, ge FROM agg",
+            "DROP TABLE agg",
+        )
     }
 
     fun addBatteryEvent(e: BatteryEvent) {
@@ -117,6 +227,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
             put("mix_km", t.mixKm); put("mix_l", t.mixL); put("idle_s", t.idleS)
             put("hard_accel", t.hardAccel); put("hard_brake", t.hardBrake)
             put("max_boost", t.maxBoostKpa); put("max_rpm", t.maxRpm); put("idle_l", t.idleL)
+            put("gas_l", t.gasL); put("gas_km", t.gasKm); put("gas_eq_l", t.gasEqL)
         }
         return if (t.id == 0L) writableDatabase.insert("trips", null, cv)
         else {
@@ -125,7 +236,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
     }
 
     fun trips(limit: Int = 200): List<Trip> =
-        readableDatabase.rawQuery("SELECT * FROM trips ORDER BY start DESC LIMIT $limit", null).use { c ->
+        // the columns by name: the table of an upgraded install has them in the same order, but nothing rests on that
+        readableDatabase.rawQuery(tripsSql(limit), null).use { c ->
             val out = ArrayList<Trip>()
             while (c.moveToNext()) {
                 out += Trip(
@@ -136,6 +248,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
                     hardAccel = c.getInt(12), hardBrake = c.getInt(13), maxBoostKpa = c.getDouble(14),
                     maxRpm = c.getInt(15),
                     idleL = c.getDouble(16),
+                    gasL = c.getDouble(17), gasKm = c.getDouble(18), gasEqL = c.getDouble(19),
                 )
             }
             out
@@ -146,23 +259,37 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
             c.moveToFirst(); c.getDouble(0) to c.getDouble(1)
         }
 
-    fun addRefill(r: Refill): Long {
-        val cv = ContentValues().apply {
-            put("time", r.timeMs); put("liters", r.liters); put("price", r.pricePerL)
-            put("full", if (r.full) 1 else 0); put("computed", r.odoComputedL)
-        }
-        return writableDatabase.insert("refills", null, cv)
+    /**
+     * Petrol and gas burnt from [fromMs] on, by the charts' buckets (kept 35 days, by 10 min after two days): what went
+     * after a refill entered with an earlier time. The bucket still being filled (up to 10 s) is not in it.
+     */
+    fun usedSince(fromMs: Long): Pair<Double, Double> =
+        readableDatabase.rawQuery(USED_SINCE_SQL, arrayOf(fromMs.toString())).use { c -> c.moveToFirst(); c.getDouble(0).coerceAtLeast(0.0) to c.getDouble(1).coerceAtLeast(0.0) }
+
+    private fun refillValues(r: Refill) = ContentValues().apply {
+        put("time", r.timeMs); put("liters", r.liters); put("price", r.pricePerL)
+        put("full", if (r.full) 1 else 0); put("computed", r.odoComputedL)
+        put("fuel", if (r.gas) 1 else 0); put("k", r.kBefore)
+    }
+
+    fun addRefill(r: Refill): Long = writableDatabase.insert("refills", null, refillValues(r))
+
+    /** The row of [r]'s id takes [r]'s values. */
+    fun updateRefill(r: Refill) {
+        writableDatabase.update("refills", refillValues(r), "id=?", arrayOf(r.id.toString()))
     }
 
     fun deleteRefill(id: Long) {
         writableDatabase.delete("refills", "id=?", arrayOf(id.toString()))
     }
 
-    fun refills(): List<Refill> =
-        readableDatabase.rawQuery("SELECT * FROM refills ORDER BY time DESC", null).use { c ->
+    /** Newest first; [gas] null: both fuels, else that fuel's only. */
+    fun refills(gas: Boolean? = null): List<Refill> =
+        readableDatabase.rawQuery(refillsSql(gas), null).use { c ->
             val out = ArrayList<Refill>()
             while (c.moveToNext()) out += Refill(
-                c.getLong(0), c.getLong(1), c.getDouble(2), c.getDouble(3), c.getInt(4) == 1, c.getDouble(5)
+                c.getLong(0), c.getLong(1), c.getDouble(2), c.getDouble(3), c.getInt(4) == 1, c.getDouble(5),
+                gas = c.getInt(6) == 1, kBefore = c.getDouble(7),
             )
             out
         }
@@ -174,16 +301,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
         try {
             db.delete("buckets", "time<?", arrayOf(dropBefore.toString()))
             db.delete("volts", "time<?", arrayOf(dropBefore.toString()))
-            val step = 600_000L
             // Re-aggregate everything older than the cut-off into 10-min slots (idempotent; SQLite 3.22 has no upsert).
-            db.execSQL("DROP TABLE IF EXISTS agg")
-            db.execSQL(
-                "CREATE TEMP TABLE agg AS SELECT (time/$step)*$step AS t, SUM(fuel) AS f, SUM(km) AS k " +
-                    "FROM buckets WHERE time<$compactBefore GROUP BY t"
-            )
-            db.execSQL("DELETE FROM buckets WHERE time<$compactBefore")
-            db.execSQL("INSERT INTO buckets(time,fuel,km) SELECT t, f, k FROM agg")
-            db.execSQL("DROP TABLE agg")
+            compactSql(600_000L, compactBefore).forEach(db::execSQL)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -191,19 +310,16 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, 4) {
     }
 
     fun addBucket(b: Bucket) {
-        val cv = ContentValues().apply { put("time", b.timeMs); put("fuel", b.fuelL); put("km", b.km) }
+        val cv = ContentValues().apply { put("time", b.timeMs); put("fuel", b.fuelL); put("km", b.km); put("gas", b.gasL); put("gas_eq", b.gasEqL) }
         writableDatabase.insertWithOnConflict("buckets", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     /** Buckets since [fromMs], aggregated into [stepMs] slots. */
     /** Sums per [stepMs], aligned to local time ([offMs] = time zone offset), so days start at local midnight. */
     fun buckets(fromMs: Long, stepMs: Long, offMs: Long = 0): List<Bucket> =
-        readableDatabase.rawQuery(
-            "SELECT ((time+$offMs)/$stepMs)*$stepMs-$offMs AS t, SUM(fuel), SUM(km) FROM buckets WHERE time>=? GROUP BY t ORDER BY t",
-            arrayOf(fromMs.toString())
-        ).use { c ->
+        readableDatabase.rawQuery(bucketsSql(stepMs, offMs), arrayOf(fromMs.toString())).use { c ->
             val out = ArrayList<Bucket>()
-            while (c.moveToNext()) out += Bucket(c.getLong(0), c.getDouble(1), c.getDouble(2))
+            while (c.moveToNext()) out += Bucket(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4))
             out
         }
 }

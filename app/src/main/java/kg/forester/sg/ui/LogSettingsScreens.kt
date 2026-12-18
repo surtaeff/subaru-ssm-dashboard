@@ -440,11 +440,13 @@ internal fun FuelSettings() {
     var tank by remember { mutableStateOf(fmt(s.tankL, 0)) }
     var price by remember { mutableStateOf(fmt(s.pricePerL, 1)) }
     var currency by remember { mutableStateOf(s.currency) }
-    var k by remember { mutableStateOf(fmt(s.fuelK, 3)) }
+    // the coefficient as the form shows it: written back only when the driver changed it (a refill may calibrate it meanwhile)
+    var kShown by remember { mutableStateOf(fmt(s.fuelK, 3)) }
+    var k by remember { mutableStateOf(kShown) }
     var cc by remember { mutableStateOf(s.injectorCc.takeIf { it > 0 }?.toString() ?: "") }
     var dead by remember { mutableStateOf(s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: "") }
     var left by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf("") }
+    var saved by remember { mutableStateOf("" to false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Field("Объём бака, л (0 — не учитывать)", tank) { tank = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -460,7 +462,11 @@ internal fun FuelSettings() {
                 )
             }
         }
-        Field("Коэффициент расхода (калибровка)", k) { k = it }
+        Field("Коэффициент расхода, ${kg.forester.sg.service.FuelInput.span(kg.forester.sg.service.FuelCal.K_RANGE)}", k) { k = it }
+        SettingHint(
+            "Множитель расчётного расхода. Приложение показывает меньше, чем заправляете, — увеличьте: заправили 50 л, " +
+                "а расчёт 40 л → 1,25 × текущий. Уточняется сам по двум заправкам до полного бака",
+        )
         // the fuel count without a MAF (an old ECU that doesn't give it) goes by the injection time
         Field(
             // 380/260 are the Subaru's own; another car's size the driver has to know
@@ -473,24 +479,37 @@ internal fun FuelSettings() {
     }
     Spacer(Modifier.height(14.dp))
     ActionButton("Сохранить", true) {
-        tank.toD()?.let { s.tankL = it }
-        price.toD()?.let { s.pricePerL = it }
+        // all or nothing: a figure the count can't use is named, and nothing is written (it used to be dropped quietly)
+        val f = kg.forester.sg.service.FuelInput.fuelForm(tank, price, k, kShown, cc, dead, left)
+        if (f.errors.isNotEmpty()) {
+            saved = ("Не сохранено:\n" + f.errors.joinToString("\n")) to true
+            return@ActionButton
+        }
+        f.tankL?.let { s.tankL = it }
+        f.price?.let { s.pricePerL = it }
         s.currency = currency
-        k.toD()?.let { if (it in 0.7..1.4) s.fuelK = it }
-        s.injectorCc = cc.toIntOrNull()?.takeIf { it in 100..3000 } ?: 0
-        s.injectorDeadMs = dead.toD()?.toFloat()?.takeIf { it in kg.forester.sg.service.FuelCalc.DEAD_RANGE } ?: 0f
-        left.toD()?.let {
-            s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true
+        f.k?.let {
+            s.fuelK = it; s.fuelOddK = 0.0
+            kShown = fmt(s.fuelK, 3); k = kShown
+        }
+        s.injectorCc = f.injectorCc
+        s.injectorDeadMs = f.deadMs
+        f.leftL?.let {
+            // what the tracker counted up to now goes first, then the level starts from what the driver says
+            kg.forester.sg.service.RefillBook.flush?.invoke()
+            synchronized(kg.forester.sg.service.RefillBook.lock) { s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true }
             // the ECU reports the sender: the litres known now are a point of it too (see FuelSenderMarks)
             if (Repo.live.value.fuelSensorV != null || Repo.live.value.fuelSensorOhm != null) Repo.fuelSenderMark.value = it
             left = ""
         }
         Repo.touch()
-        saved = "Сохранено"
+        saved = "Сохранено" to false
+    }
+    if (saved.first.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        T(saved.first, 13.sp, if (saved.second) C.Red else C.Green)
     }
     FuelSenderMarks()
-    Spacer(Modifier.height(8.dp))
-    T(saved, 13.sp, C.Green)
 }
 
 /** «Система»: how the app lives on the unit, its copy and version, the exchange log for reports. */
@@ -797,7 +816,7 @@ private fun InfoRow(k: String, v: String) {
 }
 
 @Composable
-private fun Field(label: String, value: String, text: Boolean = false, onChange: (String) -> Unit) {
+internal fun Field(label: String, value: String, text: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value, onValueChange = onChange, singleLine = true,
         label = { FieldLabel(label) },
