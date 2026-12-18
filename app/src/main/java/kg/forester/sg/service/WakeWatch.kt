@@ -39,7 +39,8 @@ class SleepWakes {
  * ACC while cranking, so the unit sleeps and wakes again within the minute (the wake's 60 s guard swallowed that
  * second wake, and the driver had to tap the icon each time). Not when the app is already in front, not when the
  * driver has left it for another app since ([userLeft]: navigation stays), not when the engine first ran more than
- * [windowMs] after the wake (a drive going on). A stall and restart in the same ignition starts nothing.
+ * [windowMs] after the wake (a drive going on). A stall and restart in the same ignition starts nothing. Never while
+ * the car moves, and never for an engine already running when a service restart (no wake) armed it.
  */
 class EngineStartFront(
     private val holdMs: Long = 2000L, private val windowMs: Long = 5 * 60_000L, private val rpmOn: Int = 400,
