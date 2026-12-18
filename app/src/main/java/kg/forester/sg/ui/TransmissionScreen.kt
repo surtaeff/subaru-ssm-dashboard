@@ -71,10 +71,11 @@ private fun tcuChart(vararg lines: ChartLine<kg.forester.sg.ssm.TcuSnapshot>) =
 @Composable
 fun TransmissionScreen() {
     val t by Repo.tcu.collectAsState()
-    val e by Repo.live.collectAsState()
+    val live = Repo.live.collectAsState()
     val status by Repo.tcuStatus.collectAsState()
 
-    val rpm = e.rpm ?: 0
+    // read in the one card that shows it: the ECU's several readings a second don't compose the whole screen again
+    val rpm by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.rpm ?: 0 } }
     val slip = t?.slipPct
     val lock = t?.lock ?: LockState.UNKNOWN
     val locked = lock == LockState.LOCKED || lock == LockState.SLIPPING

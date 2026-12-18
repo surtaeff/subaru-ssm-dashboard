@@ -209,6 +209,9 @@ private fun Tilt(label: String, deg: Float, rear: Boolean, modifier: Modifier) {
 @Composable
 fun IamCard(info: String, m: Modifier) {
     val g by Repo.guard.collectAsState()
+    // the knock correction alone: the ECU's other readings (several a second) don't compose the card again
+    val live = Repo.live.collectAsState()
+    val knock by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.knockDeg } }
     Card(m, Lucide.Flame, "IAM и детонация", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             val iam = g.iam
@@ -216,7 +219,7 @@ fun IamCard(info: String, m: Modifier) {
             if (iam == null && learned != null) {
                 // no IAM address for this ROM: the ECU's own learned timing tells the same story, in degrees
                 FitValue("%.1f".format(learned), "° обуч. УОЗ", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f), widest = "-8.8")
-                val kc = Repo.live.collectAsState().value.knockDeg
+                val kc = knock
                 FitText("Обученный угол: падает, когда мотор ловит детонацию, после сброса ЭБУ обучается заново" +
                     (kc?.let { " · коррекция сейчас %.1f°".format(it) } ?: ""), LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3)
             } else {
@@ -235,10 +238,12 @@ fun IamCard(info: String, m: Modifier) {
 @Composable
 fun BoostTargetCard(info: String, m: Modifier) {
     val g by Repo.guard.collectAsState()
-    val e by Repo.live.collectAsState()
+    // the boost alone: the ECU's other readings don't compose the card again
+    val live = Repo.live.collectAsState()
+    val boost by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.boostBar } }
     Card(m, Lucide.Fan, "Наддув: цель / факт", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
-            val fact = e.boostBar
+            val fact = boost
             val target = g.targetBoostKpa?.let { maxOf(0f, it) / 100f }
             val top = maxOf(1.4f, boostTop, (target ?: 0f) + 0.1f)
             Bar("цель", target, top, C.Blue)
