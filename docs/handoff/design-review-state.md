@@ -28,7 +28,14 @@ LookSheet, MainActivity (diff), call sites (Home BarCard, My, Drive), BuiltInPre
 8. [fixed dbbc2de] decodeFor() kept a 1920×1080 picture whole on a 1280×720 unit (8.3 MB × 3 cache entries, Java heap
    before API 26): scaled to cover the screen (3.7 MB).
 
-Build: full `:app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug` after these — see below.
+9. [fixed f43323a] Narrow window (< 900 dp) shows ScreenBody → ProvideLook gave cards the look's opacity, but App draws
+   the picture only in the wide layout: see-through cards over the bare theme. ProvideLook(overBackground = false) there;
+   LookCard takes its plate alpha from LocalCardAlpha.
+10. [fixed 4b2b977] Light theme + picture + opacity 40 %: styled dark plates turned grey, names/min/max ≈2:1 (emulator:
+   «Синий LED», «Лепестки», «Светлая», op 40 vs 100). Plates keep ≥ 75 % in a light theme (plateAlpha, tested).
+
+Emulator: «Синий LED» preset in demo now shows «Загрузка форсунок ↓1 Ø15 ↑32» (was «↓— Ø— ↑—»).
+Builds: after 1–8 full compile + 1716 unit tests passed + assembleDebug (build2). Build after 9–10: see below.
 
 ## Verified OK / refuted
 - Flash (2.5 Hz): state read only in draw (lookFrame onDrawBehind) — no recomposition; LaunchedEffect only on warn cards.
@@ -42,8 +49,6 @@ Build: full `:app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug` 
 - TileScale: negative ranges, zero crossing, NaN, min==max (step 0, no ticks) — fine. i18n: no pending keys in new files.
 
 ## Plausible, not fixed (why)
-- Light theme + picture + card opacity < ~70 %: styled dark plates over a light-washed picture → white value ≈3:1, labels and
-  min/max colours below 4.5:1. User-chosen (default opacity 100 is fine); live preview.
 - A code of an own preset saved with the default look carries look "" → applying it clears the receiver's background
   (reversible with «Вернуть»). Design choice.
 - prune() only after a gallery pick: orphaned pictures stay until then (disk only).
