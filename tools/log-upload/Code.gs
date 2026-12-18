@@ -159,11 +159,19 @@ function ownerHash_(dir) {
   return m ? m[0] : '';
 }
 
+// the uid in a file name of this id's folder or its unverified one. By listing, not searchFiles: Drive's «title contains»
+// matches only the start of a word of the name, and a file just made may not be in its search index yet. Each folder
+// holds MAX_FILES_PER_ID files at most (keepNewest_), so the listing is as cheap
 function hasUpload_(dir, uid) {
-  var q = "title contains '" + uid + "'";
-  if (dir.searchFiles(q).hasNext()) return true;
+  if (namesHave_(dir, uid)) return true;
   var u = findFolder_(dir, UNVERIFIED);
-  return u ? u.searchFiles(q).hasNext() : false;
+  return u ? namesHave_(u, uid) : false;
+}
+
+function namesHave_(dir, text) {
+  var files = dir.getFiles();
+  while (files.hasNext()) if (files.next().getName().indexOf(text) >= 0) return true;
+  return false;
 }
 
 function findFolder_(parent, name) {

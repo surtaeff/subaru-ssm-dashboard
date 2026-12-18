@@ -21,6 +21,7 @@ function world() {
   class File {
     constructor(name, bytes) { this.name = name; this.bytes = bytes; this.created = new Date(clock); this.id = 'f' + Math.random(); this.parent = null; }
     getId() { return this.id; }
+    getName() { return this.name; }
     getDateCreated() { return this.created; }
     setTrashed() { this.parent.files = this.parent.files.filter(f => f !== this); }
   }
@@ -33,7 +34,8 @@ function world() {
     getFoldersByName(n) { return iter(this.dirs.filter(d => d.name === n)); }
     getFolders() { return iter(this.dirs); }
     getFiles() { return iter(this.files); }
-    searchFiles(q) { const m = /^title contains '([^']*)'$/.exec(q); assert.ok(m, 'searchFiles: ' + q); return iter(this.files.filter(f => f.name.includes(m[1]))); }
+    // Drive's search matches only word starts of a name and lags behind a new file: the script must not rely on it
+    searchFiles(q) { throw new Error('searchFiles used: ' + q); }
     createFolder(n) { const d = new Folder(n, this); this.dirs.push(d); w.driveWrites++; return d; }
     createFile(b) { const f = new File(b.name, b.bytes); f.parent = this; this.files.push(f); clock += 1000; return f; }
     setTrashed() { this.parent.dirs = this.parent.dirs.filter(d => d !== this); }
@@ -236,6 +238,14 @@ const tests = {
     // another upload of the same unit is a file of its own
     assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, 'fedcba9876543210'), 'ok');
     assert.strictEqual(w.dir('ABCD2345').files.length, 2);
+  },
+  'a repeat is found by its name in the middle of the file name, the newest file just made'() {
+    const w = world();
+    const uid = 'abcdef0123456789';
+    assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, uid), 'ok');
+    assert.ok(/^log-.*-[0-9a-f]{6}-abcdef0123456789\.txt\.gz$/.test(w.dir('ABCD2345').files[0].name));
+    assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, uid), 'ok');
+    assert.strictEqual(w.dir('ABCD2345').files.length, 1);
   },
   'a repeat is found in unverified too, and past the id limit'() {
     const w = world();
