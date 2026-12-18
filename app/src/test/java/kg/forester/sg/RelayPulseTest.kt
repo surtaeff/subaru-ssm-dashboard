@@ -6,6 +6,7 @@ import kg.forester.sg.data.Manual
 import kg.forester.sg.data.OutChannel
 import kg.forester.sg.data.OutTemplates
 import kg.forester.sg.data.Relays
+import kg.forester.sg.service.RelayEngine
 import kg.forester.sg.service.RuleRunner
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -90,6 +91,15 @@ class RelayPulseTest {
         assertEquals(20, back.pulseS)
         assertEquals("pulse", back.widget)
         assertEquals(10, OutChannel.fromJson(c().toJson().apply { remove("pulse") }).pulseS)
+    }
+
+    @Test fun theBoxEndsAPressByItself() {
+        // the time left and a little more: the app's own «O» comes first, the box's end is the backstop
+        assertEquals("P 3 11500", RelayEngine.pulseCmd(3, until = 11_000, now = 1_000))
+        assertEquals("P 3 1500", RelayEngine.pulseCmd(3, until = 1_000, now = 1_000))
+        // the box takes at most a minute; a press of 60 s is refreshed by the resend every 3 s
+        assertEquals("P 3 60000", RelayEngine.pulseCmd(3, until = 61_000, now = 1_000))
+        assertEquals("P 3 1", RelayEngine.pulseCmd(3, until = 0, now = 5_000))
     }
 
     private fun c() = tpl("empty").copy(pulseS = 20, widget = "pulse")

@@ -41,23 +41,36 @@ class SleepWakes {
  * driver has left it for another app since ([userLeft]: navigation stays), not when the engine first ran more than
  * [windowMs] after the wake (a drive going on). A stall and restart in the same ignition starts nothing.
  */
-class EngineStartFront(private val holdMs: Long = 2000L, private val windowMs: Long = 5 * 60_000L, private val rpmOn: Int = 400) {
+class EngineStartFront(
+    private val holdMs: Long = 2000L, private val windowMs: Long = 5 * 60_000L, private val rpmOn: Int = 400,
+    private val movingKmh: Float = 5f,
+) {
     private var armedAt = NOT_ARMED
     private var left = false
     private var runSince = 0L
+    /** The engine was seen stopped since the arm, or the arm is a wake (where a running engine is the remote starter's). */
+    private var seenOff = true
 
-    fun arm(now: Long) { armedAt = now; left = false; runSince = 0L }
+    /**
+     * [wake]: an ACC on, a sleep gap or a fresh boot. False: the service (re)started some other time — Android brings a
+     * killed sticky service back, an update restarts it — maybe in the middle of a drive, so only an engine seen
+     * stopped first and then started counts, or the dashboard would cover the driver's navigation.
+     */
+    fun arm(now: Long, wake: Boolean = true) { armedAt = now; left = false; runSince = 0L; seenOff = wake }
 
     /** The driver chose another app (Home, recents, a shortcut): the app stays where it is until the next wake. */
     fun userLeft() { left = true }
 
-    /** One sample of the engine speed; true: bring the app to the front now. */
-    fun sample(rpm: Int?, now: Long, onScreen: Boolean): Boolean {
+    /** One sample of the engine speed (and the car's, km/h, null unknown); true: bring the app to the front now. */
+    fun sample(rpm: Int?, now: Long, onScreen: Boolean, speedKmh: Float? = null): Boolean {
         if (armedAt == NOT_ARMED) return false
-        if ((rpm ?: 0) <= rpmOn) { runSince = 0L; return false }
+        if (rpm == null || rpm <= rpmOn) { if (rpm != null) seenOff = true; runSince = 0L; return false }
+        // running already when a service restart armed it: no start to answer
+        if (!seenOff) { armedAt = NOT_ARMED; return false }
         if (runSince == 0L) runSince = now
         if (now - runSince < holdMs) return false
-        val open = !onScreen && !left && runSince - armedAt <= windowMs
+        // the car rolling: a drive, never covered by the dashboard
+        val open = !onScreen && !left && runSince - armedAt <= windowMs && (speedKmh ?: 0f) <= movingKmh
         armedAt = NOT_ARMED
         return open
     }
@@ -108,8 +121,9 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
     fun start(scope: CoroutineScope) {
         this.scope = scope
-        // a service started by the boot or the app counts as a wake for «при пуске двигателя»
-        armEngineStart(SystemClock.elapsedRealtime())
+        // a service started by the boot counts as a wake for «при пуске двигателя»; started later (Android bringing a
+        // killed one back mid-drive, an update) it waits for the engine to stop and start
+        SystemClock.elapsedRealtime().let { armEngineStart(it, wake = it < BOOT_WAKE_MS) }
         MusicOnStart.start(ctx, scope, "start")
         val f = IntentFilter().apply {
             ACTIONS.forEach { addAction(it) }
@@ -170,15 +184,22 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
 
         private val engineStart = EngineStartFront()
 
-        private fun armEngineStart(now: Long) = synchronized(engineStart) { engineStart.arm(now) }
+        /** A service started this soon after the unit booted: the boot was the wake. */
+        private const val BOOT_WAKE_MS = 3 * 60_000L
+
+        private fun armEngineStart(now: Long, wake: Boolean = true) = synchronized(engineStart) { engineStart.arm(now, wake) }
 
         /** [MainActivity.onUserLeaveHint]: the driver went to another app; a screen going dark or a sleep is no such choice. */
         fun userLeft() = synchronized(engineStart) { engineStart.userLeft() }
 
         /** Each engine sample of a real link: the app comes up once the engine runs, if the driver asked for it. */
-        fun engineSample(ctx: Context, rpm: Int?) {
+        fun engineSample(ctx: Context, rpm: Int?, speedKmh: Int?) {
             if (!Repo.settings.openOnEngineStart) return
-            val open = synchronized(engineStart) { engineStart.sample(rpm, SystemClock.elapsedRealtime(), appOnScreen) }
+            // the ECU's speed, else a fresh GPS one
+            val now = SystemClock.elapsedRealtime()
+            val speed = speedKmh?.toFloat()
+                ?: Repo.gps.value?.takeIf { it.speedKnown && !it.network && it.arrivedMs > 0 && now - it.arrivedMs < 5000 }?.speedKmh
+            val open = synchronized(engineStart) { engineStart.sample(rpm, now, appOnScreen, speed) }
             if (open) bringToFront(ctx, "engine start")
         }
 
