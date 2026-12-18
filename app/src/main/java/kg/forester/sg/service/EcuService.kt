@@ -133,9 +133,11 @@ class EcuService : Service() {
      * From [WRITE_TIMEOUT_STREAK] timeouts in a row the pass ends with [resetUsb], before the port is closed:
      *   1. FTDI: a soft reset by vendor control requests (purge RX, purge TX, reset SIO). The device keeps its
      *      address, so Android does not ask for the USB permission again.
-     *   2. From [WRITE_TIMEOUT_HARD_RESET] on, other chips at once, or when the chip refuses the control requests:
+     *   2. Any chip (the first passes of one with no soft reset, an FTDI that refused it): the standard
+     *      CLEAR_FEATURE(ENDPOINT_HALT) on the bulk endpoints, the address kept too.
+     *   3. From [WRITE_TIMEOUT_HARD_RESET] on, or when the chip refuses the control requests:
      *      `UsbDeviceConnection.resetDevice()`, a bus reset. On some kernels the device comes back under a new
-     *      address and Android asks for the permission again, so it is the last resort.
+     *      address and Android asks for the permission again, so it is the last resort. See [usbResetPlan].
      *
      * Back to 0 when the ECU answers its init through the cable, after a non-timeout error on an open port, and after a
      * bus reset. A port that fails to open is [openFailures]' and leaves the streak as it is.
@@ -628,7 +630,7 @@ class EcuService : Service() {
                 runCatching { streams?.close() }
                 // before the port is closed: usb-serial's close() closes the connection as well, and on a closed one the
                 // reset quietly does nothing (controlTransfer gives -1, resetDevice false)
-                if (resetUsbBeforeClose && !isUnitChip(driver)) runCatching { resetUsb(conn, driver.device.vendorId == 0x0403) }
+                if (resetUsbBeforeClose && !isUnitChip(driver)) runCatching { resetUsb(conn, port, driver.device.vendorId == 0x0403) }
                     .onFailure { SsmTrace.log("USB reset: $it") }
                 if (usbNoted) kg.forester.sg.RunTrail.note("usb: closing")
                 runCatching { if (op2 != null) op2.close() else port.close() }
@@ -680,22 +682,37 @@ class EcuService : Service() {
             .onFailure { SsmTrace.log("USB resetDevice: $it") }.getOrNull()
 
     /**
-     * See [writeTimeoutStreak]. Runs on the still open [conn]. The soft FTDI reset leaves the streak as it is, so a chip
-     * that keeps timing out after it still reaches the hard reset; the hard reset clears it.
+     * See [writeTimeoutStreak]. Runs on the still open [conn] (see [usbResetPlan]). The soft FTDI reset and the cleared
+     * endpoint halt leave the streak as it is, so a chip that keeps timing out after them still reaches the hard reset;
+     * the hard reset clears it.
      */
-    private fun resetUsb(conn: android.hardware.usb.UsbDeviceConnection, ftdi: Boolean) {
+    private fun resetUsb(conn: android.hardware.usb.UsbDeviceConnection, port: UsbSerialPort, ftdi: Boolean) {
         val streak = writeTimeoutStreak
-        if (ftdi && streak < WRITE_TIMEOUT_HARD_RESET) {
-            val rc = intArrayOf(FTDI_RESET_PURGE_RX, FTDI_RESET_PURGE_TX, FTDI_RESET_SIO)
-                .map { conn.controlTransfer(FTDI_VENDOR_OUT, FTDI_SIO_RESET, it, 0, null, 0, 1000) }
-            SsmTrace.log("USB write timeouts × $streak: FTDI soft reset, rc ${rc.joinToString(" ")}")
-            // a chip that refuses even control requests is stuck harder: straight to the bus reset
-            if (rc.all { it >= 0 }) return
+        for (step in usbResetPlan(streak, ftdi)) when (step) {
+            UsbResetStep.FTDI_SOFT -> {
+                val rc = intArrayOf(FTDI_RESET_PURGE_RX, FTDI_RESET_PURGE_TX, FTDI_RESET_SIO)
+                    .map { conn.controlTransfer(FTDI_VENDOR_OUT, FTDI_SIO_RESET, it, 0, null, 0, 1000) }
+                SsmTrace.log("USB write timeouts × $streak: FTDI soft reset, rc ${rc.joinToString(" ")}")
+                // a chip that refuses even control requests is stuck harder: on to the next step
+                if (rc.all { it >= 0 }) return
+            }
+            UsbResetStep.CLEAR_HALT -> {
+                // the standard CLEAR_FEATURE(ENDPOINT_HALT) on the bulk endpoints, out and in: every chip takes it (a
+                // CH340 or a PL2303 has no soft reset of its own), the device keeps its address, no permission dialog.
+                // The host's data toggle stays as it was: at most a packet lost, and the port is opened anew right after
+                val eps = listOfNotNull(runCatching { port.writeEndpoint }.getOrNull(), runCatching { port.readEndpoint }.getOrNull())
+                val rc = eps.map { conn.controlTransfer(USB_RECIP_ENDPOINT_OUT, USB_CLEAR_FEATURE, USB_ENDPOINT_HALT, it.address, null, 0, 1000) }
+                SsmTrace.log("USB write timeouts × $streak: endpoint halt cleared, rc ${rc.joinToString(" ").ifEmpty { "(no endpoints)" }}")
+                if (rc.isNotEmpty() && rc.all { it >= 0 }) return
+            }
+            UsbResetStep.BUS -> {
+                // a bus reset: some kernels give the device a new address, and Android asks for the permission again
+                val ok = resetDevice(conn)
+                SsmTrace.log("USB write timeouts × $streak: resetDevice returned $ok")
+                if (ok == true) writeTimeoutStreak = 0
+                return
+            }
         }
-        // a bus reset: some kernels give the device a new address, and Android asks for the permission again
-        val ok = resetDevice(conn)
-        SsmTrace.log("USB write timeouts × $streak: resetDevice returned $ok")
-        if (ok == true) writeTimeoutStreak = 0
     }
 
     /**
@@ -2952,6 +2969,24 @@ class EcuService : Service() {
         fun earlyUsbLoss(initAtMs: Long, nowMs: Long): Boolean = initAtMs > 0L && nowMs - initAtMs in 0..EARLY_USB_LOSS_MS
         /** FTDI vendor request, host-to-device, device recipient: `0x40` per USB spec, used for every FTDI control command. */
         private const val FTDI_VENDOR_OUT = 0x40
+        /** CLEAR_FEATURE(ENDPOINT_HALT), USB 2.0 9.4.1: host to device, standard, to an endpoint. */
+        private const val USB_RECIP_ENDPOINT_OUT = 0x02
+        private const val USB_CLEAR_FEATURE = 0x01
+        private const val USB_ENDPOINT_HALT = 0
+        /** A chip with no soft reset gets the endpoint halt cleared this many passes before the bus reset. */
+        private const val CLEAR_HALT_TRIES = 3
+
+        /**
+         * What [resetUsb] tries at a write-timeout streak of [streak], in order, until one is taken: the FTDI soft reset,
+         * the endpoint halt cleared, the bus reset. From [WRITE_TIMEOUT_HARD_RESET] (or [CLEAR_HALT_TRIES] passes of the
+         * clear for a chip with no soft reset) straight to the bus reset.
+         */
+        internal fun usbResetPlan(streak: Int, ftdi: Boolean): List<UsbResetStep> = when {
+            streak >= WRITE_TIMEOUT_HARD_RESET -> listOf(UsbResetStep.BUS)
+            ftdi -> listOf(UsbResetStep.FTDI_SOFT, UsbResetStep.CLEAR_HALT, UsbResetStep.BUS)
+            streak < WRITE_TIMEOUT_STREAK + CLEAR_HALT_TRIES -> listOf(UsbResetStep.CLEAR_HALT, UsbResetStep.BUS)
+            else -> listOf(UsbResetStep.BUS)
+        }
         /** `SIO_RESET_REQUEST`: subcommand goes in wValue. */
         private const val FTDI_SIO_RESET = 0x00
         /** Reset SIO state machine (data flow, flow control, line parameters) without a USB bus reset. */
@@ -3260,3 +3295,6 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList()) {
         runCatching { w.flush(); w.close() }
     }
 }
+
+/** The steps of [EcuService]'s USB reset after write timeouts, cheapest first (see EcuService.usbResetPlan). */
+internal enum class UsbResetStep { FTDI_SOFT, CLEAR_HALT, BUS }
