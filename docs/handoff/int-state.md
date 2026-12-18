@@ -63,7 +63,31 @@ Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if 
   + 2 en.tsv lines.
 - New test app/src/test/java/kg/forester/sg/LogHeaderBeta19Test.kt: all new options off → header byte-identical to
   beta19's (51 keys taken from 7ae1bf9's LogColumns.all minus the wideband group); each option appends after.
+- KeepScreenOnTest.windowFollowsTheSetting (64ad0c9): a source check of the old inline `collect { on -> addFlags/
+  clearFlags }`, which the keep-screen-on fix (step 0) moved into applyKeepScreenOn. Updated to the new shape and
+  made stricter (decorView.keepScreenOn, re-applied in onResume). The main checkout's uncommitted MainActivity change
+  (same fix) fails this test there too.
+- Checked, nothing to do: Settings keys (no pref key used by two branches; Backup copies whole prefs files and the DB),
+  DB version (only fuel touches Db: v5), AlertKinds (scan of every Alerts.raise id after each merge: none missing),
+  i18n `python3 tools/i18n/scan.py stats` after every merge: pending = beta19's (62 keys, 3717 chars, all old:
+  Torrent/Video/Tpms/…), nothing new pending.
 
 ## Build / test status
+- Each merge: `:app:compileDebugKotlin` green (perf 11m35s cold, then 4–6 min); ux and design also ran their tests.
+- After all six (e48776e): `:app:testDebugUnitTest` 176 classes, 1884 tests, 1 failure (KeepScreenOnTest, see
+  above) → fixed in 64ad0c9; `:app:assembleDebug` OK (apk still named …beta19, version untouched on purpose).
+- FINAL (64ad0c9): `:app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug` BUILD SUCCESSFUL —
+  176 classes, 1884 tests, 0 failures, 0 errors, 0 skipped (all result files fresh); assembleDebug OK.
+  i18n scan.py stats: unique 5842, done 5780, nothing new pending. `node tools/log-upload/test.js` 20/20.
 
-## Open problems
+## Status: DONE — all six merged, green. Next phase branches from beta20-int.
+
+## Open problems / for a human to double-check
+- Reviewers may still add commits on any wip/* branch: `git merge --no-ff wip/<x>` again; the scripts above are
+  exact-text and stop if a hunk changed (then resolve by hand the same way).
+- ecu × link (not a conflict, worth a look): RomProbeJob's candidate reads go through SsmClient.read, which link
+  changed (read-size learning off after a partial answer / for a size answered before, whole-request reprobe). A probe
+  read of unknown addresses that the ECU ignores is still a "miss" for the learning; link's reprobe undoes a wrong
+  limit within 60 s–10 min. Probe samples cut by a mute recovery count as no answer (ecu's < 3 of 4 rule → no finding).
+- Nothing here was run on a device: the merged app is only unit-tested + assembled.
+- Scratch worktrees prep/prep2 under the scratchpad were used for trial merges; removed.
