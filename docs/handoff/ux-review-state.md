@@ -13,7 +13,7 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
 - [x] 7 defogger log — no bug found (roles only while on; 0x64 deduped by RomRaider.readList; S18–S25 = 0x64 b7..b0)
 - [x] 6 header icons / PhoneStateListener — no leak found (single call site, users count, dispose unregisters)
 - merge: `git merge-tree wip/ux wip/perf` clean (Alerts.kt included)
-- [ ] i18n
+- [x] i18n — I18nCoverageTest green; the review added no Cyrillic literals
 
 ## Findings
 - F1 CONFIRMED→FIXED (ux review: timed press as box pulse). Timed press was sent as «O ch 1»; firmware failsafe
@@ -34,8 +34,8 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
   under allOff. Test RelayPulseTest.noPressUnderAllOff.
 
 ## Next step
-All findings committed. Build 2 (F1+F2): compile + testDebugUnitTest EXIT 0. Final build on HEAD running
-(scratchpad uxr-build3.log). After it: final report to the coordinator.
+REVIEW DONE. Final build on HEAD (de100c2): :app:compileDebugKotlin :app:testDebugUnitTest BUILD SUCCESSFUL,
+1720 tests, 0 failures, 0 errors (RelayPulseTest 8, EngineStartFrontTest 8). Report sent to the coordinator.
 
 ## Plausible, not changed (design calls for the owner)
 - «Не показывать такие» is offered on DANGER banners too: one slip tap on a moving car mutes that kind for the rest of
