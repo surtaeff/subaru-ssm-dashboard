@@ -8,20 +8,27 @@ TileScale, TripStats, EngineGuard.updateRange, TileLooks, Wallpapers, BoxBlur, B
 LookSheet, MainActivity (diff), call sites (Home BarCard, My, Drive), BuiltInPresets (diff), i18n scan.
 
 ## Findings — confirmed, to fix (status in brackets)
-1. [todo] Stats «↓— Ø— ↑—» forever on cards the guard never tracks (mine-blueled.png «Загрузка форсунок»): EngineGuard.updateRange
+1. [fixed 83e6bbc] Stats «↓— Ø— ↑—» forever on cards the guard never tracks (mine-blueled.png «Загрузка форсунок»): EngineGuard.updateRange
    keeps only ~26 ids; injDuty, iamV, fbkc, flkc, throttleMotor, gaugeKpa, targetBoost, ATF lock-up/slip/transfer are missing,
    and LookCard shows the row whenever look.stats (range State is never null), also with the «minmax» feature off.
    Fix: track the plain readings, LookCard shows the row only for tracked ids with the feature on.
-2. [todo] TripStats is a plain LinkedHashMap fed from the poll coroutine (Dispatchers.IO) and cleared by
+2. [fixed 83e6bbc] TripStats is a plain LinkedHashMap fed from the poll coroutine (Dispatchers.IO) and cleared by
    ACTION_RESET_TRIP → scope.launch { tracker.resetTrip() } → guard.newTrip on another IO thread: CME/corruption. Fix: synchronized.
-3. [todo] «ПРОГРЕВ» stays on after a link loss: GuardState.afterLinkLoss keeps `cold`, warmBadge("coolant") = g.cold without
+3. [fixed 83e6bbc] «ПРОГРЕВ» stays on after a link loss: GuardState.afterLinkLoss keeps `cold`, warmBadge("coolant") = g.cold without
    «running»; the card shows «—» with ПРОГРЕВ. Fix: badge only while the engine runs (live rpm ≥ 400).
-4. [todo] Perf: LookCard's local `Stats()`/number reads are not restart scopes (javap: local composable fun → startReplaceGroup),
+4. [fixed 83e6bbc] Perf: LookCard's local `Stats()`/number reads are not restart scopes (javap: local composable fun → startReplaceGroup),
    so new min/max (live rate while a value climbs), the 1 Hz average and the 220 ms digits recompose the whole card body.
    Fix: top-level LookStats/LookNumber taking State, average/min/max as derived strings.
-5. [todo] Perf: procedural background thumbnails (LookSheet options, PresetCard) re-run drawBuiltInBg (hundreds of ops, new
-   Paths every time) whenever their layer re-records, e.g. every frame of a slider drag. Fix: own graphicsLayer.
-6. [todo] Scale numbers use Locale.US, the value/stats the default locale: «12.5» beside «14,5» on a Russian unit.
+5. [refuted] Thumbnails re-drawn on every slider frame: both sit under Modifier.clip (= a graphicsLayer of their own), so
+   a re-record of the sheet doesn't re-run drawBuiltInBg.
+6. [fixed d74d3db] Scale numbers use Locale.US, the value/stats the default locale: «12.5» beside «14,5» on a Russian unit.
+
+7. [fixed 83e6bbc] lookFrame() built a new drawWithCache lambda on every LookCard recomposition (Динамика's boost
+   card recomposes with its «разрежение» line every reading): frame path/brushes rebuilt; now remembered.
+8. [fixed dbbc2de] decodeFor() kept a 1920×1080 picture whole on a 1280×720 unit (8.3 MB × 3 cache entries, Java heap
+   before API 26): scaled to cover the screen (3.7 MB).
+
+Build: full `:app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug` after these — see below.
 
 ## Verified OK / refuted
 - Flash (2.5 Hz): state read only in draw (lookFrame onDrawBehind) — no recomposition; LaunchedEffect only on warn cards.
