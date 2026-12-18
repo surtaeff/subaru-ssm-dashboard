@@ -1,7 +1,6 @@
 package kg.forester.sg.ssm
 
 import com.hoho.android.usbserial.driver.UsbSerialPort
-import com.hoho.android.usbserial.util.SerialInputOutputManager
 import java.io.IOException
 
 data class EcuInit(
@@ -622,7 +621,8 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     override val quickAnswers get() = true
     override val requestGapMs get() = REQUEST_GAP_MS
     override val longGapMs get() = LONG_GAP_MS
-    private var io: SerialInputOutputManager? = null
+    /** This transport on the port's one reader (see [PortReader]), from [open] to [close]. */
+    private var reading: PortReader.Attachment? = null
     /** Another protocol on this port for a while (the SSM1 probe): this reader's bytes go there, not to the K-line. */
     @Volatile private var lentTo: ((ByteArray) -> Unit)? = null
 
@@ -660,12 +660,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     fun open() {
         port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
         setLineMode(0)
-        io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) = received(data)
-            override fun onRunError(e: Exception) {
-                ioError = e
-            }
-        }).also { it.readTimeout = 0; it.start() }
+        reading = PortReader.of(port).attach(::received) { ioError = it }
     }
 
     override fun writeRaw(packet: ByteArray) = port.write(packet, 1000)
@@ -676,9 +671,10 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
         true
     }.onFailure { SsmTrace.log("break: $it") }.getOrDefault(false)
 
-    /** Stops reading; the port itself is closed by whoever opened it. */
+    /** Lets go of the port's reader (it keeps running for the next user); the port itself is closed by whoever opened it. */
     override fun close() {
-        runCatching { io?.stop() }
+        reading?.detach()
+        reading = null
     }
 }
 

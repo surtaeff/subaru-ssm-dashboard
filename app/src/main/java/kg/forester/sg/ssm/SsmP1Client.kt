@@ -1,7 +1,6 @@
 package kg.forester.sg.ssm
 
 import com.hoho.android.usbserial.driver.UsbSerialPort
-import com.hoho.android.usbserial.util.SerialInputOutputManager
 import java.io.IOException
 
 /**
@@ -18,7 +17,7 @@ import java.io.IOException
  * an FTDI it does not even come back between the chip's 16 ms status packets, so a reader told to stop goes on reading
  * until a real byte comes. A second reader started next to it made every SSM1 probe of 1.0-beta14 fail at once with
  * «Waiting for USB request failed» (Kit22Rus, FT232R, 2026-11-22). So a port that already has a reader (the SSM2
- * transport's) lends it ([feed]); only a port nobody reads gets a reader of this client's own.
+ * transport's) lends it ([feed]); without one the client takes the port's one reader ([PortReader]).
  *
  * Sources: FreeSSM (GPL, https://github.com/Comer352L/FreeSSM) src/SSMP1*.cpp and SerialPassThroughDiagInterface.cpp.
  * All timings and the GET_ID acceptance rules are from that reference.
@@ -34,7 +33,7 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
 
     private val inbox = java.io.ByteArrayOutputStream()
     private val lock = Object()
-    @Volatile private var io: SerialInputOutputManager? = null
+    @Volatile private var reading: PortReader.Attachment? = null
     @Volatile private var ioError: Exception? = null
     /** The address the ECU was last asked to stream (its echo in a stream is no ROM id), -1 before any. */
     private var streamedAddr = -1
@@ -53,16 +52,13 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
         runCatching { port.dtr = dtr }
         runCatching { port.rts = rts }
         if (feed != null) { feed.lend(::onData); return }
-        io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-            override fun onNewData(data: ByteArray) = onData(data)
-            override fun onRunError(e: Exception) { ioError = e }
-        }).also { it.readTimeout = 0; it.start() }
+        reading = PortReader.of(port).attach(::onData) { ioError = it }
     }
 
     fun close() {
         if (feed != null) { feed.lend(null); return }
-        runCatching { io?.stop() }
-        io = null
+        reading?.detach()
+        reading = null
     }
 
     private fun clear() { synchronized(lock) { inbox.reset() } }

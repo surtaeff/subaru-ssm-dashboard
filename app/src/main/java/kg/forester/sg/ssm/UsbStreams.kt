@@ -1,7 +1,6 @@
 package kg.forester.sg.ssm
 
 import com.hoho.android.usbserial.driver.UsbSerialPort
-import com.hoho.android.usbserial.util.SerialInputOutputManager
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -10,16 +9,14 @@ import java.util.concurrent.LinkedBlockingQueue
 
 /**
  * A USB serial port as a pair of streams, for the ELM327 code that also runs over Bluetooth and Wi-Fi
- * sockets. Reading is done by the library's background reader; [close] stops it (the port itself is
- * closed by whoever opened it).
+ * sockets. Reading is done by the port's one reader ([PortReader]); [close] lets go of it (the port itself
+ * is closed by whoever opened it).
  */
 class UsbStreams(private val port: UsbSerialPort) : Closeable {
     private val queue = LinkedBlockingQueue<Byte>()
     @Volatile private var error: Exception? = null
-    private val io = SerialInputOutputManager(port, object : SerialInputOutputManager.Listener {
-        override fun onNewData(data: ByteArray) = data.forEach { queue.offer(it) }
-        override fun onRunError(e: Exception) { error = e }
-    }).also { it.readTimeout = 0; it.start() }
+    // the port's one reader (see [PortReader])
+    private val reading = PortReader.of(port).attach({ data -> data.forEach { queue.offer(it) } }) { error = it }
 
     val input = object : InputStream() {
         override fun available(): Int {
@@ -41,9 +38,7 @@ class UsbStreams(private val port: UsbSerialPort) : Closeable {
         override fun write(b: ByteArray, off: Int, len: Int) = port.write(b.copyOfRange(off, off + len), 1000)
     }
 
-    override fun close() {
-        runCatching { io.stop() }
-    }
+    override fun close() = reading.detach()
 
     companion object {
         /** Speeds USB ELM327 cables come set to, the usual one first. */

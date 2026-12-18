@@ -472,7 +472,9 @@ class EcuService : Service() {
                 delay(2000); continue
             }
             val port = driver.ports[0]
-            SensorBoxLink.ecuLease?.interrupt = { runCatching { conn.close() }; Unit }
+            // the port first: its close cancels the request the reader is parked on (see PortReader), a bare
+            // connection close would free the device under it
+            SensorBoxLink.ecuLease?.interrupt = { runCatching { port.close() }; runCatching { conn.close() }; Unit }
             if (SensorBoxLink.ecuLease?.permitted != true) {
                 conn.close(); SensorBoxLink.releaseEcu(); continue
             }
@@ -630,6 +632,9 @@ class EcuService : Service() {
                     .onFailure { SsmTrace.log("USB reset: $it") }
                 if (usbNoted) kg.forester.sg.RunTrail.note("usb: closing")
                 runCatching { if (op2 != null) op2.close() else port.close() }
+                // the port's one reader (see PortReader) wakes from the request the close cancelled: wait for it to
+                // leave, so the next pass never has a reader of this one still parked next to its own
+                if (!kg.forester.sg.ssm.PortReader.release(port)) SsmTrace.log("USB: the port's reader still runs 500 ms after the close")
                 runCatching { conn.close() }
                 // still under the ECU's lease, so no other loop opens the device meanwhile
                 if (openStep == UsbOpenFailures.Step.BUS_RESET) runCatching { busResetFresh(usb, driver.device) }
