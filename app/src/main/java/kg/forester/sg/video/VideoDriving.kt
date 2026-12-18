@@ -7,7 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kg.forester.sg.data.GpsFix
 import kg.forester.sg.data.Repo
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 object VideoDriving {
     const val MOVING_KMH = 5f
@@ -20,6 +23,17 @@ object VideoDriving {
     }
 
     fun moving(wasMoving: Boolean, kmh: Float): Boolean = if (wasMoving) kmh >= STOPPED_KMH else kmh >= MOVING_KMH
+
+    /**
+     * How much longer [gps] counts in [speed] after [nowElapsedMs]; null if it doesn't count now or never gets old.
+     * The answer is looked at again then: a lost GPS (a garage, a tunnel) sends nothing more, and its last fix must not
+     * keep the car "moving".
+     */
+    fun freshForMs(gps: GpsFix?, nowElapsedMs: Long): Long? {
+        val g = gps?.takeIf { it.speedKnown && !it.network && it.arrivedMs != 0L } ?: return null
+        val age = nowElapsedMs - g.arrivedMs
+        return if (age in 0..GPS_FRESH_MS) GPS_FRESH_MS - age + 1 else null
+    }
 }
 
 /**
@@ -32,9 +46,14 @@ fun rememberCarMoving(): Boolean {
         mutableStateOf(VideoDriving.moving(false, VideoDriving.speed(Repo.live.value.speedKmh, Repo.gps.value, SystemClock.elapsedRealtime())))
     }
     LaunchedEffect(Unit) {
-        combine(Repo.live, Repo.gps) { live, gps -> live.speedKmh to gps }.collect { (ecu, gps) ->
-            val now = VideoDriving.moving(moving.value, VideoDriving.speed(ecu, gps, SystemClock.elapsedRealtime()))
-            if (now != moving.value) moving.value = now
+        combine(Repo.live, Repo.gps) { live, gps -> live.speedKmh to gps }.distinctUntilChanged().collectLatest { (ecu, gps) ->
+            while (true) {
+                val t = SystemClock.elapsedRealtime()
+                val now = VideoDriving.moving(moving.value, VideoDriving.speed(ecu, gps, t))
+                if (now != moving.value) moving.value = now
+                // once the fix is too old, without waiting for a reading that may not come
+                delay(VideoDriving.freshForMs(gps, t) ?: break)
+            }
         }
     }
     return moving.value
