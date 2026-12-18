@@ -1,0 +1,101 @@
+# 3D bodies from photos (Modly + Blender): state for resuming
+
+Branch `wip/3d` (worktree `~/AndroidStudioProjects/cpwt-3d`). Work data outside git: `~/AndroidStudioProjects/cpwt-3d-work/`
+(photos, background-removed/prepared images, helper scripts, generated meshes). The scratchpad copy
+(`/private/tmp/claude-501/s/941442678238/scratchpad/3d/`) may vanish; the work folder is the durable one.
+
+## Goal (from the brief)
+Add missing Subaru bodies to the home-screen 3D turntable, generated from photos with Modly (image-to-3D), cleaned in
+Blender, rendered with `render/render_turntable.py` like the existing bodies (72 frames, car/white/mask passes, 1100x620,
+EEVEE, 64 samples) and packed with `render/pack_frames.py` into `app/src/main/assets/car_<id>/` (≤ ~3 MB each).
+Priority: Impreza GH/GE → Legacy/Outback BP → Legacy BH (Lancaster; the owner drives one) → Forester SF → Forester SJ →
+Legacy BL → Outback BR. Wire mapping in `ui/CarHeader.kt car3dFor()` + `CarModels3d` (ui/CarViewer.kt), update
+`Car3dChoiceTest`. Quality gate: look at a still of every body; ship only good ones (fewer good > many bad). README «3D-модели»
+credits in the existing format. Photos only CC0 / public domain / CC BY (record author+URL+licence); no Subaru badges.
+
+## DONE
+- Blender 4.5.18 LTS installed to `/Applications/Blender.app` (official blender.org dmg, sha256 checked). Calibration:
+  re-rendering GD with it reproduces the shipped `car_gd` frames (same look).
+- Modly 0.5.2: TripoSG extension (MIT, `lightningpixel/modly-triposg-extension`, = UI "Install from GitHub" done by hand:
+  tarball → `~/Documents/Modly/extensions/triposg`, `setup.py` run with Modly's venv python and accelerator mps,
+  `POST /extensions/reload`), weights `VAST-AI/TripoSG` (MIT) downloaded via `GET /model/hf-download` to
+  `~/Documents/Modly/models/triposg/generate` (~7.9 GB).
+  Fixes needed on this Mac:
+  1. extension venv had diffusers 0.43 (TripoSG import error `LayerNorm`): pinned
+     `diffusers==0.32.2 transformers==4.48.3 huggingface_hub==0.27.1 peft==0.14.0 accelerate==1.3.0` in
+     `~/Documents/Modly/extensions/triposg/venv`.
+  2. Through Modly the Marching-Cubes decoding swapped the 24 GB Mac to death (process 25 GB; Modly's API process also
+     holds ~11 GB after the weights download). Patched `generator.py` load() (decoder chunk 8000; original saved as
+     `cpwt-3d-work/triposg_generator.py.orig`) — still too big through Modly, so generation now runs with
+     `render/gen3d/triposg_local.py` (same weights + venv, moves the DiT/image encoder off the GPU before decoding).
+- Modly background removal (`POST /image/op/remove_background`, BiRefNet-lite; image must be inside
+  `~/Documents/Modly/workspace/`) works well; results in `cpwt-3d-work/prep/<id>/nobg{0,1}.png`.
+- Photos chosen + downloaded (1280 px renditions) for gh, ge, bp, bh (Lancaster), sf, sj, br, bl: see licences below.
+- Code (committed, WIP, untested end to end yet):
+  - `render/gen3d/prep_image.py` — wipes badge/plate boxes, writes `<name>_rgba.png` (projection) + `<name>_gen.png`
+    (square on white, generator input).
+  - `render/gen3d/modly_generate.py` — Modly API client (`/model/switch`, `/generate/from-image`, poll status). Works
+    but the decode step through Modly runs out of memory on this machine (see above).
+  - `render/gen3d/triposg_local.py` — the generator actually used.
+  - `render/gen3d/clean_generated.py` — Blender: orient (PCA + symmetry search, front = low bonnet side), level, scale to
+    real L/W/H, fit cameras to photo silhouettes, mirror the photographed side, cut wheel wells (boolean) + procedural
+    tyres/alloys, project photo colours to vertex colours, label paint/glass/trim → materials GenPaint/GenGlass/GenTrim/
+    ArchLiner, saves a .blend.
+  - `render/gen3d/bodies.json` — per-body config (dims, tyre, photos, belt line). Only `gh` so far.
+  - `render/render_turntable.py` — `.blend` import + `fix_gen_model()` for any id listed in bodies.json
+    (plates at `render.plate_front_z/plate_rear_z`, exhausts at `render.exhausts`).
+
+## IN PROGRESS (exact next step)
+- GH: TripoSG generation of `prep/gh/front_gen.png` seed 42 was decoding when checkpointed:
+  `cd <work> && ~/Documents/Modly/extensions/triposg/venv/bin/python -u <repo>/render/gen3d/triposg_local.py --image prep/gh/front_gen.png --out gen/gh/raw.glb --seed 42`
+  (~6 min diffusion at 6.8 s/step on MPS + decode). If `gen/gh/raw.glb` is missing, rerun it.
+- Then: `Blender -b -P render/gen3d/clean_generated.py -- --cfg render/gen3d/bodies.json --id gh --mesh gen/gh/raw.glb --out gen/gh/gen_gh.blend --photos <work> --faces 300000`
+  (photos in bodies.json are relative to `--photos`; `cp prep/gh/{front,rear}_rgba.png photos/gh/` first) → preview
+  `Blender -b -P render/render_turntable.py -- --model gen/gh/gen_gh.blend --fix gh --frames 72 --only 0,9,18,27,43,54 --out gen/gh/prev`
+  → LOOK at the stills → iterate thresholds (paint_tol_L/C, belt, roof_nz, force rules) → full 3 passes like
+  render_models.sh → `pack_frames.py` → `assets/car_gh/`.
+
+## REMAINS
+- Every body: prep boxes (badge/plate positions; grids in `prep/<id>/grid{0,1}.jpg`), generate, clean, quality gate.
+  SF front boxes already read off the grid: `--box 1022,488,1072,530 --box 1012,596,1148,684 --box 335,438,408,478`.
+- Mapping: `car3dFor()` (Impreza 2008–2011 → GH/GE; Legacy/Outback 2003–2009 → BP/BL; 1998–2003 → BH; Forester
+  ≤2002 → SF; Forester 2013–2018 → SJ; Outback 2010–2014 → BR), `CarModels3d` entries, `render_models.sh` file_of,
+  `Car3dChoiceTest`, README credits (photo authors + "TripoSG (MIT)"), compile + unit tests via
+  `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh`.
+- Alternative worth telling the owner: Sketchfab has CC BY artist models of most of these bodies (much better than
+  generated ones; need the owner's Sketchfab login to download): GH `462192e741974d6c8fae4dcf74bd7e20` (szymonpasterczyk,
+  Impreza MK3 GH 2007-2013), `ced2b84aeeb940389efa085508aec231` (niev, Impreza Wagon 2009); BP
+  `c76f2409dc6246c59fcaa54c1cb91f99` (szymonpasterczyk, Legacy MK4 Wagon 2003-2009), `4b823445adaf428e8582125b0fc33643`
+  (niev, 2008 Legacy Wagon), `eb8599f127af496ea415648f45e2249b` (niev, 2008 Outback); BL `088cd4cc1b104133b404e2729ca73dae`
+  (szymonpasterczyk, Legacy B4 2003-2009), `9667a67a339c4664bcc899a30bc19fb9` (supercarmodels, 2005 Legacy B4);
+  SF `24c934fdef954cb189930cf809ef7b01` (goldenblack4, Forester 1997); BR `4f04dd3e5618443f8798608d132b9103` (niev,
+  2010 Legacy Wagon and Sedan), `30717700c75b4fcf8fcf9a6beec80432` (teenlin3, 2011 Legacy Wagon); Outback MK5
+  `6d1badf2a3124ebabcfe08077474739e`. All CC BY per the Sketchfab search API (re-check on each page). None found for BH/SJ.
+
+## Known issues
+- Memory: 24 GB Mac shared with other agents' Gradle; Modly's API process keeps ~11 GB after the HF download
+  (restarting Modly frees it). Run one generation at a time.
+- Modly MCP: bundled `/Applications/Modly.app/Contents/Resources/api/mcp_server.py` crashes with mcp 2.x
+  (`'Server' object has no attribute 'list_tools'`). Options (not registered, owner's call):
+  `claude mcp add --scope user modly -- uv run --no-project --python 3.12 --with "mcp>=1.2,<2" --with httpx python /Applications/Modly.app/Contents/Resources/api/mcp_server.py`
+  or the community package the Modly UI recommends: `npm install -g modly-cli-mcp` then
+  `claude mcp add --scope user modly -e MODLY_API_URL=http://127.0.0.1:8765 -- modly-mcp`. Neither installs extensions.
+- Hunyuan3D (2mini/2mv) runs on MPS too but its licence excludes EU/UK/KR; not used.
+
+## Photo licences (all Wikimedia Commons)
+| body | file | author | licence |
+|---|---|---|---|
+| gh | 2007 Subaru Impreza (GH7 MY08) R hatchback (2015-07-09) 01.jpg / 02.jpg | OSX | public domain |
+| ge | 2009 Subaru Impreza (GE7 MY09) RS sedan (2015-07-06) 01.jpg / 02.jpg | OSX | public domain |
+| bp | Subaru Legacy (39143648180).jpg / Subaru Legacy (40244075464).jpg | Guillaume Vachey | CC0 |
+| bh | Subaru LEGACY Lancaster6 (BH) front.JPG / rear.JPG | Tokumeigakarinoaoshima | CC0 |
+| sf | 2000 Subaru Forester (SF5 MY00) GT wagon (2015-07-10) 01.jpg / 02.jpg | OSX | public domain |
+| sj | 2013 Subaru Forester (SJ MY13) 2.0D-S wagon (2015-06-18) 01.jpg / 02.jpg | OSX | public domain |
+| br | 2011 Subaru Outback (BR9 MY11) 2.5i Premium station wagon (2015-11-11) 01.jpg / 02.jpg | OSX | public domain |
+| bl | Subaru LEGACY B4 2.0GT (BL5) front.JPG | Tokumeigakarinoaoshima | CC0 |
+Page URLs and exact renditions: `cpwt-3d-work/photos/raw/<id>/sources.jsonl`.
+
+## How to verify
+- Stills: `Blender -b -P render/render_turntable.py -- --model <blend> --fix <id> --frames 72 --only 0,43 --out <dir>`;
+  read the PNGs. Shipped bodies: `app/src/main/assets/car_<id>/` has 72× car_/white_/mask_ webp + plates.json + meta.json.
+- Build/tests: `gbuild.sh <worktree> :app:compileDebugKotlin` and `:app:testDebugUnitTest`.

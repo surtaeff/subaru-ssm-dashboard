@@ -13,6 +13,7 @@ Body paint gets an "eggplant chameleon" shader: hue shifts with viewing angle
 Frames are rendered with a transparent background; the app draws its own backdrop.
 """
 import argparse
+import json
 import math
 import os
 import sys
@@ -58,6 +59,12 @@ elif ext == ".fbx":
     bpy.ops.import_scene.fbx(filepath=args.model)
 elif ext == ".obj":
     bpy.ops.wm.obj_import(filepath=args.model)
+elif ext == ".blend":  # the bodies made by render/gen3d/clean_generated.py (vertex colours, materials as built)
+    with bpy.data.libraries.load(args.model) as (src, dst):
+        dst.objects = list(src.objects)
+    for o in dst.objects:
+        if o is not None and o.type == "MESH":
+            bpy.context.scene.collection.objects.link(o)
 else:
     raise SystemExit("unsupported model format " + ext)
 
@@ -1108,10 +1115,30 @@ def fix_shna_model():
     drop_faces(lambda o, c, m: m == "Chrome_02" and c.x > 5.85 and 1.53 < c.y < 1.78 and 0.92 < c.z < 0.977)
 
 
+GEN_BODIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen3d", "bodies.json")
+
+
+def fix_gen_model():
+    """A body generated from photos (render/gen3d: Modly + TripoSG, then clean_generated.py): already in metres,
+    front at -Y, wheels on z = 0; paint is "GenPaint". Plates go on the bumpers at the heights bodies.json gives,
+    the tailpipes where it says."""
+    cfg = json.load(open(GEN_BODIES))[args.fix]
+    FIX_PAINT[args.fix] = ["GenPaint"]
+    normalise(None)
+    r = cfg.get("render", {})
+    if r.get("plate_front_z"):
+        plate_on_surface("PlateFront", r["plate_front_z"], -1, width=r.get("plate_w", 0.52))
+    if r.get("plate_rear_z"):
+        plate_on_surface("PlateRear", r["plate_rear_z"], 1, width=r.get("plate_w", 0.52))
+    add_exhausts([Vector(p) for p in r.get("exhausts", [])])
+
+
 FIXES = {"sk": fix_sk_model, "grc": fix_grc_model, "bm": fix_bm_model, "va": fix_va_model, "gg": fix_gg_model,
          "gv": fix_gv_model, "22b": fix_22b_model, "gc": fix_gc_model, "gd": fix_gd_model, "shna": fix_shna_model,
          "sg": fix_sg_model, "sgna": fix_sgna_model, "gt3r": fix_gt3r_model}
 
+if os.path.exists(GEN_BODIES) and args.fix in json.load(open(GEN_BODIES)):
+    FIXES[args.fix] = fix_gen_model
 if args.fix == 'sh':
     fix_sh_model()
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]

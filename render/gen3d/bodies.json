@@ -1,0 +1,12 @@
+{
+  "gh": {
+    "name": "Impreza GH hatchback 2007-2011",
+    "dims": {"length": 4.415, "width": 1.740, "height": 1.475, "wheelbase": 2.620, "track": 1.495},
+    "tyre": {"diameter": 0.632, "width": 0.205, "rim_in": 16, "spokes": 10},
+    "photos": [
+      {"file": "photos/gh/front_rgba.png", "role": "front"},
+      {"file": "photos/gh/rear_rgba.png", "role": "rear"}
+    ],
+    "belt": 0.64
+  }
+}
