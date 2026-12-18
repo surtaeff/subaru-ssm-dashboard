@@ -16,6 +16,7 @@ summary). The real patch was re-made from the main checkout's uncommitted MainAc
 | 1 | wip/perf@1562d24 | a8edb69 | none | OK (11m35s) |
 | 2 | wip/ecu@91dc7a2 | cf49a46 | none | OK |
 | 3 | wip/fuel@aed4bc6 | 3634780 | en.tsv | OK |
+| 4 | wip/ux@fd247c0 | fd35468 (+5c8ac3f test) | en.tsv, MainActivity, Repo, LogColumns, HeaderPlan, Metrics | OK + 9 targeted test classes 75/75 |
 
 ## Conflict resolutions
 Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if a hunk differs):
@@ -23,8 +24,28 @@ Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if 
 - en.tsv (every merge): append-only on both sides, conflict = both tails. Kept ours then theirs, then dropped later lines
   whose key already appeared (tsv_resolve.py; prints keys whose duplicate had another value). `// file` comments kept.
 - fuel: only en.tsv (166 lines appended, no duplicate keys).
+- ux (fd247c0), resolve_ux.py + resolve_ux_tsv.py:
+  - data/Repo.kt load(): both — `lpgOn.value = …` (fuel) and `topIcons`/`alertMute` (ux).
+  - ui/HeaderPlan.kt headerPlan(): both params, `gas` (fuel) then `extraDp` (ux); all callers use names.
+  - MainActivity.kt TopBar: `gas = rememberLpgBadge()` (now named) + `extraDp = …`; row: CheckEngine, LpgBadge, TopShortcuts.
+    (LpgWiringTest's source checks still match.)
+  - service/LogColumns.kt: both consts (LPG, LAMBDA); `offered(widebandOn, lpgOn, lambda)` filters all three, so all
+    off = beta19 columns; order: old cols, λ (in the first list), wideband 5, gas 2.
+  - ui/Metrics.kt Indicator: fuel's `unitNow` + ux's `mixture`/`lambdaSource`; unit = kind ?: unitNow ?: mixture unit.
+    ofParam: ecu's RomRaider gauge scale (scale.start/endInclusive) + ux's `mixture = isAfrUnit`.
+  - en.tsv: «ещё {} с» was in both with different English («{} s more» fuel, «{} s left» ux): one key serves the LPG
+    warm-up countdown and the timed press countdown → «{} s left».
 
 ## Semantic fixes (not flagged by git)
+- fuel × ux, CSV full names: fuel's titles «Топливо: 0 бензин, 1 прогрев, 2 газ» / «Расход газа, л/ч (м³/ч)» broke ux's
+  «name, unit» rule (LogFullNamesTest.aUnitInTheNameIsTheColumnsUnit; fullName would read «Топливо: 0 бензин»). Now
+  «Топливо: 0 бензин / 1 прогрев / 2 газ» and «Расход газа, л/ч или м³/ч», LogColumns.unit("gas_lh") = «л/ч или м³/ч»
+  (full name «Расход газа (л/ч или м³/ч)», ≤12 chars for CsvRead.nameAndUnit). en.tsv lines replaced in place
+  (they were fuel's own, new in this release) + «л/ч или м³/ч» added.
+- fuel × ux, AlertKinds: fuel's `lpgEmpty` alert added to the «Смесь и топливо» group (AlertMuteTest scans raises),
+  + 2 en.tsv lines.
+- New test app/src/test/java/kg/forester/sg/LogHeaderBeta19Test.kt: all new options off → header byte-identical to
+  beta19's (51 keys taken from 7ae1bf9's LogColumns.all minus the wideband group); each option appends after.
 
 ## Build / test status
 
