@@ -64,16 +64,15 @@ Build/test only through `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh 
 - Tests written: LpgSwitchTest, RefillBookTest, FuelInputTest, DbMigrationTest (through the sqlite3 CLI), LpgWiringTest.
 - `:app:compileDebugKotlin` was **green** before the last small edits (RefillBook older-refill branch, `per100` use in TripTracker, LpgUi override copy, Db `allTotals` removal).
 
-## IN PROGRESS / exact next step
-- The targeted tests are **green**: LpgSwitch 15, RefillBook 17, FuelInput 6, DbMigration 5 (not skipped; sqlite3 found), LpgWiring 7, FuelBoard, SettingsMap, DistanceUnits, I18nCoverage, CheckEngine, Innovate, RateParity.
-- Next:
-  1. Run the full `:app:testDebugUnitTest` and note any pre-existing failures.
-  2. Make the final review commit (no push).
-     - Don't stage `.claude-flow/` or the pre-existing `.kotlin/errors` deletions.
-     - Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+## STATUS: DONE (nothing in progress)
+- The full `:app:testDebugUnitTest` is **green**: 154 classes, 1721 tests, 0 failures, 0 skipped (2026-12-18).
+- The targeted new tests: LpgSwitch 15, RefillBook 17, FuelInput 6, DbMigration 5 (sqlite3 found, not skipped), LpgWiring 7.
+- Commits on wip/fuel (local, not pushed): see `git log --oneline 7ae1bf9..wip/fuel`.
 
 ## REMAINS / not done
 - Voice commands for LPG: skipped (not trivial; marked optional).
+- No separate numeric gauge value for the fuel mode. The mode shows in the header mark, the «ГБО: газ» card and the CSV `fuel_mode` column.
+- Not tried on a device or emulator; there are only JVM tests.
 
 ## Known risks
 - An older app version restoring a v5 backup has no `onDowngrade`, so it crashes on open. From this version on, downgrades are tolerated.
