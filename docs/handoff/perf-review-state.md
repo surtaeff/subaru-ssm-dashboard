@@ -3,7 +3,7 @@
 Review of `git diff 7ae1bf9..HEAD` on branch wip/perf (4 perf commits: f096de2, 87429cb, 6002f11, 3dbb7e7).
 Baseline (before any review fix): `:app:compileDebugKotlin :app:testDebugUnitTest` BUILD SUCCESSFUL (up to date).
 
-## Confirmed — to fix (not committed yet unless listed under "Fixed")
+## Confirmed — fixed (387ea9b, 75be476; build/test pending)
 1. `app/src/main/java/kg/forester/sg/video/VideoDriving.kt:30` rememberCarMoving: a GPS fix stops counting after
    GPS_FRESH_MS (5 s), but the new effect re-evaluates only when Repo.live / Repo.gps emit. Old code re-evaluated on
    every recomposition of the caller (TorrentUi.kt:109 / :225 — e.g. a tap bumps `touched`/`controls`, read in the
@@ -39,5 +39,7 @@ Baseline (before any review fix): `:app:compileDebugKotlin :app:testDebugUnitTes
 - AppIcons keys: "pkg@64" (appIconOf) vs "pkg/activity" (drawer) vs "pkg" (VideoScreen) — no collision.
 
 ## Remaining
-- Implement fixes 1 and 2, commit each ("perf review: ..."), run
+- Fix 1 committed as 387ea9b (VideoDriving.freshForMs + collectLatest re-check + distinctUntilChanged, test
+  app/src/test/java/kg/forester/sg/VideoDrivingTest.kt). Fix 2 committed as 75be476 (Voice.afterAppLookup).
+- Run
   `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:compileDebugKotlin :app:testDebugUnitTest`.
