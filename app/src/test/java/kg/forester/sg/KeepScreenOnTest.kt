@@ -15,10 +15,17 @@ class KeepScreenOnTest {
         assertTrue(repo.contains("keepScreenOn.value = settings.keepScreenOn"))
     }
 
+    /**
+     * The window's flag and the root view's keepScreenOn both (some phones' firmware drops the flag), set at once on a
+     * change of the switch and again on every return to the app (beta20: applyKeepScreenOn, onResume).
+     */
     @Test fun windowFollowsTheSetting() {
         val act = src("MainActivity.kt")
-        assertTrue(Regex("""Repo\.keepScreenOn\.collect \{ on ->\s+if \(on\) window\.addFlags\([\w.]*FLAG_KEEP_SCREEN_ON\)\s+else window\.clearFlags\([\w.]*FLAG_KEEP_SCREEN_ON\)""")
+        assertTrue(act.contains("Repo.keepScreenOn.collect { applyKeepScreenOn(it) }"))
+        assertTrue(Regex("""fun applyKeepScreenOn\(on: Boolean\) \{\s+if \(on\) window\.addFlags\([\w.]*FLAG_KEEP_SCREEN_ON\)\s+else window\.clearFlags\([\w.]*FLAG_KEEP_SCREEN_ON\)\s+window\.decorView\.keepScreenOn = on""")
             .containsMatchIn(act))
+        val resume = act.substring(act.indexOf("override fun onResume()"))
+        assertTrue(resume.substring(0, resume.indexOf("\n    }")).contains("applyKeepScreenOn(Repo.keepScreenOn.value)"))
     }
 
     @Test fun switchIsInTheScreenPanel() {
