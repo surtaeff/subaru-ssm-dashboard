@@ -182,12 +182,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { EcuService.exitRequested.collect { finishAndRemoveTask() } }
         // «Не гасить экран», like a navigator: a phone or tablet doesn't go dark or lock while the app is on the screen.
         // The window's flag only counts while the window is visible (in split screen too), so it can stay set off the screen.
-        lifecycleScope.launch {
-            Repo.keepScreenOn.collect { on ->
-                if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
+        lifecycleScope.launch { Repo.keepScreenOn.collect { applyKeepScreenOn(it) } }
         setContent {
             if (!kg.forester.sg.ui.languageReady()) return@setContent
             // one gallery launcher for gauge pictures at the root, so the result survives the closed picker dialog
@@ -334,6 +329,17 @@ class MainActivity : ComponentActivity() {
         kg.forester.sg.ui.SplitScreen.on.value = android.os.Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
         kg.forester.sg.service.WakeWatch.appOnScreen = true
         kg.forester.sg.data.Updater.onAppResumed(this)
+        // again on each return: a phone's own power saving or a dialog's window can leave the flag off
+        applyKeepScreenOn(Repo.keepScreenOn.value)
+    }
+
+    /** The window's flag and the root view's keepScreenOn both: some phones' firmware drops the window flag
+     *  (a screen still went dark on a phone with the setting on, 2026-11-30); the view's is set again from the
+     *  view tree on every layout. */
+    private fun applyKeepScreenOn(on: Boolean) {
+        if (on) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.decorView.keepScreenOn = on
     }
 
     override fun onPause() {
