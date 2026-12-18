@@ -104,6 +104,19 @@ object TileScale {
     }
 
     /**
+     * Where a bar grows from, as a part of the scale: zero when the scale has it (a trim of −20…+20 % lights from the
+     * middle, knock of −10…0 from the right end), else the scale's start.
+     */
+    fun origin(min: Float, max: Float): Float =
+        if (max > min && min < 0f) ((0f - min) / (max - min)).coerceIn(0f, 1f) else 0f
+
+    /**
+     * Segment [i] of [n] is lit for [lit] segments counted from the start, with the bar growing from [from] segments
+     * in: the ones between the two, whichever way the value went.
+     */
+    fun isLit(i: Int, lit: Int, from: Int): Boolean = if (lit >= from) i in from until lit else i in lit until from
+
+    /**
      * Segment [i] of [n] lies in the warning zone: the value at its middle is over the line, above [above], below
      * [below] or further than [abs] from zero. The zone so drawn is the one the card warns by.
      */

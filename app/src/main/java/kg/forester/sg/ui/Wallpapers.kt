@@ -105,7 +105,9 @@ object Wallpapers {
     /** The picture behind [uri], no bigger than it needs to be; its file name, or null if it isn't one. */
     private fun importUri(ctx: Context, uri: Uri): String? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // a bounds-only decode gives null by design: only the sizes it leaves in [bounds] tell a picture
+        val stream = ctx.contentResolver.openInputStream(uri) ?: return null
+        stream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight) }
         val src = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null

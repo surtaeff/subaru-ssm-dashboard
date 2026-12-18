@@ -112,4 +112,24 @@ class TileScaleTest {
         // one wider than the scale isn't drawn
         assertNull(TileScale.fitLabels(listOf(10f), listOf(50f), 40f, 6f)[0])
     }
+
+    @Test fun barsGrowFromZeroWhereTheScaleHasIt() {
+        assertEquals(0.5f, TileScale.origin(-20f, 20f), 1e-6f)      // a trim lights from the middle
+        assertEquals(1f, TileScale.origin(-10f, 0f), 1e-6f)         // knock from the right end
+        assertEquals(0f, TileScale.origin(10f, 15f), 0f)            // a voltage from its start
+        assertEquals(0f, TileScale.origin(0f, 100f), 0f)
+        assertEquals(0.4f, TileScale.origin(-40f, 60f), 1e-6f)
+        assertEquals(0f, TileScale.origin(5f, 5f), 0f)              // no scale: the start
+        val n = 40
+        val from = TileScale.lit(TileScale.origin(-20f, 20f), n)
+        assertEquals(20, from)
+        // −2.6 % lights the three segments just left of the middle, +5 % the five right of it, 0 none
+        val minus = TileScale.lit((-2.6f + 20f) / 40f, n)
+        assertEquals(listOf(17, 18, 19), (0 until n).filter { TileScale.isLit(it, minus, from) })
+        val plus = TileScale.lit((5f + 20f) / 40f, n)
+        assertEquals(listOf(20, 21, 22, 23, 24), (0 until n).filter { TileScale.isLit(it, plus, from) })
+        assertTrue((0 until n).none { TileScale.isLit(it, from, from) })
+        // from the start it is the plain count
+        assertEquals(listOf(0, 1, 2), (0 until 10).filter { TileScale.isLit(it, 3, 0) })
+    }
 }

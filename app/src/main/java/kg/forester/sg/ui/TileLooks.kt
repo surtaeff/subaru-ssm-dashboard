@@ -261,7 +261,7 @@ fun LookCard(
     val warnColor = C.Warn
     // the widest number of the scale sets the size, so «99 → 100» doesn't make it jump
     val widest = remember(format, min, max) { listOf(format.format(min), format.format(max)).maxBy { it.length } }
-    val text by rememberDigits { value.value?.let { format.format(it) } ?: empty }
+    val text by rememberDigits { value.value?.let { shown(format, it) } ?: empty }
     val noUnit by remember(value, empty) { derivedStateOf { value.value == null && empty != "—" } }
     val frac = remember(value, min, max) { derivedStateOf { value.value?.let { ((it - min) / (max - min)).coerceIn(0f, 1f) } } }
     val reading = remember(frac) { derivedStateOf { frac.value ?: 0f } }
@@ -289,8 +289,9 @@ fun LookCard(
         val vert = style == TileStyle.LED
         val showBar = vert || room >= titleH + valueMin + barH + 6.dp
         val showStats = wantStats && room >= titleH + valueMin + (if (vert) 0.dp else barH + 6.dp) + statH
+        // the scale's numbers only where the value keeps a size read from the seat; a dense grid keeps the bigger number
         val showTicks = (style == TileStyle.NEON || style == TileStyle.ICE) && showBar &&
-            room >= titleH + valueMin + barH + 6.dp + tickH + (if (showStats) statH else 0.dp)
+            room >= titleH + 48.dp + barH + 6.dp + tickH + (if (showStats) statH else 0.dp)
         val showSub = sub != null && room >= titleH + valueMin + statH + (if (showBar && !vert) barH + 6.dp else 0.dp) + (if (showStats) statH else 0.dp)
         val tall = ((room - titleH - valueMin - 90.dp) / 80.dp).coerceIn(0f, 1f)
         val valueColor = if (warn.value) warnColor else spec.value
@@ -310,10 +311,10 @@ fun LookCard(
             val r = range?.value
             val a = avg?.value
             Row(modifier.height(statH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FitText("↓" + (r?.let { format.format(it.first) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMin, FontWeight.SemiBold)
-                FitText("Ø" + (a?.let { format.format(it) } ?: "—"), statSp.sp, Modifier.weight(1f), spec.sub, FontWeight.SemiBold,
+                FitText("↓" + (r?.let { shown(format, it.first) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMin, FontWeight.SemiBold)
+                FitText("Ø" + (a?.let { shown(format, it) } ?: "—"), statSp.sp, Modifier.weight(1f), spec.sub, FontWeight.SemiBold,
                     textAlign = TextAlign.Center)
-                FitText("↑" + (r?.let { format.format(it.second) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMax, FontWeight.SemiBold,
+                FitText("↑" + (r?.let { shown(format, it.second) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMax, FontWeight.SemiBold,
                     textAlign = TextAlign.End)
             }
         }
@@ -321,8 +322,8 @@ fun LookCard(
         @Composable
         fun Bar(modifier: Modifier) = when (style) {
             TileStyle.NEON, TileStyle.ICE -> SegmentScale(spec, flat, smooth, known, min, max, rule, showTicks, tickSp, barH, modifier)
-            TileStyle.COCKPIT -> SlantBar(spec, smooth, known, barH, modifier)
-            else -> GlowLine(spec, flat, smooth, known, barH, modifier)
+            TileStyle.COCKPIT -> SlantBar(spec, smooth, known, min, max, barH, modifier)
+            else -> GlowLine(spec, flat, smooth, known, min, max, barH, modifier)
         }
 
         Box(Modifier.fillMaxSize().padding(inset).padding(pad)) {
@@ -364,6 +365,12 @@ fun LookCard(
             }
         }
     }
+}
+
+/** [v] in [format], without the «-» of a value that rounds to zero (an average of −0.04 reads «0.0», not «-0.0»). */
+internal fun shown(format: String, v: Float): String {
+    val t = format.format(v)
+    return if (t.startsWith("-") && t.none { it in '1'..'9' }) t.substring(1) else t
 }
 
 /** The card's name row: the icon, the name, «ПРОГРЕВ» while cold, a triangle over the line, the «i». */
@@ -419,8 +426,10 @@ private fun SegmentScale(
             val list = if (ticks) TileScale.ticks(min, max, (w / 64.dp.toPx()).toInt().coerceIn(2, 6)) else emptyList()
             val n = TileScale.alignedSegments(w, 7.dp.toPx(), list.filter { it.major }.map { it.frac })
             val segW = (w - gap * (n - 1)) / n
+            // lit, a segment takes the zone's colour only past an upper line: a low zone (a battery under 12 V) is crossed
+            // by every normal value and would read as an alarm all the time; unlit, both zones show in their dark colour
             val litCols = Array(n) { i ->
-                if (TileScale.inZone(i, n, min, max, rule.above, rule.below, rule.abs)) spec.zone else along(spec.lit, (i + 0.5f) / n)
+                if (TileScale.inZone(i, n, min, max, rule.above, null, rule.abs)) spec.zone else along(spec.lit, (i + 0.5f) / n)
             }
             val offCols = Array(n) { i ->
                 if (TileScale.inZone(i, n, min, max, rule.above, rule.below, rule.abs)) spec.zoneUnlit else spec.unlit
@@ -443,16 +452,18 @@ private fun SegmentScale(
             val textBase = tickTop + majorH + 2.dp.toPx() + labelPx * 0.95f
             val glow = spec.lit.last().copy(alpha = 0.2f)
             val pad = 2.dp.toPx()
+            val from = TileScale.lit(TileScale.origin(min, max), n)
             onDrawBehind {
                 smooth.quantum = 0.25f / n
-                val lit = TileScale.lit(if (known.value) smooth.value.floatValue else null, n)
-                if (!flat && lit > 0) {
-                    val end = lit * (segW + gap) - gap
-                    drawRoundRect(glow, Offset(-pad, -pad), Size(end + pad * 2, segH + pad * 2), CornerRadius(pad * 2))
+                val lit = if (known.value) TileScale.lit(smooth.value.floatValue, n) else from
+                if (!flat && lit != from) {
+                    val a = minOf(lit, from) * (segW + gap)
+                    val b = maxOf(lit, from) * (segW + gap) - gap
+                    drawRoundRect(glow, Offset(a - pad, -pad), Size(b - a + pad * 2, segH + pad * 2), CornerRadius(pad * 2))
                 }
                 var x = 0f
                 for (i in 0 until n) {
-                    drawRect(if (i < lit) litCols[i] else offCols[i], Offset(x, 0f), Size(segW, segH))
+                    drawRect(if (TileScale.isLit(i, lit, from)) litCols[i] else offCols[i], Offset(x, 0f), Size(segW, segH))
                     x += segW + gap
                 }
                 if (ticks) {
@@ -470,7 +481,8 @@ private fun SegmentScale(
 
 /** «Кокпит»'s bar: a slanted strip, blue to yellow to red along the scale, lit up to the value, with a white mark on it. */
 @Composable
-private fun SlantBar(spec: LookSpec, smooth: Smooth, known: State<Boolean>, barH: Dp, modifier: Modifier) {
+private fun SlantBar(spec: LookSpec, smooth: Smooth, known: State<Boolean>, min: Float, max: Float, barH: Dp, modifier: Modifier) {
+    val origin = TileScale.origin(min, max)
     Box(
         modifier.height(barH + 4.dp).graphicsLayer().drawWithCache {
             val h = barH.toPx()
@@ -486,7 +498,8 @@ private fun SlantBar(spec: LookSpec, smooth: Smooth, known: State<Boolean>, barH
                 drawPath(path, brush, alpha = 0.22f)
                 if (known.value) {
                     val x = smooth.value.floatValue.coerceIn(0f, 1f) * size.width
-                    clipRect(0f, 0f, x, size.height) { drawPath(path, brush) }
+                    val o = origin * size.width
+                    clipRect(minOf(o, x), 0f, maxOf(o, x), size.height) { drawPath(path, brush) }
                     drawLine(Color.White, Offset(x.coerceIn(markW, size.width - markW), 0f), Offset(x.coerceIn(markW, size.width - markW) - lean * 0.4f, size.height), markW)
                 }
             }
@@ -496,7 +509,10 @@ private fun SlantBar(spec: LookSpec, smooth: Smooth, known: State<Boolean>, barH
 
 /** «Красный неон»'s thin glowing line under the number. */
 @Composable
-private fun GlowLine(spec: LookSpec, flat: Boolean, smooth: Smooth, known: State<Boolean>, barH: Dp, modifier: Modifier) {
+private fun GlowLine(
+    spec: LookSpec, flat: Boolean, smooth: Smooth, known: State<Boolean>, min: Float, max: Float, barH: Dp, modifier: Modifier,
+) {
+    val origin = TileScale.origin(min, max)
     Box(
         modifier.height(barH + 6.dp).graphicsLayer().drawWithCache {
             val h = barH.toPx()
@@ -508,9 +524,13 @@ private fun GlowLine(spec: LookSpec, flat: Boolean, smooth: Smooth, known: State
                 smooth.quantum = 0.5f / size.width.coerceAtLeast(1f)
                 drawRoundRect(spec.unlit, Offset(0f, top), Size(size.width, h), r)
                 if (known.value) {
-                    val x = (smooth.value.floatValue.coerceIn(0f, 1f) * size.width).coerceAtLeast(h)
-                    if (!flat) drawRoundRect(spec.glow ?: spec.frame, Offset(-halo / 2f, top - halo), Size(x + halo, h + halo * 2), CornerRadius(h), alpha = 0.22f)
-                    drawRoundRect(brush, Offset(0f, top), Size(x, h), r)
+                    // from zero where the scale has it, at least a dot's length so a value on the origin still shows
+                    val o = origin * size.width
+                    val v = smooth.value.floatValue.coerceIn(0f, 1f) * size.width
+                    val a = minOf(o, v).coerceAtMost(size.width - h)
+                    val b = maxOf(maxOf(o, v), a + h)
+                    if (!flat) drawRoundRect(spec.glow ?: spec.frame, Offset(a - halo / 2f, top - halo), Size(b - a + halo, h + halo * 2), CornerRadius(h), alpha = 0.22f)
+                    drawRoundRect(brush, Offset(a, top), Size(b - a, h), r)
                 }
             }
         },
@@ -528,7 +548,7 @@ private fun LevelBar(
             val n = TileScale.segments(size.height, 6.dp.toPx(), 6, 40)
             val segH = (size.height - gap * (n - 1)) / n
             val on = Array(n) { i ->
-                if (TileScale.inZone(i, n, min, max, rule.above, rule.below, rule.abs)) spec.zone else along(spec.lit, (i + 0.5f) / n)
+                if (TileScale.inZone(i, n, min, max, rule.above, null, rule.abs)) spec.zone else along(spec.lit, (i + 0.5f) / n)
             }
             val off = Array(n) { i ->
                 if (TileScale.inZone(i, n, min, max, rule.above, rule.below, rule.abs)) spec.zoneUnlit else spec.unlit
@@ -536,17 +556,19 @@ private fun LevelBar(
             val r = CornerRadius(1.5.dp.toPx())
             val glow = spec.lit.last().copy(alpha = 0.18f)
             val halo = 2.dp.toPx()
+            val from = TileScale.lit(TileScale.origin(min, max), n)
             onDrawBehind {
                 smooth.quantum = 0.25f / n
-                val lit = TileScale.lit(if (known.value) smooth.value.floatValue else null, n)
-                if (!flat && lit > 0) {
-                    val hLit = lit * (segH + gap) - gap
-                    drawRoundRect(glow, Offset(-halo, size.height - hLit - halo), Size(size.width + halo * 2, hLit + halo * 2), CornerRadius(halo * 2))
+                val lit = if (known.value) TileScale.lit(smooth.value.floatValue, n) else from
+                if (!flat && lit != from) {
+                    val lo = size.height - minOf(lit, from) * (segH + gap)
+                    val hi = size.height - maxOf(lit, from) * (segH + gap) + gap
+                    drawRoundRect(glow, Offset(-halo, hi - halo), Size(size.width + halo * 2, lo - hi + halo * 2), CornerRadius(halo * 2))
                 }
                 for (i in 0 until n) {
                     // segment 0 at the bottom
                     val y = size.height - (i + 1) * segH - i * gap
-                    drawRoundRect(if (i < lit) on[i] else off[i], Offset(0f, y), Size(size.width, segH), r)
+                    drawRoundRect(if (TileScale.isLit(i, lit, from)) on[i] else off[i], Offset(0f, y), Size(size.width, segH), r)
                 }
             }
         },
