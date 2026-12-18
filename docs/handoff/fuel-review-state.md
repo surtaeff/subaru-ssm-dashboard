@@ -27,7 +27,21 @@ Build: `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh <wt> :app:compile
 ## Build
 - after fixes 1,3,4,5: compileDebugKotlin + RefillBookTest (18/18) + DbMigrationTest (7/7, sqlite3 found, none skipped) green.
 - commits: 041c634 (suggestion / price / «применён»), 2a5d211 (backup relabel + Db.VERSION note).
-- full :app:testDebugUnitTest: running
+- full :app:compileDebugKotlin :app:testDebugUnitTest: BUILD SUCCESSFUL, 154 classes, 1724 tests, 0 failures, 0 skipped (2026-12-19).
 
-## Remaining
-- full :app:testDebugUnitTest after the targeted run; then final report.
+## STATUS: review DONE
+
+## What users must be told (release notes)
+- Backups of this version restore into 1.0-beta19 and older as long as they hold no gas (ГБО) refills.
+- A backup WITH gas refills can't be opened by 1.0-beta19 or older: restored there, the old app fails to open its
+  database. Nothing is lost: install this version (or newer) again, or restore a backup made before the update.
+- In 1.0-beta19 a restored backup resets a fuel coefficient outside 0.7–1.4 to 1.0 (that version's own limit).
+
+## Not fixed (judged minor / by design)
+- Hot-path allocs when ГБО off (see #6).
+- FuelSettings rejects a stored tank > 300 l until it is changed (old code accepted any value): edge case.
+- LpgSwitch: a restart after < 120 s of silence with no engine-off samples keeps GAS (≤ delay seconds miscounted);
+  the last coolant reading survives a stop (matters only with delay 0).
+- Editing the date of / deleting the last full refill, or a back-dated full refill after it, skips the next
+  calibration and asks to check the level (conservative, with a note).
+- 1.0-beta19 compacting a relabelled DB's buckets drops their gas split (LPG users without gas refills only).
