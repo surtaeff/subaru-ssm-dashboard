@@ -14,6 +14,7 @@ summary). The real patch was re-made from the main checkout's uncommitted MainAc
 |---|---|---|---|---|
 | 0 | keep-screen-on fix | 01d70de | — | — |
 | 1 | wip/perf@1562d24 | a8edb69 | none | OK (11m35s) |
+| 2 | wip/ecu@91dc7a2 | cf49a46 | none | OK |
 
 ## Conflict resolutions
 (per merge, file → decision)
