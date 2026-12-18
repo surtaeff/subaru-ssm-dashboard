@@ -149,6 +149,64 @@ class LinkCareTest {
         assertFalse(GentleConnect.on(false, rom))
     }
 
+    // ---- review fixes (link review, 1.0-beta20)
+
+    @Test fun anAccOffTheEcuAnsweredAfterIsNotTheKey() {
+        var now = 1_000_000L
+        val p = UnitPower { now }
+        // a unit that sends ACC off while driving: the ECU goes on answering
+        p.accOff()
+        now += 500
+        // an answer already on its way when it came: still the key
+        p.ecuAnswered()
+        assertTrue(p.keyOff(0))
+        now += UnitPower.ANSWER_AFTER_MS
+        p.ecuAnswered()
+        // a mute ten minutes later is a mute: its recovery runs, no «ignition off» for the rest of the drive
+        now += 600_000
+        assertFalse(p.keyOff(3_000))
+        // a real key-off: ACC off and no answer after it, for as long as it lasts
+        p.accOff()
+        now += 3_600_000L
+        assertTrue(p.keyOff(3_600_000L))
+        // the screen off while driving (a screen saver), the ECU answering on: forgotten the same way
+        p.accOn()
+        p.screenOff()
+        now += 3_000
+        p.ecuAnswered()
+        now += 5_000
+        assertFalse(p.keyOff(1_000))
+    }
+
+    @Test fun aMuteNothingBroughtBackTeachesTheLadderNothing() {
+        val l = MuteLadder()
+        val allSilent = MuteLadder.Step.values().map { it to false }
+        // two key-offs on a unit that says nothing about ACC: every step silent, the ECU gone
+        repeat(2) { l.episode(rom, allSilent) }
+        assertEquals(MuteLadder.Step.values().toList(), l.steps(rom))
+        // a mute the line held low brought back: the cheaper steps that failed in it count
+        repeat(2) { l.episode(rom, listOf(MuteLadder.Step.RESEND to false, MuteLadder.Step.INIT to false, MuteLadder.Step.LINE_LOW to true)) }
+        assertEquals(listOf(MuteLadder.Step.LINE_LOW), l.steps(rom))
+    }
+
+    private fun source(path: String) = java.io.File("src/main/java/kg/forester/sg/$path").readText()
+
+    @Test fun theMuteAndAccFixesAreWiredIn() {
+        val svc = source("service/EcuService.kt")
+        // every sample from the car tells UnitPower the ignition is on
+        val snap = svc.substring(svc.indexOf("private fun onSnapshot("), svc.indexOf("private fun extras("))
+        assertTrue(snap.contains("UnitPower.state.ecuAnswered()"))
+        // a second mute with no poll answered since the last recovery reconnects
+        val ends = svc.substring(svc.indexOf("suspend fun muteEnds()"), svc.indexOf("try { while (scope.isActive && failures < 5"))
+        assertTrue(ends.contains("if (recoveredAtCycle == cycle)"))
+        assertTrue(ends.contains("recoveredAtCycle = cycle"))
+        // the ladder learns per episode, and no line held low after an ACC off that came during the cheap steps
+        val rec = svc.substring(svc.indexOf("private suspend fun recoverMute("), svc.indexOf("private fun initAgain("))
+        assertTrue(rec.contains("muteLadder.episode(rom, results)"))
+        assertFalse(rec.contains("muteLadder.done("))
+        assertTrue(rec.contains("step == MuteLadder.Step.LINE_LOW && UnitPower.state.keyOff("))
+    }
+
     // ---- a silent stream restart that was the key after all
 
     @Test fun aRestartTheEcuNeverCameBackFromIsTakenBack() {

@@ -1195,10 +1195,18 @@ class EcuService : Service() {
         }
         val t0 = System.currentTimeMillis()
         val tried = ArrayList<String>()
+        // each step and how it went: the ladder learns from a mute only once the ECU is back (see MuteLadder.episode)
+        val results = ArrayList<Pair<MuteLadder.Step, Boolean>>()
         // the connection's line (ROM · cable) back once the ECU answers: the poll goes on under it
         val message = Repo.linkMessage.value
         for (step in muteLadder.steps(rom)) {
             if (!scope.isActive) return false
+            // the unit may say ACC off while the cheap steps ran (the key turned on to LOCK after the ECU went silent):
+            // then no line held low
+            if (step == MuteLadder.Step.LINE_LOW && UnitPower.state.keyOff(silentForMs(kl))) {
+                SsmTrace.log("ECU mute: ${tried.joinToString(", ")}, then the head unit's ACC off (or its screen off): the ignition, no line reset")
+                return false
+            }
             val ok = when (step) {
                 MuteLadder.Step.RESEND -> {
                     delay(MuteLadder.PAUSE_MS)
@@ -1212,9 +1220,10 @@ class EcuService : Service() {
                     low && EcuLink.mutex.withLock { initAgain(client, rom) }
                 }
             }
-            muteLadder.done(rom, step, ok)
+            results += step to ok
             tried += step.title + if (ok) " answered" else " silent"
             if (ok) {
+                muteLadder.episode(rom, results)
                 Repo.linkMessage.value = message
                 SsmTrace.log("ECU mute: ${tried.joinToString(", ")}, back in ${System.currentTimeMillis() - t0} ms")
                 return true
@@ -1514,12 +1523,24 @@ class EcuService : Service() {
             var muteReal = false
             /** A silent stream restart counted for the mute going on: taken back if the ECU does not come back. */
             var restartCounted = false
+            /**
+             * [cycle] when [recoverMute] last brought the ECU back. Its proof is one short read; a poll that still gets
+             * no answer after it (an ECU that takes the short read only, a list it refuses as a whole) went mute and
+             * «came back» again and again with the values frozen and no reconnect. A second mute with no poll answered
+             * since is left to the reconnect, as before 1.0-beta20.
+             */
+            var recoveredAtCycle = -1
             /** The ECU mute on a live line: true when [recoverMute] brought it back and the poll goes on. */
             suspend fun muteEnds(): Boolean {
+                if (recoveredAtCycle == cycle) {
+                    SsmTrace.log("ECU mute again with no poll answered since it came back: reconnecting")
+                    return false
+                }
                 val engine = engineRanBefore(silentForMs(transport))
                 if (recoverMute(client, init.romId, addrs.first()) { lineHeldLow = true }) {
                     if (engine) muteReal = true
                     restartCounted = false
+                    recoveredAtCycle = cycle
                     return true
                 }
                 if (restartCounted) {
@@ -1906,6 +1927,9 @@ class EcuService : Service() {
         }
         Repo.live.value = snap
         sampleGaps.tick(android.os.SystemClock.elapsedRealtime())
+        // a sample from the car: the ignition is on, an ACC off or a screen off from before it was not the key (see
+        // UnitPower.ecuAnswered); not the Link demo's made-up drive
+        if (!Repo.linkDemo.value) UnitPower.state.ecuAnswered()
         addHistory(snap)
         if (route.rules) battery.process(snap)
         // the Link demo's made-up drive is no trip of this car (as the regular demo's isn't)

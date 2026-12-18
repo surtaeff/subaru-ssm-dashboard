@@ -47,6 +47,17 @@ internal class MuteLadder {
         if (ok) t.wins[step.ordinal]++
     }
 
+    /**
+     * One mute's steps in the order tried and how each went. Counted only when one of them brought the ECU back: when
+     * none did, the silence was most likely the key turned off on a unit that says nothing about ACC (a cable on the
+     * battery's pin 16 echoes on with the ECU gone), and two of those took the cheap steps away from every real mute of
+     * the drive after them.
+     */
+    fun episode(rom: String, tried: List<Pair<Step, Boolean>>) {
+        if (tried.none { it.second }) return
+        for ((step, ok) in tried) done(rom, step, ok)
+    }
+
     companion object {
         const val GIVE_UP = 2
         /** The quiet line before the short read of [Step.RESEND]. */
@@ -67,13 +78,22 @@ class UnitPower(private val clock: () -> Long = { android.os.SystemClock.elapsed
     @Volatile private var accOffMs = 0L
     @Volatile private var screenOffMs = 0L
 
-    fun accOff() { accOffMs = clock() }
-    fun accOn() { accOffMs = 0L }
-    fun screenOff() { screenOffMs = clock() }
-    fun screenOn() { screenOffMs = 0L }
+    @Synchronized fun accOff() { accOffMs = clock() }
+    @Synchronized fun accOn() { accOffMs = 0L }
+    @Synchronized fun screenOff() { screenOffMs = clock() }
+    @Synchronized fun screenOn() { screenOffMs = 0L }
 
-    /** The ECU answered: whatever said the car was off is over (a unit may send ACC off and never ACC on). */
-    fun ecuAnswered() { accOffMs = 0L; screenOffMs = 0L }
+    /**
+     * The ECU answered (an init, or any sample while polling): the ignition is on, so an ACC off or a screen off from
+     * [ANSWER_AFTER_MS] or more before it was not the key. Forgotten: a unit may send ACC off and never ACC on, or send
+     * it while driving, and kept it made every mute later in the drive «the ignition» (no recovery, an init every 5 s
+     * for good). One that came just before is kept: that answer may have been on its way already.
+     */
+    @Synchronized fun ecuAnswered() {
+        val now = clock()
+        if (accOffMs != 0L && now - accOffMs >= ANSWER_AFTER_MS) accOffMs = 0L
+        if (screenOffMs != 0L && now - screenOffMs >= ANSWER_AFTER_MS) screenOffMs = 0L
+    }
 
     /** The unit has said ACC off and nothing since said otherwise. */
     val accIsOff: Boolean get() = accOffMs != 0L
@@ -95,6 +115,8 @@ class UnitPower(private val clock: () -> Long = { android.os.SystemClock.elapsed
     companion object {
         const val SCREEN_NEAR_MS = 15_000L
         const val SCREEN_KEY_MS = 120_000L
+        /** An ECU answer this long after the ACC off or the screen off proves the ignition on (see [ecuAnswered]). */
+        const val ANSWER_AFTER_MS = 2_000L
         /** The one the service and WakeWatch share. */
         val state = UnitPower()
     }
@@ -109,4 +131,5 @@ class UnitPower(private val clock: () -> Long = { android.os.SystemClock.elapsed
  */
 object GentleConnect {
     fun on(setting: Boolean, lastRomId: String): Boolean = setting && lastRomId.isNotEmpty()
+
 }
