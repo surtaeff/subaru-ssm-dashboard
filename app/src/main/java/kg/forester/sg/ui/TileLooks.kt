@@ -209,7 +209,9 @@ private val NoBadge: State<Boolean> = mutableStateOf(false)
 
 /**
  * «ПРОГРЕВ» on the coolant card while the engine is cold (the guard's own call, see WarmLatch), on the oil card as long
- * as the oil is under [kg.forester.sg.service.Warmup.OIL_REAL_WARM_C] too: the oil warms up after the coolant.
+ * as the oil is under [kg.forester.sg.service.Warmup.OIL_REAL_WARM_C] too: the oil warms up after the coolant. Only
+ * while the engine runs: the guard's state outlives a lost link (GuardState.afterLinkLoss keeps «cold»), and a card
+ * with «—» for its number says nothing about a warm-up.
  */
 @Composable
 private fun warmBadge(key: String): State<Boolean> {
@@ -217,15 +219,15 @@ private fun warmBadge(key: String): State<Boolean> {
     val guard = Repo.guard.collectAsState()
     val live = Repo.live.collectAsState()
     return remember(key) {
-        derivedStateOf {
-            val g = guard.value
-            val running = (live.value.rpm ?: 0) >= 400
-            when (key) {
-                "coolant" -> g.cold
-                else -> g.cold || (running && g.oilC?.let { it < kg.forester.sg.service.Warmup.OIL_REAL_WARM_C } == true)
-            }
-        }
+        derivedStateOf { warmBadgeOn(key, (live.value.rpm ?: 0) >= 400, guard.value.cold, guard.value.oilC) }
     }
+}
+
+/** The «ПРОГРЕВ» call for the card [key]: [cold] is the guard's, [oilC] its oil, read or estimated. */
+internal fun warmBadgeOn(key: String, running: Boolean, cold: Boolean, oilC: Float?): Boolean = running && when (key) {
+    "coolant" -> cold
+    "oil" -> cold || oilC?.let { it < kg.forester.sg.service.Warmup.OIL_REAL_WARM_C } == true
+    else -> false
 }
 
 /** The trip's average of a card value (EngineGuard keeps it with the min and max), in the unit shown; null if off or none yet. */
@@ -261,18 +263,25 @@ fun LookCard(
     val warnColor = C.Warn
     // the widest number of the scale sets the size, so «99 → 100» doesn't make it jump
     val widest = remember(format, min, max) { listOf(format.format(min), format.format(max)).maxBy { it.length } }
-    val text by rememberDigits { value.value?.let { shown(format, it) } ?: empty }
+    // read by LookNumber alone: a new number recomposes the number, not the card
+    val text = rememberDigits { value.value?.let { shown(format, it) } ?: empty }
     val noUnit by remember(value, empty) { derivedStateOf { value.value == null && empty != "—" } }
     val frac = remember(value, min, max) { derivedStateOf { value.value?.let { ((it - min) / (max - min)).coerceIn(0f, 1f) } } }
     val reading = remember(frac) { derivedStateOf { frac.value ?: 0f } }
     val smooth = rememberSmooth(reading, 1f) { frac.value != null }
     val known = remember(frac) { derivedStateOf { frac.value != null } }
-    val range = if (look.stats) tripRangeState(statKey, value) else null
-    val avg = if (look.stats) tripAvgState(statKey) else null
+    // the trip's figures only for a value the guard keeps them for (EngineGuard.rangeSample), with the feature on: a row of
+    // dashes that never fills would read as a fault
+    val tracked = statKey in kg.forester.sg.service.EngineGuard.RANGE_KEYS && Repo.settings.feature("minmax")
     val badge by warmBadge(statKey)
     val car = LocalCar.current
     val density = LocalDensity.current
-    BoxWithConstraints(modifier.fillMaxHeight().lookFrame(spec, flat, look.cardAlpha, warn, flash, warnColor)) {
+    // one frame modifier while these stay: a new one (a card recomposed for its sub line, a «Динамика» card for every
+    // reading) would throw the frame's cache away and make its path and brushes again
+    val frame = remember(spec, flat, look.cardAlpha, warn, flash, warnColor) {
+        Modifier.lookFrame(spec, flat, look.cardAlpha, warn, flash, warnColor)
+    }
+    BoxWithConstraints(modifier.fillMaxHeight().then(frame)) {
         val inset = if (flat) 1.dp else GLOW_PAD
         val inner = maxHeight - inset * 2
         val tight = inner < 96.dp
@@ -285,7 +294,7 @@ fun LookCard(
         val tickH = with(density) { (tickSp * 1.2f).sp.toDp() } + 8.dp
         val valueMin = 30.dp
         val barH = when (style) { TileStyle.RED -> 4.dp; TileStyle.COCKPIT -> 9.dp; else -> 10.dp }
-        val wantStats = look.stats && range != null
+        val wantStats = look.stats && tracked
         val vert = style == TileStyle.LED
         val showBar = vert || room >= titleH + valueMin + barH + 6.dp
         val showStats = wantStats && room >= titleH + valueMin + (if (vert) 0.dp else barH + 6.dp) + statH
@@ -306,18 +315,10 @@ fun LookCard(
         @Composable
         fun Title() = LookTitle(spec, icon, title, info, titleH, warn.value, badge, warnColor)
 
+        // a local composable isn't a scope of its own: the figures and the number are read in LookStats / LookNumber, so
+        // a new min or max (every reading while a value climbs), the average and the digits recompose only them
         @Composable
-        fun Stats(modifier: Modifier) {
-            val r = range?.value
-            val a = avg?.value
-            Row(modifier.height(statH), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FitText("↓" + (r?.let { shown(format, it.first) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMin, FontWeight.SemiBold)
-                FitText("Ø" + (a?.let { shown(format, it) } ?: "—"), statSp.sp, Modifier.weight(1f), spec.sub, FontWeight.SemiBold,
-                    textAlign = TextAlign.Center)
-                FitText("↑" + (r?.let { shown(format, it.second) } ?: "—"), statSp.sp, Modifier.weight(1f), LookMax, FontWeight.SemiBold,
-                    textAlign = TextAlign.End)
-            }
-        }
+        fun Stats(modifier: Modifier) = LookStats(statKey, value, format, statSp, statH, spec, modifier)
 
         @Composable
         fun Bar(modifier: Modifier) = when (style) {
@@ -333,7 +334,7 @@ fun LookCard(
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         Title()
-                        FitValue(text, unitShown, car.value.value + 8f * tall, Modifier.weight(1f).fillMaxWidth(), valueColor, widest,
+                        LookNumber(text, unitShown, car.value.value + 8f * tall, Modifier.weight(1f).fillMaxWidth(), valueColor, widest,
                             valueAlign, everyMs = 0L, unitColor = spec.sub)
                         if (showSub) FitText(sub!!, car.secondary, Modifier.fillMaxWidth(), spec.sub)
                         if (showStats) Stats(Modifier.fillMaxWidth())
@@ -343,7 +344,7 @@ fun LookCard(
                     // a wide low card: the number takes the height under the name, the figures and the scale go beside it
                     Title()
                     Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        FitValue(text, unitShown, 60f, Modifier.weight(1.2f).fillMaxHeight(), valueColor, widest, valueAlign,
+                        LookNumber(text, unitShown, 60f, Modifier.weight(1.2f).fillMaxHeight(), valueColor, widest, valueAlign,
                             everyMs = 0L, unitColor = spec.sub)
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
@@ -355,7 +356,7 @@ fun LookCard(
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     Title()
-                    FitValue(text, unitShown, car.value.value + 10f * tall, Modifier.weight(1f).fillMaxWidth(), valueColor, widest,
+                    LookNumber(text, unitShown, car.value.value + 10f * tall, Modifier.weight(1f).fillMaxWidth(), valueColor, widest,
                         valueAlign, everyMs = 0L, unitColor = spec.sub)
                     if (showSub) FitText(sub!!, car.secondary, Modifier.fillMaxWidth(), spec.sub,
                         textAlign = if (valueAlign == Alignment.Center) TextAlign.Center else null)
@@ -371,6 +372,31 @@ fun LookCard(
 internal fun shown(format: String, v: Float): String {
     val t = format.format(v)
     return if (t.startsWith("-") && t.none { it in '1'..'9' }) t.substring(1) else t
+}
+
+/** A styled card's number: [text] is read here, so a new number recomposes this and not the card round it. */
+@Composable
+private fun LookNumber(
+    text: State<String>, unit: String, maxSp: Float, modifier: Modifier, color: Color, widest: String, align: Alignment,
+    everyMs: Long, unitColor: Color,
+) = FitValue(text.value, unit, maxSp, modifier, color, widest, align, everyMs = everyMs, unitColor = unitColor)
+
+/**
+ * The trip's lowest, average and highest of [key] under a styled card's number, as text: the row recomposes only when
+ * what it shows changes (not with every reading that moves the average by a hair), and nothing round it does.
+ */
+@Composable
+private fun LookStats(key: String, value: State<Float?>, format: String, sp: Float, height: Dp, spec: LookSpec, modifier: Modifier) {
+    val range = tripRangeState(key, value)
+    val avg = tripAvgState(key)
+    val lo by remember(range, format) { derivedStateOf { "↓" + (range.value?.let { shown(format, it.first) } ?: "—") } }
+    val mid by remember(avg, format) { derivedStateOf { "Ø" + (avg.value?.let { shown(format, it) } ?: "—") } }
+    val hi by remember(range, format) { derivedStateOf { "↑" + (range.value?.let { shown(format, it.second) } ?: "—") } }
+    Row(modifier.height(height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FitText(lo, sp.sp, Modifier.weight(1f), LookMin, FontWeight.SemiBold)
+        FitText(mid, sp.sp, Modifier.weight(1f), spec.sub, FontWeight.SemiBold, textAlign = TextAlign.Center)
+        FitText(hi, sp.sp, Modifier.weight(1f), LookMax, FontWeight.SemiBold, textAlign = TextAlign.End)
+    }
 }
 
 /** The card's name row: the icon, the name, «ПРОГРЕВ» while cold, a triangle over the line, the «i». */

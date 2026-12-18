@@ -597,18 +597,7 @@ class EngineGuard {
     /** Min / max of every home card value over the trip (like BtSSM), only while the engine runs. */
     private fun updateRange(e: EcuSnapshot, t: TcuSnapshot?, nowMs: Long) {
         if ((e.rpm ?: 0) < 400) return
-        val trip = Repo.trip.value
-        val now = mapOf(
-            "coolant" to e.coolantC?.toFloat(), "intake" to e.intakeC?.toFloat(), "battery" to e.batteryV,
-            "throttle" to e.throttlePct, "maf" to e.mafGs, "afr" to e.afr, "afcorr" to e.afCorrPct, "aflearn" to e.afLearnPct,
-            "timing" to e.timingDeg, "knock" to e.knockDeg, "inj" to e.injPwMs, "wgdc" to e.wastegatePct, "boost" to e.boostBar,
-            "pedal" to e.pedalPct, "avcs" to e.avcsDeg, "map" to e.mapKpa, "atm" to e.atmKpa, "alt" to e.altDutyPct,
-            "atf" to t?.atfC?.toFloat(), "fuel" to trip.instLh.toFloat(), "per100" to trip.instPer100?.toFloat(),
-            "gps" to Repo.gps.value?.speedKmh, "load" to e.loadGRev,
-            "rpm" to e.rpm?.toFloat(), "speed" to e.speedKmh?.toFloat(),
-            // the guard's own oil: read where the ECU or a sensor gives it, else estimated (the styled cards' «ПРОГРЕВ» reads it too)
-            "oil" to Repo.guard.value.oilC,
-        )
+        val now = rangeSample(e, t, Repo.trip.value, Repo.gps.value, Repo.guard.value)
         val old = Repo.tripRange.value
         val next = HashMap(old)
         for ((k, v) in now) {
@@ -626,6 +615,33 @@ class EngineGuard {
     }
 
     companion object {
+        /**
+         * One sample of every value whose trip min / max / average is kept (Repo.tripRange, Repo.tripAvg), by card id: the
+         * ids of the home, «Мой экран» and «Динамика» cards. A card of an id not here has no trip figures ([RANGE_KEYS]).
+         */
+        fun rangeSample(
+            e: EcuSnapshot, t: TcuSnapshot?, trip: kg.forester.sg.data.TripState, gps: kg.forester.sg.data.GpsFix?, g: GuardState,
+        ): Map<String, Float?> = mapOf(
+            "coolant" to e.coolantC?.toFloat(), "intake" to e.intakeC?.toFloat(), "battery" to e.batteryV,
+            "throttle" to e.throttlePct, "maf" to e.mafGs, "afr" to e.afr, "afcorr" to e.afCorrPct, "aflearn" to e.afLearnPct,
+            "timing" to e.timingDeg, "knock" to e.knockDeg, "inj" to e.injPwMs, "wgdc" to e.wastegatePct, "boost" to e.boostBar,
+            "pedal" to e.pedalPct, "avcs" to e.avcsDeg, "map" to e.mapKpa, "atm" to e.atmKpa, "alt" to e.altDutyPct,
+            "atf" to t?.atfC?.toFloat(), "fuel" to trip.instLh.toFloat(), "per100" to trip.instPer100?.toFloat(),
+            "gps" to gps?.speedKmh, "load" to e.loadGRev,
+            "rpm" to e.rpm?.toFloat(), "speed" to e.speedKmh?.toFloat(),
+            // the guard's own oil: read where the ECU or a sensor gives it, else estimated (the styled cards' «ПРОГРЕВ» reads it too)
+            "oil" to g.oilC,
+            // the other plain readings a card shows (the styled cards promise their trip figures on every one of them)
+            "injDuty" to e.injDutyPct, "throttleMotor" to e.throttleMotorPct, "gaugeKpa" to e.gaugeKpa,
+            "iamV" to g.iam, "fbkc" to g.fbkc, "flkc" to g.flkc, "targetBoost" to g.targetBoostKpa,
+            "lockupPct" to t?.lockUpPct, "slip" to t?.slipPct, "transfer" to t?.transferPct,
+        )
+
+        /** The card ids with a trip min / max / average: a card of another id shows none. */
+        val RANGE_KEYS: Set<String> by lazy {
+            rangeSample(EcuSnapshot(), null, kg.forester.sg.data.TripState(), null, GuardState()).keys
+        }
+
         /** What a barometer on the ground can read, kPa (sea level storms to about 4 km up). */
         val ATM_OK = 60f..110f
 
