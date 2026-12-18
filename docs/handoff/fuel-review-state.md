@@ -17,11 +17,17 @@ Build: `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh <wt> :app:compile
 ## Findings
 | # | What | Status |
 |---|------|--------|
-| 1 | v5 backup restored into 1.0-beta19 → beta19's default onDowngrade throws → crash loop on start (data intact in file) | deciding: label backup DB user_version 4 when no gas refills |
-| 2 | Empty onDowngrade ⇒ future migrations must be idempotent | doc comment to add |
-| 3 | RefillEditDialog: «Коэффициент … применён» never shows (hint hidden once k == hint) | minor UI, to fix |
-| 4 | Back-dated refill overwrites the current price setting with the old price | to fix (only newest sets price) |
-| 5 | Hot path when off: s.lpgEnabled pref read + LpgRules()/Step/FuelSplit allocs per sample | minor, maybe |
+| 1 | v5 backup restored into 1.0-beta19 → beta19's default onDowngrade throws ("can't downgrade 5→4"), DB unusable there (data intact in the file) | FIXED: Backup.write stamps the zip's DB user_version 4 when there are no gas refills (Db.relabel/BACKUP_FROM=5/BACKUP_AS=4); gas refills → stays 5 (beta19 would read them as petrol). Test: DbMigrationTest.aBackupWithoutGasRefillsOpensInTheOlderBuilds + onlyASqliteHeaderOfVersionFiveIsRelabelled |
+| 2 | Empty onDowngrade ⇒ setVersion(5) on newer DBs ⇒ future migrations must be idempotent | DOCUMENTED on Db.VERSION |
+| 3 | RefillEditDialog: «Коэффициент … применён» never showed (hint hidden as soon as k == hint) | FIXED (block kept once applied) |
+| 4 | Back-dated refill overwrote the current price setting with its old price | FIXED: RefillBook.setsPrice (newest only) + test |
+| 5 | Edit dialog's «Применить k» for pre-v5 full refills (kBefore=0) used kNow × actual/computed → double-applies the calibration the refill already made (k1.0, 50/40 → 1.25 then offers 1.5625) | FIXED: suggestion() null when kBefore ≤ 0; test updated |
+| 6 | Hot path when off: one prefs read + LpgRules()/Step/FuelSplit allocs per sample | NOT FIXED: negligible next to the existing per-sample Trip.copy + Pair/boxing; no behaviour risk |
 
-## Remaining to read
-Metrics.kt, HeaderPlan, HomeLayout/FuelBoard defaults, InfoTexts, en.tsv coverage, LpgWiringTest, RefillBookTest.
+## Build
+- after fixes 1,3,4,5: compileDebugKotlin + RefillBookTest (18/18) + DbMigrationTest (7/7, sqlite3 found, none skipped) green.
+- commits: 041c634 (suggestion / price / «применён»), 2a5d211 (backup relabel + Db.VERSION note).
+- full :app:testDebugUnitTest: running
+
+## Remaining
+- full :app:testDebugUnitTest after the targeted run; then final report.
