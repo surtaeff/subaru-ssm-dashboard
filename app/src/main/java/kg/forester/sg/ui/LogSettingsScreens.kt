@@ -1036,7 +1036,11 @@ private fun TcuRateSetting() {
         // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll
         T("AVCS", 15.sp)
         SettingHint("Обычно хватает одной стороны: распредвалы поворачиваются вместе, а K-Line медленная. Обе стороны: ещё левый впускной " +
-            "и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении от 12° приходит предупреждение")
+            "и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении впускных или выпускных " +
+            "от 12° приходит предупреждение")
+        // which side is which (asked in the group): Subaru's RH/LH, i.e. bank 1 and 2, as RomRaider's Right/Left names them
+        SettingHint("Стороны по ходу движения, если смотреть с места водителя: правая — ряд цилиндров 1 и 3 (на шестицилиндровом 1, 3, 5), " +
+            "левая — 2 и 4 (2, 4, 6). Обычное значение AVCS — правый впускной")
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("одна сторона", !avcs, { avcs = false; s.avcsBoth = false })
@@ -1045,9 +1049,14 @@ private fun TcuRateSetting() {
         if (avcs) {
             val avail = Repo.rrAvailable.collectAsState().value
             val connected = Repo.ecuInit.collectAsState().value != null
-            if (connected && avail.none { it.id in kg.forester.sg.service.EngineGuard.AVCS_ROLES.values }) {
+            val sides = kg.forester.sg.service.EngineGuard.avcsSidesGiven(avail.map { it.id }.toSet())
+            if (connected && sides.isEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 T("Этот ЭБУ отдаёт только одну сторону AVCS", 12.sp, C.Orange)
+            } else if (connected) {
+                // the exhausts only where the ECU's capability bits list them (EJ20X/Y, EJ257 and the like)
+                Spacer(Modifier.height(4.dp))
+                T("Этот ЭБУ отдаёт ещё: " + sides.joinToString(", "), 12.sp, C.Sub)
             }
         }
         Spacer(Modifier.height(10.dp))

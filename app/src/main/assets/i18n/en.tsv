@@ -5709,3 +5709,76 @@ CarPulse больше не главный экран: Android снимает э�
 Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
 Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
 Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later
+// ui/EcuDefsUi.kt
+Адреса для прошивки не из базы	Addresses for a ROM not in the base
+Прошивки нет ни в RomRaider, ни в SubaruDefs (так у большинства европейских Legacy и Outback BL/BP). Приложение берёт адреса IAM, коррекций по детонации и топливного обучения у похожих прошивок и оставляет только те, что подтвердились чтением на вашем ЭБУ при работающем двигателе. Такие параметры помечены «подобрано»: сверьте их с RomRaider или ActiveOBD. В ЭБУ ничего не записывается	The ROM is neither in RomRaider nor in SubaruDefs (most European Legacy and Outback BL/BP). The app takes the IAM, knock correction and fuel learning addresses from similar ROMs and keeps only those confirmed by reading your ECU with the engine running. Such parameters are marked “matched”: check them against RomRaider or ActiveOBD. Nothing is written to the ECU
+ROM {}: подобрано по ROM {}: {}	ROM {}: matched from ROM {}: {}
+Подобранные адреса	Matched addresses
+Выключите, если значения не сходятся с RomRaider или ActiveOBD: параметры пропадут из списка	Turn off if the values don't agree with RomRaider or ActiveOBD: the parameters leave the list
+ROM {}: не подобрано, {}	ROM {}: nothing matched, {}
+Подобрать заново	Match again
+// ui/LearningTab.kt
+Адреса подобраны по похожей прошивке {} и проверены чтением: сверьте значения с RomRaider или ActiveOBD	Addresses matched from a similar ROM {} and checked by reading: compare the values with RomRaider or ActiveOBD
+Адреса взяты у соседней прошивки {}: сверьте значения с RomRaider или ActiveOBD	Addresses taken from the neighbouring ROM {}: compare the values with RomRaider or ActiveOBD
+// ui/SensorsScreen.kt
+подобрано	matched
+// ui/LogSettingsScreens.kt
+Обычно хватает одной стороны: распредвалы поворачиваются вместе, а K-Line медленная. Обе стороны: ещё левый впускной и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении впускных или выпускных от 12° приходит предупреждение	One side is usually enough: the camshafts turn together, and the K-Line is slow. Both sides: the left intake too and, where the ECU gives them, the exhausts. Shown on the AVCS card, in the live values and in the log; intakes or exhausts 12° or more apart raise a warning
+Стороны по ходу движения, если смотреть с места водителя: правая — ряд цилиндров 1 и 3 (на шестицилиндровом 1, 3, 5), левая — 2 и 4 (2, 4, 6). Обычное значение AVCS — правый впускной	Sides as seen from the driver's seat facing forward: right is the cylinder bank 1 and 3 (on a six-cylinder 1, 3, 5), left is 2 and 4 (2, 4, 6). The usual AVCS value is the right intake
+Этот ЭБУ отдаёт ещё: {}	This ECU also gives: {}
+// ui/SensorBoxUi.kt
+связь с модулем искажена	link to the module garbled
+Сбой связи	Link fault
+модуль молчит	module silent
+Модуль молчит	Module silent
+замыкание термопары на плюс	thermocouple shorted to supply
+Замыкание на плюс	Short to supply
+ошибка модуля термопары	thermocouple module error
+Ошибка модуля	Module error
+Дисплей на I2C плата ищет при включении: после того как подключили его, переткните USB платы (у дисплея есть кнопка «Найти ещё раз»). Модуль термопары прошивка 7 и новее видит сразу, даже если он включился позже платы.	The board looks for an I2C display at power-up: after connecting one, replug the board's USB (the display has a “Look again” button). Firmware 7 and newer sees the thermocouple module at once, even if it powers up after the board.
+Модуль термопары не нужен для прошивки: без него вход TC0 будет показывать «нет ответа модуля», только если на него назначен датчик.	The thermocouple module isn't needed for flashing: without it, input TC0 shows “no answer from the module” only if a sensor is assigned to it.
+// data/SensorBox.kt
+SCK на {}, SO на {}, CS на {}	SCK on {}, SO on {}, CS on {}
+модуль {} °C	module {} °C
+модуль отвечает	module answers
+Модуль со своим стабилизатором (Adafruit # и многие другие: рядом с MAX31855 маленькая микросхема на # вывода) питайте от {} платы, не от # В; питаете от своего преобразователя — его масса должна быть соединена с GND платы	Feed a module with its own regulator (Adafruit # and many others: a small #-pin chip next to the MAX31855) from the board's {}, not from # V; if you feed it from a converter of its own, its ground must be joined to the board's GND
+биты с ошибками	bits with errors
+Уровни на грани: модуль на # В у платы # В, длинные провода SCK и SO или нет общей массы. {}. Провода до модуля до #–# см	Levels on the edge: a # V module on a # V board, long SCK and SO wires or no common ground. {}. Keep the wires to the module within #–# cm
+SO всё время 0	SO always 0
+У модуля нет питания или общей массы с платой, либо его единица ниже порога входа платы. {}. Проверьте: {}	The module has no power or no common ground with the board, or its high level is below the board's input threshold. {}. Check: {}
+нет ответа модуля	no answer from the module
+SO всё время 1	SO always 1
+Модуль не подключён, без питания или провода не на тех пинах (примеры Adafruit с пинами #, #, # не подходят): {}. {}	The module isn't connected, has no power or the wires are on other pins (Adafruit's examples with pins #, #, # don't fit): {}. {}
+Модуль на связи, нет термопары: проверьте её провода в клеммах T+ и T− модуля и сам щуп (тестером, несколько Ом)	The module answers, the thermocouple doesn't: check its wires in the module's T+ and T− terminals and the probe itself (a meter shows a few ohms)
+замыкание термопары на массу	thermocouple shorted to ground
+Модуль на связи. Спай щупа касается корпуса (щуп с заземлённым спаем MAX31855 не читает, нужен изолированный) или провод термопары касается массы	The module answers. The probe's junction touches its sheath (MAX31855 can't read a grounded-junction probe, it needs an insulated one) or a thermocouple wire touches ground
+Модуль на связи. Провод термопары касается плюса: проверьте изоляцию проводов до щупа	The module answers. A thermocouple wire touches a supply: check the insulation of the wires up to the probe
+не найден при включении	not found at power-up
+Прошивка платы до версии # ищет модуль только при включении: обновите её (Залить прошивку в плату) или переткните USB платы, когда модуль уже под питанием. Проверьте: {}	Board firmware older than # looks for the module only at power-up: update it (Flash the board) or replug the board's USB once the module has power. Check: {}
+CS не задан	CS not set
+Прошивке платы не задан пин CS этой термопары: обновите её	The board's firmware has no CS pin set for this thermocouple: update it
+// service/EngineGuard.kt
+левый впускной	left intake
+правый выпускной	right exhaust
+левый выпускной	left exhaust
+цилиндры 2, 4, 6	cylinders 2, 4, 6
+цилиндры 1, 3, 5	cylinders 1, 3, 5
+цилиндры 2 и 4	cylinders 2 and 4
+цилиндры 1 и 3	cylinders 1 and 3
+Левый ({}) и правый ({}) {} распредвалы стоят по-разному: #° и #°. Так бывает, когда ремень ГРМ перескочил на зуб или не работает клапан AVCS одной стороны. Проверьте метки ГРМ	Left ({1}) and right ({2}) {3} camshafts sit differently: #° and #°. This happens when the timing belt jumped a tooth or the AVCS valve of one side doesn't work. Check the timing marks
+// service/RomProbeJob.kt
+в базе нет прошивок с тем же процессором и стандартными параметрами для сверки	the base has no ROMs with the same processor and standard parameters to check against
+Прошивки {} нет в базе: адреса обучения и IAM подберу по похожим прошивкам, когда двигатель поработает несколько секунд	ROM {} isn't in the base: the learning and IAM addresses will be matched from similar ROMs once the engine has run a few seconds
+Подбираю адреса для ROM {}: сверяю с похожими прошивками	Matching addresses for ROM {}: checking against similar ROMs
+// ssm/RomProbe.kt
+ни одна из {} похожих прошивок не совпала с этим ЭБУ	none of {} similar ROMs matched this ECU
+похожие прошивки не дали правдоподобных значений	similar ROMs gave no plausible values
+топливное обучение A–D	fuel learning A–D
+топливное обучение ##	fuel learning ##
+давление во впуске	intake manifold pressure
+время впрыска	injector pulse width
+коррекция A/F	A/F correction
+обучение A/F текущее	current A/F learning
+{} по ROM {}: адрес проверен чтением на этом ЭБУ, в определениях его нет. {}	{} from ROM {}: the address was checked by reading this ECU, the definitions don't have it. {}
+// ssm/LearnedValues.kt
+Для прошивки {} в базе RomRaider нет адресов обучения. Приложение попробует подобрать их по похожим прошивкам, когда двигатель поработает несколько секунд (Настройки, Машина и адаптер)	The RomRaider base has no learning addresses for ROM {}. The app will try to match them from similar ROMs once the engine has run a few seconds (Settings, Car and adapter)

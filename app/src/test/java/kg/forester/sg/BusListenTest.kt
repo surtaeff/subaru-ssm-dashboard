@@ -123,7 +123,7 @@ class BusListenTest {
         val tc = BoxPresets.all.first { it.kind == kg.forester.sg.data.BoxKind.TC }
         assertEquals(845.25f, SensorBox.read(BoxSlot.of("TC1", tc), f).value)
         assertEquals("обрыв термопары", SensorBox.read(BoxSlot.of("TC2", tc), f).problem)
-        assertEquals("нет модуля MAX31855", SensorBox.read(BoxSlot.of("TC3", tc), f).problem)
+        assertEquals("нет ответа модуля", SensorBox.read(BoxSlot.of("TC3", tc), f).problem)
         assertTrue(BoxBoard.NANO.inputs.containsAll(listOf("TC0", "TC1", "TC2", "TC3")))
         assertTrue(BoxPresets.forInput("TC2").all { it.kind == kg.forester.sg.data.BoxKind.TC })
     }

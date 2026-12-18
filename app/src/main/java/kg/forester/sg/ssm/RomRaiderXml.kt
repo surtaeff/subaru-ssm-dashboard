@@ -28,7 +28,7 @@ object RomRaiderXml {
     private val IMPERIAL = setOf("psi", "mmhg", "mph", "f", "inhg")
     private val EXPR_FIX = mapOf("(x*.002542923463176)-.1999836" to "(x*.002542923463176)-19.99836")
 
-    private class Conv(val units: String, val expr: String, val format: String, val storage: String)
+    private class Conv(val units: String, val expr: String, val format: String, val storage: String, val gauge: Pair<Float, Float>? = null)
 
     /** [bytes] as the file came: UTF-8 with or without a BOM, UTF-16, or what its declaration says. */
     fun parse(bytes: ByteArray): Defs = parse(text(bytes))
@@ -99,7 +99,9 @@ object RomRaiderXml {
             for (k in 0 until c.length()) {
                 val cv = c.getJSONArray(k)
                 sb.append("$pad  <conversion units=\"${esc(cv.getString(0))}\" expr=\"${esc(cv.getString(1))}\" format=\"${esc(cv.getString(2))}\"" +
-                    cv.getString(3).takeIf { it.isNotEmpty() }?.let { " storagetype=\"${esc(it)}\"" }.orEmpty() + " />\n")
+                    cv.getString(3).takeIf { it.isNotEmpty() }?.let { " storagetype=\"${esc(it)}\"" }.orEmpty() +
+                    // the gauge scale where the base has one (the default scale on «Датчики»): read back it is the base
+                    (if (cv.length() >= 6) " gauge_min=\"${cv.get(4)}\" gauge_max=\"${cv.get(5)}\"" else "") + " />\n")
             }
             sb.append("$pad</conversions>\n")
         }
@@ -211,7 +213,9 @@ object RomRaiderXml {
         val units = xp.attr("units")
         var expr = xp.attr("expr").ifEmpty { "x" }
         if (units.lowercase().startsWith("kpa")) expr = EXPR_FIX[expr] ?: expr
-        return Conv(units, expr, xp.attr("format").ifEmpty { "0" }, xp.attr("storagetype"))
+        val lo = xp.attr("gauge_min").toFloatOrNull()
+        val hi = xp.attr("gauge_max").toFloatOrNull()
+        return Conv(units, expr, xp.attr("format").ifEmpty { "0" }, xp.attr("storagetype"), if (lo != null && hi != null && lo < hi) lo to hi else null)
     }
 
     private fun parameter(xp: XmlPullParser): RrParam {
@@ -282,7 +286,7 @@ object RomRaiderXml {
             // one value in memory, one storage: E36 leaves it out on its kPa conversion only, the others say float
             units = first?.units ?: "", format = first?.format ?: "0",
             storage = first?.storage?.ifEmpty { cs.firstOrNull { it.storage.isNotEmpty() }?.storage.orEmpty() } ?: "",
-            expr = first?.let { RrExpr.parse(it.expr) }, deps = deps, conversions = convs,
+            expr = first?.let { RrExpr.parse(it.expr) }, deps = deps, conversions = convs, gauge = first?.gauge,
         )
     }
 

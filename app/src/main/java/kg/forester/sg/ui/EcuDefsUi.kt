@@ -89,6 +89,7 @@ fun EcuDefsBlock() {
     val rom = init?.romId?.uppercase()
     val availIds = remember(avail) { avail.map { it.id }.toSet() }
 
+    if (rom != null) RomProbeBlock(rom, version)
     T("Свои определения RomRaider (logger.xml)", 15.sp)
     SettingHint("Для ЭБУ, которых нет в базе или где она ошибается: старые JECS, 16-битные, SF5 со своими формулами, прошивки без " +
         "прямого адреса давления (наддув упирается в 1,53 бар). Подойдёт logger.xml от RomRaider целиком или кусок с parameter " +
@@ -217,4 +218,32 @@ private fun EcuDefRoleDialog(files: List<EcuDefs.Loaded>, rom: String?, onClose:
             }
         
     }
+}
+
+/**
+ * A ROM no definition knows (most EDM Legacy/Outback BL/BP): what [kg.forester.sg.ssm.RomProbe] found for it on this
+ * ECU, a switch to leave it off and a new probe on request. Nothing shown for a ROM the base or the files know.
+ */
+@Composable
+private fun RomProbeBlock(rom: String, version: Int) {
+    val status by kg.forester.sg.service.RomProbeJob.status.collectAsState()
+    val e = remember(rom, version) { kg.forester.sg.ssm.RomProbe.parse(Repo.settings.romProbe)[rom] }
+    if (status.isEmpty() && e == null) return
+    T("Адреса для прошивки не из базы", 15.sp)
+    SettingHint("Прошивки нет ни в RomRaider, ни в SubaruDefs (так у большинства европейских Legacy и Outback BL/BP). Приложение берёт " +
+        "адреса IAM, коррекций по детонации и топливного обучения у похожих прошивок и оставляет только те, что подтвердились чтением на " +
+        "вашем ЭБУ при работающем двигателе. Такие параметры помечены «подобрано»: сверьте их с RomRaider или ActiveOBD. В ЭБУ ничего не записывается")
+    if (status.isNotEmpty()) T(status, 12.sp, C.Orange)
+    val f = e?.found
+    if (e != null && f != null) {
+        val labels = kg.forester.sg.ssm.RomProbe.labels(f).joinToString(", ") { kg.forester.sg.data.tr(it) }
+        T("ROM $rom: подобрано по ROM ${f.donors.firstOrNull().orEmpty()}: $labels", 12.sp, if (e.off) C.Sub else C.Green)
+        Spacer(Modifier.height(4.dp))
+        SwitchRow("Подобранные адреса", "Выключите, если значения не сходятся с RomRaider или ActiveOBD: параметры пропадут из списка", !e.off) {
+            kg.forester.sg.service.RomProbeJob.setOff(rom, !it)
+        }
+    } else if (e != null) T("ROM $rom: не подобрано, ${kg.forester.sg.data.tr(e.why)}", 12.sp, C.Sub)
+    Spacer(Modifier.height(4.dp))
+    Chip("Подобрать заново", false, { kg.forester.sg.service.RomProbeJob.again(rom) })
+    Spacer(Modifier.height(12.dp))
 }

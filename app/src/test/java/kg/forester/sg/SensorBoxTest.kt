@@ -89,4 +89,34 @@ class SensorBoxTest {
         assertNull(SensorBox.read(slot("egt_k", "TC0"), frame(fault = 1)).value)
         assertEquals(10f, SensorBox.read(slot("flex", "F0"), frame(hz = 60f)).value!!, 0.01f)
     }
+
+    /** Firmware 7: TC0 in every frame with a code that says what to check; the module's own °C beside its own faults. */
+    @Test fun thermocoupleCodesSayWhatToCheck() {
+        val f = SensorBox.parseFrame("D t=1 vcc=5000 TC0=!1 CJ0=23.5 TC1=!16 F0=0.0")!!
+        assertEquals(1, f.tcFault)
+        assertEquals(23.5f, f.cjs["TC0"]!!, 0.01f)
+        assertEquals(16, f.tcFaults["TC1"])
+        assertNull(f.cjs["TC1"])
+        val nano = kg.forester.sg.data.BoxBoard.NANO
+        fun r(fault: Int, cj: Float? = null, fw: Int = 7, t: Float? = null) = SensorBox.tcReading("TC0", t, fault, cj, fw, nano)
+        assertEquals("обрыв термопары", r(1, 23.5f).problem)
+        assertTrue(r(1, 23.5f).rawText.contains("24 °C") || r(1, 23.5f).rawText.contains("23 °C"))
+        assertEquals("замыкание термопары на массу", r(2).problem)
+        assertEquals("замыкание термопары на плюс", r(4).problem)
+        // nothing on SO: the pins of this board named, and the power advice
+        val none = r(8)
+        assertEquals("нет ответа модуля", none.problem)
+        assertTrue(none.hint!!, none.hint!!.contains("D13") && none.hint!!.contains("D12") && none.hint!!.contains("D10"))
+        assertEquals("SO всё время 1", none.rawText)
+        assertEquals("нет ответа", r(8, fw = 6).rawText)
+        assertEquals("модуль молчит", r(16).problem)
+        assertTrue(r(16).hint!!.contains("GND"))
+        assertEquals("связь с модулем искажена", r(32).problem)
+        // firmware 6 that found nothing at start sends no TC0 at all
+        assertTrue(r(0, fw = 6).hint!!.contains("версии 7"))
+        assertEquals(812.25f, r(0, t = 812.25f).value!!, 0.001f)
+        // the Pro Micro's own pins
+        val pm = SensorBox.tcReading("TC0", null, 8, null, 7, kg.forester.sg.data.BoxBoard.PROMICRO)
+        assertTrue(pm.hint!!, pm.hint!!.contains("D15") && pm.hint!!.contains("D14") && pm.hint!!.contains("VCC"))
+    }
 }

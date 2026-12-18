@@ -250,9 +250,10 @@ object Metrics {
             "rr:${p.id}", "Температура выхлопа", "Выхлоп", Lucide.ThermometerSun, "°C", "%.0f", 0f, 1000f, "Двигатель", warnAbove = EGT_WARN_C,
         ) { it.rr[p.id]?.toFloat() }
         val dec = p.format.substringAfter('.', "").length.coerceAtMost(3)
+        val scale = kg.forester.sg.data.Scales.ofParam(p)
         return Indicator(
             "rr:${p.id}", p.name, p.name, iconOf(p), p.unitsRu,
-            "%.${dec}f", 0f, 100f, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
+            "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
         ) { it.rr[p.id]?.toFloat() }
     }
 

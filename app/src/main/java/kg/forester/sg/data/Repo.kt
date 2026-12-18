@@ -544,6 +544,11 @@ class Settings(ctx: Context) {
         get() = str("romIamCache", "{}")
         set(v) = putStr("romIamCache", v)
 
+    /** Per ROM id the definitions don't know: the extended addresses RomProbe found on that ECU, or why none (JSON object). */
+    var romProbe: String
+        get() = str("romProbe", "{}")
+        set(v) = putStr("romProbe", v)
+
     /** Acceleration runs, JSON list (newest first). */
     var perfRuns: String
         get() = str("perfRuns", "[]")

@@ -117,6 +117,12 @@ internal fun LearningTab() {
                     }
                 }
                 T("ROM ${r.romId}" + (r.cal?.let { " · $it" } ?: ""), 12.sp, C.Sub)
+                // addresses not from this ROM's own definition: say so, the numbers are worth a check
+                r.borrowed?.let { b ->
+                    val from = b.substringAfter(':')
+                    T(if (b.startsWith("probe:")) "Адреса подобраны по похожей прошивке $from и проверены чтением: сверьте значения с RomRaider или ActiveOBD"
+                        else "Адреса взяты у соседней прошивки $from: сверьте значения с RomRaider или ActiveOBD", 12.sp, C.Orange)
+                }
                 Spacer(Modifier.height(14.dp))
                 T("Топливная коррекция (выученная), %", 14.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))

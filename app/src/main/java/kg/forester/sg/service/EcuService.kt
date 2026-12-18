@@ -93,6 +93,12 @@ object EcuLink {
     @Volatile var obd: Obd2? = null
     /** Set instead of [client] while a pre-1999 unit is read over SSM1. */
     @Volatile var ssm1: kg.forester.sg.ssm.SsmP1Client? = null
+    /**
+     * A background job asking requests of its own on this client between the poll's (RomProbeJob): meanwhile the poll goes
+     * by plain requests, not the stream. Each of the job's requests would stop the stream, which then stayed silent until
+     * the poll's 1.5 s wait ran out and was restarted only to be stopped again.
+     */
+    @Volatile var sideReads: SsmClient? = null
 
     suspend fun <T> use(block: (SsmClient) -> T): T? = mutex.withLock {
         val c = client ?: return@withLock null
@@ -1306,6 +1312,8 @@ class EcuService : Service() {
             Repo.pollAddresses.value = addrs.size
             runCatching { connectChecks(client, init) }.onFailure { SsmTrace.log("connect checks: $it") }
             runCatching { readRomIam(client, init) }.onFailure { SsmTrace.log("rom iam: $it") }
+            // a ROM no definition knows: its extended addresses looked for beside the polling (RomProbe)
+            runCatching { RomProbeJob.start(scope, this, client, init) }.onFailure { SsmTrace.log("rom probe: $it") }
             ecuWatch.setup(init)
             tcuWatch.clear()
             // boost once seen on this ROM counts from the start: the boost cards must not leave at every connection
@@ -1390,7 +1398,8 @@ class EcuService : Service() {
                 val dynoNow = System.currentTimeMillis()
                 val dynoShort = if (dynoFine && dynoPoll.wanted(Repo.dynoTab.value, Repo.live.value, dynoNow))
                     DynoPoll.shortList(addrs, skip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
-                if (fast) {
+                // another job reading on this link (EcuLink.sideReads): plain requests meanwhile, the stream again after it
+                if (fast && EcuLink.sideReads !== client) {
                     // a pull goes on with the rest of the values as they were: a whole read every couple of seconds
                     // keeps them fresh for the alerts (the request itself stops the stream, the next round starts it)
                     if (dynoShort != null && dynoPoll.fullDue(dynoNow)) {

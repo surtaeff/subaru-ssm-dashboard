@@ -9,6 +9,9 @@
  * ESP32-S3 on its own USB (USB CDC On Boot). A Nano's USB chip (CH340, FTDI) is often the same as a KKL cable's, an
  * ESP32-S3 has the colour screen's ids: the app tells them apart by the answer to «?».
  * MAX31855: SCK and SO on the board's SPI pins (Nano/Uno D13/D12, Pro Micro D15/D14, Mega D52/D50, ESP32-S3 12/13), CS on 10.
+ * Read in every frame (firmware 7+), so a module powered after the board (its own converter, the ignition) shows up by itself;
+ * its GND must be the board's GND. A module without a regulator of its own is a 3.0-3.6 V chip: its SO high is near the
+ * 3.0 V a 5 V AVR needs for a 1, which garbles bits (fault 32) or reads all zeros (16); one with a regulator goes on 5V.
  *
  * ESP32-S3: 3.3 V pins, so a 5 V signal comes in through a divider (100k from the signal, 150k to ground: 5 V reads
  * 3.0 V), the 5 V rail through one more on GPIO1 (the sensors' supply, for the ratio). A0..A3 are the chip's own ADC
@@ -20,7 +23,11 @@
  *                R <1..50>  frames per second, kept in EEPROM
  *                S 0|1      stop / start the stream (it starts by itself after the first «?»)
  *   box → host   D t=<ms> vcc=<mV> A0=<0..1023.0> ... TC0=<°C>|TC0=!<fault> [TC1..TC3] F0=<Hz> Q=<outputs> fs=<0|1>
- *                (fault 1 open, 2 shorted to ground, 4 shorted to supply, 8 no module on that CS)
+ *                (fault 1 open, 2 shorted to ground, 4 shorted to supply: the module's own; then CJ<n>=<°C>, the
+ *                module's own temperature, proves it answers. Firmware 7+: 8 SO always high (nothing answers on that CS:
+ *                no module, no power, SO or CS on another pin), 16 SO always low (no power or no common ground, a 3.3 V
+ *                module's high not seen by a 5 V board), 32 garbled bits (always-zero bits set, the module's own
+ *                temperature impossible: logic levels, long wires, no common ground). Before 7: 8 for both 8 and 16)
  *
  * Outputs (relays, MOSFETs, LEDs; firmware 3+, docs/knowledge/sensorbox-relays.md). The app decides when; the box
  * keeps the hardware safe on its own: minimum on/off times, a maximum on time, a lock against chatter, and when the
@@ -75,12 +82,12 @@
 #endif
 
 // The firmware's own version, sent as "fw=" in the I line: the app offers an update when the box runs an older one.
-#define FW_VERSION 6
+#define FW_VERSION 7
 #define STR_(x) #x
 #define STR(x) STR_(x)
 
 // ---- what is fitted -------------------------------------------------------------------------------------------
-#define USE_MAX31855 1   // K-type thermocouple (exhaust gas) board on SPI; found at start, left out of «ch» if absent
+#define USE_MAX31855 1   // K-type thermocouple (exhaust gas) board on SPI; read in every frame, in «ch» while it answers
 #define TC_CS 10         // its chip select
 
 #if defined(__AVR_ATmega32U4__)
@@ -282,7 +289,7 @@ uint16_t boxId;
 uint8_t rateHz = 20;
 
 bool streaming = false;
-bool tcPresent = false;
+bool tcPresent = false;  // TC0 answered at its last read (a thermocouple fault counts: the module is there)
 // up to three more MAX31855 (an EGT per cylinder): each its own CS on a free output pin, set by the app (Y K)
 int8_t tcCs[4] = {-1, -1, -1, -1};  // [0] unused: TC0 is on TC_CS
 
@@ -386,7 +393,8 @@ float chRead(uint8_t i, long) { return readAin(AIN[i]); }
 
 #if USE_MAX31855
 uint32_t tcRaw(uint8_t cs = TC_CS) {
-  SPI.beginTransaction(SPISettings(4000000, MSBFIRST, SPI_MODE0));
+  // 1 MHz, not the 5 MHz it can: a 3.3 V SO on a 5 V input and 20-30 cm of wire want slow edges
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
   digitalWrite(cs, LOW);
   delayMicroseconds(1);
   uint32_t v = 0;
@@ -394,6 +402,20 @@ uint32_t tcRaw(uint8_t cs = TC_CS) {
   digitalWrite(cs, HIGH);
   SPI.endTransaction();
   return v;
+}
+
+/**
+ * What a read says beyond the temperature: 0 a good one, 1/2/4 the module's own fault (open, shorted to ground, to supply),
+ * 8 SO always high (MISO's pull-up: nothing drives it), 16 always low, 32 garbled (D17 and D3 always read 0; the cold
+ * junction, the module's own board, is -40..125 °C). See the protocol above.
+ */
+uint8_t tcCode(uint32_t v) {
+  if (v == 0xFFFFFFFFUL) return 8;
+  if (v == 0) return 16;
+  int16_t cj = (int16_t)(v & 0xFFF0) >> 4;  // 12-bit signed, 0.0625 °C a step
+  if ((v & 0x20008UL) || cj < -40 * 16 || cj > 125 * 16) return 32;
+  if (v & 0x10000UL) return (v & 7) ? (v & 7) : 32;  // the fault flag with no fault bit: no frame of a MAX31855
+  return 0;
 }
 #endif
 
@@ -1143,6 +1165,10 @@ void printInfo() {
     first = false;
     Serial.print(chName(i));
   }
+#if USE_MAX31855
+  uint8_t tc = tcCode(tcRaw());
+  tcPresent = tc < 8;
+#endif
   if (tcPresent) Serial.print(F(",TC0"));
   Serial.print(F(",F0 out="));
   for (uint8_t i = 0; i < NOUT_PINS; i++) {
@@ -1246,9 +1272,7 @@ void setup() {
 #else
   pinMode(MISO, INPUT_PULLUP);  // no board on the bus reads all ones
 #endif
-  delay(250);                   // its first conversion
-  uint32_t v = tcRaw();
-  tcPresent = v != 0 && v != 0xFFFFFFFFUL;
+  // no look at start any more: a module on a converter of its own may get its power later; every frame reads it
 #endif
 }
 
@@ -1286,20 +1310,28 @@ void loop() {
   }
 
 #if USE_MAX31855
+  // TC0 always, with what is wrong when nothing comes: the app says why (fault codes in the protocol above)
   for (uint8_t i = 0; i < 4; i++) {
-    if (i == 0 ? !tcPresent : tcCs[i] < 0) continue;
+    if (i > 0 && tcCs[i] < 0) continue;
     uint32_t v = tcRaw(i == 0 ? TC_CS : tcCs[i]);
+    uint8_t code = tcCode(v);
+    if (i == 0) tcPresent = code < 8;
     Serial.print(F(" TC"));
     Serial.print(i);
     Serial.print('=');
-    if (v == 0 || v == 0xFFFFFFFFUL) {
-      Serial.print(F("!8"));  // no module answers on this CS
-    } else if (v & 0x10000UL) {
-      Serial.print('!');
-      Serial.print(v & 7);  // 1 open thermocouple, 2 shorted to ground, 4 shorted to supply
-    } else {
+    if (code == 0) {
       int32_t t = (int32_t)v >> 18;  // 14-bit signed, 0.25 °C a step
       Serial.print(t * 0.25f, 2);
+    } else {
+      Serial.print('!');
+      Serial.print(code);
+    }
+    if (code > 0 && code < 8) {
+      // the module answers, only the thermocouple is wrong: its own temperature says so
+      Serial.print(F(" CJ"));
+      Serial.print(i);
+      Serial.print('=');
+      Serial.print(((int16_t)(v & 0xFFF0) >> 4) * 0.0625f, 1);
     }
   }
 #endif

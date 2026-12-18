@@ -365,6 +365,25 @@ Sources: [MAX31855 data sheet][max31855], [MAX6675 data sheet][max6675], [Adafru
 - The breakout must be 5 V tolerant. Adafruit 269 has a 3.3 V regulator and level shifting ([Adafruit][ada269]).
 - Marketplace listings often sell MAX6675 boards under a "MAX31855" title, so check the chip marking.
 
+**Not detected (firmware 7, app diagnostics).** A driver's module on its own 3.3 V converter was never found. What can go wrong:
+- *Detection only at power-up* (firmware ≤6): the sketch read the module once in `setup()` and left TC0 out of the frames
+  for good when nothing answered, so a module powered later than the board (own converter, ignition feed) never appeared.
+  Firmware 7 reads TC0 in every frame and always sends it, with a code when there is no temperature.
+- *Logic levels.* The chip is 3.0–3.6 V and its SO high is near its supply. An ATmega at 5 V needs 0.6·VCC = 3.0 V for a 1
+  ([ATmega328P data sheet][m328p], V_IH). A module with its own 3.3 V LDO (Adafruit 269, most clones) fed **3.3 V** leaves the
+  chip ~3.0–3.2 V after the dropout: SO high sits at the AVR's threshold, the board reads zeros or random bits. Feed such a
+  module from the board's 5 V. A bare module (no LDO) wants 3.3 V and level shifting on SCK and CS from a 5 V board.
+- *Common ground.* A module on a separate converter must share GND with the board, or SPI levels float.
+- *Pins.* The sketch uses hardware SPI (Nano/Uno D13/D12/D10, Pro Micro D15/D14/D10, Mega D52/D50/D10, ESP32-S3 12/13/10);
+  Adafruit's software-SPI examples (DO 3, CS 4, CLK 5) don't match.
+- *Clock.* 4 MHz with 3.3 V edges on 5 V inputs and 20–30 cm of wire is marginal; firmware 7 uses 1 MHz (the chip allows 5 MHz).
+
+Codes in the D line (`TC0=!n`, sketch `tcCode`): 1/2/4 the chip's own faults (open, short to GND, short to VCC: the module
+answers, `CJ0=` carries its cold-junction °C); 8 SO always high (MISO pull-up: nothing drives it); 16 SO always low (no
+power or ground, a high below the board's threshold); 32 garbled: D17 or D3 set (data sheet: always 0) or a cold junction
+outside −40…125 °C. Firmware ≤6 sent 8 for both all-ones and all-zeros. The app turns them into texts with the board's pins
+(`SensorBox.tcReading`).
+
 **Probe:**
 - Use an **ungrounded** K junction. The MAX31855 data sheet says T− "Do not connect to GND". A grounded tip in the manifold gives a short-to-GND fault and ties engine ground to USB ground.
 - Exposed tips are fastest (Sensor Connection EGT-EP: 3/16" Inconel, 250 ms, 1/8-27 NPT compression fitting, ±0.4 %, [data sheet][egt_probe]). Closed tips last longer and are slower.
@@ -381,6 +400,8 @@ Sources: [MAX31855 data sheet][max31855], [MAX6675 data sheet][max6675], [Adafru
 
 **Для пользователя:**
 - Нужен модуль MAX31855 с питанием 5 В (с регулятором на плате) и щуп K-типа с изолированным спаем.
+- Модуль со стабилизатором от отдельного преобразователя 3,3 В работает на грани: питайте его от 5V платы. Если всё же
+  от своего преобразователя, его масса обязательно на GND платы.
 - Щуп ставится до турбины, в приёмную трубу. Бобышку 1/8 NPT вваривают в мастерской.
 - Удлинять провода щупа можно только термопарным проводом типа K, обычный медный даст ошибку.
 
@@ -647,6 +668,7 @@ cabin box is behind the cover left of the steering column ([carwiki][carwiki]).
 ### EGT, flex, current, electrical
 
 [max31855]: https://cdn-shop.adafruit.com/datasheets/MAX31855.pdf
+[m328p]: https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf
 [max6675]: https://cdn-shop.adafruit.com/datasheets/MAX6675.pdf
 [ada_faq]: https://learn.adafruit.com/thermocouple/f-a-q
 [ez6675]: https://ez.analog.com/data_converters/w/documents/28925/what-is-maxim-s-best-alternative-to-obsolete-part-max6675

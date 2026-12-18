@@ -182,6 +182,10 @@ class EngineGuard {
             pick("mapAbs", "E51", "E129", "E20", "E88", "E98")?.let { "mapAbs" to it },
             pick("mapRel", "E113", "E72")?.let { "mapRel" to it },
             pick("mapRelSea", "E21", "E89")?.let { "mapRelSea" to it },
+            // the A/F correction and learning at about 0.01 % a step (the standard bytes 0x09/0x0A step 0.78 %): the 2-byte
+            // ones, 2 bytes more per poll each; the 4-byte floats (E81, E48) only where the driver polls them anyway
+            pick("afCorrHi", "E82", "E30")?.let { "afCorrHi" to it },
+            pick("afLearnHi", "E83", "E17")?.let { "afLearnHi" to it },
             pick("yaw", "P171")?.let { "yaw" to it },
             // the radiator fan relays as the ECU switches them (switch bits at 0x65), or its fan duty on later ECUs
             pick("fan1", "S28")?.let { "fan1" to it },
@@ -229,8 +233,8 @@ class EngineGuard {
         camSkewMs = if (camSteady(e, warmC) && maxOf(skewIn, skewEx) >= CAM_SKEW_DEG) camSkewMs + (dt * 1000).toLong() else 0L
         if (camSkewMs < 15_000L) return
         val (kind, l, r) = if (skewEx >= skewIn) Triple("выпускные", exL!!, exR!!) else Triple("впускные", inL!!, inR!!)
-        Alerts.raise("camSkew", "Левый и правый $kind распредвалы стоят по-разному: %.0f° и %.0f°. Так бывает, когда ремень ГРМ перескочил на зуб или не работает клапан AVCS одной стороны. Проверьте метки ГРМ"
-            .format(l, r), Alerts.Level.WARN, 6 * 3600_000L)
+        val six = Repo.ecuInit.value?.romId?.let { kg.forester.sg.ssm.EngineId.fromRomId(it)?.cylinders } == 6
+        Alerts.raise("camSkew", camSkewText(kind, l, r, six), Alerts.Level.WARN, 6 * 3600_000L)
     }
 
     /**
@@ -252,13 +256,16 @@ class EngineGuard {
         // plus the learned FLKC, as up to 0.9-beta32: a pull the ECU keeps holding is a pull too, and the FLKC alarms
         // fired while the widget sat at 0 (kubek19, Forester XT)
         val flkc = v("flkc")?.takeIf { it in -16f..2f }
-        val knock = livePull(e.knockDeg, fbkc, roles["fbkc"]?.desc?.startsWith(kg.forester.sg.ssm.RomRaider.SIBLING_NOTE) != true, flkc)
+        val knock = livePull(e.knockDeg, fbkc, !kg.forester.sg.ssm.RomRaider.borrowed(roles["fbkc"]), flkc)
         // the driver's own values for what the ECU doesn't give or gives wrong (old JECS units); a reading out of
         // range is a wrong address or formula and leaves the ECU's value
         val afr = v("afr")?.takeIf { it in 6f..25f }
             // a wideband on the SensorBox stands in for the ECU's own only where it has none (or sends a constant 14.7)
             ?: kg.forester.sg.data.SensorBox.role("afr")?.takeIf { (e.lambda == null || RulesHost.noWideband.value) && it in 6f..25f }
         val map = abs ?: e.mapKpa
+        // the fine trims, where the ROM gives them and they agree with the standard bytes (a wrong address never moves one)
+        val afCorr = fineTrim(v("afCorrHi") ?: rr["E81"]?.toFloat(), e.afCorrPct, 3f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afCorrHi"]))
+        val afLearn = fineTrim(v("afLearnHi") ?: rr["E48"]?.toFloat(), e.afLearnPct, 1.6f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afLearnHi"]))
         // with the engine stopped the manifold sits at the atmosphere: the best stand-in for a missing barometer
         if ((e.rpm ?: 0) < 100 && map != null && map in ATM_OK) stillMapKpa = map
         val atm = atmOf(v("atm") ?: e.atmKpa, stillMapKpa, Repo.gps.value?.altitudeM)
@@ -273,6 +280,8 @@ class EngineGuard {
             timingDeg = v("timing")?.takeIf { it in -30f..70f } ?: e.timingDeg,
             atmKpa = atm,
             lambda = afr?.let { it / 14.7f } ?: e.lambda,
+            afCorrPct = afCorr,
+            afLearnPct = afLearn,
         )
         return if (out == e) e else out
     }
@@ -584,7 +593,7 @@ class EngineGuard {
      * count, its live pull needs the stale P23 too) and the direct manifold pressure.
      */
     fun fastRoles(): Pair<RrParam?, RrParam?> {
-        val fbkc = roles["fbkc"]?.takeIf { !it.desc.startsWith(kg.forester.sg.ssm.RomRaider.SIBLING_NOTE) }
+        val fbkc = roles["fbkc"]?.takeIf { !kg.forester.sg.ssm.RomRaider.borrowed(it) }
         return fbkc to fastMap(roles)
     }
 
@@ -696,6 +705,37 @@ class EngineGuard {
         /** The roles to read: none unless the driver asked for both sides. */
         fun avcsRoles(both: Boolean): Map<String, String> = if (both) AVCS_ROLES else emptyMap()
 
+        /**
+         * A trim (%) from the ROM's fine parameter [hi] (E82/E30/E81 correction, E83/E17/E48 learning) in place of the
+         * standard byte's [std] (0.78 % a step): only within [tol] of it, as the same value must be (both come in one
+         * poll), so a wrong address can never move a trim; with no standard byte, only a [trusted] address (the ROM's own
+         * definition). A fine 0 is exactly 0: the ECU's own 0 (learning reset, open loop) reads −0.000005 through the
+         * 2-byte formulas, and the checks look for exactly 0.
+         */
+        fun fineTrim(hi: Float?, std: Float?, tol: Float, trusted: Boolean): Float? {
+            val h = hi?.takeIf { !it.isNaN() && it in -50f..50f }?.let { if (kotlin.math.abs(it) < 0.005f) 0f else it } ?: return std
+            if (std == null) return if (trusted) h else null
+            return if (kotlin.math.abs(h - std) <= tol) h else std
+        }
+
+        /** What of «обе стороны» beyond the right intake the ECU gives, by [ids] it offers (its capability bits). */
+        fun avcsSidesGiven(ids: Set<String>): List<String> = listOfNotNull(
+            "левый впускной".takeIf { "P49" in ids },
+            "правый выпускной".takeIf { "P83" in ids },
+            "левый выпускной".takeIf { "P84" in ids },
+        )
+
+        /**
+         * The camSkew alert. Which side is which: Subaru's right (RH, bank 1: P0011, cylinders 1 and 3; on the H6 1, 3 and 5)
+         * and left (LH, bank 2: P0021, cylinders 2 and 4; 2, 4 and 6), seen from the driver's seat, as RomRaider's Right and
+         * Left names them. Said with the cylinders: «левый» alone reads as the driver's side to some.
+         */
+        fun camSkewText(kind: String, l: Float, r: Float, six: Boolean): String {
+            val (lc, rc) = if (six) "цилиндры 2, 4, 6" to "цилиндры 1, 3, 5" else "цилиндры 2 и 4" to "цилиндры 1 и 3"
+            return ("Левый ($lc) и правый ($rc) $kind распредвалы стоят по-разному: %.0f° и %.0f°. Так бывает, когда ремень ГРМ " +
+                "перескочил на зуб или не работает клапан AVCS одной стороны. Проверьте метки ГРМ").format(l, r)
+        }
+
         /** A standard advance angle (raw − 50) out of this is a byte the ECU doesn't fill, not a cam. */
         val AVCS_SANE = -20f..70f
 
@@ -740,7 +780,7 @@ class EngineGuard {
     private fun targetBoost(e: EcuSnapshot): Float? {
         val p = roles["target"] ?: return null
         val raw = Repo.rrValues.value[p.id]?.toFloat() ?: return null
-        return targetKpa(raw, p.units, e.atmKpa ?: 101.3f, p.desc.startsWith(kg.forester.sg.ssm.RomRaider.SIBLING_NOTE))
+        return targetKpa(raw, p.units, e.atmKpa ?: 101.3f, kg.forester.sg.ssm.RomRaider.borrowed(p))
     }
 
     private fun updatePeaks(e: EcuSnapshot, t: TcuSnapshot?) {

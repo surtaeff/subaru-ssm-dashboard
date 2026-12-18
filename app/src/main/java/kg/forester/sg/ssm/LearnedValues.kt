@@ -34,6 +34,11 @@ object LearnedValues {
         val flkcError: String? = null,
         /** How many of IAM and the A/F trims didn't answer: they stay empty, for the driver to know why. */
         val missed: Int = 0,
+        /**
+         * Where IAM's address came from when not from this ROM's own definition: "probe:<donor ROM>" (RomProbe) or
+         * "sibling:<ROM>" (RomRaider's sibling), for a note on the screen.
+         */
+        val borrowed: String? = null,
     ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("rom", romId); put("cal", cal ?: ""); put("t", timeMs)
@@ -43,6 +48,7 @@ object LearnedValues {
             rpmStarts?.let { put("rpm", JSONArray(it)) }
             loadStarts?.let { put("load", JSONArray(it)) }
             flkc?.let { put("flkc", JSONArray(it.map { r -> JSONArray(r) })) }
+            borrowed?.let { put("borrowed", it) }
         }
 
         companion object {
@@ -58,6 +64,7 @@ object LearnedValues {
                     },
                     rpmStarts = nums(o.optJSONArray("rpm")), loadStarts = nums(o.optJSONArray("load")),
                     flkc = o.optJSONArray("flkc")?.let { t -> List(t.length()) { i -> nums(t.getJSONArray(i))!! } },
+                    borrowed = o.optString("borrowed").ifEmpty { null },
                 )
             }
         }
@@ -134,12 +141,14 @@ object LearnedValues {
     private const val TIMEOUT_MSG = "Таблицу FLKC прочитать не удалось: чтение заняло слишком много времени, остальное не прочитано"
 
     /**
-     * [a] over [c] in one request (what the transport takes at most), else in pieces of each of [steps] in turn; null when
+     * [a] by block reads where the ECU takes them ([readBlocks]), else over [c] in one request (what the transport takes
+     * at most), else in pieces of each of [steps] in turn; null when
      * none of them is answered or [expired]. A step that is not smaller than the last attempt's frame would send the same
      * request again and is skipped. Some 16-bit units answer short requests only.
      */
-    private fun readAll(c: SsmClient, a: IntArray, steps: IntArray, expired: () -> Boolean = { false }): ByteArray? {
+    private fun readAll(c: SsmClient, a: IntArray, steps: IntArray, expired: () -> Boolean = { false }, rom: String? = null): ByteArray? {
         if (expired()) return null
+        readBlocks(c, a, expired, rom)?.let { return it }
         c.read(a)?.let { return it }
         var last = minOf(a.size, c.transport.maxReadAddrs.coerceAtLeast(1))
         steps@ for (step in steps) {
@@ -153,6 +162,38 @@ object LearnedValues {
             return out.toByteArray()
         }
         return null
+    }
+
+    /** ROMs whose ECU let block reads pass this app session: A8 from the start, no two 2 s timeouts at every reading. */
+    private val noBlocks = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Fewer addresses than this go by A8 anyway: one request either way. */
+    internal const val BLOCK_FROM = 16
+
+    /**
+     * [a] by A0 block reads over the range it spans (an 11-byte request per [SsmClient.BLOCK_MAX] bytes where A8 sends 3
+     * bytes per address; a span up to twice the addresses, check copies between), picked out by address; null when [a] is short or scattered, the
+     * ECU doesn't answer a block (then [SsmClient.readBlock] stops after two) or [expired].
+     */
+    internal fun readBlocks(c: SsmClient, a: IntArray, expired: () -> Boolean = { false }, rom: String? = null): ByteArray? {
+        if (a.size < BLOCK_FROM || !c.blockReads || (rom != null && rom in noBlocks)) return null
+        val lo = a.min()
+        val span = a.max() - lo + 1
+        if (span > a.size * 2 + 8) return null
+        val buf = ByteArray(span)
+        var at = 0
+        while (at < span) {
+            if (expired()) return null
+            val n = minOf(SsmClient.BLOCK_MAX, span - at)
+            val got = c.readBlock(lo + at, n)
+            if (got == null) {
+                if (rom != null && !c.blockReads) noBlocks += rom
+                return null
+            }
+            got.copyInto(buf, at)
+            at += n
+        }
+        return ByteArray(a.size) { buf[a[it] - lo] }
     }
 
     /** [params]: the ROM's extended parameters by id; [ax]: its axes, null when unknown. */
@@ -173,7 +214,8 @@ object LearnedValues {
         val iam32 = params["E31"]
         val iam16 = params["E1"]
         if (iam32 == null && iam16 == null) throw IllegalStateException(
-            "Для прошивки ${init.romId} в базе RomRaider нет адресов обучения, прочитать таблицу не получится")
+            "Для прошивки ${init.romId} в базе RomRaider нет адресов обучения. Приложение попробует подобрать их по похожим прошивкам, " +
+                "когда двигатель поработает несколько секунд (Настройки, Машина и адаптер)")
         val iam = if (iam32 != null) value("E31") else value("E1")?.let { it / 16.0 } // 16-bit: 16 = full advance
         val banks = listOf(listOf("E44", "E45", "E46", "E47"), listOf("E13", "E14", "E15", "E16"), listOf("E62", "E63", "E64", "E65"))
             .filter { ids -> ids.all { it in params } }
@@ -186,7 +228,7 @@ object LearnedValues {
 
         // an axis without its count: the rising run at its start, within what such an axis can be
         fun readAxis(a: Axis?, hi: Double): List<Double>? = a?.let { x ->
-            readAll(client, x.addresses, STEPS, expired)?.let(x::values)?.let { v -> if (!x.auto) v else EcuFlashDefs.risingRun(v, 0.0, hi)?.let { v.take(it) } }
+            readAll(client, x.addresses, STEPS, expired, init.romId)?.let(x::values)?.let { v -> if (!x.auto) v else EcuFlashDefs.risingRun(v, 0.0, hi)?.let { v.take(it) } }
         }
         val afLimits = readAxis(ax?.af, 1000.0)
         val rpmLimits = readAxis(ax?.rpm, 12000.0)
@@ -205,7 +247,7 @@ object LearnedValues {
                     // the table's own address when the ROM lists it (E173): the offset from IAM differs between ROMs
                     val base = params["E173"]?.addr ?: (iam32.addr + 0x14)
                     val addrs = IntArray(n * 4) { base + (it / 4) * 8 + it % 4 }
-                    val raw = readAll(client, addrs, STEPS, expired) ?: throw IllegalStateException("нет ответа")
+                    val raw = readAll(client, addrs, STEPS, expired, init.romId) ?: throw IllegalStateException("нет ответа")
                     List(n) { i ->
                         var u = 0
                         for (k in 0 until 4) u = (u shl 8) or (raw[i * 4 + k].toInt() and 0xFF)
@@ -213,7 +255,7 @@ object LearnedValues {
                     }
                 } else {
                     val base = iam16!!.addr + 2
-                    val raw = readAll(client, IntArray(n) { base + it }, STEPS, expired) ?: throw IllegalStateException("нет ответа")
+                    val raw = readAll(client, IntArray(n) { base + it }, STEPS, expired, init.romId) ?: throw IllegalStateException("нет ответа")
                     val conv = params["E12"]?.expr
                     List(n) { i ->
                         val x = (raw[i].toInt() and 0xFF).toDouble()
@@ -231,6 +273,13 @@ object LearnedValues {
             romId = init.romId, cal = ax?.cal, timeMs = System.currentTimeMillis(), iam = iam,
             afStarts = starts(afLimits), afBanks = banks,
             rpmStarts = starts(rpmLimits), loadStarts = starts(loadLimits), flkc = flkc, flkcError = flkcError, missed = missed,
+            borrowed = (iam32 ?: iam16)?.let { p ->
+                when {
+                    p.desc.startsWith(RomProbe.NOTE) -> "probe:" + p.desc.substringAfter("ROM ").substringBefore(':')
+                    p.desc.startsWith(RomRaider.SIBLING_NOTE) -> "sibling:" + p.desc.removePrefix(RomRaider.SIBLING_NOTE).trim().substringBefore(':')
+                    else -> null
+                }
+            },
         )
     }
 }

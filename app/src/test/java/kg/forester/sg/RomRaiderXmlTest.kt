@@ -192,5 +192,10 @@ class RomRaiderXmlTest {
         assertEquals(0, st.added)
         assertEquals(0, st.replaced)
         assertTrue(xml.contains("<!-- Нагрузка двигателя (относительная) -->"))
+        // the gauge scales too (merge leaves them out of its comparison): a parameter copied from here keeps its scale
+        val back = defs.params.associateBy { it.id }
+        val scaled = std.filter { it.gauge != null }
+        assertTrue(scaled.isNotEmpty())
+        for (p in scaled) assertEquals(p.id, p.gauge, back[p.id]?.gauge)
     }
 }
