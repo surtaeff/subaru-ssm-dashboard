@@ -603,6 +603,18 @@ class Settings(ctx: Context) {
     fun usbKind(id: String): Int? = if (p.contains("usb:$id")) p.getInt("usb:$id", 0) else null
     fun setUsbKind(id: String, baud: Int) = p.edit().putInt("usb:$id", baud).apply()
 
+    /** The DTR/RTS combination a KKL cable ("VID:PID") got the ECU's answer on (KklTransport's list), null = none yet. */
+    fun kklLines(id: String): Int? = if (p.contains("kklLines:$id")) p.getInt("kklLines:$id", 0) else null
+    fun setKklLines(id: String, mode: Int) = p.edit().putInt("kklLines:$id", mode).apply()
+
+    /**
+     * «Бережное подключение»: on a car that has answered SSM2 (lastRomId) no other protocol is checked (no SSM1 probes,
+     * no DTR/RTS cycling, no ELM327 question on a cable known as a KKL): see service.GentleConnect.
+     */
+    var gentleConnect: Boolean
+        get() = p.getBoolean("gentleConnect", true)
+        set(v) = p.edit().putBoolean("gentleConnect", v).apply()
+
     /** USB devices that once answered as the SensorBox, "VID:PID" or "VID:PID/serial", comma separated. */
     var boxUsbIds: String
         get() = str("boxUsbIds", "")

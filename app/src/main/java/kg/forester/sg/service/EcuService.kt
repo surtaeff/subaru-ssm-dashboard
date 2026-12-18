@@ -515,7 +515,7 @@ class EcuService : Service() {
                     }
                     isOp13(driver) -> {
                         Repo.adapterFound.value = "USB $id → OpenPort 1.3"
-                        session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port, openPort13 = true).also { it.open() } }
+                        session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port, openPort13 = true).also { it.open(s.kklLines(id) ?: 0) } }
                     }
                     else -> {
                         // a bare KKL cable or an ELM327 behind the same USB chip: ask, and remember the answer
@@ -526,7 +526,10 @@ class EcuService : Service() {
                             // cable that only listens
                             else -> if (s.lineShared) 0 else when (val known = s.usbKind(id)) {
                                 null -> (UsbStreams.probeElm(port) ?: 0).also { s.setUsbKind(id, it) }
-                                0 -> UsbStreams.probeElm(port, quick = true)?.also { s.setUsbKind(id, it) } ?: 0
+                                // a cable known as a KKL on a known SSM2 car with «Бережное подключение»: no «ATI» at
+                                // 38400 baud on its K-line (it reached the other units; see GentleConnect)
+                                0 -> if (GentleConnect.on(s.gentleConnect, s.lastRomId)) 0
+                                    else UsbStreams.probeElm(port, quick = true)?.also { s.setUsbKind(id, it) } ?: 0
                                 else -> known
                             }
                         }
@@ -549,7 +552,7 @@ class EcuService : Service() {
                                 if (!ssm1Session(port)) ssm1Skip = true
                             } else {
                                 ssm1Skip = false
-                                session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port).also { it.open() } }
+                                session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port).also { it.open(s.kklLines(id) ?: 0) } }
                             }
                         }
                     }
@@ -1158,8 +1161,74 @@ class EcuService : Service() {
         if (kl.listenOnly != shared) { kl.listenOnly = shared; SsmTrace.log("K-line: ${if (shared) "listening only, another device on it" else "ours again"}") }
     }
 
-    /** A plain KKL cable, the engine unit mute on it although the line is live: hold the line low at once. */
+    /** A plain KKL cable, the engine unit mute on it although the line is live: see [recoverMute]. */
     private fun ecuMuteOnLine(t: SsmTransport?) = t is kg.forester.sg.ssm.KklTransport && t.ecuMute()
+
+    /** The steps tried on a mute, and how each went per ROM this run (see [MuteLadder]). */
+    private val muteLadder = MuteLadder()
+
+    /** Wall clock of the last sample with the engine turning (rpm above 0). */
+    @Volatile private var engineSeenMs = 0L
+
+    /** The engine ran up to the ECU's silence: a mute may be real; with it stopped the silence is the key's. */
+    private fun engineRanBefore(silentForMs: Long): Boolean {
+        val now = System.currentTimeMillis()
+        return engineSeenMs > 0 && now - silentForMs - engineSeenMs <= ENGINE_RAN_MS
+    }
+
+    /** The ECU silent for this long by [t]'s clock (0 when it has never answered). */
+    private fun silentForMs(t: SsmTransport?): Long =
+        (t as? kg.forester.sg.ssm.KLineTransport)?.ecuAnsweredMs?.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
+
+    /**
+     * The engine unit mute on a live line in the middle of polling (see [ecuMuteOnLine]): brought back without leaving
+     * the connection, by the steps of [MuteLadder]. True when it answers again (the poll goes on); false when it stays
+     * silent, or when the head unit says the ignition is off ([UnitPower]: no line reset for that). [held] is told when
+     * the line was held low, so the silent rounds after a failure don't hold it again.
+     */
+    private suspend fun recoverMute(client: SsmClient, rom: String, probe: Int, held: () -> Unit): Boolean {
+        val kl = client.transport as? kg.forester.sg.ssm.KLineTransport ?: return false
+        val silent = silentForMs(kl)
+        if (UnitPower.state.keyOff(silent)) {
+            SsmTrace.log("ECU silent after the head unit's ACC off (or its screen going off with it): the ignition, no line reset")
+            return false
+        }
+        val t0 = System.currentTimeMillis()
+        val tried = ArrayList<String>()
+        // the connection's line (ROM · cable) back once the ECU answers: the poll goes on under it
+        val message = Repo.linkMessage.value
+        for (step in muteLadder.steps(rom)) {
+            if (!scope.isActive) return false
+            val ok = when (step) {
+                MuteLadder.Step.RESEND -> {
+                    delay(MuteLadder.PAUSE_MS)
+                    EcuLink.mutex.withLock { client.read(intArrayOf(probe)) } != null
+                }
+                MuteLadder.Step.INIT -> EcuLink.mutex.withLock { initAgain(client, rom) }
+                MuteLadder.Step.LINE_LOW -> {
+                    Repo.linkMessage.value = "ЭБУ молчит, сбрасываю K-линию…"
+                    val low = EcuLink.mutex.withLock { kl.holdLineLow(MuteLadder.LINE_LOW_MS) }
+                    if (low) { held(); kl.heardEcho = false; delay(300) }
+                    low && EcuLink.mutex.withLock { initAgain(client, rom) }
+                }
+            }
+            muteLadder.done(rom, step, ok)
+            tried += step.title + if (ok) " answered" else " silent"
+            if (ok) {
+                Repo.linkMessage.value = message
+                SsmTrace.log("ECU mute: ${tried.joinToString(", ")}, back in ${System.currentTimeMillis() - t0} ms")
+                return true
+            }
+        }
+        SsmTrace.log("ECU mute: ${tried.joinToString(", ")} (${System.currentTimeMillis() - t0} ms)")
+        return false
+    }
+
+    /** One init request (no second try): true when the same ECU ([rom]) answers it. */
+    private fun initAgain(client: SsmClient, rom: String): Boolean {
+        val data = client.transport.exchange(SsmClient.ECU, byteArrayOf(0xBF.toByte())) ?: return false
+        return data.size >= 9 && data[0] == 0xFF.toByte() && data.copyOfRange(4, 9).toHex() == rom
+    }
 
     /**
      * One adapter session: find the bus the ECU answers on, init it, then poll until the cable or ECU goes away.
@@ -1192,8 +1261,15 @@ class EcuService : Service() {
         var lineHeldLow = false
         // the pre-1999 SSM1 probes of this session (1953 baud GET_ID, see SsmP1Probe.Policy)
         var ssmP1Probes = 0
-        // the polling stopped because the ECU went mute on a live line (KLineTransport.ecuMute): hold it low at once
-        var muteHold = false
+        // the standard OBD-II try of this session found nothing either: the message says both
+        var obdFailed = false
+        // the head unit's ACC off told once per session (see UnitPower)
+        var accTold = false
+        // «Бережное подключение»: a known SSM2 car, no other protocol checked (see GentleConnect)
+        val gentle = GentleConnect.on(Repo.settings.gentleConnect, Repo.settings.lastRomId)
+        // and the DTR/RTS levels kept as they are once this cable has had an answer on them (kklLines). Not before: a
+        // cable with a chip inside on a car known from an older version (nothing remembered yet) still finds its levels
+        val levelsKept = gentle && openDevice?.let { Repo.settings.kklLines(it) } != null
         var transport: SsmTransport? = null
         var transportKline = true
         // demo switched on: leave the car (the demo loop takes over)
@@ -1208,7 +1284,11 @@ class EcuService : Service() {
                 transportKline = kline
                 syncListenOnly(transport)
                 // a laptop or a gauge already polling: heard before our first request, not garbled by it
-                if (transport is kg.forester.sg.ssm.KLineTransport && !transport.listenOnly) delay(LISTEN_FIRST_MS)
+                if (transport is kg.forester.sg.ssm.KLineTransport && !transport.listenOnly) {
+                    delay(LISTEN_FIRST_MS)
+                    // or the ECU still streaming what an earlier run asked for: stopped before the init collides with it
+                    EcuLink.mutex.withLock { transport.stopLeftoverStream() }
+                }
             }
             syncListenOnly(transport)
             val client = SsmClient(transport)
@@ -1224,14 +1304,27 @@ class EcuService : Service() {
             }
             if (answer == null) {
                 Repo.link.value = LinkState.NO_ECU
-                // other makes (Nissan Consult, Toyota…) never answer SSM: say so instead of letting them wait
-                Repo.linkMessage.value = "ЭБУ не отвечает (${client.transport.name}). Зажигание включено? " +
-                    "Приложение работает только с Subaru (протокол SSM)"
+                // not «Subaru only»: another make is read over standard OBD-II, tried below, and a Subaru with the
+                // ignition off (F87H4RUJ, ROM 3D04EA4605) was told it was none
+                Repo.linkMessage.value = if (obdFailed) "ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II (${client.transport.name}). Зажигание включено?"
+                    else "ЭБУ не отвечает (${client.transport.name}). Зажигание включено?"
                 tracker.tick(System.currentTimeMillis())
-                // next: other DTR/RTS levels for a cable with a chip inside, else the other bus
+                val kl0 = transport as? kg.forester.sg.ssm.KLineTransport
+                // the head unit said ACC off: the ignition, not a mute. A quiet init now and then until the ECU answers
+                // or ACC comes back: no line held low, no DTR/RTS, no other protocol, no reopen (V88XSF67)
+                if (kl0 != null && klineOnly && UnitPower.state.keyOff(silentForMs(kl0))) {
+                    if (!accTold) { accTold = true; SsmTrace.log("ECU silent after the head unit's ${if (UnitPower.state.accIsOff) "ACC off" else "screen off"}: an init every ${ACC_OFF_INIT_MS / 1000} s, nothing else until it answers or the unit says otherwise") }
+                    Repo.linkMessage.value = "Зажигание выключено (по сигналу магнитолы): жду ЭБУ"
+                    kl0.heardEcho = false
+                    delay(ACC_OFF_INIT_MS)
+                    continue
+                }
+                // next: other DTR/RTS levels for a cable with a chip inside, else the other bus. A known SSM2 car with
+                // «Бережное подключение» keeps the levels this cable answered on (the rounds count on as before)
                 val modes = transport.lineModes
                 val roundDone = if (modes > 1) {
-                    transport.setLineMode(++lineMode)
+                    ++lineMode
+                    if (!levelsKept) transport.setLineMode(lineMode)
                     lineMode % modes == 0
                 } else {
                     busIdx++
@@ -1272,7 +1365,9 @@ class EcuService : Service() {
                 // (its silence is the ignition off), and at most every two minutes
                 val obdOk = kl == null || (echo && Repo.settings.lastRomId.isEmpty() && System.currentTimeMillis() - obdTriedMs > 120_000)
                 if (roundDone) { kl?.heardEcho = false; if (kl != null && !obdOk) SsmTrace.log("K-line OBD try skipped: echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}") }
-                if (roundDone && obd != null && obdOk && (silentRounds == 1 || silentRounds % 3 == 0)) {
+                // a car known as another make (CarKind): OBD-II at the first silent init, not after a whole round of SSM
+                val otherFirst = !obdFailed && kg.forester.sg.data.CarKind.other.value && silentRounds == 0
+                if (obd != null && obdOk && ((roundDone && (silentRounds == 1 || silentRounds % 3 == 0)) || otherFirst)) {
                     if (kl != null) obdTriedMs = System.currentTimeMillis()
                     echo = false
                     // the OBD link sets the adapter up its own way; SSM starts afresh after it
@@ -1281,7 +1376,7 @@ class EcuService : Service() {
                     EcuLink.client = null
                     Repo.linkMessage.value = "SSM молчит, пробую стандартный OBD-II…"
                     val link = runCatching { obd() }.onFailure { SsmTrace.log("obd: $it") }.getOrNull()
-                    if (link != null && obdSession(link)) silentRounds = 0
+                    if (link != null && obdSession(link)) { silentRounds = 0; obdFailed = false } else obdFailed = true
                     continue
                 }
                 // Nothing from SSM2 (4800 baud) for a full round on a plain USB serial cable: ask SSM1 (1953 baud 8E1).
@@ -1293,7 +1388,8 @@ class EcuService : Service() {
                 // its reader lent. An OpenPort 1.3 sits on the K-line only and can't reach those pins; a line that is
                 // another device's gets nothing sent.
                 val p1Kkl = transport as? kg.forester.sg.ssm.KklTransport
-                if (roundDone && p1Kkl != null && !p1Kkl.openPort13 &&
+                // not on a known SSM2 car with «Бережное подключение»: its 1953-baud bytes reach the other units too
+                if (roundDone && p1Kkl != null && !p1Kkl.openPort13 && !gentle &&
                     kg.forester.sg.ssm.SsmP1Probe.Policy.due(silentRounds, echoThisRound, ecuSpoke, p1Kkl.listenOnly, ssmP1Probes)) {
                     // a car already known to be SSM1: back to its own session (the ignition was off a while)
                     if (Repo.settings.ssm1Rom.isNotEmpty()) { SsmTrace.log("SSM2 silent, back to SSM1"); return }
@@ -1312,6 +1408,14 @@ class EcuService : Service() {
             silentRounds = 0
             ecuSpoke = true
             lineHeldLow = false
+            obdFailed = false
+            accTold = false
+            UnitPower.state.ecuAnswered()
+            // the DTR/RTS levels this cable got the answer on: the next connection opens with them (see kklLines)
+            (transport as? kg.forester.sg.ssm.KklTransport)?.let { k ->
+                val id = openDevice
+                if (id != null && Repo.settings.kklLines(id) != k.lineMode) { Repo.settings.setKklLines(id, k.lineMode); SsmTrace.log("KKL $id: answered on line levels ${k.levels}, kept for the next connections") }
+            }
             Repo.obdMode.value = false
             // an SSM2 car on this cable now: the old one remembered goes, or every connection would ask SSM1 first
             if (Repo.settings.ssm1Rom.isNotEmpty()) Repo.settings.ssm1Rom = ""
@@ -1319,7 +1423,8 @@ class EcuService : Service() {
             val capsSeen = Repo.capsVersion.value
             val init = kg.forester.sg.data.EcuCaps.apply(answer)
             if (init !== answer) SsmTrace.log("capability bits set by hand: ${kg.forester.sg.data.EcuCaps.forced(init.romId).joinToString(" ") { "${it.first}.${it.second}" }}")
-            ecuReadLimits[init.romId]?.let { client.presetReadLimit(it); SsmTrace.log("ECU: reading by ${client.ecuReadLimit}, as learnt earlier") }
+            // a limit set on purpose (the cable drops off USB on long frames) is never tried whole again
+            ecuReadLimits[init.romId]?.let { client.presetReadLimit(it, reprobe = init.romId !in usbGuiltyRoms); SsmTrace.log("ECU: reading by ${client.ecuReadLimit}, as learnt earlier") }
             (transport as? kg.forester.sg.ssm.KLineTransport)?.let { kl ->
                 if (init.romId in longGapRoms && !kl.longGap) { kl.longGap = true; SsmTrace.log("K-line: the long gap before each request, this ECU went mute earlier") }
             }
@@ -1405,6 +1510,25 @@ class EcuService : Service() {
             val streamExtras = StreamExtras()
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
             var retrySeen = Repo.fastPollRetry.value
+            /** A mute ended by [recoverMute] with the engine running up to it: real, the long gap kept for this ROM. */
+            var muteReal = false
+            /** A silent stream restart counted for the mute going on: taken back if the ECU does not come back. */
+            var restartCounted = false
+            /** The ECU mute on a live line: true when [recoverMute] brought it back and the poll goes on. */
+            suspend fun muteEnds(): Boolean {
+                val engine = engineRanBefore(silentForMs(transport))
+                if (recoverMute(client, init.romId, addrs.first()) { lineHeldLow = true }) {
+                    if (engine) muteReal = true
+                    restartCounted = false
+                    return true
+                }
+                if (restartCounted) {
+                    restartCounted = false
+                    streamRestarts.forget(init.romId)
+                    SsmTrace.log("fast poll: that silent restart is not counted, the ECU did not come back")
+                }
+                return false
+            }
             try { while (scope.isActive && failures < 5 && !Repo.settings.demo && capsSeen == Repo.capsVersion.value &&
                 SensorBoxLink.ecuLease?.permitted != false && !callPause()) {
                 syncListenOnly(transport)
@@ -1447,7 +1571,7 @@ class EcuService : Service() {
                             if (read.size > addrs.size) fullAddrs = addrs else {
                                 failures++
                                 tracker.tick(now)
-                                if (ecuMuteOnLine(transport)) { muteHold = true; break }
+                                if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
                             }
                             continue
                         }
@@ -1527,7 +1651,12 @@ class EcuService : Service() {
                         } else {
                             // silent right after a restart (the transmission read in between): see StreamRestarts
                             val ignored = (transport as? kg.forester.sg.ssm.KLineTransport)?.ignoredRequests ?: 0
-                            val n = streamRestarts.silent(init.romId, fastRun, fastFrameSeen, ignored)
+                            // counted only with the engine running up to it and no ACC off from the unit: the key turned
+                            // off looks the same, and two of those in a drive turned the stream off for the next one
+                            val silentMs = silentForMs(transport)
+                            val n = if (engineRanBefore(silentMs) && !UnitPower.state.keyOff(silentMs))
+                                streamRestarts.silent(init.romId, fastRun, fastFrameSeen, ignored) else 0
+                            if (n > 0) restartCounted = true
                             if (n >= StreamRestarts.MAX) {
                                 fast = false
                                 SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive")
@@ -1535,7 +1664,7 @@ class EcuService : Service() {
                                 "${streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery) / 1000} s")
                             failures++
                             tracker.tick(now)
-                            if (ecuMuteOnLine(transport)) { muteHold = true; break }
+                            if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
                         }
                         continue
                     }
@@ -1603,7 +1732,7 @@ class EcuService : Service() {
                 if (raw == null) {
                     failures++
                     tracker.tick(now)
-                    if (ecuMuteOnLine(transport)) { muteHold = true; break }
+                    if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
                     continue
                 }
                 failures = 0
@@ -1632,7 +1761,8 @@ class EcuService : Service() {
                 if (client.streaming && SensorBoxLink.ecuLease?.permitted != false) runCatching { client.stopStream() }
                 // 0: never learnt, or proven wrong by a longer answer (SsmClient.proven)
                 if (client.ecuReadLimit > 0) ecuReadLimits[init.romId] = client.ecuReadLimit else ecuReadLimits.remove(init.romId)
-                if ((transport as? kg.forester.sg.ssm.KLineTransport)?.longGap == true) longGapRoms += init.romId
+                // only a mute the ECU came back from (see muteReal): the ignition turned off gives the long gap too
+                if (muteReal && (transport as? kg.forester.sg.ssm.KLineTransport)?.longGap == true) longGapRoms += init.romId
             }
             SsmTrace.polling = false
             if (callPaused) {
@@ -1651,33 +1781,20 @@ class EcuService : Service() {
             }
             SsmTrace.keepPollTail(12)
             SsmTrace.log("ECU silent, polling stopped")
+            val keyOff = UnitPower.state.keyOff(silentForMs(transport))
             // a fault, not a key-off: the engine ran up to the last sample, and the link is still down half a minute later
-            if (faultWatch.looksLikeFault()) {
+            if (!keyOff && faultWatch.looksLikeFault()) {
                 val since = System.currentTimeMillis()
                 scope.launch {
                     delay(30_000)
                     if (faultWatch.confirm(Repo.link.value == LinkState.CONNECTED, System.currentTimeMillis() - since)) LogUpload.auto(this@EcuService, "ECU silent")
                 }
             }
-            // the hold and the init that follows take about 3.5 s (Серёга's Legacy BP on beta11: mute every 20 s to 3 min,
-            // back each time): the last values stay meanwhile instead of dashes and a gap in every graph
-            if (muteHold) Repo.linkHoldUntil.value = System.currentTimeMillis() + kg.forester.sg.data.LINK_RECOVERY_MS
             Repo.link.value = LinkState.NO_ECU
-            Repo.linkMessage.value = "Связь с ЭБУ потеряна"
+            Repo.linkMessage.value = if (keyOff) "Зажигание выключено (по сигналу магнитолы): жду ЭБУ" else "Связь с ЭБУ потеряна"
             logger?.close(); logger = null
-            // mute on a live line: the K-line held low now, not after five silent cycles and a round of DTR/RTS levels
-            // (a Legacy BP lost 30 s each time, answering only once the line had been low; the cable just worked, so
-            // its levels are right). Still silent after it: the round below, with its own hold and the reopen
-            if (muteHold) {
-                muteHold = false
-                Repo.linkMessage.value = "ЭБУ молчит, сбрасываю K-линию…"
-                val kl = transport as? kg.forester.sg.ssm.KLineTransport
-                if (kl?.holdLineLow(2500) == true) {
-                    SsmTrace.log("ECU mute while the cable echoes: K-line held low 2.5 s at once")
-                    kl.heardEcho = false
-                    delay(500)
-                }
-            }
+            // a mute on a live line has had its line held low in place already (recoverMute, once per mute: the hold that
+            // followed here until 1.0-beta19 came on top of it); the silent rounds below go on without another
         }
     }
 
@@ -1878,6 +1995,7 @@ class EcuService : Service() {
     /** Engine guard, G-meter, acceleration timer: everything that only reads the samples. */
     private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true) {
         faultWatch.sample(snap.rpm, now)
+        if ((snap.rpm ?: 0) > 0) engineSeenMs = now
         runCatching { guard.process(snap, Repo.tcu.value, now, rules) }.onFailure { SsmTrace.log("guard: $it") }
         val s = Repo.settings
         if (s.feature("motion")) runCatching { Motion.process(snap, Repo.gps.value, now) }
@@ -2988,6 +3106,10 @@ class EcuService : Service() {
 
         /** A freshly opened K-line only listens this long: another tester or gauge polling is heard before our init. */
         private const val LISTEN_FIRST_MS = 1000L
+        /** A sample with the engine turning this long before the ECU's silence: it ran up to it (see engineRanBefore). */
+        private const val ENGINE_RAN_MS = 5000L
+        /** After the head unit's ACC off: the quiet init this often until the ECU answers or ACC is back. */
+        private const val ACC_OFF_INIT_MS = 5000L
 
         /**
          * Consecutive USB write-timeouts the pollLoop puts up with before it resets the USB device on the next pass.
@@ -3148,6 +3270,19 @@ internal class StreamRestarts(
         counts[rom] = Count(n, now)
         if (n == MAX) persist()
         return n
+    }
+
+    /**
+     * The last silent restart counted for [rom] was no mute after all: the ECU did not come back (the ignition turned
+     * off with the engine running looks the same on the wire, see UnitPower). Taken back, so two key-offs within a drive
+     * don't turn the stream off for the next one.
+     */
+    fun forget(rom: String) {
+        if (!mute.remove(rom)) return
+        val c = counts[rom] ?: return
+        val wasOff = c.n >= MAX
+        if (c.n <= 1) counts.remove(rom) else counts[rom] = Count(c.n - 1, c.atMs)
+        if (wasOff) persist()
     }
 
     fun tcuGapMs(rom: String, tcuEvery: Int) = EcuService.fastTcuGapMs(tcuEvery, counts[rom]?.n ?: 0)

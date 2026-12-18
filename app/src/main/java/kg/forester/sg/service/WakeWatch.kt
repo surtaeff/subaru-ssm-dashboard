@@ -44,7 +44,13 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
     private val sleepWakes = SleepWakes()
 
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) = wake(i.action ?: "?")
+        override fun onReceive(c: Context, i: Intent) {
+            val a = i.action ?: "?"
+            // before wake()'s once-a-minute limit: the ECU link waits for these (see UnitPower)
+            if (a in ACC_ACTIONS) UnitPower.state.accOn()
+            if (a == Intent.ACTION_SCREEN_ON) UnitPower.state.screenOn()
+            wake(a)
+        }
     }
 
     /**
@@ -56,12 +62,15 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
     private val usbLines = UsbLineBudget()
 
     /**
-     * The going-down side, only logged (see [RunTrail]): the screen off, ACC off as the firmware may send it, a shutdown, a
-     * USB device leaving or coming. A death right after them is the unit's sleep, not a fault of ours.
+     * The going-down side, logged (see [RunTrail]): the screen off, ACC off as the firmware may send it, a shutdown, a
+     * USB device leaving or coming. A death right after them is the unit's sleep, not a fault of ours. ACC off and the
+     * screen also go to [UnitPower]: the ECU's silence after them is the ignition, not a mute to reset the line for.
      */
     private val offReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val a = i.action ?: return
+            if (a in ACC_OFF_ACTIONS) UnitPower.state.accOff()
+            if (a == Intent.ACTION_SCREEN_OFF) UnitPower.state.screenOff()
             val usb = a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED || a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
             if (usb && !usbLines.take(SystemClock.elapsedRealtime())) return
             @Suppress("DEPRECATION")
@@ -122,10 +131,11 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
             Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT,
         ) + ACC_ACTIONS
 
-        /** Logged only: ACC off under the names FYT-like firmware may use (as for ACC on), a shutdown, USB coming and going. */
-        val OFF_ACTIONS = listOf(
-            Intent.ACTION_SCREEN_OFF, Intent.ACTION_SHUTDOWN,
-            "com.fyt.boot.ACCOFF", "com.glsx.boot.ACCOFF", "android.intent.action.ACC_OFF",
+        /** ACC off under the names FYT-like firmware may use (as for ACC on). */
+        val ACC_OFF_ACTIONS = listOf("com.fyt.boot.ACCOFF", "com.glsx.boot.ACCOFF", "android.intent.action.ACC_OFF")
+
+        /** Logged: ACC off, a shutdown, USB coming and going; ACC off and the screen off also go to [UnitPower]. */
+        val OFF_ACTIONS = listOf(Intent.ACTION_SCREEN_OFF, Intent.ACTION_SHUTDOWN) + ACC_OFF_ACTIONS + listOf(
             android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED, android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED,
         )
 

@@ -236,6 +236,20 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                     Switch(shared, { shared = it; s.lineShared = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
                 }
             }
+            // a USB KKL cable on a car that has answered SSM2: no checks of other protocols (service.GentleConnect)
+            if (!otherCar && (adapter == "kkl" || adapter == "auto")) {
+                Spacer(Modifier.height(10.dp))
+                var gentle by remember { mutableStateOf(s.gentleConnect) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        T("Бережное подключение (без проверок других протоколов)", 15.sp)
+                        SettingHint("Когда машина уже отвечала по SSM, приложение не проверяет старый протокол SSM1 и адаптер ELM327 " +
+                            "и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали " +
+                            "диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите")
+                    }
+                    Switch(gentle, { gentle = it; s.gentleConnect = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                }
+            }
             // the pre-1999 cars: another protocol on other pins, a plain KKL does not reach them
             if (!otherCar && (adapter == "kkl" || adapter == "auto")) {
                 Spacer(Modifier.height(10.dp))

@@ -3350,7 +3350,9 @@ Multitronics не отвечает	Multitronics doesn't answer
 Подключение к Wi-Fi адаптеру {}:{}…	Connecting to Wi-Fi adapter {}:{}…
 Wi-Fi адаптер {}:{} не отвечает	Wi-Fi adapter {}:{} doesn't answer
 Адаптер не отвечает как ELM327	The adapter doesn't answer as an ELM327
-ЭБУ не отвечает ({}). Зажигание включено? Приложение работает только с Subaru (протокол SSM)	The ECU doesn't answer ({}). Ignition on? The app works only with a Subaru (SSM protocol)
+ЭБУ не отвечает ({}). Зажигание включено?	The ECU doesn't answer ({}). Ignition on?
+ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ({}). Зажигание включено?	The ECU answers neither SSM (Subaru) nor standard OBD-II ({}). Ignition on?
+Зажигание выключено (по сигналу магнитолы): жду ЭБУ	Ignition off (as the head unit reports): waiting for the ECU
 ЭБУ молчит, сбрасываю K-линию…	ECU silent, resetting K-line…
 ЭБУ молчит, переподключаю кабель…	ECU silent, reconnecting the cable…
 SSM молчит, пробую стандартный OBD-II…	SSM silent, trying standard OBD-II…
@@ -5709,3 +5711,5 @@ CarPulse больше не главный экран: Android снимает э�
 Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
 Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
 Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later
+Бережное подключение (без проверок других протоколов)	Gentle connection (no checks of other protocols)
+Когда машина уже отвечала по SSM, приложение не проверяет старый протокол SSM1 и адаптер ELM327 и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите	Once the car has answered over SSM, the app doesn't check the old SSM1 protocol or an ELM327 adapter and doesn't cycle the cable's DTR/RTS levels. With some KKL cables (VAG 409.1) those checks put ABS and DCCD into diagnostic mode and lit the Check Engine light. Moving the cable to another car? Turn this off

@@ -277,7 +277,9 @@ abstract class KLineTransport : SsmTransport {
     /**
      * The engine unit answered on this line before, and now our requests come back off a live K-line ([ECU_MUTE_ECHOES]
      * of them) with nothing from it for [ECU_MUTE_MS]: the Legacy BP state that only a K-line held low ends (see
-     * [holdLineLow]). Not the ignition off: then the line gives no echo either.
+     * [holdLineLow]). The ignition turned off looks the same on a cable powered from the socket's pin 16 (battery, not
+     * ignition): its own transceiver keeps echoing with the ECU gone (V88XSF67, FTDI). The caller tells them apart
+     * (the head unit's ACC off, the ECU coming back after the recovery or not).
      */
     fun ecuMute(now: Long = System.currentTimeMillis()): Boolean =
         ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMs >= ECU_MUTE_MS
@@ -387,8 +389,30 @@ abstract class KLineTransport : SsmTransport {
         lastTxMs = System.currentTimeMillis()
     }
 
+    /**
+     * The last request that timed out had the start of the unit's answer behind our echo, only not all of it in time:
+     * the unit answers that many addresses, slowly (DMHB8RKL's A11009 right after the init: 6 of 24 bytes in 2 s, and
+     * the read size halved for the rest of the run on it). Not a limit to learn (see SsmClient.read).
+     */
+    @Volatile var lastMissAnswered = false
+        private set
+
+    /**
+     * The engine unit streaming to nobody before our first request: an app run that died with the stream on (DMHB8RKL,
+     * CH340: the init collided with its frames and went unanswered, a reconnect each time). Stopped the way [stopStream]
+     * stops ours; false when nothing streams.
+     */
+    @Synchronized
+    fun stopLeftoverStream(): Boolean {
+        if (passive || streamSink != null || ecuFrames == 0 || System.currentTimeMillis() - lastRxMs > STREAM_QUIET_MS) return false
+        SsmTrace.log("K-line: the ECU streams with nobody asking (an earlier run's stream?), stopping it")
+        streamSink = {}
+        return stopStream()
+    }
+
     @Synchronized
     override fun exchange(dest: Int, body: ByteArray): ByteArray? {
+        lastMissAnswered = false
         // someone else has the line: asking now would garble both
         if (passive) return null
         // the ECU streams (the trouble codes screen, the transmission asking in between): stop it first. Still
@@ -442,6 +466,7 @@ abstract class KLineTransport : SsmTransport {
         }
         SsmTrace.log("timeout, got ${all.size} bytes: ${SsmTrace.hexHead(all)}")
         if (all.size >= packet.size && all.copyOf(packet.size).contentEquals(packet)) heardEcho = true
+        stripEcho(all, packet)?.let { after -> if (after !== all && indexOfHeader(after, dest) >= 0) lastMissAnswered = true }
         if (dest == SsmClient.ECU && ecuMute()) longGapOn()
         return null
     }
@@ -613,7 +638,15 @@ object OpenPort13 {
 class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : KLineTransport(), SsmP1Client.Feed {
     private val modes = if (openPort13) listOf(true to false, true to true, false to false, false to true)
     else listOf(true to true, false to false, true to false, false to true)
+    /** The levels this cable answered on before (see [open]): [setLineMode] counts from them. */
+    private var base = 0
     private var mode = 0
+
+    /** The DTR/RTS combination set now, as an index of this cable's list. */
+    val lineMode: Int get() = mode
+
+    /** The DTR/RTS levels set now, for the journal. */
+    val levels: String get() = modes[mode].let { (d, r) -> "DTR ${if (d) 1 else 0} RTS ${if (r) 1 else 0}" }
     override val name: String
         get() = (if (openPort13) "OpenPort 1.3, K-Line" else "KKL, K-Line") +
             if (mode == 0) "" else modes[mode].let { (d, r) -> ", DTR ${if (d) 1 else 0} RTS ${if (r) 1 else 0}" }
@@ -637,7 +670,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
         lentTo = sink
         if (sink == null) {
             port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-            setLineMode(mode)
+            applyMode(mode)
         }
     }
 
@@ -649,17 +682,24 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
         if (sink != null) sink(data) else onBytes(data)
     }
 
-    override fun setLineMode(i: Int) {
-        mode = i.mod(modes.size)
+    /** The [i]-th combination counted from the levels the cable opened with. */
+    override fun setLineMode(i: Int) = applyMode((base + i).mod(modes.size))
+
+    private fun applyMode(m: Int) {
+        mode = m
         val (d, r) = modes[mode]
         runCatching { port.dtr = d }
         runCatching { port.rts = r }
-        SsmTrace.log("lines: DTR ${if (d) 1 else 0} RTS ${if (r) 1 else 0}")
+        // once, and again only when they change: every reopen wrote the same line before
+        val line = "lines: $levels"
+        if (line != told) { told = line; SsmTrace.log(line) }
     }
 
-    fun open() {
+    /** [start]: the line levels the ECU answered on through this cable before (an index of its list). */
+    fun open(start: Int = 0) {
         port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
-        setLineMode(0)
+        base = start.mod(modes.size)
+        applyMode(base)
         reading = PortReader.of(port).attach(::received) { ioError = it }
     }
 
@@ -675,6 +715,11 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     override fun close() {
         reading?.detach()
         reading = null
+    }
+
+    private companion object {
+        /** The line levels last written to the journal (see [applyMode]). */
+        @Volatile var told = ""
     }
 }
 
@@ -702,13 +747,34 @@ class SsmClient(val transport: SsmTransport) {
     /** The most addresses one request to the engine unit has had answered on this client (see [readChunk]'s retry). */
     @Volatile private var provenChunk = 0
 
+    /** The clock of the whole-request tries below; the tests move it. */
+    internal var clock: () -> Long = { System.currentTimeMillis() }
+
+    /**
+     * A limit learnt (or carried over) is tried whole again now and then: a mute or a slow answer can teach one the ECU
+     * does not have (DMHB8RKL's A11009 «reading by 11», then by 8 for the rest of the run, three times the requests and
+     * the mutes with them). [REPROBE_FIRST_MS] after it was set, then twice as long each time it fails, at most
+     * [REPROBE_MAX_MS]. Off for a limit set on purpose (a cable that drops off USB on long frames).
+     */
+    private var reprobe = true
+    private var reprobeAtMs = 0L
+    private var reprobeGapMs = REPROBE_FIRST_MS
+
+    private fun limitSet(limit: Int) {
+        ecuReadLimit = limit
+        reprobeGapMs = REPROBE_FIRST_MS
+        reprobeAtMs = clock() + reprobeGapMs
+    }
+
     /**
      * The limit learnt on an earlier connection to the same ECU this session ([SsmClient] is made anew for each one):
-     * a Legacy BP learnt 25 → 12 → 8 again after every reconnect, two more 2 s timeouts each step.
+     * a Legacy BP learnt 25 → 12 → 8 again after every reconnect, two more 2 s timeouts each step. [reprobe] false:
+     * a limit set on purpose, never tried whole again.
      */
-    fun presetReadLimit(limit: Int) {
+    fun presetReadLimit(limit: Int, reprobe: Boolean = true) {
         if (limit <= 0 || ecuReadLimit > 0) return
-        ecuReadLimit = limit.coerceAtLeast(MIN_SPLIT)
+        limitSet(limit.coerceAtLeast(MIN_SPLIT))
+        this.reprobe = reprobe
         provenChunk = maxOf(provenChunk, ecuReadLimit)
     }
 
@@ -723,21 +789,51 @@ class SsmClient(val transport: SsmTransport) {
      * answered. Two such misses in a row: half as many per request, down to [MIN_SPLIT], for this connection.
      */
     fun read(addresses: IntArray, dest: Int = ECU): ByteArray? {
+        if (dest != ECU) return readLearning(addresses, dest)
+        val t0 = clock()
+        val r0 = requests
+        val w0 = wireBytes
+        val out = readLearning(addresses, dest)
+        if (transport is KLineTransport) timing.add(addresses.size, requests - r0, clock() - t0, wireBytes - w0, out != null)
+        timing.line(clock())?.let { SsmTrace.log(it) }
+        return out
+    }
+
+    private fun readLearning(addresses: IntArray, dest: Int): ByteArray? {
+        wholeAgain(addresses, dest)?.let { return it }
         val step = step(dest)
         readSplit(addresses, dest, step)?.let { if (dest == ECU && minOf(addresses.size, step) > MIN_SPLIT) longMisses = 0; return it }
         val size = minOf(addresses.size, step)
         if (dest != ECU || transport.passive || size <= MIN_SPLIT || transport.maxReadAddrs <= MIN_SPLIT) return null
         // a mute ECU lets every request pass, short or long: nothing to learn from it (a Legacy BP went 25 → 12 → 8
         // this way and read by 8 for the rest of the drive, although its 33-address stream worked)
-        if ((transport as? KLineTransport)?.ecuMute() == true) { longMisses = 0; return null }
+        val kl = transport as? KLineTransport
+        if (kl?.ecuMute() == true) { longMisses = 0; return null }
+        // as many addresses answered in one request on this connection, or the answer heard starting: a lost or slow
+        // answer, not a limit
+        if (size <= provenChunk || kl?.lastMissAnswered == true) { longMisses = 0; return null }
         if (++longMisses < 2) return null
         longMisses = 0
         val limit = (size / 2).coerceAtLeast(MIN_SPLIT)
         // kept only when the shorter requests do get answers: an ECU silent to them too is not over a limit
         val parts = readSplit(addresses, dest, limit) ?: return null
-        ecuReadLimit = limit
+        limitSet(limit)
         SsmTrace.log("ECU: no answer to $size addresses in one request, reading by $ecuReadLimit")
         return parts
+    }
+
+    /** See [reprobe]: the whole request once, when due; its answer ends the limit. */
+    private fun wholeAgain(addresses: IntArray, dest: Int): ByteArray? {
+        if (dest != ECU || !reprobe || ecuReadLimit <= 0 || addresses.size <= ecuReadLimit) return null
+        if (addresses.size > transport.maxReadAddrs || transport.passive) return null
+        val now = clock()
+        if (now < reprobeAtMs) return null
+        readOnce(addresses, dest)?.let { proven(addresses.size); return it }
+        reprobeGapMs = minOf(reprobeGapMs * 2, REPROBE_MAX_MS)
+        reprobeAtMs = clock() + reprobeGapMs
+        SsmTrace.log("ECU: still no answer to ${addresses.size} addresses in one request, reading by $ecuReadLimit " +
+            "(next try in ${reprobeGapMs / 1000} s)")
+        return null
     }
 
     /** In even parts of at most [step]: 33 by 12 is 11+11+11, by 8 it is 6+6+7+7+7 (not 8+8+8+8+1). */
@@ -763,6 +859,7 @@ class SsmClient(val transport: SsmTransport) {
         if (ecuReadLimit in 1 until n) {
             SsmTrace.log("ECU: $n addresses answered in one request, no longer reading by $ecuReadLimit")
             ecuReadLimit = 0
+            reprobe = true
         }
     }
 
@@ -782,11 +879,19 @@ class SsmClient(val transport: SsmTransport) {
     }
 
     private fun readOnce(addresses: IntArray, dest: Int): ByteArray? {
+        requests++
+        wireBytes += 3 * addresses.size + 7
         val data = transport.exchange(dest, readBody(addresses, 0x00)) ?: return null
         // exactly one byte per address: a longer E8 frame is the stream's or another request's answer, not ours
         if (data.isEmpty() || data[0] != 0xE8.toByte() || data.size != 1 + addresses.size) return null
+        wireBytes += addresses.size + 6
         return data.copyOfRange(1, 1 + addresses.size)
     }
+
+    // what the plain reads cost on the wire, for [timing]
+    private var requests = 0L
+    private var wireBytes = 0L
+    private val timing = PollTiming()
 
     /** A8 <mode> aaa aaa …: mode 0 is one answer, 1 the continuous one. */
     private fun readBody(addresses: IntArray, mode: Int): ByteArray {
@@ -836,6 +941,9 @@ class SsmClient(val transport: SsmTransport) {
         const val TCU = 0x18
         /** The fewest addresses per request [read] goes down to. */
         const val MIN_SPLIT = 8
+        /** A learnt limit's first try of the whole request (see [reprobe]), and the longest gap between two. */
+        const val REPROBE_FIRST_MS = 60_000L
+        const val REPROBE_MAX_MS = 10 * 60_000L
 
         /** B8 <address, 3 bytes> <value>: one byte written, the way FreeSSM's writeDatabyte sends it. */
         fun writeBody(address: Int, value: Int) = byteArrayOf(
@@ -847,3 +955,48 @@ class SsmClient(val transport: SsmTransport) {
 }
 
 fun ByteArray.toHex(): String = joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+
+/**
+ * Once a minute, what the plain reads of the engine unit cost: «23 addresses in 1.0 requests took 260 ms, of that 219 ms
+ * is 4800-baud wire time». A slow ECU (the A41009 mute reports) shows as the time beyond the wire's.
+ */
+internal class PollTiming(private val everyMs: Long = 60_000L) {
+    private var reads = 0
+    private var missed = 0
+    private var addrs = 0L
+    private var requests = 0L
+    private var elapsedMs = 0L
+    private var wire = 0L
+    private var sinceMs = -1L
+
+    /** One read of [addresses] in [requests] requests (retries and halves counted), [elapsedMs] long, [wireBytes] on the wire. */
+    fun add(addresses: Int, requests: Long, elapsedMs: Long, wireBytes: Long, ok: Boolean) {
+        if (requests <= 0) return
+        reads++
+        if (!ok) missed++
+        addrs += addresses
+        this.requests += requests
+        this.elapsedMs += elapsedMs
+        wire += wireBytes
+    }
+
+    /** The line for the journal when a minute is over and there were reads in it, else null. */
+    fun line(now: Long): String? {
+        if (sinceMs < 0) sinceMs = now
+        if (now - sinceMs < everyMs) return null
+        val windowS = (now - sinceMs) / 1000
+        sinceMs = now
+        if (reads == 0) return null
+        val r = reads.toDouble()
+        val text = "SSM poll: %d addresses in %.1f requests took %d ms, of that %d ms is 4800-baud wire time (%d reads in %d s%s)".format(
+            java.util.Locale.ROOT, Math.round(addrs / r), requests / r, Math.round(elapsedMs / r), Math.round(wireMs(wire) / r),
+            reads, windowS, if (missed > 0) ", $missed missed" else "")
+        reads = 0; missed = 0; addrs = 0; requests = 0; elapsedMs = 0; wire = 0
+        return text
+    }
+
+    companion object {
+        /** [bytes] at 4800 baud, 10 bits a byte (start, 8 data, stop). A read of n addresses: 3n+7 out, n+6 back. */
+        fun wireMs(bytes: Long): Double = bytes * 10 * 1000.0 / 4800
+    }
+}
