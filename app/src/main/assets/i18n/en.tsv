@@ -5893,11 +5893,11 @@ Android снял выбор после аварийного закрытия	And
 // ui/LogSettingsScreens.kt
 идёт запись	recording
 нет связи с ЭБУ	no link to the ECU
-ЭБУ не сообщает эту кнопку	the ECU doesn't report this button
+ЭБУ не сообщает эту кнопку: лог пишется как обычно	the ECU doesn't report this button: the log is written as usual
 обогрев уже включён: выключите и включите	the defogger is already on: switch it off and on
 ждёт нажатия	waiting for a press
 Запись лога кнопкой обогрева заднего стекла	Log with the rear defogger button
-Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах	Defogger on: a new file starts; off: the file is closed, voice and banner confirm it. While this is on, the log is written only this way, with the engine running. The defogger usually switches itself off after about 15 minutes, and the file ends with it. Not every car's ECU reports the button
+Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах: без неё лог пишется как обычно	Defogger on: a new file starts; off: the file is closed, voice and banner confirm it. While this is on, the log is written only this way, with the engine running. The defogger usually switches itself off after about 15 minutes, and the file ends with it. Not every car's ECU reports the button: without it the log is written as usual
 // service/DefogLog.kt
 Запись лога началась	Logging started
 Запись лога остановлена	Logging stopped

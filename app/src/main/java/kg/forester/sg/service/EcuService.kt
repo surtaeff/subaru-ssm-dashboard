@@ -1766,7 +1766,7 @@ class EcuService : Service() {
             }
             val l = logger ?: CsvLogger(this, extras).also { logger = it; Repo.logFile.value = it.file.name }
             l.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
-        } else if (logger != null && ((snap.rpm ?: 0) == 0 || Repo.settings.logByDefogger)) {
+        } else if (logger != null && ((snap.rpm ?: 0) == 0 || (Repo.settings.logByDefogger && DefogLog.state.value.available))) {
             logger?.close(); logger = null
         }
         updateNotification()

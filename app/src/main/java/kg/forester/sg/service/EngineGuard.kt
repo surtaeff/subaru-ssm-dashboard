@@ -405,7 +405,7 @@ class EngineGuard {
         val rr = Repo.rrValues.value
         fun v(role: String) = roles[role]?.let { rr[it.id] }?.toFloat()
         // a merged frame of the dyno repeats the last full read: no sample of the button
-        if (rules) DefogLog.feed(s.logByDefogger, DefogLog.SWITCHES.keys.associateWith { v("sw64_$it") })
+        if (rules) DefogLog.feed(s.logByDefogger, roles["sw64_${DefogLog.BIT}"] != null, DefogLog.SWITCHES.keys.associateWith { v("sw64_$it") })
 
         // --- IAM and knock corrections
         // a role read from a borrowed or user-typed address can be junk: keep only values that make sense for it

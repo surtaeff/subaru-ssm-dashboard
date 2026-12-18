@@ -88,7 +88,10 @@ class DefogLogTest {
         assertTrue(DefogLog.logWanted(enabled = false, logEnabled = true, recording = false))
         assertFalse(DefogLog.logWanted(enabled = false, logEnabled = false, recording = true))
         // with the option on only the button counts, whatever «Писать лог» says
-        assertFalse(DefogLog.logWanted(enabled = true, logEnabled = true, recording = false))
-        assertTrue(DefogLog.logWanted(enabled = true, logEnabled = false, recording = true))
+        assertFalse(DefogLog.logWanted(enabled = true, logEnabled = true, recording = false, available = true))
+        assertTrue(DefogLog.logWanted(enabled = true, logEnabled = false, recording = true, available = true))
+        // an ECU without the switch (or an OBD link) logs as before: the option leaves nobody without a log
+        assertTrue(DefogLog.logWanted(enabled = true, logEnabled = true, recording = false, available = false))
+        assertFalse(DefogLog.logWanted(enabled = true, logEnabled = false, recording = false, available = false))
     }
 }

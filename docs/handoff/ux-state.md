@@ -58,7 +58,8 @@ Nothing in progress. Remaining: the final report to the coordinator. Not checked
 - Defogger: on ECUs polled one address per request (SlowPoll) the byte rotates, so the press may lag a second or
   two; with fewer than 8 of S18–S25 listed, 0xFF can't be told and the bit is taken as is (a constant 0xFF still
   gives no edge). A defogger already on at connection starts nothing (needs off→on). While the option is on, the
-  log is written only between press and release, regardless of «Писать лог».
+  log is written only between press and release, regardless of «Писать лог»; an ECU without S20 (or an OBD/CAN
+  link) logs as before (DefogLog.logWanted falls back to «Писать лог»).
 - Engine start: needs the service alive (background work + autostart) and overlay permission on Android 10+.
 - Mobile icon: PhoneStateListener is deprecated on API 31+ but works for signal strengths without permission;
   network generation only on Android 10+. Off by default; header plan reserves its width only when on.

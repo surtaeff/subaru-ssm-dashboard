@@ -33,13 +33,14 @@ object DefogLog {
     }
 
     /**
-     * One sample: [enabled] the option, [bits] as for [defogOf]. A press starts the log and a release stops it, each
-     * said in a short line (a voice cue: the driver doesn't look away from the road to see it took).
+     * One sample: [enabled] the option, [listed] the ECU has the switch (the guard reads it), [bits] as for [defogOf].
+     * A press starts the log and a release stops it, each said in a short line (a voice cue: the driver doesn't look
+     * away from the road to see it took).
      */
     @Synchronized
-    fun feed(enabled: Boolean, bits: Map<Int, Float?>) {
+    fun feed(enabled: Boolean, listed: Boolean, bits: Map<Int, Float?>) {
         if (!enabled) { if (state.value != State()) { trigger.reset(); state.value = State() }; return }
-        val available = bits[BIT] != null
+        val available = listed
         val on = defogOf(bits)
         var recording = state.value.recording
         when (trigger.feed(on)) {
@@ -65,9 +66,12 @@ object DefogLog {
         if (state.value.on != null || state.value.recording) state.value = state.value.copy(on = null, recording = false)
     }
 
-    /** Whether the CSV log is wanted now: with the option on only between a press and its release, else as «Писать лог» says. */
-    fun logWanted(enabled: Boolean, logEnabled: Boolean, recording: Boolean = state.value.recording): Boolean =
-        if (enabled) recording else logEnabled
+    /**
+     * Whether the CSV log is wanted now: with the option on only between a press and its release, else as «Писать лог»
+     * says. An ECU without the switch (or another link) logs as before: the option must not leave the driver with no log.
+     */
+    fun logWanted(enabled: Boolean, logEnabled: Boolean, recording: Boolean = state.value.recording, available: Boolean = state.value.available): Boolean =
+        if (enabled && available) recording else logEnabled
 
     /**
      * The edges of a switch read many times a second. The first reading is where it stands, no edge: a defogger left on
