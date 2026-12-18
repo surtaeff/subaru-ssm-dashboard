@@ -45,15 +45,32 @@ credits in the existing format. Photos only CC0 / public domain / CC BY (record 
   - `render/render_turntable.py` — `.blend` import + `fix_gen_model()` for any id listed in bodies.json
     (plates at `render.plate_front_z/plate_rear_z`, exhausts at `render.exhausts`).
 
-## IN PROGRESS (exact next step)
-- GH: TripoSG generation of `prep/gh/front_gen.png` seed 42 was decoding when checkpointed:
-  `cd <work> && ~/Documents/Modly/extensions/triposg/venv/bin/python -u <repo>/render/gen3d/triposg_local.py --image prep/gh/front_gen.png --out gen/gh/raw.glb --seed 42`
-  (~6 min diffusion at 6.8 s/step on MPS + decode). If `gen/gh/raw.glb` is missing, rerun it.
-- Then: `Blender -b -P render/gen3d/clean_generated.py -- --cfg render/gen3d/bodies.json --id gh --mesh gen/gh/raw.glb --out gen/gh/gen_gh.blend --photos <work> --faces 300000`
-  (photos in bodies.json are relative to `--photos`; `cp prep/gh/{front,rear}_rgba.png photos/gh/` first) → preview
-  `Blender -b -P render/render_turntable.py -- --model gen/gh/gen_gh.blend --fix gh --frames 72 --only 0,9,18,27,43,54 --out gen/gh/prev`
-  → LOOK at the stills → iterate thresholds (paint_tol_L/C, belt, roof_nz, force rules) → full 3 passes like
-  render_models.sh → `pack_frames.py` → `assets/car_gh/`.
+## IN PROGRESS (exact next step) — updated 2026-12-19
+Owner/coordinator decisions: bodies must be GENERATED (TripoSG), quality bar high ("not children's drawings"); compare
+stills side by side with a shipped body; don't ship toy-like ones (record them + stills in
+`cpwt-3d-work/review/<id>/`). NEW bodies go to `packs-src/car_<id>/` at the repo root (same files as assets/car_<id>),
+NOT app/src/main/assets (the release moves bodies to downloadable packs). Still wire car3dFor/CarModels3d/test.
+
+Pipeline as it stands (all in `render/gen3d/`):
+1. `prep_image.py` (badge/plate blur) → `triposg_local.py` (seed list: `--seed 42 --seed 7`, ~15 min each, decode
+   needs ~13 GB: check `memory_pressure` first) → `raw.glb` (2 M faces, 512³ marching cubes).
+2. `clean_generated.py --faces 1000000` (env FACES in the scratch helper): orient/level/scale to real dims, camera fit
+   to the photo silhouettes + wheel-hub marks (`photos[].wheels` in bodies.json, pixel coords), mirror the photographed
+   side, Laplacian smoothing (`smooth_iter`, default 8), wheel wells + procedural wheels, checkpoint
+   `<id>_ck.blend/json` (`--resume` restarts after the wheels), labels/materials, convex-hull window panes over
+   openings (`GenGlassPane`), cabin seen through them → dark `GenCabin`.
+3. Materials come from OUTLINES IN METRES drawn on the body's own orthographic clay views:
+   `render_ortho.py <blend> <prefix>` + `ortho_grid.py <prefix> [regions.json]` (grid + drawn outlines) →
+   `regions/<id>.json` `"ortho"` entries (view side/front/rear, label glass/trim/grille/chrome/lamp_clear/lamp_red/
+   lamp_amber). Projecting outlines drawn on the PHOTOS (`"photos"` entries) was tried: photo/mesh mismatch smears
+   them (kept as an option). With regions present, everything else is one clean paint (no vertex colours).
+4. Preview: `render_turntable.py -- --model gen_<id>.blend --fix <id> --frames 72 --only 0,18,43,54 --paintmode chameleon`.
+- GH (`gen/gh`, seed 42 from the front photo): best candidate so far; regions in `regions/gh.json`; being re-run at
+  1 M faces. Also generated: GH from the rear photo (`gen/ghb`, closed windows, short front overhang — worse), seeds 7
+  and 123 from the front photo (running/check `gen/gh/raw_s7.glb`, `raw_s123.glb`).
+- SF (`gen/sf/raw.glb`, front photo): generic-SUV shape, not recognisable → needs a more side-on photo / other seeds.
+- Honest status: GH reads as an Impreza hatch at turntable size but is softer/less detailed than the shipped CAD-like
+  bodies (see `cpwt-3d-work/review/gh/`).
 
 ## REMAINS
 - Every body: prep boxes (badge/plate positions; grids in `prep/<id>/grid{0,1}.jpg`), generate, clean, quality gate.

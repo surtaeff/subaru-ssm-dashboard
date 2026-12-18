@@ -38,6 +38,8 @@ ap.add_argument("--work", default="")
 ap.add_argument("--photos", default="", help="folder the photo paths of bodies.json are relative to")
 ap.add_argument("--stage", default="full")
 ap.add_argument("--faces", type=int, default=0, help="decimate the raw mesh to this many faces first")
+ap.add_argument("--resume", action="store_true", help="start from the checkpoint saved after the wheels")
+ap.add_argument("--debug", action="store_true", help="dump the labelling arrays")
 args = ap.parse_args(argv)
 CFG = json.load(open(args.cfg))[args.id]
 WORK = args.work or os.path.dirname(os.path.abspath(args.out))
@@ -49,23 +51,7 @@ def log(*a):
     print("GEN", *a, flush=True)
 
 
-# ---------------------------------------------------------------- import
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=args.mesh)
-objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
-for o in objs:
-    o.select_set(True)
-bpy.context.view_layer.objects.active = objs[0]
-if len(objs) > 1:
-    bpy.ops.object.join()
-car = bpy.context.view_layer.objects.active
-car.name = "GenBody"
-bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-for o in list(bpy.context.scene.objects):
-    if o is not car:
-        bpy.data.objects.remove(o, do_unlink=True)
-car.data.materials.clear()
-log("faces", len(car.data.polygons), "verts", len(car.data.vertices))
+car = None
 
 
 def verts_np(o=None):
@@ -130,105 +116,125 @@ def keep_main_islands(min_share=0.02):
     log("islands", len(islands), "dropped verts", len(drop))
 
 
-if args.faces:
-    decimate(args.faces)
-keep_main_islands()
+def prepare():
+    """Import the raw mesh, orient, level and scale it (sets the global `car`)."""
+    global car
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=args.mesh)
+    objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    car = bpy.context.view_layer.objects.active
+    car.name = "GenBody"
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in list(bpy.context.scene.objects):
+        if o is not car:
+            bpy.data.objects.remove(o, do_unlink=True)
+    car.data.materials.clear()
+    log("faces", len(car.data.polygons), "verts", len(car.data.vertices))
 
-# ---------------------------------------------------------------- 1. orientation
-v = verts_np()
-c = v.mean(0)
-xy = v[:, :2] - c[:2]
-w, vec = np.linalg.eigh(np.cov(xy.T))
-major = vec[:, np.argmax(w)]
-yaw = math.atan2(major[0], major[1])  # rotate the major axis onto +Y
-apply_matrix(Matrix.Rotation(yaw, 4, "Z") @ Matrix.Translation(Vector((-c[0], -c[1], 0))))
+    if args.faces:
+        decimate(args.faces)
+    keep_main_islands()
 
-
-def sym_score(v, cell=0.01):
-    """IoU of the top-view occupancy with its mirror image in X (after normalising the length to ~1)."""
-    L = np.ptp(v[:, 1])
-    g = np.floor(np.c_[v[:, 0], v[:, 1]] / (cell * L)).astype(int)
-    a = set(map(tuple, g))
-    b = set((-x - 1, y) for x, y in a)
-    return len(a & b) / max(1, len(a | b))
-
-
-# refine yaw and the X offset so the car is symmetric about x = 0
-v = verts_np()
-best = (sym_score(v), 0.0, 0.0)
-L0 = np.ptp(v[:, 1])
-for d in np.radians(np.arange(-4, 4.01, 0.5)):
-    R = np.array(Matrix.Rotation(d, 3, "Z"))
-    vr = v @ R.T
-    for dx in np.arange(-0.03, 0.031, 0.005) * L0:
-        s = sym_score(vr - [dx, 0, 0])
-        if s > best[0]:
-            best = (s, d, dx)
-log("symmetry IoU %.3f yaw %+.2f deg dx %+.4f" % (best[0], math.degrees(best[1]), best[2]))
-apply_matrix(Matrix.Translation(Vector((-best[2], 0, 0))) @ Matrix.Rotation(best[1], 4, "Z"))
+    # ---------------------------------------------------------------- 1. orientation
+    v = verts_np()
+    c = v.mean(0)
+    xy = v[:, :2] - c[:2]
+    w, vec = np.linalg.eigh(np.cov(xy.T))
+    major = vec[:, np.argmax(w)]
+    yaw = math.atan2(major[0], major[1])  # rotate the major axis onto +Y
+    apply_matrix(Matrix.Rotation(yaw, 4, "Z") @ Matrix.Translation(Vector((-c[0], -c[1], 0))))
 
 
-def top_profile(v, n=40):
-    y0, y1 = v[:, 1].min(), v[:, 1].max()
-    idx = np.clip(((v[:, 1] - y0) / (y1 - y0) * n).astype(int), 0, n - 1)
-    zmax = np.full(n, np.nan)
-    for i in range(n):
-        s = v[idx == i, 2]
-        if len(s):
-            zmax[i] = s.max()
-    return zmax
+    def sym_score(v, cell=0.01):
+        """IoU of the top-view occupancy with its mirror image in X (after normalising the length to ~1)."""
+        L = np.ptp(v[:, 1])
+        g = np.floor(np.c_[v[:, 0], v[:, 1]] / (cell * L)).astype(int)
+        a = set(map(tuple, g))
+        b = set((-x - 1, y) for x, y in a)
+        return len(a & b) / max(1, len(a | b))
 
 
-# front at -Y: the long low bonnet is the front (the roof reaches further to the rear on every body here)
-v = verts_np()
-prof = top_profile(v)
-z0, z1 = v[:, 2].min(), v[:, 2].max()
-high = np.where(prof > z0 + 0.85 * (z1 - z0))[0]
-front_gap, rear_gap = high.min(), len(prof) - 1 - high.max()
-flip = CFG.get("flip_front")
-if flip is None:
-    flip = front_gap < rear_gap  # the low part (bonnet) is at +Y: turn round
-log("profile gaps: low -Y %d, low +Y %d -> turn %s" % (front_gap, rear_gap, flip))
-if flip:
-    apply_matrix(Matrix.Rotation(math.pi, 4, "Z"))
+    # refine yaw and the X offset so the car is symmetric about x = 0
+    v = verts_np()
+    best = (sym_score(v), 0.0, 0.0)
+    L0 = np.ptp(v[:, 1])
+    for d in np.radians(np.arange(-4, 4.01, 0.5)):
+        R = np.array(Matrix.Rotation(d, 3, "Z"))
+        vr = v @ R.T
+        for dx in np.arange(-0.03, 0.031, 0.005) * L0:
+            s = sym_score(vr - [dx, 0, 0])
+            if s > best[0]:
+                best = (s, d, dx)
+    log("symmetry IoU %.3f yaw %+.2f deg dx %+.4f" % (best[0], math.degrees(best[1]), best[2]))
+    apply_matrix(Matrix.Translation(Vector((-best[2], 0, 0))) @ Matrix.Rotation(best[1], 4, "Z"))
 
-# level: the lowest points of the four corners (tyre contact) on one plane
-v = verts_np()
-pts = []
-for sx in (-1, 1):
-    for sy in (-1, 1):
-        m = (np.sign(v[:, 0]) == sx) & (np.sign(v[:, 1]) == sy)
-        q = v[m]
-        k = q[np.argsort(q[:, 2])[: max(5, len(q) // 2000)]]
-        pts.append(k.mean(0))
-pts = np.array(pts)
-A = np.c_[pts[:, 0], pts[:, 1], np.ones(4)]
-(a, b, _), *_ = np.linalg.lstsq(A, pts[:, 2], rcond=None)
-pitch, roll = math.atan(b), math.atan(a)
-log("level: pitch %+.2f roll %+.2f deg" % (math.degrees(pitch), math.degrees(roll)))
-apply_matrix(Matrix.Rotation(-roll, 4, "Y") @ Matrix.Rotation(pitch, 4, "X"))
-v = verts_np()
-apply_matrix(Matrix.Translation(Vector((0, -(v[:, 1].min() + v[:, 1].max()) / 2, -v[:, 2].min()))))
 
-# ---------------------------------------------------------------- 2. scale to the real car
-dims = CFG["dims"]  # metres: length, width (body, no mirrors), height
-v = verts_np()
-L, H = np.ptp(v[:, 1]), np.ptp(v[:, 2])
-s = dims["length"] / L
-v *= s
-H *= s
-lowband = (v[:, 2] > 0.30 * H) & (v[:, 2] < 0.60 * H)  # below the mirrors
-W = 2 * np.percentile(np.abs(v[lowband, 0]), 99.7)
-sx = dims["width"] / W
-sz = dims["height"] / H
-log("raw proportions vs real: width x%.3f height x%.3f (length scale %.4f)" % (sx, sz, s))
-v[:, 0] *= sx if CFG.get("fit_width", True) else 1.0
-v[:, 2] *= sz if CFG.get("fit_height", True) else 1.0
-set_verts(v)
+    def top_profile(v, n=40):
+        y0, y1 = v[:, 1].min(), v[:, 1].max()
+        idx = np.clip(((v[:, 1] - y0) / (y1 - y0) * n).astype(int), 0, n - 1)
+        zmax = np.full(n, np.nan)
+        for i in range(n):
+            s = v[idx == i, 2]
+            if len(s):
+                zmax[i] = s.max()
+        return zmax
 
-if args.stage == "orient":
-    bpy.ops.export_scene.gltf(filepath=args.out, export_format="GLB", use_selection=False)
-    raise SystemExit(0)
+
+    # front at -Y: the long low bonnet is the front (the roof reaches further to the rear on every body here)
+    v = verts_np()
+    prof = top_profile(v)
+    z0, z1 = v[:, 2].min(), v[:, 2].max()
+    high = np.where(prof > z0 + 0.85 * (z1 - z0))[0]
+    front_gap, rear_gap = high.min(), len(prof) - 1 - high.max()
+    flip = CFG.get("flip_front")
+    if flip is None:
+        flip = front_gap < rear_gap  # the low part (bonnet) is at +Y: turn round
+    log("profile gaps: low -Y %d, low +Y %d -> turn %s" % (front_gap, rear_gap, flip))
+    if flip:
+        apply_matrix(Matrix.Rotation(math.pi, 4, "Z"))
+
+    # level: the lowest points of the four corners (tyre contact) on one plane
+    v = verts_np()
+    pts = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            m = (np.sign(v[:, 0]) == sx) & (np.sign(v[:, 1]) == sy)
+            q = v[m]
+            k = q[np.argsort(q[:, 2])[: max(5, len(q) // 2000)]]
+            pts.append(k.mean(0))
+    pts = np.array(pts)
+    A = np.c_[pts[:, 0], pts[:, 1], np.ones(4)]
+    (a, b, _), *_ = np.linalg.lstsq(A, pts[:, 2], rcond=None)
+    pitch, roll = math.atan(b), math.atan(a)
+    log("level: pitch %+.2f roll %+.2f deg" % (math.degrees(pitch), math.degrees(roll)))
+    apply_matrix(Matrix.Rotation(roll, 4, "Y") @ Matrix.Rotation(-pitch, 4, "X"))
+    v = verts_np()
+    apply_matrix(Matrix.Translation(Vector((0, -(v[:, 1].min() + v[:, 1].max()) / 2, -v[:, 2].min()))))
+
+    # ---------------------------------------------------------------- 2. scale to the real car
+    dims = CFG["dims"]  # metres: length, width (body, no mirrors), height
+    v = verts_np()
+    L, H = np.ptp(v[:, 1]), np.ptp(v[:, 2])
+    s = dims["length"] / L
+    v *= s
+    H *= s
+    lowband = (v[:, 2] > 0.30 * H) & (v[:, 2] < 0.60 * H)  # below the mirrors
+    W = 2 * np.percentile(np.abs(v[lowband, 0]), 99.7)
+    sx = dims["width"] / W
+    sz = dims["height"] / H
+    log("raw proportions vs real: width x%.3f height x%.3f (length scale %.4f)" % (sx, sz, s))
+    v[:, 0] *= sx if CFG.get("fit_width", True) else 1.0
+    v[:, 2] *= sz if CFG.get("fit_height", True) else 1.0
+    set_verts(v)
+
+    if args.stage == "orient":
+        bpy.ops.export_scene.gltf(filepath=args.out, export_format="GLB", use_selection=False)
+        raise SystemExit(0)
 
 
 def save_blend(name):
@@ -303,11 +309,14 @@ def iou(a, b):
     return (a & b).sum() / max(1, (a | b).sum())
 
 
-def fit_camera(P, mask, target, L, az_range=None):
+def fit_camera(P, mask, target, L, az_range=None, wheels=None):
     """Grid + local search over azimuth, elevation, roll and perspective (distance in car lengths); the image
-    scale/offset follow from the silhouette bbox, then get a fine tune."""
+    scale/offset follow from the silhouette bbox, then get a fine tune. `wheels` = (hub centres marked on the
+    photo in mask pixels {"front": xy, "rear": xy}, axle y's, half track, radius): the silhouette alone can't
+    tell a nose-heavy mesh from a wrong camera, the hubs can - their reprojection error is a penalty."""
     sub = P[np.random.default_rng(0).choice(len(P), min(len(P), 60000), replace=False)]
     best = (-1, None)
+    wk = CFG.get("wheel_weight", 2.0)
 
     def score(az, el, roll, k, ds=1.0, dt=(0.0, 0.0)):
         cam = cam_basis(az, el, roll, k * L, target)
@@ -315,19 +324,29 @@ def fit_camera(P, mask, target, L, az_range=None):
         s, t = bbox_fit(xy, mask)
         s *= ds
         t = t + np.array(dt)
-        return iou(raster(xy * s + t, mask.shape), mask), (cam, s, t)
+        sc = iou(raster(xy * s + t, mask.shape), mask)
+        if wheels:
+            marks, ys, xw, r = wheels
+            side = np.sign(cam[0][0]) or 1.0
+            err = []
+            for key, y in (("front", ys[0]), ("rear", ys[1])):
+                if key in marks:
+                    q, _ = project(np.array([[side * xw, y, r]]), cam)
+                    err.append(np.linalg.norm(q[0] * s + t - marks[key]))
+            sc -= wk * np.mean(err) / mask.shape[1]
+        return sc, (cam, s, t)
 
     azs = np.radians(np.arange(0, 360, 4)) if az_range is None else np.radians(np.arange(*az_range))
     for az in azs:
         for el in np.radians([2, 6, 10, 14, 18, 24]):
-            for k in (1.2, 1.6, 2.2, 3.5):
+            for k in (1.4, 1.8, 2.4, 3.5):
                 sc, p = score(az, el, 0.0, k)
                 if sc > best[0]:
                     best = (sc, (az, el, 0.0, k, 1.0, 0.0, 0.0))
     log("camera coarse IoU %.3f az %.0f el %.0f k %.1f" % (best[0], math.degrees(best[1][0]), math.degrees(best[1][1]), best[1][3]))
     x = list(best[1])
     steps = [math.radians(2), math.radians(2), math.radians(1), 0.2, 0.01, 1.0, 1.0]
-    lo = [None, math.radians(-5), math.radians(-6), 0.9, 0.9, -20, -20]
+    lo = [None, math.radians(-5), math.radians(-6), CFG.get("k_min", 1.3), 0.9, -20, -20]
     hi = [None, math.radians(40), math.radians(6), 6.0, 1.1, 20, 20]
     cur = best[0]
     for it in range(6):
@@ -382,14 +401,14 @@ def symmetrize(keep_positive):
 
 def find_axles():
     v = verts_np()
-    low = v[(v[:, 2] < 0.05) & (np.abs(v[:, 0]) > 0.3)]
     out = []
     for sgn in (-1, 1):
-        q = low[np.sign(low[:, 1]) == sgn]
+        half = v[(np.sign(v[:, 1]) == sgn) & (np.abs(v[:, 0]) > 0.3)]
+        q = half[half[:, 2] < half[:, 2].min() + 0.04]
         ys = np.sort(q[:, 1])
         lo, hi = np.percentile(ys, 3), np.percentile(ys, 97)
         out.append((lo + hi) / 2)
-    xs = np.abs(low[:, 0])
+    xs = np.abs(v[(v[:, 2] < 0.04) & (np.abs(v[:, 0]) > 0.3), 0])
     log("axles at y %.3f / %.3f, wheelbase %.3f (real %.3f); contact |x| %.3f..%.3f" % (
         out[0], out[1], out[1] - out[0], CFG["dims"]["wheelbase"], np.percentile(xs, 3), np.percentile(xs, 97)))
     return out
@@ -604,6 +623,167 @@ def diffuse_fill(col, wgt, edges, iters=60):
     return col, have
 
 
+def in_poly(xy, poly):
+    """Even-odd rule, vectorised over points."""
+    poly = np.asarray(poly, float)
+    x, y = xy[:, 0], xy[:, 1]
+    inside = np.zeros(len(xy), bool)
+    j = len(poly) - 1
+    for i in range(len(poly)):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        cross = ((yi > y) != (yj > y)) & (x < (xj - xi) * (y - yi) / np.where(yj - yi == 0, 1e-12, yj - yi) + xi)
+        inside ^= cross
+        j = i
+    return inside
+
+
+def visible_from(photo, Q, NQ, bvh, idx):
+    """Of the points Q[idx]: which ones the photo's camera sees (facing it, nothing of the car in between)."""
+    C = photo["cam"][0]
+    Cv = Vector(C)
+    out = np.zeros(len(Q), bool)
+    for i in idx:
+        q = Q[i]
+        d = C - q
+        L = np.linalg.norm(d)
+        if np.dot(NQ[i], d / L) < 0.05:
+            continue
+        dv = Vector(q) - Cv
+        hit = bvh.ray_cast(Cv, dv / L, L + 0.01)
+        if hit[0] is not None and (hit[0] - Cv).length > L - 0.012:
+            out[i] = True
+    return out
+
+
+def apply_regions(regions, photos, P, bvh, labl, codes, face_verts, step=1.5, min_cos=0.25):
+    """Labels from polygons drawn on the photos (window outlines, lamps, grille...): rays from the photo's
+    camera through the polygon's pixels (every `step` px) label the faces they hit first, and the mirror twins
+    of those faces. Later polygons win over earlier ones."""
+    for ph_reg in regions["photos"]:
+        ph = [q for q in photos if os.path.basename(q["path"]) == os.path.basename(ph_reg["file"])]
+        if not ph:
+            log("regions: no photo", ph_reg["file"])
+            continue
+        ph = ph[0]
+        C, r, u, f = ph["cam"]
+        s, t = ph["s"], ph["t"]
+        Cv = Vector(C)
+        for reg in ph_reg["regions"]:
+            poly = np.asarray(reg["poly"], float)
+            x0, y0 = poly.min(0)
+            x1, y1 = poly.max(0)
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1e-6, step), np.arange(y0, y1 + 1e-6, step))
+            pix = np.c_[gx.ravel(), gy.ravel()]
+            pix = pix[in_poly(pix, poly)]
+            X = (pix[:, 0] - t[0]) / s
+            Y = (pix[:, 1] - t[1]) / s
+            D = f[None, :] + X[:, None] * r[None, :] - Y[:, None] * u[None, :]
+            D /= np.linalg.norm(D, axis=1)[:, None]
+            code = codes[reg["label"]]
+            n_hit = 0
+            for d in D:
+                hit = bvh.ray_cast(Cv, Vector(d), 50.0)
+                if hit[0] is None or -hit[1].dot(Vector(d)) < min_cos:
+                    continue  # (grazing hits smear a small outline over a large area)
+                n_hit += 1
+                labl[face_verts[hit[2]]] = code
+                tw = bvh.find_nearest(Vector((-hit[0].x, hit[0].y, hit[0].z)), 0.03)
+                if tw[0] is not None:
+                    labl[face_verts[tw[2]]] = code
+            if args.debug:
+                log("  region %s %s: %d rays, %d hits" % (os.path.basename(ph_reg["file"]), reg["label"], len(D), n_hit))
+    return labl
+
+
+def apply_ortho_regions(regions, bvh, labl, codes, face_verts, step=0.005, min_cos=0.05):
+    """Outlines drawn in metres on the body's own orthographic views (render_ortho.py): side (u = y, v = z;
+    applied from both sides), front (u = x, from -Y) and rear (u = -x, from +Y); front/rear outlines are
+    mirrored to the other half. Rays along the view direction label the first faces they hit (if they face
+    the viewer). No photo-to-mesh mismatch: the outline lands where it was drawn."""
+    for reg in regions.get("ortho", []):
+        poly = np.asarray(reg["poly"], float)
+        u0, v0 = poly.min(0)
+        u1, v1 = poly.max(0)
+        gu, gv = np.meshgrid(np.arange(u0, u1 + 1e-9, step), np.arange(v0, v1 + 1e-9, step))
+        pts = np.c_[gu.ravel(), gv.ravel()]
+        pts = pts[in_poly(pts, poly)]
+        code = codes[reg["label"]]
+        rays = []
+        if reg["view"] == "side":
+            for sx in (1, -1):
+                rays += [((sx * 5.0, u, v), (-sx, 0, 0)) for u, v in pts]
+        else:
+            sy = -1 if reg["view"] == "front" else 1
+            for u, v in pts:
+                x = u if reg["view"] == "front" else -u
+                rays += [((x, sy * 6.0, v), (0, -sy, 0)), ((-x, sy * 6.0, v), (0, -sy, 0))]
+        n = 0
+        for o, d in rays:
+            dv = Vector(d)
+            hit = bvh.ray_cast(Vector(o), dv, 20.0)
+            if hit[0] is None or -hit[1].dot(dv) < min_cos:
+                continue
+            labl[face_verts[hit[2]]] = code
+            n += 1
+        log("  ortho %s %s: %d rays, %d labelled" % (reg["view"], reg["label"], len(rays), n))
+    return labl
+
+
+def grid_vote(P, flag, w, groups, k=2, cell=0.03):
+    """Share of `flag` among the (weighted) vertices around each vertex, counted on a `cell` grid in a plane
+    (axes a, b of P; the first axis is taken as |value| so that both sides of the car vote together) and
+    blurred over (2k+1)^2 cells."""
+    out = np.zeros(len(P))
+    for m, a, b in groups:
+        if not m.any():
+            continue
+        u = np.abs(P[m, a]) if a == 0 else P[m, a]
+        v = P[m, b]
+        iu = ((u - u.min()) / cell).astype(int)
+        iv = ((v - v.min()) / cell).astype(int)
+        num = np.zeros((iu.max() + 1, iv.max() + 1))
+        den = np.zeros_like(num)
+        ww = w[m].astype(float)
+        np.add.at(num, (iu, iv), ww * flag[m])
+        np.add.at(den, (iu, iv), ww)
+        pn, pd = np.pad(num, k), np.pad(den, k)
+        bn, bd = np.zeros_like(num), np.zeros_like(den)
+        for i in range(2 * k + 1):
+            for j in range(2 * k + 1):
+                bn += pn[i:i + num.shape[0], j:j + num.shape[1]]
+                bd += pd[i:i + num.shape[0], j:j + num.shape[1]]
+        out[np.where(m)[0]] = (bn / np.maximum(bd, 1e-6))[iu, iv]
+    return out
+
+
+def drop_islands(lab, edges, keep, to, min_size):
+    """Connected patches of label `keep` smaller than `min_size` vertices become label `to`."""
+    import collections
+    m = lab == keep
+    adj = collections.defaultdict(list)
+    for a, b in edges[m[edges[:, 0]] & m[edges[:, 1]]]:
+        adj[a].append(b)
+        adj[b].append(a)
+    seen = np.zeros(len(lab), bool)
+    dropped = 0
+    for v0 in np.where(m)[0]:
+        if seen[v0]:
+            continue
+        comp, stack = [v0], [v0]
+        seen[v0] = True
+        while stack:
+            for w in adj[stack.pop()]:
+                if not seen[w]:
+                    seen[w] = True
+                    comp.append(w)
+                    stack.append(w)
+        if len(comp) < min_size:
+            lab[comp] = to
+            dropped += 1
+    return dropped
+
+
 def smooth_labels(lab, edges, n_lab, iters=3):
     for _ in range(iters):
         votes = np.zeros((len(lab), n_lab))
@@ -613,6 +793,109 @@ def smooth_labels(lab, edges, n_lab, iters=3):
         np.add.at(votes, (b, lab[a]), 1.0)
         lab = votes.argmax(1)
     return lab
+
+
+
+def hull_glass(bvh, belt, W, gap=0.012, inset=0.005, min_depth=0.06, cell=0.05, min_area=0.03):
+    """Window glass for a mesh whose windows are openings (the generator models the cabin seen through the
+    glass, not the glass): the convex hull of the greenhouse (above the belt line, mirrors left out) spans each
+    opening from frame to frame like the real glass does. The hull is cut into ~5 cm triangles; a triangle is
+    glass where it floats more than `gap` off the mesh with the cabin at least `min_depth` behind it (where
+    the skin is right under it, the hull only bridges a dip: the cowl, under a spoiler). Pushed a few mm in."""
+    P = verts_np()
+    sel = P[(P[:, 2] > belt) & (np.abs(P[:, 0]) < W / 2 - 0.10)]
+    bm = bmesh.new()
+    for p in sel[:: max(1, len(sel) // 60000)]:
+        bm.verts.new(p)
+    bmesh.ops.convex_hull(bm, input=bm.verts, use_existing_faces=False)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -0.2 or f.calc_center_median().z < belt + 0.02],
+                     context="FACES")
+    global HULL_BVH
+    HULL_BVH = BVHTree.FromBMesh(bm)
+    for _ in range(12):
+        long_ = [e for e in bm.edges if e.calc_length() > cell]
+        if not long_:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long_, cuts=1, use_grid_fill=False)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.normal_update()
+    drop = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        loc, nrm, idx, dist = bvh.find_nearest(c)
+        if loc is None or dist < gap:
+            drop.append(f)
+            continue
+        hit = bvh.ray_cast(c, -f.normal, 2.0)
+        if hit[0] is not None and hit[3] < min_depth:
+            drop.append(f)
+    bmesh.ops.delete(bm, geom=drop, context="FACES")
+    # loose bits of glass: drop islands smaller than min_area
+    seen, small = set(), []
+    for f in bm.faces:
+        if f in seen:
+            continue
+        comp, stack = [f], [f]
+        seen.add(f)
+        while stack:
+            for e in stack.pop().edges:
+                for g in e.link_faces:
+                    if g not in seen:
+                        seen.add(g)
+                        comp.append(g)
+                        stack.append(g)
+        if sum(g.calc_area() for g in comp) < min_area:
+            small += comp
+    bmesh.ops.delete(bm, geom=small, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.normal_update()
+    for v in bm.verts:
+        v.co -= v.normal * inset
+    for f in bm.faces:
+        f.smooth = True
+    me = bpy.data.meshes.new("GenGlass")
+    bm.to_mesh(me)
+    n = len(bm.faces)
+    area = sum(f.calc_area() for f in bm.faces)
+    bm.free()
+    o = bpy.data.objects.new("GenGlassPanes", me)
+    bpy.context.scene.collection.objects.link(o)
+    log("glass: %d triangles, %.2f m2 over the openings" % (n, area))
+    return [o] if n else []
+
+
+def enclosed(o, extra, need=8):
+    """Per face: how many of 9 rays (sideways, fore/aft, up and up-diagonals) from just in front of it hit the
+    car or the glass. The cabin seen through the windows is boxed in on all sides (roof above, doors and glass
+    around); the outer skin always has a free way out, at least upwards or sideways."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    for e in extra:
+        bm.from_mesh(e.data)
+    tree = BVHTree.FromBMesh(bm)
+    bm.free()
+    fc = np.empty(len(o.data.polygons) * 3)
+    o.data.polygons.foreach_get("center", fc)
+    fc = fc.reshape(-1, 3)
+    fn = np.empty(len(o.data.polygons) * 3)
+    o.data.polygons.foreach_get("normal", fn)
+    fn = fn.reshape(-1, 3)
+    r2 = 1 / math.sqrt(2)
+    dirs = [Vector(d) for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1),
+                                (r2, 0, r2), (-r2, 0, r2), (0, r2, r2), (0, -r2, r2))]
+    hits = np.zeros(len(fc), int)
+    H = fc[:, 2].max()
+    todo = np.where(fc[:, 2] > 0.25 * H)[0]
+    for k in todo:
+        c = Vector(fc[k] + fn[k] * 0.005)
+        n = 0
+        for d in dirs:
+            if tree.ray_cast(c, d, 5.0)[0] is not None:
+                n += 1
+        hits[k] = n
+    return hits >= need
 
 
 # ================================================================ main
@@ -626,46 +909,84 @@ for ph in CFG["photos"]:
     px = load_photo(path)
     m, f = downsample_mask(px[:, :, 3], 256)
     photos.append(dict(px=px, mask=m, f=f, role=ph.get("role", ""), trust=ph.get("trust", 1.0), path=path,
-                       az=ph.get("az")))
+                       az=ph.get("az"), wheels=ph.get("wheels")))
 
 
 def fit_all():
     P = verts_np()
+    ax = None
     for ph in photos:
         rng = None
         if ph["az"] is not None:
             rng = (ph["az"] - 30, ph["az"] + 30, 2)
-        cam, s, t, sc = fit_camera(P, ph["mask"], target, Lr, rng)
+        wh = None
+        if ph.get("wheels"):
+            ax = ax or find_axles()
+            wh = ({k: np.array(v) / ph["f"] for k, v in ph["wheels"].items()}, ax, dims["track"] / 2,
+                  tyre["diameter"] / 2)
+        cam, s, t, sc = fit_camera(P, ph["mask"], target, Lr, rng, wh)
         ph.update(cam=cam, s=s * ph["f"], t=t * ph["f"], iou=sc)
         log("photo", os.path.basename(ph["path"]), "camera at", tuple(np.round(cam[0], 2)), "IoU %.3f" % sc)
 
 
-fit_all()
-# the side the front photo shows is the one to keep
-keep_pos = photos[0]["cam"][0][0] > 0
-symmetrize(keep_pos)
-fit_all()  # again on the symmetric mesh
+CK = os.path.join(WORK, args.id + "_ck.blend")
+CKJ = os.path.join(WORK, args.id + "_ck.json")
+if args.resume:
+    bpy.ops.wm.open_mainfile(filepath=CK)
+    car = bpy.data.objects["GenBody"]
+    st = json.load(open(CKJ))
+    for ph, c in zip(photos, st["cams"]):
+        ph.update(cam=tuple(np.array(x) for x in c["cam"]), s=c["s"], t=np.array(c["t"]), iou=c["iou"])
+    axles, x_w, x_in, R = st["axles"], st["x_w"], st["x_in"], st["R"]
+    wb = axles[1] - axles[0]
+    log("resumed from", CK)
+else:
+    prepare()
+    fit_all()
+    # the side the front photo shows is the one to keep
+    keep_pos = photos[0]["cam"][0][0] > 0
+    symmetrize(keep_pos)
+    if CFG.get("smooth_iter", 8):  # the generator's surfaces are lumpy: a volume-preserving Laplacian pass
+        m = car.modifiers.new("smooth", "LAPLACIANSMOOTH")
+        m.iterations = CFG.get("smooth_iter", 8)
+        m.lambda_factor = CFG.get("smooth_lambda", 1.0)
+        m.lambda_border = 0.0
+        m.use_volume_preserve = True
+        m.use_normalized = True
+        bpy.context.view_layer.objects.active = car
+        bpy.ops.object.modifier_apply(modifier="smooth")
+        log("smoothed (Laplacian, %d iterations)" % m.iterations if False else "smoothed")
+    fit_all()  # again on the symmetric mesh
 
-# ---------------------------------------------------------------- wheels
-R = tyre["diameter"] / 2
-axles = find_axles()
-wb = axles[1] - axles[0]
-if abs(wb / dims["wheelbase"] - 1) > 0.06:
-    log("WARNING wheelbase off by %.1f%%" % (100 * (wb / dims["wheelbase"] - 1)))
-x_w = dims["track"] / 2
-x_in = x_w - tyre["width"] / 2 - 0.07
-cut_wheel_wells(axles, R, CFG.get("arch_gap", 0.035), x_in)
-wheels = []
-for y in axles:
-    for sx in (-1, 1):
-        o = build_wheel("Wheel", R, tyre["width"], tyre["rim_in"] * 0.0254 / 2, tyre.get("spokes", 10), sx)
-        o.location = (sx * x_w, y, R)
-        wheels.append(o)
+    # ---------------------------------------------------------------- wheels
+    R = tyre["diameter"] / 2
+    axles = find_axles()
+    wb = axles[1] - axles[0]
+    if abs(wb / dims["wheelbase"] - 1) > 0.06:
+        log("WARNING wheelbase off by %.1f%%" % (100 * (wb / dims["wheelbase"] - 1)))
+    x_w = dims["track"] / 2
+    x_in = x_w - tyre["width"] / 2 - 0.07
+    cut_wheel_wells(axles, R, CFG.get("arch_gap", 0.035), x_in)
+    wheels = []
+    for y in axles:
+        for sx in (-1, 1):
+            o = build_wheel("Wheel", R, tyre["width"], tyre["rim_in"] * 0.0254 / 2, tyre.get("spokes", 10), sx)
+            o.location = (sx * x_w, y, R)
+            wheels.append(o)
+    bpy.ops.wm.save_as_mainfile(filepath=CK, check_existing=False)
+    json.dump({"cams": [{"cam": [list(map(float, x)) for x in ph["cam"]], "s": float(ph["s"]),
+                         "t": list(map(float, ph["t"])), "iou": float(ph["iou"])} for ph in photos],
+               "axles": [float(y) for y in axles], "x_w": x_w, "x_in": x_in, "R": R}, open(CKJ, "w"))
 
 # ---------------------------------------------------------------- colours
 P = verts_np()
 N = vertex_normals(car)
 bvh = bvh_of(car)
+if args.debug:  # projected vertices per photo, for an overlay check
+    for k, ph in enumerate(photos):
+        xy, _ = project(P, ph["cam"])
+        facing = np.einsum("ij,ij->i", N, ph["cam"][0] - P) > 0
+        np.save(os.path.join(WORK, "%s_proj%d.npy" % (args.id, k)), np.c_[xy * ph["s"] + ph["t"], P, facing])
 best_c = np.zeros((len(P), 3))
 best_w = np.zeros(len(P))
 for ph in photos:
@@ -691,25 +1012,92 @@ tolL, tolC = CFG.get("paint_tol_L", 16.0), CFG.get("paint_tol_C", 9.0)
 paintlike = (dL < tolL) & (dC < tolC)
 
 PAINT, GLASS, TRIM = 0, 1, 2
-labl = np.full(len(P), TRIM)
-labl[paintlike] = PAINT
+LAMP_CLEAR, LAMP_RED, LAMP_AMBER, CHROME, GRILLE = 5, 6, 7, 8, 9
+CODES = {"paint": PAINT, "glass": GLASS, "trim": TRIM, "lamp_clear": LAMP_CLEAR, "lamp_red": LAMP_RED,
+         "lamp_amber": LAMP_AMBER, "chrome": CHROME, "grille": GRILLE}
+NLAB = 10
+REG_PATH = os.path.join(HERE, "regions", args.id + ".json")
+REGIONS = json.load(open(REG_PATH)) if os.path.exists(REG_PATH) else None
+Ns = N.copy()  # marching-cubes normals are noisy: smooth them over the 1-ring a few times for the rules below
+for _ in range(6):
+    acc = Ns.copy()
+    np.add.at(acc, edges[:, 0], Ns[edges[:, 1]])
+    np.add.at(acc, edges[:, 1], Ns[edges[:, 0]])
+    Ns = acc / np.maximum(1e-9, np.linalg.norm(acc, axis=1))[:, None]
+N = Ns
+# Photos of real cars are full of reflections (sky on the bonnet, the street on the doors), so colour alone
+# can't tell paint from trim: everything is paint except what is clearly something else where it can be:
+#  - greenhouse (above the belt line, not the roof): glass where it doesn't look like the paint;
+#  - bumpers' ends (front/rear zone): dark parts (grille, intakes, diffuser) and lamps (red/amber);
+#  - the lowest band (sills) when dark; the underside.
+labl = np.full(len(P), PAINT)
+seen = best_w > 0
 green = P[:, 2] > belt
 roof = N[:, 2] > CFG.get("roof_nz", 0.9)
-screen = green & (np.abs(N[:, 1]) > 0.3) & (N[:, 2] > 0.15) & ~roof
-labl[green & ~paintlike] = GLASS
+# the roof line along the car: glass stays a few cm below it (gutters, spoiler edges are paint)
+nb = 60
+yb = np.clip(((P[:, 1] - P[:, 1].min()) / np.ptp(P[:, 1]) * nb).astype(int), 0, nb - 1)
+top = np.zeros(nb)
+np.maximum.at(top, yb, P[:, 2])
+below_top = P[:, 2] < top[yb] - CFG.get("glass_top_margin", 0.05)
+inside_w = np.abs(P[:, 0]) < Wr / 2 - 0.06  # not the mirrors
+side = np.abs(N[:, 0]) >= np.abs(N[:, 1])
+below_top |= ~side  # (the margin is for the roof's side edges; a sloping window is the top of its own y-slice)
+cand = green & ~roof & below_top & inside_w
+# per-vertex colour votes are noisy (reflections): vote on a 3 cm grid in the plane each face looks at
+# (side windows: y-z, both sides together; windscreen / back window: x-z), blur, then threshold
+glassy = grid_vote(P, ~paintlike, seen, [(cand & side, 1, 2), (cand & ~side & (N[:, 1] < 0), 0, 2),
+                                         (cand & ~side & (N[:, 1] >= 0), 0, 2)], CFG.get("glass_blur", 2))
+labl[cand & (glassy > CFG.get("glass_vote", 0.5))] = GLASS
+# windscreen and back window: the middle of the greenhouse facing forward/back
+screen = green & ~roof & below_top & (np.abs(P[:, 0]) < CFG.get("screen_w", 0.40) * Wr) & \
+    (((N[:, 1] < -0.35) & (N[:, 2] > 0.1)) | (N[:, 1] > 0.35))
 labl[screen] = GLASS
-labl[green & roof] = PAINT
-# nothing the photos never saw is glass/trim by guesswork: unseen and above the belt -> paint (roof), below -> paint
-labl[~(best_w > 0) & ~green] = PAINT
+yc = (P[:, 1] - (P[:, 1].min() + P[:, 1].max()) / 2)
+ends = np.abs(yc) > Lr / 2 - CFG.get("end_zone", 0.55)
+dark = (lab[:, 0] < paint_lab[0] - CFG.get("dark_tol", 18.0)) & (lab[:, 0] < CFG.get("dark_max", 38.0))
+chroma = np.linalg.norm(lab[:, 1:], axis=1)
+lamp = (chroma > max(22.0, np.linalg.norm(paint_lab[1:]) + 14)) & (lab[:, 1] > 12)  # red / amber
+zmin_end = np.where(yc < 0, CFG.get("trim_min_z", 0.15), CFG.get("trim_min_z_rear", 0.15)) * Hr
+trim_ok = ~green & ends & (P[:, 2] > zmin_end) & (np.abs(N[:, 1]) > 0.3)
+labl[trim_ok & seen & (dark | lamp)] = TRIM
+# lamps, grille and the like: the ends' faces that don't look like paint, voted on the x-z grid
+endvote = grid_vote(P, ~paintlike, seen, [(trim_ok & (N[:, 1] < 0), 0, 2), (trim_ok & (N[:, 1] >= 0), 0, 2)],
+                    CFG.get("end_blur", 1))
+labl[trim_ok & (endvote > CFG.get("end_vote", 0.6))] = TRIM
 # underside dark trim
-under = (N[:, 2] < -0.5) & (P[:, 2] < 0.35)
+under = (N[:, 2] < -0.7) & (P[:, 2] < 0.3)
 labl[under] = TRIM
-labl = smooth_labels(labl, edges, 3, CFG.get("smooth", 3))
+if REGIONS:
+    # outlines drawn on the photos decide; colour guesses are dropped (one clean paint, clean materials)
+    labl = np.full(len(P), PAINT)
+    labl[under] = TRIM
+    lp_start = np.empty(len(car.data.polygons), int)
+    car.data.polygons.foreach_get("loop_start", lp_start)
+    lp_tot = np.empty(len(car.data.polygons), int)
+    car.data.polygons.foreach_get("loop_total", lp_tot)
+    lp_v = np.empty(len(car.data.loops), int)
+    car.data.loops.foreach_get("vertex_index", lp_v)
+    face_verts = [lp_v[a:a + n] for a, n in zip(lp_start, lp_tot)]
+    if REGIONS.get("photos"):
+        labl = apply_regions(REGIONS, photos, P, bvh, labl, CODES, face_verts)
+    labl = apply_ortho_regions(REGIONS, bvh, labl, CODES, face_verts)
+    labl = smooth_labels(labl, edges, NLAB, 2)
+    nd = [drop_islands(labl, edges, k, PAINT, CFG.get("min_island_reg", 40)) for k in range(1, NLAB) if k not in (3, 4)]
+    log("regions from", REG_PATH, "small patches dropped", sum(nd))
+else:
+    labl = smooth_labels(labl, edges, 3, CFG.get("smooth", 4))
+    nd = [drop_islands(labl, edges, k, PAINT, CFG.get("min_island", 300)) for k in (TRIM, GLASS)]
+    labl = smooth_labels(labl, edges, 3, 2)
+    log("small trim/glass patches back to paint: %d / %d" % tuple(nd))
 for a, b in CFG.get("force", []):  # [[label, "python bool expr on x,y,z,nx,ny,nz"]]
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     nx, ny, nz = N[:, 0], N[:, 1], N[:, 2]
     labl[eval(b)] = {"paint": PAINT, "glass": GLASS, "trim": TRIM}[a]
-log("labels: paint %.1f%% glass %.1f%% trim %.1f%%" % tuple(100 * (labl == k).mean() for k in range(3)))
+if args.debug:
+    np.savez(os.path.join(WORK, args.id + "_labdbg.npz"), P=P, N=N, labl=labl, green=green, roof=roof,
+             below_top=below_top, cand=cand, screen=screen, glassy=glassy, paintlike=paintlike, seen=seen, lab=lab)
+log("labels: " + " ".join("%d:%.1f%%" % (k, 100 * (labl == k).mean()) for k in range(NLAB) if (labl == k).any()))
 
 # vertex colours (sRGB bytes) for the trim material
 ca = car.data.color_attributes.new("PhotoCol", "BYTE_COLOR", "POINT")
@@ -724,7 +1112,20 @@ cn = nt.nodes.new("ShaderNodeVertexColor")
 cn.layer_name = "PhotoCol"
 nt.links.new(cn.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
 liner = new_mat("ArchLiner", (0.015, 0.015, 0.017), rough=0.8)
-for m in (gp, gg, gt, liner):
+cabin = new_mat("GenCabin", (0.02, 0.02, 0.022), rough=0.7)
+pane = new_mat("GenGlassPane", (0.01, 0.012, 0.016), rough=0.05, spec=CFG.get("pane_spec", 0.06))
+pane.node_tree.nodes["Principled BSDF"].inputs["Alpha"].default_value = CFG.get("glass_alpha", 0.72)
+pane.surface_render_method = "BLENDED"
+if REGIONS:  # no photo colours: trim is plain black plastic
+    nt.links.remove(nt.nodes["Principled BSDF"].inputs["Base Color"].links[0])
+    nt.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.025, 0.025, 0.027, 1)
+    nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.55
+lamp_c = new_mat("GenLampClear", (0.75, 0.77, 0.8), rough=0.08, metal=0.85)
+lamp_r = new_mat("GenLampRed", (0.42, 0.015, 0.02), rough=0.12, coat=1.0)
+lamp_a = new_mat("GenLampAmber", (0.75, 0.32, 0.02), rough=0.12, coat=1.0)
+chrome = new_mat("GenChrome", (0.9, 0.9, 0.92), rough=0.12, metal=1.0)
+grille = new_mat("GenGrille", (0.012, 0.012, 0.014), rough=0.3)
+for m in (gp, gg, gt, liner, cabin, lamp_c, lamp_r, lamp_a, chrome, grille):
     car.data.materials.append(m)
 fv = np.empty(len(car.data.loops), int)
 car.data.loops.foreach_get("vertex_index", fv)
@@ -737,7 +1138,7 @@ fc = np.empty((len(starts), 3))
 car.data.polygons.foreach_get("center", fc.ravel())
 for k, (s0, n0) in enumerate(zip(starts, tot)):
     vv = labl[fv[s0:s0 + n0]]
-    face_lab[k] = np.bincount(vv, minlength=3).argmax()
+    face_lab[k] = np.bincount(vv, minlength=NLAB).argmax()
 # wheel-well walls from the boolean: on the cutting cylinders
 gap = CFG.get("arch_gap", 0.035)
 for y in axles:
@@ -745,11 +1146,26 @@ for y in axles:
     wall = (np.abs(r - (R + gap)) < 0.006) & (np.abs(fc[:, 0]) > x_in - 0.004)
     cap = (np.abs(np.abs(fc[:, 0]) - x_in) < 0.004) & (r < R + gap + 0.004)
     face_lab[wall | cap] = 3
+# glass panes over the window openings, then the cabin seen through them goes dark
+panes = hull_glass(bvh_of(car), belt, Wr, gap=CFG.get("glass_gap", 0.012), min_depth=CFG.get("glass_depth", 0.06))
+for o in panes:
+    o.data.materials.append(pane)
+inner = enclosed(car, panes, CFG.get("cabin_need", 8))
+# and everything in the greenhouse lying well inside its convex hull (the outer skin, pillars and glass, is
+# on the hull; seats, headrests and the parcel shelf seen through an opening are deep inside it)
+deep_in = np.zeros(len(fc), bool)
+for k in np.where(fc[:, 2] > belt + 0.02)[0]:
+    loc, nrm, idx, dist = HULL_BVH.find_nearest(Vector(fc[k]))
+    deep_in[k] = loc is not None and dist > CFG.get("cabin_depth", 0.06) and (Vector(fc[k]) - loc).dot(nrm) < 0
+log("cabin: enclosed %d, deep inside the greenhouse %d" % (inner.sum(), (deep_in & ~inner).sum()))
+inner |= deep_in
+face_lab[inner & (face_lab != 3)] = 4
+log("cabin faces (dark)", int(inner.sum()))
 car.data.polygons.foreach_set("material_index", face_lab)
 for p in car.data.polygons:
     p.use_smooth = True
 car.data.update()
-log("faces: paint %d glass %d trim %d liner %d" % tuple((face_lab == k).sum() for k in range(4)))
+log("faces per material: " + " ".join("%s %d" % (car.data.materials[k].name, (face_lab == k).sum()) for k in range(NLAB) if (face_lab == k).any()))
 
 # camera fits for the record
 json.dump({os.path.basename(ph["path"]): {"iou": round(float(ph["iou"]), 3), "cam": [list(map(float, v)) for v in ph["cam"]]}
