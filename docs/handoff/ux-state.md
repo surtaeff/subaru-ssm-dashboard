@@ -16,10 +16,9 @@ Seven user requests, each with tests, i18n (en.tsv) and no edits to version/READ
 ## DONE
 - Task 1: commit 2269bec «Each warning can be switched off or silenced on its own» (AlertKinds.kt, AlertMute,
   Alerts.raise routing, AlertMuteUi.kt, HealthScreen AlertsTab, banner action, AlertMuteTest; tests green then).
-- Tasks 2–7: code written, committed as WIP (see git log). NOT yet compiled/tested as a whole at the time of
-  the WIP commit (a build with MixtureTest, LogFullNamesTest, DefogLogTest, AlertMuteTest, I18nCoverageTest,
-  InnovateTest, RateParityTest, TunerAndModsTest, DisplayTest, DistanceUnitsTest was queued behind other worktrees).
-  An earlier build of task 2 alone (before 3–7) compiled and passed MixtureTest et al.
+- Tasks 2–7: done. WIP checkpoint 8179353, then the follow-up commit with the en.tsv fix and this file.
+  Full :app:testDebugUnitTest green after it: 1716 tests, 0 failures (CommandsEnTest had caught Cyrillic in one
+  English line; fixed). compileDebugKotlin is clean (only deprecation warnings for PhoneStateListener).
 
 ## Where each task lives
 - 2 λ: data/Mixture.kt (STOICH 14.7, shown/label/format/unit), Settings.mixtureLambda (Repo.kt), ui/Metrics.kt
@@ -49,13 +48,8 @@ Seven user requests, each with tests, i18n (en.tsv) and no edits to version/READ
   AlertKinds "defogLog"; Settings.logByDefogger; DefogLogSwitch in LogScreen with status. Test DefogLogTest.
 
 ## IN PROGRESS / exact next step
-1. Run: gbuild.sh cpwt-ux :app:testDebugUnitTest --tests for MixtureTest LogFullNamesTest DefogLogTest
-   EngineStartFrontTest RelayPulseTest StatusIconsTest AlertMuteTest I18nCoverageTest InnovateTest RateParityTest
-   TunerAndModsTest DisplayTest DistanceUnitsTest RelayTest; fix compile errors / failures.
-2. Then full :app:testDebugUnitTest; report pre-existing failures separately.
-3. Split the WIP commit into per-task commits is optional; at least amend into a proper message
-   (commit messages end with «Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>»).
-4. Final report to the coordinator (per task: findings, changes, tests, risks; git log; build status).
+Nothing in progress. Remaining: the final report to the coordinator. Not checked on a device or emulator
+(no screenshots taken): the header room with the new icons, the PulseControl row and the widget, the λ labels.
 
 ## Known risks / decisions
 - λ = AFR/14.7 everywhere (the app's AFR is λ×14.7 by construction); the USB wideband shows its own λ.
