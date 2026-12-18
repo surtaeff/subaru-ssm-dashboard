@@ -1,9 +1,12 @@
 # Link review state (worktree cpwt-link, branch wip/link, reviewing 7ae1bf9..b59fb1e)
 
-Status: IN PROGRESS. The fixes below are in the working tree; the build (compileDebugKotlin + testDebugUnitTest) is
-running. Then one commit per finding.
+Status: DONE. Commits 56970d6 (1-4), 1030a39 (5 + 8), abc9fa2 (6), f54de37 (7).
+Build at f54de37: compileDebugKotlin + testDebugUnitTest BUILD SUCCESSFUL, 1702 tests, 0 failures/errors
+(LinkCareTest 20, LogUploadTest 28); `node tools/log-upload/test.js` 20/20. 56970d6 (a strict subset of f54de37's code) was not
+built on its own.
+Owner action: redeploy tools/log-upload/Code.gs in Apps Script (fix 7 is server side).
 
-## Confirmed and fixed (working tree, not committed yet)
+## Confirmed and fixed
 1. UnitPower: an ACC off (or screen off) never expired while the ECU kept answering. Only ACC on or an *init* answer
    cleared it. A unit that sends ACC off while driving made every later mute "the ignition": no ladder, the
    poll loop breaks, the session sends a quiet init every 5 s. An A41009 mute needs the line held low, so data was gone
@@ -25,6 +28,8 @@ running. Then one commit per finding.
    cable per run (`elmAskAgain`, auto adapter, own line only).
 6. LogUpload: a GET after the 302 that answered 3xx (a sign-in redirect), or a 302 to another host, was "delivered". Fix:
    delivered only for a redirect to the receiver's own host or *.googleusercontent.com, and never on a GET 3xx.
+8. A car marked as another make (CarKind.other: setting/VIN) never got the K-line OBD-II try on a KKL once a Subaru ROM was
+   remembered (obdOk needed lastRomId empty). Fix: obdOk also when CarKind.other.
 7. Code.gs hasUpload_ relied on Drive `title contains` (prefix of name terms; search index lags new files). Fix:
    list the folder (at most 20 files each) and look for the uid in the names. The test.js mock now throws on
    searchFiles.
@@ -45,6 +50,11 @@ running. Then one commit per finding.
 - SsmClient reprobe maths: 60 s, then doubling to 10 min max; `reprobe=false` for USB-guilty ROMs.
 
 ## Plausible, not fixed
+- The second 20 s ELM327 protocol search (after UNABLE/ERROR/NO DATA) doubles the stall of an OBD try with the ignition off on
+  a CAN ELM327 (pre-existing every-3-rounds OBD try for CAN on a Subaru). It is a coroutine, so the UI does not block and the
+  poll does not hang. It is only slower to notice the ignition on.
+- PortReader.of() puts the reader in the map before pump.start(); a start() exception would leave a dead entry. Not
+  reachable in practice (a new Thread's start on a fresh object).
 - Read-size learning no longer halves after a partial answer (lastMissAnswered) or for a size answered before. A cable
   that randomly loses bytes of long answers would not learn a smaller size. Evidence says the CH340 byte loss in the
   logs (DMHB8RKL: echo starts missing) was the two-reader bug PortReader fixes. Fix 2 above bounds the frozen loop.
