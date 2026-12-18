@@ -6169,3 +6169,57 @@ Android снял выбор после аварийного закрытия	And
 По расчёту баллон пуст: дальше расход считается бензином	The tank is empty by the count: consumption is counted as petrol from here on
 // service/LogColumns.kt
 л/ч или м³/ч	l/h or m³/h
+100 % — карточки сплошные, меньше — фон просвечивает сквозь них	100 % — solid cards, less lets the background show through
+HUD-сетка	HUD grid
+Большой круглый наддув в центре, по бокам скошенные плитки с градиентными шкалами, фон HUD-сетка	A big round boost gauge in the middle, angled tiles with gradient bars on the sides, HUD grid background
+В пресете была своя картинка отправителя: кодом она не передаётся, только файлом .cpreset. Выберите свою или фон из списка	The preset had the sender's own picture: a code can't carry it, only a .cpreset file can. Pick your own or a background from the list
+В файле есть картинка фона: она встанет вместе с пресетом	The file has a background picture: it goes on with the preset
+Вид карточек с числами и фон экрана. Сохраняется в ваших пресетах	How the number cards look and the screen's background. Saved in your presets
+Голубые сегменты со шкалой, мин и макс под ней	Cyan segments with a scale, min and max under it
+Голубые сегменты, двенадцать чисел: смесь, коррекции, зажигание, температуры; фон «Карбон»	Cyan segments, twelve numbers: mixture, trims, timing, temperatures; «Carbon» background
+Затемнение	Dimming
+Картинка не открылась: выберите другую	The picture didn't open: pick another one
+Картинка фона в файле повреждена: пресет встанет без неё	The background picture in the file is damaged: the preset goes on without it
+Картинка:	Picture:
+Карточки	Cards
+Карточки в цветах темы приложения	Cards in the app theme's colours
+Карточки поверх фона	Cards over the background
+Кокпит	Cockpit
+Красные линии	Red lines
+Красные светящиеся рамки и крупные числа, фон «Красные линии»	Red glowing frames and big numbers, «Red lines» background
+Красный неон	Red neon
+Лепестки	Petals
+Машина и приборы, под ними пять чисел в розовых сегментах, фон «Неоновая волна»	The car and gauges, five numbers in pink segments under them, «Neon wave» background
+Машина и приборы, пять чисел в красных светящихся рамках, фон «Красные линии»	The car and gauges, five numbers in red glowing frames, «Red lines» background
+Мин, среднее и макс за поездку	Trip min, average and max
+На все экраны	To all screens
+На стоянке: шестнадцать чисел в плотной сетке, у каждого полоска уровня и мин/макс	Parked: sixteen numbers in a dense grid, each with a level bar and min/max
+На этом устройстве фон не размывается: экономим силы слабого процессора	The background isn't blurred on this device: saving the weak processor's power
+Неоновая волна	Neon wave
+Оформление	Look
+Оформление · {}	Look · {}
+Оформление экранов	Screen looks
+Оформление: {}	Look: {}
+Оформление: обычное	Look: standard
+ПРОГРЕВ	WARM-UP
+Плотная сетка, полоска уровня сбоку	Dense grid, a level bar on the side
+Под числом, где карточке хватает места. Считаются с пуска мотора	Under the number where the card has room. Counted from the engine start
+Размытие:	Blur:
+Розовые сегменты со шкалой, мин и макс под ней	Pink segments with a scale, min and max under it
+Розовые сегменты со шкалой, мин, среднее и макс за поездку, фон «Неоновая волна»	Pink segments with a scale, trip min, average and max, «Neon wave» background
+Светящиеся красные рамки, крупное число	Glowing red frames, a big number
+Своя картинка уходит другу только в файле пресета («Поделиться» → «Файлом»), в код и QR она не помещается	Your own picture goes to a friend only in the preset file («Share» → «As a file»), it doesn't fit a code or QR
+Своя картинка фона передаётся только файлом: в коде и QR её нет, там только стиль карточек	Your own background picture is sent only as a file: the code and QR carry just the card style
+Сильное	Strong
+Синий LED	Blue LED
+Скошенные плитки с градиентной полосой	Angled tiles with a gradient bar
+Слабое	Light
+Собираю файл…	Packing the file…
+Среднее	Medium
+Стиль карточек (Неон, Лёд, Красный неон, Синий LED, Кокпит) и фон — своя картинка или нарисованный	Card style (Neon, Ice, Red neon, Blue LED, Cockpit) and background — your own picture or a drawn one
+У отправителя была своя картинка фона: она передаётся только файлом .cpreset, в коде её нет. Фон останется ваш	The sender had their own background picture: it travels only in a .cpreset file, not in the code. Your background stays
+Фон экрана	Screen background
+Целиком	Whole
+Чем темнее фон, тем легче читать числа. В светлых темах фон наоборот высветляется	The darker the background, the easier the numbers read. In the light themes it is lightened instead
+своя картинка	own picture
+фон «{}»	«{}» background

@@ -312,6 +312,14 @@ val PresetDialStyles: List<DialStyle> = listOf(
         value = Color.White, unit = Color(0xFFBAE6FD), needle = Color.White, hub = Color(0xFFBAE6FD), glow = Color(0xFF7DD3FC),
         pattern = FacePattern.SPARKLES, patternColor = Color(0x40E0F2FE),
     ),
+    // the round gauge of the «Кокпит» layout: a blue-to-cyan ring on a deep navy face, the number large in amber
+    DialStyle(
+        "cockpit", "Кокпит",
+        face = listOf(Color(0xFF0D1D38), Color(0xFF081429), Color(0xFF030A17)), rim = Color(0xFF38BDF8), track = Color(0xFF0F2A4D),
+        arc = listOf(Color(0xFF1D4ED8), Color(0xFF22D3EE), Color(0xFFA5F3FC)), red = Color(0xFFFF3B5C),
+        tickMajor = Color(0xFFD6EEFF), tickMinor = Color(0xFF3E6FA8), numbers = Color(0xFFD6EEFF), tickLow = Color(0xFF60A5FA),
+        value = Color(0xFFFFC547), unit = Color(0xFF7DD3FC), needle = Color(0xFFFFC547), hub = Color(0xFF0D1D38), glow = Color(0xFF2F80FF),
+    ),
     DialStyle(
         "ocean", "Океан",
         face = listOf(Color(0xFF0E5A7E), Color(0xFF083E5E), Color(0xFF042438)), rim = Color(0xFF38BDF8), track = Color(0xFF0B3550),

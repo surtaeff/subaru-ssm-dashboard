@@ -145,9 +145,17 @@ object PresetCodec {
         object Newer : Decoded
     }
 
-    /** [p] as a code: switched-off cards, relays and local pictures stay home (see [PresetCheck.portableStyle]). */
+    /**
+     * [p] as a code: switched-off cards, relays and local pictures stay home (see [PresetCheck.portableStyle]); a
+     * background picture of this unit too, the code only says there was one ([BoardLook.portable]).
+     */
     fun encode(p: BoardPreset, roles: Map<String, String> = emptyMap(), app: String = ""): String =
-        pack(toJson(p, roles, app).toString())
+        pack(toJson(portable(p), roles, app).toString())
+
+    /** [p] with its look as another unit can take it. */
+    fun portable(p: BoardPreset): BoardPreset = p.extras[LOOK_EXTRA]?.let { l ->
+        p.copy(extras = p.extras + (LOOK_EXTRA to BoardLook.parse(l).portable().format()))
+    } ?: p
 
     fun pack(json: String): String {
         val d = Deflater(9, true)
@@ -331,9 +339,13 @@ object PresetCheck {
             }
             t.copy(style = cleanStyle(t.id, t.style, knownStyle), free = if (raw.free) r ?: FreeRect(0.35f, 0.3f, 0.3f, 0.4f) else r)
         }
-        val extras = if (raw.board != HomeLayout.board.key) emptyMap() else buildMap {
-            raw.extras["clusterSize"]?.toIntOrNull()?.let { put("clusterSize", it.coerceIn(0, 3).toString()) }
-            listOf("tachStyle", "speedoStyle").forEach { k -> raw.extras[k]?.takeIf(knownStyle)?.let { put(k, it) } }
+        val extras = buildMap {
+            if (raw.board == HomeLayout.board.key) {
+                raw.extras["clusterSize"]?.toIntOrNull()?.let { put("clusterSize", it.coerceIn(0, 3).toString()) }
+                listOf("tachStyle", "speedoStyle").forEach { k -> raw.extras[k]?.takeIf(knownStyle)?.let { put(k, it) } }
+            }
+            // a look read leniently and with no file name of the sender's unit in it; none in the code: the look stays as it is
+            if (raw.board in LOOK_BOARDS) raw.extras[LOOK_EXTRA]?.let { put(LOOK_EXTRA, BoardLook.parse(it).fromOutside().format()) }
         }
         val name = cleanText(raw.name, MAX_NAME).ifEmpty { "Пресет" }
         return Checked.Ok(BoardPreset(raw.board, name, cleanText(raw.about, MAX_ABOUT), raw.free, tiles, extras), dropped.distinct())
@@ -566,7 +578,9 @@ object PresetStore {
      */
     fun current(h: PresetHost, key: String, saved: String, name: String, about: String, id: String): BoardPreset {
         val board = Boards.byKey(key)
-        val extras = if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()
+        val extras = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
+            // the look goes with it, the background picture too: an own preset brings the screen back as it was
+            (if (key in LOOK_BOARDS) mapOf(LOOK_EXTRA to h.pref(BoardLook.key(key))) else emptyMap())
         return BoardPreset(key, name, about, board.isFree(saved), PresetLayout.shown(board, saved), extras, id = id)
     }
 
@@ -597,19 +611,37 @@ object PresetStore {
         val board = Boards.byKey(key)
         val now = h.layout(key)
         val shapeNow = PresetLayout.shape(board, now)
-        if (shapeNow != PresetLayout.shape(board, layout) && (prev(h, key) == null || shapeNow !in presetShapes)) {
-            val x = if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()
+        val looks = key in LOOK_BOARDS
+        val lookNow = if (looks) BoardLook.parse(h.pref(BoardLook.key(key))).format() else ""
+        val lookNext = if (looks) extras[LOOK_EXTRA]?.let { lookFor(it, lookNow) } else null
+        // a preset that changes only the look (the same cards) is something to go back from as well
+        val lookChanges = lookNext != null && lookNext != lookNow
+        if ((shapeNow != PresetLayout.shape(board, layout) || lookChanges) && (prev(h, key) == null || shapeNow !in presetShapes)) {
+            val x = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
+                (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap())
             h.setPref(prevKey(key), JSONObject().put("l", now).put("x", JSONObject(x)).toString())
         }
         h.setLayout(key, layout)
         extras.forEach { (k, v) -> if (key == HomeLayout.board.key && k in HOME_EXTRAS) h.setExtra(k, v) }
+        if (lookNext != null) h.setPref(BoardLook.key(key), lookNext)
     }
 
-    /** Back to the layout before the presets; the snapshot is used up. */
+    /**
+     * The look [extra] puts on a screen whose look is [now]: as it is, but a picture the sender kept (it didn't come
+     * with the code) leaves this screen's own background where it is.
+     */
+    fun lookFor(extra: String, now: String): String {
+        val next = BoardLook.parse(extra)
+        return (if (next.pictureLeftBehind) next.copy(bg = BoardLook.parse(now).bg) else next).format()
+    }
+
+    /** Back to the layout before the presets, with its look; the snapshot is used up. */
     fun undo(h: PresetHost, key: String): Boolean {
         val (l, x) = prev(h, key) ?: return false
         h.setLayout(key, l)
         x.forEach { (k, v) -> if (k in HOME_EXTRAS) h.setExtra(k, v) }
+        // a snapshot from before looks has none: the look stays as it is
+        if (key in LOOK_BOARDS) x[LOOK_EXTRA]?.let { h.setPref(BoardLook.key(key), it) }
         h.setPref(prevKey(key), "")
         return true
     }
@@ -633,5 +665,54 @@ object RepoPresetHost : PresetHost {
         }
     }
     override fun pref(key: String) = Repo.settings.text(key)
-    override fun setPref(key: String, v: String) = Repo.settings.setText(key, v)
+    override fun setPref(key: String, v: String) {
+        Repo.settings.setText(key, v)
+        // a look put on by a preset or its undo: the screen shows it at once
+        BoardLooks.reload(key)
+    }
+}
+
+/**
+ * A preset as a file (.cpreset): the message with its code, as it always was, and after it the screen's own background
+ * picture, which a code or QR can't carry: «CPPBG1:» + base64url of the picture + «.» + the CRC's low 24 bits. A version
+ * that knows nothing of pictures reads the code at the top and leaves the rest.
+ */
+object PresetFile {
+    const val IMAGE_PREFIX = "CPPBG1:"
+
+    /** The picture's bytes at most: about 2 MB as text. */
+    const val MAX_IMAGE = 1_500_000
+
+    /** What is read of a file at most. */
+    const val MAX_FILE = MAX_IMAGE / 3 * 4 + 64 * 1024
+
+    /** The file's text: [message] alone, or with [image] after it. */
+    fun write(message: String, image: ByteArray?): String {
+        if (image == null || image.isEmpty() || image.size > MAX_IMAGE) return message
+        return message + "\n\n" + IMAGE_PREFIX + Base64Url.encode(image) + "." + Base64Url.encode(crc(image))
+    }
+
+    /** [text] is the message, as before; [image] the picture if one came whole, [damaged] when one was there but cut or changed. */
+    class Parts(val text: String, val image: ByteArray?, val damaged: Boolean)
+
+    fun read(file: String): Parts {
+        val at = file.indexOf(IMAGE_PREFIX)
+        if (at < 0) return Parts(file, null, false)
+        val text = file.substring(0, at).trimEnd()
+        val rest = file.substring(at + IMAGE_PREFIX.length)
+        val dot = rest.indexOf('.')
+        if (dot < 0) return Parts(text, null, true)
+        val body = rest.substring(0, dot).filter { !it.isWhitespace() }
+        val check = rest.substring(dot + 1).filter { !it.isWhitespace() }.take(4)
+        if (body.length > MAX_IMAGE / 3 * 4 + 4 || check.length != 4) return Parts(text, null, true)
+        val bytes = Base64Url.decode(body) ?: return Parts(text, null, true)
+        val sum = Base64Url.decode(check) ?: return Parts(text, null, true)
+        if (bytes.isEmpty() || bytes.size > MAX_IMAGE || !sum.contentEquals(crc(bytes))) return Parts(text, null, true)
+        return Parts(text, bytes, false)
+    }
+
+    private fun crc(b: ByteArray): ByteArray {
+        val c = CRC32().apply { update(b) }.value
+        return byteArrayOf((c shr 16).toByte(), (c shr 8).toByte(), c.toByte())
+    }
 }

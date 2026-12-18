@@ -71,8 +71,12 @@ fun MyScreen() {
             val sub by remember(t.id) { derivedStateOf {
                 if (t.id != "avcs") null else ctx.value.let { c -> Metrics.avcsSidesText(c.guard.avcsInL, c.e.avcsDeg, c.guard.avcsExL, c.guard.avcsExR, c.guard.avcsOthersMissing) }
             } }
+            val look = LocalBoardLook.current
             ValueCard(CardValue(ind.icon, ind.title, null, ind.min, ind.max, ind.unit, ind.format, info, ind.warnAbove, live = v, warnRule = ind.warnRule), t.style, m) {
-                MiniGauge(ind.icon, ind.title, v.value, ind.min, ind.max, ind.unit, ind.format, m, sub = sub, info = info, warnRule = ind.warnRule)
+                // the screen's card style («Оформление»), when one is picked
+                if (look.tile != kg.forester.sg.data.TileStyle.CLASSIC)
+                    LookCard(look, t.id, ind.icon, ind.title, v, ind.min, ind.max, ind.unit, ind.format, m, info, ind.warnRule, sub)
+                else MiniGauge(ind.icon, ind.title, v.value, ind.min, ind.max, ind.unit, ind.format, m, sub = sub, info = info, warnRule = ind.warnRule)
             }
         }
     }

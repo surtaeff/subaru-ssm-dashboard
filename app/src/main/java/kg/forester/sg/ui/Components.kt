@@ -213,13 +213,16 @@ fun Modifier.keepInView(selected: Boolean, margin: Dp = 0.dp): Modifier {
 /** The panels' shape in this theme. */
 val Rounded: androidx.compose.ui.graphics.Shape get() = if (C.smallCorners) C.palette.shapeSmall else C.palette.shape
 
-/** A panel's fill: flat [C.Card], or the theme's diagonal gradient, cached for each panel's size. */
-fun Modifier.panelFill(fill: Color = C.Card): Modifier {
+/**
+ * A panel's fill: flat [C.Card], or the theme's diagonal gradient, cached for each panel's size. [alpha] under 1 lets a
+ * screen's own background show through (see [LocalCardAlpha]).
+ */
+fun Modifier.panelFill(fill: Color = C.Card, alpha: Float = 1f): Modifier {
     val g = C.palette.cardGradient
-    return if (g == null || C.flat) background(fill)
+    return if (g == null || C.flat) background(if (alpha < 1f) fill.copy(alpha = fill.alpha * alpha) else fill)
     else drawWithCache {
         val b = Brush.linearGradient(g, androidx.compose.ui.geometry.Offset.Zero, androidx.compose.ui.geometry.Offset(size.width, size.height))
-        onDrawBehind { drawRect(b) }
+        onDrawBehind { drawRect(b, alpha = alpha) }
     }
 }
 
@@ -231,11 +234,12 @@ fun Panel(
     warn: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val alpha = LocalCardAlpha.current
     Column(
         modifier
             .panelShadow()
             .clip(Rounded)
-            .panelFill()
+            .panelFill(alpha = alpha)
             .panelMarks()
             .border(if (warn) BorderStroke(3.dp, C.Warn) else BorderStroke(1.dp, C.Border), Rounded)
             .padding(padding),
@@ -365,7 +369,8 @@ fun Tile(icon: ImageVector, label: String, value: String, unit: String, modifier
     val shown by rememberDigits { value }
     val car = LocalCar.current
     // the "i" sits in the corner, so the value and its unit keep the whole width of a narrow tile
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(RoundedCornerShape(12.dp)).background(C.CardHi)) {
+    val alpha = LocalCardAlpha.current
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(RoundedCornerShape(12.dp)).background(C.CardHi.let { if (alpha < 1f) it.copy(alpha = it.alpha * alpha) else it })) {
         if (maxHeight > 96.dp) {
             // a tall tile: the name on top, the number as big as the tile allows
             Column(Modifier.fillMaxSize().padding(start = 12.dp, end = 22.dp, top = 8.dp, bottom = 8.dp)) {

@@ -33,13 +33,13 @@ data class InfoText(val what: String, val how: String, val norm: String? = null)
 
 /** "i" next to a card title; does nothing for keys without a text in [InfoTexts]. */
 @Composable
-fun InfoButton(title: String, key: String = title, modifier: Modifier = Modifier) {
+fun InfoButton(title: String, key: String = title, modifier: Modifier = Modifier, tint: androidx.compose.ui.graphics.Color? = null) {
     val info = InfoTexts.byKey[key] ?: return
     var open by remember { mutableStateOf(false) }
     // the small "i" keeps its place in the 20 dp title rows; the round area that takes the tap is 48 dp, centred on
     // it and reaching past the row (requiredSize lets it overhang the 28 dp box instead of being squeezed into it)
     Box(modifier.size(28.dp), contentAlignment = Alignment.Center) {
-        Icon(Lucide.Info, "Что это", tint = C.Sub.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
+        Icon(Lucide.Info, "Что это", tint = tint ?: C.Sub.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
         Box(Modifier.requiredSize(48.dp).clip(CircleShape).clickable { open = true })
     }
     if (open) {

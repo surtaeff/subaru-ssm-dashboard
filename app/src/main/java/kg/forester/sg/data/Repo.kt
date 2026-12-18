@@ -1209,6 +1209,8 @@ object Repo {
     val shift = MutableStateFlow(false)
     /** Lowest and highest value of each home card since the trip started, by card id. */
     val tripRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
+    /** The trip's average of the same values, by card id, renewed once a second (see EngineGuard.updateRange). */
+    val tripAvg = MutableStateFlow<Map<String, Float>>(emptyMap())
     val maintenanceVersion = MutableStateFlow(0)
     val featureVersion = MutableStateFlow(0)
     /** The warnings switched off one by one ([Settings.alertMute]): read by every raise, so kept here rather than parsed each time. */

@@ -346,6 +346,12 @@ private fun BarCard(
         NeedleCard(CardValue(icon, title, null, min, max, unit, format, info, rule.above, live = value, warnRule = rule), dialStyle(style), modifier.fillMaxHeight())
         return
     }
+    // the screen's card style («Оформление»), when one is picked
+    val look = LocalBoardLook.current
+    if (look.tile != kg.forester.sg.data.TileStyle.CLASSIC) {
+        LookCard(look, info.substringAfter('.'), icon, title, value, min, max, unit, format, modifier, info, rule, extra, empty)
+        return
+    }
     val color: Brush = if (warn) Brush.horizontalGradient(listOf(C.Orange, C.Red)) else C.Accent
     // the widest number of the scale sets the font size, so «99 → 100» does not make the number jump in size
     val widest = remember(format, min, max) { listOf(format.format(min), format.format(max)).maxBy { it.length } }

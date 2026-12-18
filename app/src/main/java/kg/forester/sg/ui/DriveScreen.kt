@@ -107,15 +107,20 @@ fun DriveScreen() {
         if (saved.isEmpty()) PresetHint(DriveEdit, ::driveRowWeight, DriveCards, "Настраивать долго? Начните с пресета: разгон, отклик, смесь, детонация, замеры")
         BoardScreen(DriveEdit, DriveCards, ::driveRowWeight, leading = { PresetsChip(DriveEdit, ::driveRowWeight, DriveCards) }, factoryKey = turbo) { t, m ->
             val info = "drive.${t.id}"
+            // the screen's card style («Оформление»), when one is picked: the gauges and the small tiles alike
+            val look = LocalBoardLook.current
+            val styled = look.tile != kg.forester.sg.data.TileStyle.CLASSIC
             @Composable
             fun Mini(icon: ImageVector, title: String, v: Float?, min: Float, max: Float, unit: String, fmt: String, sub: String? = null, red: Float? = null) =
                 ValueCard(CardValue(icon, title, v, min, max, unit, fmt, info, red, warnRule = WarnRule(above = red)), t.style, m) {
-                    MiniGauge(icon, title, v, min, max, unit, fmt, m, sub = sub, info = info, warnRule = WarnRule(above = red))
+                    if (styled) LookCard(look, t.id, icon, title, androidx.compose.runtime.rememberUpdatedState(v), min, max, unit, fmt, m, info, WarnRule(above = red), sub)
+                    else MiniGauge(icon, title, v, min, max, unit, fmt, m, sub = sub, info = info, warnRule = WarnRule(above = red))
                 }
             @Composable
             fun Small(icon: ImageVector, title: String, v: Float?, min: Float, max: Float, unit: String, fmt: String) =
                 ValueCard(CardValue(icon, title, v, min, max, unit, fmt, info), t.style, m) {
-                    Tile(icon, title, v?.let { fmt.format(it) } ?: "—", unit, m, info)
+                    if (styled) LookCard(look, t.id, icon, title, androidx.compose.runtime.rememberUpdatedState(v), min, max, unit, fmt, m, info)
+                    else Tile(icon, title, v?.let { fmt.format(it) } ?: "—", unit, m, info)
                 }
             @Composable
             fun Chart(title: String, lines: ChartLines, min: Float, max: Float, fmt: String = "%.1f", zero: Boolean = false) =
@@ -231,6 +236,8 @@ fun FitValue(
     everyMs: Long = DIGITS_MS,
     /** The longest unit it can have, for one that changes. */
     widestUnit: String? = null,
+    /** The unit's colour: the theme's, or a styled card's own on its dark plate. */
+    unitColor: androidx.compose.ui.graphics.Color = C.Sub,
 ) {
     val text = if (everyMs > 0L) rememberDigits(everyMs) { text }.value else text
     val unit = kg.forester.sg.data.tr(unit)
@@ -251,7 +258,7 @@ fun FitValue(
                 // sized here with the number: past the floor of the parked screens
                 Text(
                     unit, Modifier.alignByBaseline(), maxLines = 1,
-                    style = androidx.compose.ui.text.TextStyle(fontSize = minOf(size * unitShare, car.secondary.value).sp, color = C.Sub),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = minOf(size * unitShare, car.secondary.value).sp, color = unitColor),
                 )
             }
         }

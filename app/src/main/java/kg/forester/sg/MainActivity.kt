@@ -116,6 +116,34 @@ enum class Screen(val title: String, val icon: ImageVector) {
     Settings("Настройки", Lucide.SlidersHorizontal),
 }
 
+/**
+ * Debug builds only, to see the screen looks with no taps: adb … --es preset "myTiles#0" (the first ready preset
+ * of the «Оформление» group, with its look); … --es look "myTiles=t=red;bg=b:redlines;dim=35;op=70"; … --es lookPicture "myTiles=test.png" (a picture pushed
+ * to the app's own files folder, external or internal, taken as that screen's background).
+ */
+private fun android.app.Activity.lookTest(i: android.content.Intent) {
+    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+    // "myTiles#0": the first of that screen's «Оформление» presets; or a whole id, "myTiles/Неон"
+    i.getStringExtra("preset")?.let { id ->
+        val looks = kg.forester.sg.data.BuiltInPresets.of(id.substringBefore('#')).filter { it.group == kg.forester.sg.data.G_LOOKS }
+        val p = if ('#' in id) looks.getOrNull(id.substringAfter('#').toIntOrNull() ?: -1)
+        else kg.forester.sg.data.BuiltInPresets.all.firstOrNull { it.id == id }
+        if (p != null) {
+            val b = kg.forester.sg.data.Boards.byKey(p.board)
+            kg.forester.sg.data.PresetStore.apply(kg.forester.sg.data.RepoPresetHost, p.board, kg.forester.sg.data.PresetLayout.format(b, p.tiles, p.free), p.extras)
+        }
+    }
+    i.getStringExtra("look")?.let { v ->
+        val board = v.substringBefore('=')
+        kg.forester.sg.data.BoardLooks.set(board, kg.forester.sg.data.BoardLook.parse(v.substringAfter('=')))
+    }
+    i.getStringExtra("lookPicture")?.let { v ->
+        val name = v.substringAfter('=')
+        val f = listOfNotNull(getExternalFilesDir(null), filesDir).map { java.io.File(it, name) }.firstOrNull { it.isFile }
+        if (f != null) kg.forester.sg.ui.Wallpapers.onPicked(this, v.substringBefore('='), android.net.Uri.fromFile(f))
+    }
+}
+
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */
 private fun android.app.Activity.pretendCodes(i: android.content.Intent) {
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("openscreen")?.let { Repo.openScreen.value = System.nanoTime() to it }
@@ -150,6 +178,7 @@ class MainActivity : ComponentActivity() {
         // adb: … --ez linkdemo true: a made-up Link G4X on a CANable (what a sports-ECU car would see)
         if (intent?.hasExtra("linkdemo") == true) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
         intent?.let(::pretendCodes)
+        intent?.let(::lookTest)
         if (intent?.getBooleanExtra("skipSetup", false) == true) Repo.settings.setupDone = true
         window.dragsLikeFinger()
         testVin(intent)
@@ -242,6 +271,7 @@ class MainActivity : ComponentActivity() {
         if (intent.hasExtra("demo")) Repo.settings.demo = intent.getBooleanExtra("demo", false)
         if (intent.hasExtra("linkdemo")) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
         pretendCodes(intent)
+        lookTest(intent)
         testVin(intent)
         testAlert(intent)
         voiceTest(intent)
@@ -593,6 +623,8 @@ fun App() {
             DriverOverlays()
             return@BoxWithConstraints
         }
+        // the screen's own background from its look (Главная, Мой экран, Динамика), under everything else
+        kg.forester.sg.ui.ScreenWallpaper(lookBoard(screen), Modifier.fillMaxSize())
         val navPos by Repo.navPosition.collectAsState()
         // the tap shows at once: this frame has the button lit, the next one composes the new screen, whatever it weighs
         var shownScreen by remember { mutableStateOf(screen) }
@@ -644,15 +676,24 @@ fun App() {
     }
 }
 
+/** The board whose look ([kg.forester.sg.data.BoardLook]) [s] is drawn in; null for the screens of their own. */
+private fun lookBoard(s: Screen): String? = when (s) {
+    Screen.Home -> "homeTiles"
+    Screen.Mine -> "myTiles"
+    Screen.Drive -> "driveTiles"
+    else -> null
+}
+
+/** [screen]'s content; [wallpaper] false where its background isn't drawn under it (the narrow window). */
 @Composable
-private fun ScreenBody(screen: Screen) {
+private fun ScreenBody(screen: Screen, wallpaper: Boolean = true) {
     when (screen) {
         Screen.Home -> Box {
-            HomeScreen()
+            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { HomeScreen() }
             kg.forester.sg.ui.DiagonalPrompt()
         }
-        Screen.Mine -> kg.forester.sg.ui.MyScreen()
-        Screen.Drive -> kg.forester.sg.ui.DriveScreen()
+        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.MyScreen() }
+        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DriveScreen() }
         // the text's floor, and the player's own controls, which keep their sizes and places at a glance
         Screen.Media -> kg.forester.sg.ui.Parked(tap = 48.dp) { kg.forester.sg.ui.MediaScreen() }
         // the catalog read parked; the players are full-screen dialogs of their own
@@ -689,7 +730,8 @@ private fun NarrowScreen(screen: Screen, onMenu: () -> Unit) {
             val base = androidx.compose.ui.platform.LocalDensity.current
             val narrow = androidx.compose.ui.unit.Density(base.density * maxWidth.value / 980f, base.fontScale)
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides narrow) {
-                ScreenBody(screen)
+                // no screen background in the narrow window (App draws it only in the wide one): the cards stay solid
+                ScreenBody(screen, wallpaper = false)
             }
         }
     }
@@ -784,7 +826,11 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
     val openEditor = { editor = true }
     val navPos by Repo.navPosition.collectAsState()
     val side = if (navPos == "right") kg.forester.sg.ui.SlantSide.RIGHT else kg.forester.sg.ui.SlantSide.LEFT
-    Box(Modifier.width(railWidth(car)).fillMaxHeight().chromeLayer()) {
+    val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
+    val wall = lookBoard(current)?.let { looks[it]?.hasBg } == true
+    // over a screen's picture the rail gets a veil of the theme's ground, or its names would sit on whatever the picture has
+    val veil = if (wall) Modifier.background(C.palette.bg.copy(alpha = 0.8f)) else Modifier
+    Box(Modifier.width(railWidth(car)).fillMaxHeight().then(veil).chromeLayer()) {
         val screens = visibleScreens()
         // «Настройки» stays at the foot of the rail whatever the scroll: the way out of the layout is never lost
         val pinned = Screen.Settings.takeIf { it in screens }
@@ -796,8 +842,10 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                 kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
             }
             Spacer(Modifier.height(10.dp))
-            // over a drawn backdrop the ends fade out by mask, no colour would match it; on a plain one as they always did
-            val masked = C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN && !C.flat
+            // over a drawn backdrop or a screen's own background the ends fade out by mask, no colour would match it; on a
+            // plain one as they always did. A weak unit over a background: no fade at all, a band of colour would cut it
+            val masked = (C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN || wall) && !C.flat
+            val solid = !masked && !wall
             val density = androidx.compose.ui.platform.LocalDensity.current
             Box(Modifier.fillMaxWidth().weight(1f).navBarFill().then(
                 if (masked) with(density) { Modifier.fadeEnds(scroll.value > 0, scroll.value < scroll.maxValue, 28.dp.toPx(), 36.dp.toPx()) } else Modifier,
@@ -819,11 +867,11 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                if (!masked && scroll.value > 0) {
+                if (solid && scroll.value > 0) {
                     Box(Modifier.fillMaxWidth().height(28.dp).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(C.palette.railTop, Color.Transparent))))
                 }
-                if (!masked && scroll.value < scroll.maxValue) {
+                if (solid && scroll.value < scroll.maxValue) {
                     Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, C.palette.railFoot))))
                 }

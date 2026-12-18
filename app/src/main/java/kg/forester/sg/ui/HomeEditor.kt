@@ -264,6 +264,8 @@ fun BoardEditBar(edit: BoardEdit, names: CardNames, onDone: () -> Unit, leading:
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 leading()
+                // the cards' style and the background of this screen (Главная, Мой экран, Динамика)
+                if (edit.board.key in kg.forester.sg.data.LOOK_BOARDS) LooksChip(edit.board.key)
                 Spacer(Modifier.weight(1f))
                 Chip("Рядами", !free, { edit.setFree(false) }, Lucide.Rows3)
                 Chip("По клеткам", free, { edit.setFree(true) }, Lucide.LayoutGrid)

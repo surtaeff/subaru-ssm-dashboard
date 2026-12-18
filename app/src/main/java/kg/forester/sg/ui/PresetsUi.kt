@@ -96,6 +96,7 @@ import kg.forester.sg.data.RepoPresetHost
 import kg.forester.sg.data.TileCfg
 import kg.forester.sg.data.tr
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
@@ -255,6 +256,11 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
     }
     val presetShapes = remember(builtIn) { builtIn.map { it.rawShape }.toSet() }
     val shownNow = remember(saved, small) { PresetLayout.shape(edit.board, edit.shown(saved, small)) }
+    // a preset with a look of its own is on the screen when its look is too
+    val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
+    val lookNow = (looks[key] ?: kg.forester.sg.data.BoardLook()).format()
+    fun isOn(e: Entry) = e.shownShape == shownNow &&
+        e.p.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { PresetStore.lookFor(it, lookNow) == lookNow } != false
     val canUndo = remember(saved, ownVersion) { PresetStore.prev(RepoPresetHost, key) != null }
     // the clipboard holds a preset (copied from a messenger): offered right away
     val clip = LocalClipboardManager.current
@@ -280,6 +286,7 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
                     T("Пресет заменит раскладку, её можно править как обычно", 12.sp, C.Sub, maxLines = 2)
                 }
                 if (canUndo) Chip("Вернуть как было", false, { PresetStore.undo(RepoPresetHost, key); onClose() }, Lucide.Undo2)
+                if (key in kg.forester.sg.data.LOOK_BOARDS) LooksChip(key)
                 Chip("Импорт", false, { importing = true }, Lucide.Download)
                 Chip("Закрыть", false, onClose)
             }
@@ -314,7 +321,7 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     list.forEach { e ->
-                        PresetCard(e, e.shownShape == shownNow, cardW, rowWeight, names, adaptNote(e.a, names)) { pick(e) }
+                        PresetCard(e, isOn(e), cardW, rowWeight, names, adaptNote(e.a, names)) { pick(e) }
                     }
                 }
                 if (tab == 0) {
@@ -337,7 +344,7 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
                             saving = currentPreset("${tr(boardTitle(key))} $day", "", "")
                         }
                         own.forEach { e ->
-                            PresetCard(e, e.shownShape == shownNow, cardW, rowWeight, names, null, menu = {
+                            PresetCard(e, isOn(e), cardW, rowWeight, names, null, menu = {
                                 OwnMenu(
                                     onShare = { sharing = e.p },
                                     onRename = { saving = e.p },
@@ -382,8 +389,12 @@ private fun PresetCard(
         Box {
             val cluster = e.p.extras["clusterSize"]?.toIntOrNull() ?: Repo.clusterSize.value
             val small = LocalCar.current.small
+            // a preset with a look: its background (the app's own drawn small) and its cards' frame colour
+            val look = remember(e.p) { e.p.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { kg.forester.sg.data.BoardLook.parse(it) } }
+            val frame = look?.tile?.takeIf { it != kg.forester.sg.data.TileStyle.CLASSIC }?.let { specOf(it).frame }
             Canvas(Modifier.fillMaxWidth().aspectRatio(2.1f).clip(RoundedCornerShape(8.dp)).background(C.Bg)) {
-                drawLayout(e.board, e.tiles, e.free, rowWeight, names, if (e.board.key == HomeLayout.board.key) cluster else null, small)
+                look?.builtIn?.let { drawBuiltInBg(it) }
+                drawLayout(e.board, e.tiles, e.free, rowWeight, names, if (e.board.key == HomeLayout.board.key) cluster else null, small, frame)
             }
             if (active) Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(28.dp).clip(CircleShape).background(C.Purple),
@@ -396,6 +407,7 @@ private fun PresetCard(
             menu?.invoke()
         }
         if (e.p.about.isNotEmpty()) T(e.p.about, 12.sp, C.Sub, maxLines = 3)
+        lookNote(e.p.extras[kg.forester.sg.data.LOOK_EXTRA])?.let { T(it, 12.sp, C.Violet, maxLines = 1) }
         if (note != null) T(note, 12.sp, C.Orange, maxLines = 2)
     }
 }
@@ -494,11 +506,17 @@ private fun sendText(ctx: Context, text: String) {
     }
 }
 
+/**
+ * The preset as a .cpreset file: the message with its code, and the screen's own background picture after it when the
+ * look has one (a code can't carry a picture; see [kg.forester.sg.data.PresetFile]). Slow work: off the main thread.
+ */
 private fun sendFile(ctx: Context, p: BoardPreset, text: String) {
     runCatching {
+        val picture = p.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { kg.forester.sg.data.BoardLook.parse(it).file }
+            ?.let { Wallpapers.exportBytes(ctx, it) }
         val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
         val safe = p.name.map { if (it.isLetterOrDigit() || it == ' ' || it == '-') it else '_' }.joinToString("").trim().ifEmpty { "preset" }
-        val f = File(dir, "$safe.cpreset").also { it.writeText(text) }
+        val f = File(dir, "$safe.cpreset").also { it.writeText(kg.forester.sg.data.PresetFile.write(text, picture)) }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/octet-stream")
             .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), tr("Отправить пресет"))
@@ -536,7 +554,20 @@ private fun ShareDialog(p: BoardPreset, onClose: () -> Unit) {
                 T("«${p.name}» для экрана «${tr(boardTitle(p.board))}»", 14.sp, maxLines = 2)
                 T("Отсканируйте телефоном или покажите другу. Код можно отправить в Telegram или WhatsApp, на другой машине: «Пресеты», «Импорт».", 13.sp, C.Sub)
                 Chip("Отправить код", true, { sendText(ctx, text) }, Lucide.Send, Modifier.fillMaxWidth())
-                Chip("Файлом", false, { sendFile(ctx, p, text) }, Lucide.FileText, Modifier.fillMaxWidth())
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var packing by remember { mutableStateOf(false) }
+                Chip(if (packing) "Собираю файл…" else "Файлом", false, {
+                    if (!packing) {
+                        packing = true
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sendFile(ctx.applicationContext, p, text) }
+                            packing = false
+                        }
+                    }
+                }, Lucide.FileText, Modifier.fillMaxWidth())
+                // the code carries the look, a picture of this unit only by its absence
+                if (p.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { kg.forester.sg.data.BoardLook.parse(it).file } != null)
+                    T("Своя картинка фона передаётся только файлом: в коде и QR её нет, там только стиль карточек", 13.sp, C.Orange)
                 Chip(if (copied) "Скопировано" else "Скопировать код", copied, { clip.setText(AnnotatedString(text)); copied = true }, Lucide.Copy, Modifier.fillMaxWidth())
                 Chip("Закрыть", false, onClose, modifier = Modifier.fillMaxWidth())
             }
@@ -555,17 +586,39 @@ private fun ImportDialog(
     val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { PresetCodec.PREFIX in it } }
     var text by remember { mutableStateOf(fromClip ?: "") }
     var fileNote by remember { mutableStateOf("") }
+    // the background picture that came in the file: kept as one of this unit's when the preset goes on or is saved
+    var picture by remember { mutableStateOf<ByteArray?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val read = runCatching {
-            ctx.contentResolver.openInputStream(uri)?.use { s ->
-                val buf = ByteArray(8192)
-                var n = 0
-                while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r < 0) break; n += r }
-                String(buf, 0, n, Charsets.UTF_8)
+        scope.launch {
+            // a file with a picture is a couple of megabytes: read off the main thread, the picture kept apart from the text
+            val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { s ->
+                        val buf = ByteArray(kg.forester.sg.data.PresetFile.MAX_FILE)
+                        var n = 0
+                        while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r < 0) break; n += r }
+                        kg.forester.sg.data.PresetFile.read(String(buf, 0, n, Charsets.UTF_8))
+                    }
+                }.getOrNull()
             }
-        }.getOrNull()
-        if (read != null) { text = read; fileNote = "" } else fileNote = "Файл не открылся"
+            if (read != null) {
+                text = read.text.take(8192)
+                picture = read.image
+                fileNote = if (read.damaged) "Картинка фона в файле повреждена: пресет встанет без неё" else ""
+            } else fileNote = "Файл не открылся"
+        }
+    }
+    /** [p] with the file's picture as its background, once that is kept here; as it is when there's none. */
+    fun withPicture(p: BoardPreset, then: (BoardPreset) -> Unit) {
+        val bytes = picture
+        val l = p.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { kg.forester.sg.data.BoardLook.parse(it) }
+        if (bytes == null || l == null || !l.pictureLeftBehind) { then(p); return }
+        scope.launch {
+            val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Wallpapers.importBytes(ctx.applicationContext, bytes) }
+            then(if (name == null) p else p.copy(extras = p.extras + (kg.forester.sg.data.LOOK_EXTRA to l.copy(bg = kg.forester.sg.data.BoardLook.FILE + name).format())))
+        }
     }
     val decoded = remember(text) { if (text.isBlank()) null else PresetCodec.decode(text) }
     val local = remember { localRoles() }
@@ -603,7 +656,7 @@ private fun ImportDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Chip("Сохранить в «Мои»", true, {
                                 val ok = PresetCheck.check(decoded.raw, local, knownStyle) as? Checked.Ok
-                                if (ok != null && PresetStore.add(RepoPresetHost, ok.preset.copy(id = "u${System.currentTimeMillis()}"))) onSaved()
+                                if (ok != null) withPicture(ok.preset.copy(id = "u${System.currentTimeMillis()}")) { if (PresetStore.add(RepoPresetHost, it)) onSaved() }
                             }, Lucide.Plus)
                             Chip("Отмена", false, onClose)
                         }
@@ -612,11 +665,18 @@ private fun ImportDialog(
                         val e = remember(checked) { entryOf(checked.preset, edit, facts, rowWeight, false, adapt = true) }
                         PresetCard(e, false, 320.dp, rowWeight, names, adaptNote(e.a, names), onClick = null)
                         if (checked.dropped.isNotEmpty()) T("Не перенесено: ${checked.dropped.joinToString(", ") { tr(cardName(it, names)) }}", 13.sp, C.Sub)
+                        val sendersPicture = checked.preset.extras[kg.forester.sg.data.LOOK_EXTRA]?.let { kg.forester.sg.data.BoardLook.parse(it).pictureLeftBehind } == true
+                        if (sendersPicture) T(
+                            if (picture != null) "В файле есть картинка фона: она встанет вместе с пресетом"
+                            else "У отправителя была своя картинка фона: она передаётся только файлом .cpreset, в коде её нет. Фон останется ваш",
+                            13.sp, if (picture != null) C.Green else C.Sub,
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip("Применить", true, { onApply(e) }, Lucide.Check)
+                            Chip("Применить", true, {
+                                withPicture(checked.preset) { p -> onApply(if (p === checked.preset) e else entryOf(p, edit, facts, rowWeight, false, adapt = true)) }
+                            }, Lucide.Check)
                             Chip("Сохранить в «Мои»", false, {
-                                val p = checked.preset.copy(tiles = e.a.tiles, id = "u${System.currentTimeMillis()}")
-                                if (PresetStore.add(RepoPresetHost, p)) onSaved()
+                                withPicture(checked.preset.copy(tiles = e.a.tiles, id = "u${System.currentTimeMillis()}")) { if (PresetStore.add(RepoPresetHost, it)) onSaved() }
                             }, Lucide.Plus)
                             Chip("Отмена", false, onClose)
                         }
@@ -631,6 +691,8 @@ private fun ImportDialog(
 /** A small picture of a layout: each card where it would be, drawn by its kind; Home with its 3D band on top. */
 private fun DrawScope.drawLayout(
     board: Board, tiles: List<TileCfg>, free: Boolean, rowWeight: (TileCfg) -> Float, names: CardNames, homeCluster: Int?, small: Boolean,
+    /** The frame of a styled look's cards, over each card; null for the plain ones. */
+    frame: Color? = null,
 ) {
     val gap = size.width * 0.012f
     val placed = ArrayList<Pair<TileCfg, Rect>>()
@@ -663,7 +725,10 @@ private fun DrawScope.drawLayout(
             y += h + gap
         }
     }
-    placed.forEach { (t, r) -> drawTile(t, r, names) }
+    placed.forEach { (t, r) ->
+        drawTile(t, r, names)
+        if (frame != null) drawRoundRect(frame, r.topLeft, r.size, CornerRadius(minOf(r.width, r.height) * 0.12f), style = Stroke(1.5f))
+    }
 }
 
 /** The 3D block of Home: the car between the two dials. */

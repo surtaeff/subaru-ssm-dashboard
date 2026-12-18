@@ -64,6 +64,8 @@ fun ThemeDialog(onClose: () -> Unit) {
         UiThemeChooser()
         Spacer(Modifier.height(14.dp))
         AccentSection()
+        Spacer(Modifier.height(14.dp))
+        ScreenLooksSection()
     }
 }
 

@@ -38,7 +38,8 @@ object GaugeImages {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("gauge_images", Context.MODE_PRIVATE)
 
     /**
-     * Where the next picked picture goes: "tach", "speedo", "custom:<id>" (own design) or "<layout key>/<card id>". Kept in the prefs, not in
+     * Where the next picked picture goes: "tach", "speedo", "custom:<id>" (own design), "bg:<layout key>" (a screen's
+     * background) or "<layout key>/<card id>". Kept in the prefs, not in
      * the picker dialog, because the dialog (or the whole activity) may be gone when the gallery returns.
      */
     fun setTarget(ctx: Context, target: String) = prefs(ctx).edit().putString("target", target).apply()
@@ -49,6 +50,8 @@ object GaugeImages {
         prefs(ctx).edit().remove("target").apply()
         // the header's logo or the start-up picture: kept whole, not cut square like a gauge face
         if (target.startsWith("brand:")) { uri?.let { BrandLogos.importCustom(ctx, target.removePrefix("brand:"), it) }; return }
+        // a screen's background: kept whole (no square), read off the main thread
+        if (target.startsWith("bg:")) { uri?.let { kg.forester.sg.ui.Wallpapers.onPicked(ctx, target.removePrefix("bg:"), it) }; return }
         val name = uri?.let { import(ctx, it) } ?: return
         val style = "photo:$name"
         when {
