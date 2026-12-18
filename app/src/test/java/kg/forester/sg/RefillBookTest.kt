@@ -230,11 +230,19 @@ class RefillBookTest {
         assertNull(RefillBook.suggestion(journal[0], journal, 1.0, FuelCal.K_RANGE, 20.0))
         assertNull(RefillBook.suggestion(journal[3], journal, 1.0, FuelCal.K_RANGE, 20.0))
         assertNull(RefillBook.suggestion(journal[2].copy(odoComputedL = 5.0), listOf(journal[2].copy(odoComputedL = 5.0), journal[3]), 1.0, FuelCal.K_RANGE, 20.0))
-        // a row from before the coefficient was kept: today's one stands in for it
-        val old = journal[2].copy(kBefore = 0.0)
-        val s2 = RefillBook.suggestion(old, listOf(old, journal[3]), 1.3, FuelCal.K_RANGE, 20.0)!!
-        assertFalse(s2.kThenKnown)
-        assertEquals(1.3 * 50 / 48, s2.k, 1e-9)
+        // a row from before the coefficient was kept: none. Today's k can't stand in, the refill's own calibration
+        // already moved it: k 1.0, 50 in against 40 counted made 1.25 at the refill, and 1.25 × 50/40 = 1.5625 would
+        // apply the same correction twice
+        val old = journal[2].copy(kBefore = 0.0, odoComputedL = 40.0)
+        assertNull(RefillBook.suggestion(old, listOf(old, journal[3]), 1.25, FuelCal.K_RANGE, 20.0))
+    }
+
+    @Test fun onlyTheNewestRefillSetsThePrice() {
+        // an older refill entered late carries an older price: the price for the costs from now on stays
+        assertTrue(RefillBook.setsPrice(5_000, journal))
+        assertTrue(RefillBook.setsPrice(journal[0].timeMs, journal))
+        assertFalse(RefillBook.setsPrice(journal[0].timeMs - 1, journal))
+        assertTrue(RefillBook.setsPrice(1, emptyList()))
     }
 
     @Test fun theDateSteppersCarryAndStopAtNow() {

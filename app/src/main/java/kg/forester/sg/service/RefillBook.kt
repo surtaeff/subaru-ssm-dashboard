@@ -147,6 +147,9 @@ object RefillBook {
         return Added(next, row, "Добавлено ${fmt(liters)} $u. $where ≈ ${fmt(level, 0)} $u", false)
     }
 
+    /** A refill at [timeMs] is the newest of its fuel's [journal] (newest first), so its price is the price now. */
+    fun setsPrice(timeMs: Long, journal: List<Refill>): Boolean = journal.firstOrNull()?.let { timeMs >= it.timeMs } ?: true
+
     /** What a full refill's calibration did, in words; [u] the fuel's unit. */
     fun calibrationNote(r: FuelCal.Result, actual: Double, computed: Double, gas: Boolean, u: String): String {
         val what = if (gas) "Коэффициент газа" else "Коэффициент расхода"
@@ -212,11 +215,14 @@ object RefillBook {
 
     /**
      * What full refill [row] says of the coefficient ([list]: its fuel's journal, newest first, with it): the litres
-     * put in since the previous full one against [Refill.odoComputedL] counted then, times the k of that time (or
-     * [kNow] for rows from before it was kept). Null for a partial one, the first full one, or too short a stretch.
+     * put in since the previous full one against [Refill.odoComputedL] counted then, times the k of that time. Null for
+     * a partial one, the first full one, too short a stretch, or a row that doesn't know its k ([Refill.kBefore] 0: rows
+     * of 1.0-beta19 and older, or moved to the other fuel). [kNow] can't stand in for it: the refill's own calibration
+     * already moved k, so «kNow × actual / computed» would apply the same correction a second time (k 1.0, 50 l in
+     * against 40 counted → 1.25 at the refill, then «Применить 1,563»).
      */
     fun suggestion(row: Refill, list: List<Refill>, kNow: Double, range: ClosedFloatingPointRange<Double>, minComputed: Double): KSuggestion? {
-        if (!row.full) return null
+        if (!row.full || row.kBefore <= 0) return null
         val i = list.indexOfFirst { it.id == row.id }
         if (i < 0) return null
         val older = list.drop(i + 1)
@@ -224,8 +230,8 @@ object RefillBook {
         val computed = row.odoComputedL
         if (computed < minComputed) return null
         val actual = row.liters + older.takeWhile { !it.full }.sumOf { it.liters }
-        val kThen = if (row.kBefore > 0) row.kBefore else kNow
-        return KSuggestion(actual, computed, kThen, row.kBefore > 0, (kThen * actual / computed).coerceIn(range))
+        val kThen = row.kBefore
+        return KSuggestion(actual, computed, kThen, true, (kThen * actual / computed).coerceIn(range))
     }
 
     // ---- on the settings and the database
@@ -269,10 +275,13 @@ object RefillBook {
     fun add(liters: Double, price: Double, full: Boolean, timeMs: Long, gas: Boolean, nowMs: Long = System.currentTimeMillis()): String {
         flush?.invoke()
         val note = synchronized(lock) {
-            if (gas) s.lpgPrice = price else s.pricePerL = price
+            val journal = Repo.db.refills(gas)
+            // the price of today's petrol: an older refill entered late brings an older price, which the costs from now
+            // on must not take
+            if (setsPrice(timeMs, journal)) { if (gas) s.lpgPrice = price else s.pricePerL = price }
             val since = if (timeMs < nowMs - LATER_MS) Repo.db.usedSince(timeMs).let { if (gas) it.second else it.first } else 0.0
             val c = counters(gas)
-            val r = add(c, liters, price, full, timeMs, gas, s.lpgMethane, usable(gas), since, Repo.db.refills(gas), range(gas), minComputed(gas), minActual(gas))
+            val r = add(c, liters, price, full, timeMs, gas, s.lpgMethane, usable(gas), since, journal, range(gas), minComputed(gas), minActual(gas))
             store(gas, c, r.counters)
             Repo.db.addRefill(r.row)
             r.note

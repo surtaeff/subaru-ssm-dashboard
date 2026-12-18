@@ -108,7 +108,8 @@ fun RefillEditDialog(r: Refill, onClose: () -> Unit, onDone: (String) -> Unit) {
         // what this full refill said of the coefficient: the driver may take it with a tap
         val kNow = if (r.gas) s.lpgK else s.fuelK
         val hint = journal?.let { RefillBook.suggestion(r, it, kNow, RefillBook.range(r.gas), RefillBook.minComputed(r.gas)) }
-        if (hint != null && kotlin.math.abs(hint.k - kNow) >= 0.005) {
+        // kept once applied: k then equals the hint, and the block would vanish before its «применён» could show
+        if (hint != null && (applied.isNotEmpty() || kotlin.math.abs(hint.k - kNow) >= 0.005)) {
             Spacer(Modifier.height(6.dp))
             val unit = if (methane) "м³" else "л"
             T(
