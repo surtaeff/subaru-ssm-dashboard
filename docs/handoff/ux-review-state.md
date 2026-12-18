@@ -34,4 +34,14 @@ Build: /private/tmp/claude-501/s/941442678238/tools/gbuild.sh <worktree> :app:co
   under allOff. Test RelayPulseTest.noPressUnderAllOff.
 
 ## Next step
-F1–F3 committed; full build+tests running (scratchpad uxr-build2.log; F3 after it started → rerun needed).
+All findings committed. Build 2 (F1+F2): compile + testDebugUnitTest EXIT 0. Final build on HEAD running
+(scratchpad uxr-build3.log). After it: final report to the coordinator.
+
+## Plausible, not changed (design calls for the owner)
+- «Не показывать такие» is offered on DANGER banners too: one slip tap on a moving car mutes that kind for the rest of
+  the trip (it was shown and spoken once; undo banner offered). Consider no mute button on red banners.
+- Output with «если связи нет: включить» stays on in failsafe after a press — that is its own explicit setting.
+- Timed press with pulse == maxOnS may trip the box's «maxon» lock by ~0.25 s at its end (pre-existing guard semantics).
+- MobileSignal listener keeps the activity Context while registered (single call site, unregistered on dispose):
+  applicationContext would be safer if the icon is ever shown in a second window.
+- EngineStartFront hint text does not mention «не на ходу» (behaviour only stricter; no i18n churn).
