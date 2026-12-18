@@ -1025,6 +1025,13 @@ class EcuService : Service() {
         return connected
     }
 
+    /** The automatic Wi-Fi ELM327 try (see [wifiSession]): its pause after failures, and the network it was for. */
+    private val wifiAutoPause = kg.forester.sg.data.RetryPause(10_000L, 300_000L)
+    private var wifiAutoNet = ""
+    /** A Wi-Fi ELM327 picked by hand: the failure last written to the journal, and when. */
+    private var wifiFailTold = ""
+    private var wifiFailToldMs = 0L
+
     /**
      * Wi-Fi ELM327: the head unit joins the adapter's own network, the adapter listens on TCP (192.168.0.10:35000
      * on nearly all of them). The socket is bound to that Wi-Fi, which has no internet and is otherwise skipped
@@ -1046,25 +1053,41 @@ class EcuService : Service() {
         }
         if (!explicit) {
             val prefix = host.substringBeforeLast('.') + "."
-            val sameNet = cm.getLinkProperties(wifi)?.linkAddresses?.any { it.address.hostAddress?.startsWith(prefix) == true } == true
+            val addrs = cm.getLinkProperties(wifi)?.linkAddresses
+            val sameNet = addrs?.any { it.address.hostAddress?.startsWith(prefix) == true } == true
             if (!sameNet) return false
+            // a home network on the adapter's 192.168.0.x with no ELM327 in it (F87H4RUJ: 892 failed connects, one every
+            // pass of the loop): tried again after a growing pause, at once on another network
+            val net = "$wifi $addrs"
+            if (net != wifiAutoNet) { wifiAutoNet = net; wifiAutoPause.reset() }
+            if (!wifiAutoPause.due(android.os.SystemClock.elapsedRealtime())) return false
         }
         Repo.link.value = LinkState.CONNECTING
         Repo.linkMessage.value = "Подключение к Wi-Fi адаптеру $host:$port…"
-        SsmTrace.log("=== Wi-Fi $host:$port, шина ${Repo.settings.bus}")
+        // a hand-picked adapter that keeps failing is tried every few seconds: its header once per series of failures
+        if (!explicit || wifiFailTold.isEmpty()) SsmTrace.log("=== Wi-Fi $host:$port, шина ${Repo.settings.bus}")
         val sock = runCatching {
             wifi.socketFactory.createSocket().also {
                 it.connect(java.net.InetSocketAddress(host, port), 2000)
                 it.tcpNoDelay = true
             }
         }.getOrElse { e ->
-            SsmTrace.log("wifi connect: $e")
             if (explicit) {
+                // picked by hand: tried every few seconds, told when the reason changes or every 5 minutes
+                val now = android.os.SystemClock.elapsedRealtime()
+                val why = e.javaClass.simpleName
+                if (why != wifiFailTold || now - wifiFailToldMs > 300_000) { wifiFailTold = why; wifiFailToldMs = now; SsmTrace.log("wifi connect: $e") }
                 Repo.link.value = LinkState.NO_CABLE
                 Repo.linkMessage.value = "Wi-Fi адаптер $host:$port не отвечает"
+            } else {
+                val now = android.os.SystemClock.elapsedRealtime()
+                wifiAutoPause.failed(now)
+                SsmTrace.log("wifi connect: $e (no ELM327 on this network? next try in ${wifiAutoPause.waitMs(now) / 1000} s, at once on another network)")
             }
             return false
         }
+        if (!explicit) wifiAutoPause.reset()
+        wifiFailTold = ""
         Repo.adapterFound.value = "Wi-Fi $host:$port → ELM327"
         elmSession(Elm327(sock.getInputStream(), sock.getOutputStream(), sock), "Wi-Fi")
         return true
@@ -2858,11 +2881,25 @@ class EcuService : Service() {
     private fun gpsWatchdog() {
         if (Repo.settings.demo) return
         val now = System.currentTimeMillis()
-        if (now - lastGpsFixMs > 60_000 && now - gpsStartedMs > 60_000) {
-            SsmTrace.log("gps silent for a minute, re-subscribing")
-            startGps()
-        } else gpsCheck()
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        val enabled = runCatching { lm.getProviders(true).isNotEmpty() }.getOrDefault(true)
+        // the first minute after a subscription gives the receiver its time, whatever the policy says
+        if (now - gpsStartedMs < 60_000) { gpsCheck(); return }
+        when (gpsRetry.next(now - lastGpsFixMs, now - gpsStartedMs, enabled)) {
+            GpsRetry.Act.SUBSCRIBE -> {
+                SsmTrace.log("gps silent, re-subscribing (next time in ${gpsRetry.nextGapMs / 60_000} min if still silent)")
+                startGps()
+            }
+            GpsRetry.Act.PROVIDERS_OFF -> {
+                SsmTrace.log("gps: no location provider is on in Android, not re-subscribing until one is")
+                gpsCheck()
+            }
+            GpsRetry.Act.NONE -> gpsCheck()
+        }
     }
+
+    /** See [GpsRetry]. */
+    private val gpsRetry = GpsRetry()
 
     // ---- notification ----
 
