@@ -15,9 +15,14 @@ summary). The real patch was re-made from the main checkout's uncommitted MainAc
 | 0 | keep-screen-on fix | 01d70de | — | — |
 | 1 | wip/perf@1562d24 | a8edb69 | none | OK (11m35s) |
 | 2 | wip/ecu@91dc7a2 | cf49a46 | none | OK |
+| 3 | wip/fuel@aed4bc6 | 3634780 | en.tsv | OK |
 
 ## Conflict resolutions
-(per merge, file → decision)
+Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if a hunk differs):
+/private/tmp/claude-501/s/941442678238/scratchpad/int/{tsv_resolve.py,resolve_ux.py,resolve_ux_tsv.py,resolve_design.py}.
+- en.tsv (every merge): append-only on both sides, conflict = both tails. Kept ours then theirs, then dropped later lines
+  whose key already appeared (tsv_resolve.py; prints keys whose duplicate had another value). `// file` comments kept.
+- fuel: only en.tsv (166 lines appended, no duplicate keys).
 
 ## Semantic fixes (not flagged by git)
 
