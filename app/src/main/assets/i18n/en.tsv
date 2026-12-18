@@ -5709,3 +5709,175 @@ CarPulse больше не главный экран: Android снимает э�
 Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
 Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
 Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later
+// data/AlertKinds.kt
+Детонация и IAM	Knock and IAM
+Смесь и топливо	Mixture and fuel
+Холостой ход и датчики	Idle and sensors
+Охлаждение и прогрев	Cooling and warm-up
+Масло и выхлоп	Oil and exhaust
+АКПП и привод	Automatic gearbox and drive
+Шины (TPMS)	Tyres (TPMS)
+Аккумулятор и генератор	Battery and alternator
+IAM снизился	IAM dropped
+ЭБУ убавил угол зажигания: детонация или плохой бензин	The ECU took ignition timing away: knock or poor fuel
+IAM после сброса ЭБУ	IAM after an ECU reset
+Подсказка: после сброса угол подбирается заново	A hint: after a reset the timing is learned again
+Выученная коррекция (FLKC)	Learned knock correction (FLKC)
+ЭБУ стабильно снимает угол на одном режиме	The ECU keeps pulling timing in one load cell
+Откат зажигания (FBKC)	Timing pulled (FBKC)
+Мотор детонировал под нагрузкой, ЭБУ убрал угол	The engine knocked under load and the ECU pulled timing
+Детонация в одном цилиндре	Knock in one cylinder
+Чаще всего срабатывает один и тот же цилиндр	Mostly the same cylinder sets off the knock sensor
+Откаты на переключениях АКПП	Timing pulled at automatic shifts
+Похоже на ложную детонацию от щелчков коробки	Looks like false knock from the gearbox's clicks
+Перенаддув	Overboost
+Наддув выше обычного для этой машины	Boost above what is usual for this car
+Отсечка по наддуву	Boost fuel cut
+ЭБУ отключил топливо из-за превышения наддува	The ECU cut fuel for too much boost
+Наддув на пружине	Boost on the wastegate spring
+ЭБУ отключил управление наддувом после перенаддува	The ECU gave up boost control after an overboost
+Недодув	Underboost
+Наддув не дотягивает до цели или до обычного	Boost doesn't reach the target or the usual level
+Соленоид наддува на пределе	Boost solenoid at its limit
+Турбина или впуск не справляются с запросом ЭБУ	The turbo or the intake can't keep up with the ECU's request
+Наддув плавает	Boost wavers
+Скачет на разгоне: соленоид, шланги, пружина актуатора	It jumps during a pull: solenoid, hoses, actuator spring
+Турбина позже выходит на наддув	Turbo spools later
+Наддув приходит на более высоких оборотах, чем раньше	Boost comes at higher revs than it used to
+Замер спула	Spool measurement
+Сообщение, на каких оборотах набран 1 бар	A message at which revs 1 bar came
+Бедная смесь под наддувом	Lean under boost
+Смесь беднее цели на полной нагрузке	The mixture is leaner than its target at full load
+Интеркулер снимает мало тепла на разгоне	The intercooler takes little heat away during a pull
+Горячий воздух во впуске	Hot intake air
+На полном газу воздух намного горячее улицы	At full throttle the air is much hotter than outside
+Датчик давления на пределе	Pressure sensor at its limit
+Стандартный параметр не показывает наддув выше 255 кПа	The standard parameter doesn't show boost above 255 kPa
+Сколько подождать на холостых перед выключением	How long to idle before switching the engine off
+Бедная смесь	Lean mixture
+ЭБУ постоянно добавляет топливо: подсос воздуха	The ECU keeps adding fuel: an air leak
+Богатая смесь	Rich mixture
+ЭБУ постоянно убирает топливо	The ECU keeps taking fuel away
+Бедно на холостых	Lean at idle
+На холостых ЭБУ добавляет больше топлива, чем в движении	At idle the ECU adds more fuel than when driving
+Резкий уход смеси	Sudden mixture swing
+Коррекция смеси вдруг ушла из нормы	The fuel correction suddenly left its normal range
+Датчик состава смеси не работает	Air/fuel sensor not working
+ЭБУ не пользуется датчиком и работает вслепую	The ECU doesn't use the sensor and runs blind
+Коррекция смеси качается	Fuel correction swings
+От упора до упора на ровном газу: стареет датчик	Rail to rail at a steady throttle: the sensor is ageing
+Смесь после сброса ЭБУ	Mixture after an ECU reset
+Подсказка: коррекция включается не сразу	A hint: the correction doesn't come on at once
+Форсунки на пределе	Injectors at their limit
+Форсунки работают почти без пауз	The injectors are open almost all the time
+Датчик расхода воздуха завышает	MAF sensor reads high
+ЭБУ убирает топливо при большом расходе	The ECU takes fuel away at a high consumption
+Не в норме или не успевает за наддувом (SensorBox)	Out of range or not keeping up with boost (SensorBox)
+Пульсации давления топлива	Fuel pressure pulsing
+Размах на холостых: демпфер или шланг регулятора	Swing at idle: the damper or the regulator's hose
+ШДК: два одинаковых адаптера	Wideband: two identical adapters
+Не понятно, какой адаптер ШДК, а какой кабель ЭБУ	Not clear which adapter is the wideband and which the ECU cable
+Обороты холостого хода	Idle speed
+Высокие, низкие или плавающие на прогретом моторе	High, low or hunting on a warm engine
+Воздух на холостых	Air at idle
+Датчик расхода видит слишком много или мало воздуха	The MAF sees too much or too little air
+Слабое разрежение на холостых	Weak vacuum at idle
+Подсос воздуха, низкая компрессия или фазы	An air leak, low compression or valve timing
+AVCS не возвращается	AVCS doesn't return
+Фазорегулятор не встаёт на место на холостых	The cam phaser doesn't go back to its place at idle
+Распредвалы стоят по-разному	Camshafts out of step
+Левый и правый разошлись: ремень ГРМ или AVCS	Left and right have moved apart: timing belt or AVCS
+Датчик атмосферного давления	Barometric pressure sensor
+Показывает нереальное давление	Shows an impossible pressure
+Датчики температуры не сходятся	Temperature sensors disagree
+После ночи ОЖ и воздух должны быть одинаковыми	After a night the coolant and the air should read the same
+Перегрев	Overheating
+ОЖ 105° и выше	Coolant at 105° and above
+Мотор горячее обычного	Engine hotter than usual
+ОЖ от 102°	Coolant from 102°
+Горячо на скорости	Hot at speed
+На ходу ОЖ выше 100°	Coolant above 100° while driving
+Вентиляторы радиатора	Radiator fans
+В пробке греется: похоже, не включаются вентиляторы	Heats up in traffic: the fans seem not to come on
+Резкий рост температуры ОЖ	Sharp coolant rise
+За минуту на ровном ходу: воздух в системе	Within a minute at a steady pace: air in the system
+Мотор не прогревается в движении: термостат открыт	The engine doesn't warm up while driving: the thermostat is open
+Мотор не прогрет	Engine not warm
+Высокие обороты или полный газ на холодном моторе	High revs or full throttle on a cold engine
+Наддув на холодном моторе	Boost on a cold engine
+Под наддувом, пока масло холодное	Under boost while the oil is cold
+Ниже нормы для оборотов или почти нет (SensorBox)	Below normal for the revs, or almost none (SensorBox)
+Давление масла на 3500 об/мин	Oil pressure at 3500 rpm
+Ниже привычного на прогретом моторе	Lower than usual on a warm engine
+Температура выхлопа (EGT)	Exhaust temperature (EGT)
+Выше порога датчика	Above the sensor's limit
+Перегрев ATF	ATF overheating
+Масло в коробке выше 100°	Gearbox oil above 100°
+Датчик температуры ATF	ATF temperature sensor
+Показывает неправдоподобные значения	Shows implausible values
+Лампа температуры АКПП	Gearbox temperature lamp
+Блок АКПП сам видит перегрев или неисправность	The gearbox unit itself sees overheating or a fault
+Аварийный режим АКПП	Gearbox limp mode
+Коробка держит третью передачу	The gearbox stays in third
+Блокировка гидротрансформатора	Torque converter lock-up
+Проскальзывает при команде на блокировку	Slips while lock-up is commanded
+Пробуксовка на передаче	Slip in a gear
+Обороты выше обычного для скорости на полном газу	Revs higher than usual for the speed at full throttle
+Колёса крутятся по-разному	Wheels turn at different speeds
+Разный износ или давление спереди и сзади	Different wear or pressure front and rear
+Низкое давление в шине	Low tyre pressure
+Датчик колеса показывает давление ниже порога	A wheel's sensor shows pressure below the limit
+Шина теряет давление	Tyre losing pressure
+Давление колеса падает	A wheel's pressure is falling
+Генератор не заряжает	Alternator not charging
+Напряжение на работающем моторе низкое	Low voltage with the engine running
+Перезаряд	Overcharging
+Напряжение зарядки выше 15 В	Charging voltage above 15 V
+Умная зарядка Subaru	Subaru smart charging
+Подсказка: 12,5–13 В на ходу у этой машины норма	A hint: 12.5–13 V while driving is normal for this car
+Аккумулятор разряжен	Battery flat
+Напряжение на стоянке ниже 12,2 В	Parked voltage below 12.2 V
+Слабый пуск	Weak start
+Напряжение при пуске или после него	Voltage while cranking or after it
+Магнитола не выключается	Head unit stays on
+Связи с ЭБУ нет, а магнитола работает и разряжает АКБ	No link with the ECU, yet the head unit is on and drains the battery
+Подошёл срок по пробегу или дате	Due by mileage or date
+Тест-режим ЭБУ	ECU test mode
+Замкнуты разъёмы тест-режима под рулём	The test mode connectors under the dash are joined
+Результаты замеров	Run results
+Время разгона и торможения после замера	Acceleration and braking times after a run
+Время круга	Lap time
+Сообщение после каждого круга	A message after each lap
+Новая версия	New version
+Вышло обновление приложения	An app update is out
+CarPulse больше не главный экран	CarPulse is no longer the home screen
+Android снял выбор после аварийного закрытия	Android cleared the choice after a crash
+Подсказка о разделении экрана	Split screen hint
+Как открывать приложения рядом без root	How to open apps side by side without root
+Журнал не отправился	Log not sent
+Отправка журнала разработчику не удалась	Sending the log to the developer failed
+// ui/AlertMuteUi.kt
+Выключенное не показывается, не звучит и не попадает в журнал. Опасное (красное) всё равно покажется и прозвучит раз за поездку и всегда остаётся в журнале. Целые группы проверок выключаются в Настройки → «Функции». Выключить можно и прямо на баннере: «Не показывать такие»	What is off isn't shown, isn't spoken and doesn't go to the log. A dangerous (red) one still comes up and speaks once a trip and always stays in the log. Whole groups of checks are switched off in Settings → «Features». You can also switch one off right on its banner: «Don't show these»
+Включить все	Turn all on
+Голосовые предупреждения выключены: Настройки → «Звук и голос»	Voice warnings are off: Settings → «Sound and voice»
+Другие	Others
+Выключено на баннере	Switched off on the banner
+Опасное прозвучит раз за поездку	A dangerous one speaks once a trip
+Опасное покажется раз за поездку	A dangerous one shows once a trip
+Голосом	Spoken
+Каждое предупреждение отдельно	Each warning on its own
+// service/Alerts.kt
+«{}»: опасное покажется только раз за поездку. {}	«{}»: a dangerous one will show only once a trip. {}
+«{}» больше не показывается. {}	«{}» is no longer shown. {}
+Такие предупреждения больше не показываются. {}	Warnings like this are no longer shown. {}
+Вернуть: Мониторинг → Предупреждения	Turn back on: Monitoring → Warnings
+// ui/Overlays.kt
+Не показывать такие	Don't show these
+// ui/HealthScreen.kt
+Какие показывать	Which to show
+// ui/LogSettingsScreens.kt
+Каждое предупреждение отдельно{}	Each warning on its own{}
+Показывать и говорить ли каждое из предупреждений. Тот же список — в Мониторинг → «Предупреждения». Ниже выключаются целые группы проверок	Whether each of the warnings is shown and spoken. The same list is in Monitoring → «Warnings». Below, whole groups of checks are switched off
+// ui/InfoTexts.kt
+Группы проверок включаются и выключаются в Настройки → «Функции», каждое предупреждение отдельно — в Мониторинг → «Предупреждения» или кнопкой «Не показывать такие» на самом баннере.	Groups of checks are switched on and off in Settings → «Features», each warning on its own in Monitoring → «Warnings» or by «Don't show these» on the banner itself.
+Повторяются не чаще, чем раз в несколько минут (у каждого свой интервал). Выключенные справа сюда не попадают, кроме опасных: они остаются в списке со значком перечёркнутого колокольчика.	They repeat no more often than every few minutes (each has its own interval). Those switched off on the right don't come here, except dangerous ones: they stay in the list with a crossed-out bell.

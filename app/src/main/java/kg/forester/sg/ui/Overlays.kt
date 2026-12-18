@@ -34,8 +34,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.BellOff
 import com.composables.icons.lucide.Fan
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Undo2
 import com.composables.icons.lucide.Snowflake
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.TriangleAlert
@@ -102,8 +104,21 @@ private fun AlertBanner(m: Modifier) {
     ) {
         Icon(alertIcon(alert.level), null, tint = col, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
-        T(alert.text, LocalCar.current.label, C.Text, FontWeight.Medium, maxLines = 3)
+        T(alert.text, LocalCar.current.label, C.Text, FontWeight.Medium, Modifier.weight(1f, fill = false), maxLines = 3)
+        Spacer(Modifier.width(10.dp))
+        AlertMuteAction(alert)
     }
+}
+
+/**
+ * On a warning's banner: «Не показывать такие», which switches its kind off (see [Alerts.muteFromBanner]); on the
+ * banner that says so, «Вернуть». Its own tap, so the rest of the banner still hides it.
+ */
+@Composable
+private fun AlertMuteAction(alert: Alerts.Alert) {
+    val undo = alert.undoKey
+    if (undo != null) SmallAction("Вернуть", Lucide.Undo2) { Alerts.undoMute(undo) }
+    else SmallAction("Не показывать такие", Lucide.BellOff) { Alerts.muteFromBanner(alert) }
 }
 
 @Composable
@@ -154,6 +169,8 @@ fun AlertInBottomBar(alert: Alerts.Alert) {
         Spacer(Modifier.width(12.dp))
         // as large as the two lines the bar's height holds let it be
         FitText(alert.text, LocalCar.current.label, Modifier.weight(1f), C.Text, FontWeight.Medium, maxLines = 2)
+        Spacer(Modifier.width(12.dp))
+        AlertMuteAction(alert)
         Spacer(Modifier.width(12.dp))
         T(if (alert.level == Alerts.Level.DANGER) "скрыть: нажмите" else "скрыть", LocalCar.current.secondary, C.Sub, maxLines = 1)
     }

@@ -16,7 +16,8 @@ import java.util.Locale
 object Alerts {
     enum class Level { INFO, WARN, DANGER }
 
-    data class Alert(val id: String, val text: String, val level: Level, val timeMs: Long)
+    /** [undoKey]: the banner saying a kind was just switched off ([muteFromBanner]); it offers «Вернуть» for that kind. */
+    data class Alert(val id: String, val text: String, val level: Level, val timeMs: Long, val undoKey: String? = null)
 
     /** The banner shown now (the latest one), null = none. */
     val current = MutableStateFlow<Alert?>(null)
@@ -25,6 +26,8 @@ object Alerts {
 
     private val lastShown = HashMap<String, Long>()
     private val lastLevel = HashMap<String, Level>()
+    /** Kinds whose red warning has come up this trip: one switched off is then only a line in the history. */
+    private val dangerSeen = HashSet<String>()
     private var prefs: android.content.SharedPreferences? = null
     private var tts: TextToSpeech? = null
     @Volatile private var ttsReady = false
@@ -71,11 +74,20 @@ object Alerts {
             lastShown[id] = now
             lastLevel[id] = level
         }
+        // the driver's choice for this kind in «Предупреждения»: a red one keeps its history line and its first time a trip
+        val key = kg.forester.sg.data.AlertKinds.keyOf(id)
+        val danger = level == Level.DANGER
+        val route = synchronized(dangerSeen) {
+            val first = key !in dangerSeen
+            if (danger && (banner || speak)) dangerSeen.add(key)
+            kg.forester.sg.data.AlertMute.route(Repo.alertMute.value, key, danger, first)
+        }
+        if (!route.history) return
         val a = Alert(id, text, level, now)
-        if (banner) current.value = a
+        if (banner && route.banner) current.value = a
         history.value = (listOf(a) + history.value).take(50)
         save()
-        if (!speak || !Repo.settings.voiceAlerts || Repo.settings.demo) return
+        if (!speak || !route.voice || !Repo.settings.voiceAlerts || Repo.settings.demo) return
         // the app's own voice first, then the head unit's TTS, then a beep
         if (Speech.say(text, level = level)) return
         val beepIfNeeded = { if (level != Level.INFO) beep() }
@@ -182,4 +194,37 @@ object Alerts {
     fun dismiss() {
         current.value = null
     }
+
+    /** A new trip: a red warning switched off in «Предупреждения» may come up once more. */
+    fun newTrip() {
+        synchronized(dangerSeen) { dangerSeen.clear() }
+    }
+
+    /**
+     * «Не показывать такие» on [a]'s banner: its kind goes off, and in its place a banner says so, where to turn it
+     * back on, and offers «Вернуть» while it lasts (the tap may have been a slip on a moving car).
+     */
+    fun muteFromBanner(a: Alert) {
+        val key = kg.forester.sg.data.AlertKinds.keyOf(a.id)
+        val s = Repo.settings
+        s.alertMute = s.alertMute.show(key, false)
+        val kind = kg.forester.sg.data.AlertKinds.kind(key)
+        val text = when {
+            a.level == Level.DANGER || kind?.canBeDanger == true ->
+                "«${kind?.title ?: a.text.take(40)}»: опасное покажется только раз за поездку. $WHERE"
+            kind != null -> "«${kind.title}» больше не показывается. $WHERE"
+            else -> "Такие предупреждения больше не показываются. $WHERE"
+        }
+        current.value = Alert(MUTED_ID, text, Level.INFO, System.currentTimeMillis(), undoKey = key)
+    }
+
+    /** «Вернуть» on that banner. */
+    fun undoMute(key: String) {
+        val s = Repo.settings
+        s.alertMute = s.alertMute.show(key, true)
+        if (current.value?.undoKey == key) current.value = null
+    }
+
+    private const val MUTED_ID = "muted"
+    const val WHERE = "Вернуть: Мониторинг → Предупреждения"
 }

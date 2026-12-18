@@ -1114,21 +1114,34 @@ private fun TyresTab() {
     }
 }
 
+/** «Предупреждения»: what came lately, and beside it which kinds are shown and spoken (each can be switched off). */
 @Composable
 private fun AlertsTab() {
     val list by Alerts.history.collectAsState()
+    val mute by Repo.alertMute.collectAsState()
     val fmt = remember { SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()) }
-    Panel(Modifier.fillMaxSize()) {
-        PanelTitle(Lucide.Bell, "Последние предупреждения")
-        Spacer(Modifier.height(8.dp))
-        if (list.isEmpty()) T("Предупреждений не было", 13.sp, C.Sub)
-        LazyColumn {
-            items(list) { a ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    T(fmt.format(Date(a.timeMs)), 13.sp, C.Sub, modifier = Modifier.width(roomFor(100.dp, 13f)), maxLines = 1)
-                    T(a.text, 14.sp, when (a.level) { Alerts.Level.DANGER -> C.Red; Alerts.Level.WARN -> C.Orange; else -> C.Text })
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel(Modifier.weight(1f).fillMaxHeight()) {
+            PanelTitle(Lucide.Bell, "Последние предупреждения")
+            Spacer(Modifier.height(8.dp))
+            if (list.isEmpty()) T("Предупреждений не было", 13.sp, C.Sub)
+            LazyColumn {
+                items(list) { a ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        T(fmt.format(Date(a.timeMs)), 13.sp, C.Sub, modifier = Modifier.width(roomFor(100.dp, 13f)), maxLines = 1)
+                        T(a.text, 14.sp, when (a.level) { Alerts.Level.DANGER -> C.Red; Alerts.Level.WARN -> C.Orange; else -> C.Text },
+                            modifier = Modifier.weight(1f))
+                        // a red one of a kind switched off still comes here: the mark says why it was not on the screen
+                        if (!mute.shown(kg.forester.sg.data.AlertKinds.keyOf(a.id))) {
+                            Icon(Lucide.BellOff, "Выключено", tint = C.Sub, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+                        }
+                    }
                 }
             }
+        }
+        Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            PanelTitle(Lucide.BellOff, "Какие показывать") { AlertMuteReset() }
+            AlertMuteList()
         }
     }
 }

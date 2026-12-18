@@ -861,6 +861,13 @@ private fun FeatureSettings() {
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
             PanelTitle(Lucide.HeartPulse, "Защита мотора и предупреждения")
             Spacer(Modifier.height(8.dp))
+            // one warning that annoys (a cold engine at every pull) is switched off alone, not its whole group below
+            var each by remember { mutableStateOf(false) }
+            val muted = Repo.alertMute.collectAsState().value.let { it.hidden.size + it.silent.size }
+            Chip("Каждое предупреждение отдельно" + if (muted > 0) " · выключено $muted" else "", false, { each = true }, Lucide.BellOff)
+            SettingHint("Показывать и говорить ли каждое из предупреждений. Тот же список — в Мониторинг → «Предупреждения». Ниже выключаются целые группы проверок")
+            if (each) AlertMuteSheet { each = false }
+            Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 F("knock", "IAM и детонация", "Следить за IAM, FBKC, FLKC (читаются дополнительно, если есть в прошивке) и предупреждать о плохом бензине. После сброса ЭБУ и на малой нагрузке не пугает зря")
                 F("turbo", "Турботаймер", "Сколько подождать на холостых перед выключением после нагрузки (только турбо)")

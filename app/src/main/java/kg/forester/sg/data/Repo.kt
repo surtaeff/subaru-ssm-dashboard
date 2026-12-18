@@ -497,6 +497,14 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("voiceAlerts", true)
         set(v) = p.edit().putBoolean("voiceAlerts", v).apply()
 
+    /** Warning kinds switched off or silenced one by one in «Предупреждения» (see [AlertMute]); also read as [Repo.alertMute]. */
+    var alertMute: AlertMute
+        get() = AlertMute(AlertMute.parse(str("alertsHidden", "")), AlertMute.parse(str("alertsSilent", "")))
+        set(v) {
+            p.edit().putString("alertsHidden", AlertMute.format(v.hidden)).putString("alertsSilent", AlertMute.format(v.silent)).apply()
+            Repo.alertMute.value = v
+        }
+
     /** Shift light: the screen edges flash from [shiftRpm]. */
     var shiftLight: Boolean
         get() = p.getBoolean("shiftLight", false)
@@ -1080,6 +1088,8 @@ object Repo {
     val tripRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
     val maintenanceVersion = MutableStateFlow(0)
     val featureVersion = MutableStateFlow(0)
+    /** The warnings switched off one by one ([Settings.alertMute]): read by every raise, so kept here rather than parsed each time. */
+    val alertMute = MutableStateFlow(AlertMute())
     /** The ECU answers only standard OBD-II (no SSM): basic parameters, no transmission data. */
     val obdMode = MutableStateFlow(false)
     /** A pre-1999 engine unit read over SSM1 (the old Select Monitor protocol), or null. */
@@ -1161,6 +1171,7 @@ object Repo {
             dialStyles.value = settings.tachStyle to settings.speedoStyle
             clusterSize.value = settings.clusterSize
             keepScreenOn.value = settings.keepScreenOn
+            alertMute.value = settings.alertMute
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)
             kg.forester.sg.ui.C.applyTheme(settings.accentTheme)
             kg.forester.sg.ssm.SsmTrace.enabled = settings.traceEnabled

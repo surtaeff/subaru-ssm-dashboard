@@ -371,6 +371,8 @@ class EngineGuard {
         Repo.tripRange.value = emptyMap()
         iamStart = null
         iamLogged = false
+        // a red warning the driver switched off comes up once a trip: this is where a trip starts
+        Alerts.newTrip()
     }
 
     /** [rules] false: a merged frame of the dyno's fast poll (see [DynoPoll]), for the live state only, not the rules or the peaks. */
