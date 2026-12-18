@@ -367,7 +367,10 @@ fun CarDialog(
     androidx.compose.ui.window.Dialog(onDismissRequest, properties) {
         // a drag from a pointer that says it is a mouse scrolls here too
         (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.dragsLikeFinger()
-        CompositionLocalProvider(LocalDensity provides density) { Parked(content = content) }
+        // a dialog is drawn on its own sheet: not in the look of the screen it was opened from
+        CompositionLocalProvider(LocalDensity provides density, LocalCardAlpha provides 1f, LocalBoardLook provides kg.forester.sg.data.BoardLook()) {
+            Parked(content = content)
+        }
     }
 }
 

@@ -148,6 +148,9 @@ class EngineGuard {
     private var thermostatWarned = false
     /** Warm once this drive: a winter highway's dip under the warm line is no cold engine. */
     private val warmLatch = WarmLatch()
+    /** The trip's averages of the card values (Repo.tripAvg), handed out once a second. */
+    private val tripStats = kg.forester.sg.data.TripStats()
+    private var avgShownMs = 0L
     /** The engine turned at the last sample (and it was in the same session): the next running one is no start. */
     private var wasRunning = false
     private var maintenanceChecked = 0L
@@ -369,6 +372,9 @@ class EngineGuard {
     fun newTrip(now: Long) {
         Repo.peaks.value = Peaks(sinceMs = now)
         Repo.tripRange.value = emptyMap()
+        tripStats.reset()
+        Repo.tripAvg.value = emptyMap()
+        avgShownMs = 0L
         iamStart = null
         iamLogged = false
     }
@@ -568,7 +574,7 @@ class EngineGuard {
         if (rules) {
             skippedMerged = false
             updatePeaks(e, t)
-            updateRange(e, t)
+            updateRange(e, t, now)
         }
     }
 
@@ -589,7 +595,7 @@ class EngineGuard {
     }
 
     /** Min / max of every home card value over the trip (like BtSSM), only while the engine runs. */
-    private fun updateRange(e: EcuSnapshot, t: TcuSnapshot?) {
+    private fun updateRange(e: EcuSnapshot, t: TcuSnapshot?, nowMs: Long) {
         if ((e.rpm ?: 0) < 400) return
         val trip = Repo.trip.value
         val now = mapOf(
@@ -600,6 +606,8 @@ class EngineGuard {
             "atf" to t?.atfC?.toFloat(), "fuel" to trip.instLh.toFloat(), "per100" to trip.instPer100?.toFloat(),
             "gps" to Repo.gps.value?.speedKmh, "load" to e.loadGRev,
             "rpm" to e.rpm?.toFloat(), "speed" to e.speedKmh?.toFloat(),
+            // the guard's own oil: read where the ECU or a sensor gives it, else estimated (the styled cards' «ПРОГРЕВ» reads it too)
+            "oil" to Repo.guard.value.oilC,
         )
         val old = Repo.tripRange.value
         val next = HashMap(old)
@@ -607,8 +615,14 @@ class EngineGuard {
             if (v == null || v.isNaN()) continue
             val r = old[k]
             next[k] = if (r == null) v to v else minOf(r.first, v) to maxOf(r.second, v)
+            tripStats.add(k, v)
         }
         Repo.tripRange.value = next
+        // an average moves with every sample: the screens get it once a second, their digits no faster than that
+        if (nowMs - avgShownMs >= 1000L || nowMs < avgShownMs) {
+            avgShownMs = nowMs
+            Repo.tripAvg.value = tripStats.averages()
+        }
     }
 
     companion object {

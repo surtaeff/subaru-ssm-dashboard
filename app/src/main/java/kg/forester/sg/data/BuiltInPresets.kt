@@ -20,17 +20,33 @@ const val G_OFFROAD = "Бездорожье и АКПП"
 const val G_NIGHT = "Ночь и минимум"
 const val G_DIAG = "Диагностика"
 const val G_PANELS = "Готовые панели"
+const val G_LOOKS = "Оформление"
 
 /** The order of the groups in the window. */
-val PRESET_GROUPS = listOf(G_DRIVE, G_ENGINE, G_OFFROAD, G_NIGHT, G_DIAG, G_PANELS)
+val PRESET_GROUPS = listOf(G_DRIVE, G_LOOKS, G_ENGINE, G_OFFROAD, G_NIGHT, G_DIAG, G_PANELS)
+
+/**
+ * A preset's whole look ([BoardLook]): the card style and one of the app's own backgrounds (or none). A preset with a
+ * look sets all of it, a picture of the driver's own included; «Вернуть» brings that back.
+ */
+private fun look(t: TileStyle, bg: BuiltInBg?, dim: Int = BoardLook.DIM_DEFAULT) =
+    mapOf(LOOK_EXTRA to BoardLook(t, bg?.let { BoardLook.BUILT_IN + it.id } ?: "", dim = dim).format())
+
+/** Free cards round a big dial in the middle, three a side, for «Кокпит». */
+private fun cockpit(dial: String, left: List<String>, right: List<String>): List<TileCfg> {
+    val ys = listOf(0.02f to 0.31f, 0.35f to 0.31f, 0.68f to 0.30f)
+    return left.mapIndexed { i, id -> f(id, 0.01f, ys[i].first, 0.30f, ys[i].second) } +
+        f(dial, 0.32f, 0.02f, 0.36f, 0.96f, "cockpit") +
+        right.mapIndexed { i, id -> f(id, 0.69f, ys[i].first, 0.30f, ys[i].second) }
+}
 
 private val ATF_FOR_INTAKE = listOf(Upgrade("intake", Need.TCU, "atf"))
 
 private fun my(
     id: String, name: String, about: String, group: String, tiles: List<TileCfg>, free: Boolean = false, small: List<TileCfg>? = null,
     needs: Set<Need> = emptySet(), reserve: List<String> = emptyList(), swaps: Map<String, List<String>> = emptyMap(),
-    upgrades: List<Upgrade> = emptyList(),
-) = BoardPreset("myTiles", name, about, free, tiles, emptyMap(), small, reserve, needs, "myTiles/$id", group, swaps, upgrades)
+    upgrades: List<Upgrade> = emptyList(), extras: Map<String, String> = emptyMap(),
+) = BoardPreset("myTiles", name, about, free, tiles, extras, small, reserve, needs, "myTiles/$id", group, swaps, upgrades)
 
 private fun panel(id: String, name: String, about: String, needs: Set<Need> = emptySet()) =
     my(id, name, about, G_PANELS, listOf(t(id, 12)), needs = needs)
@@ -81,6 +97,35 @@ private val MY = listOf(
             row(3, "afr", "knock", "battery", "intake"),
         small = listOf(t("oil", 4, "sti|a"), t("coolant", 4, "sti|a"), t("boost", 4, "sti")) + row(6, "gmeter", "peaks"),
         swaps = mapOf("boost" to listOf("rpm")), upgrades = ATF_FOR_INTAKE,
+    ),
+    my(
+        "cockpit", "Кокпит", "Большой круглый наддув в центре, по бокам скошенные плитки с градиентными шкалами, фон HUD-сетка", G_LOOKS,
+        free = true,
+        tiles = cockpit("boost", listOf("coolant", "oil", "afr"), listOf("speed", "battery", "intake")),
+        swaps = mapOf("boost" to listOf("rpm")), extras = look(TileStyle.COCKPIT, BuiltInBg.HUD, 25),
+    ),
+    my(
+        "neon", "Неон", "Розовые сегменты со шкалой, мин, среднее и макс за поездку, фон «Неоновая волна»", G_LOOKS,
+        row(4, "boost", "afr", "coolant", "oil", "battery", "intake"),
+        swaps = mapOf("boost" to listOf("rpm")), extras = look(TileStyle.NEON, BuiltInBg.WAVE, 40),
+    ),
+    my(
+        "ice", "Лёд", "Голубые сегменты, двенадцать чисел: смесь, коррекции, зажигание, температуры; фон «Карбон»", G_LOOKS,
+        row(3, "afr", "afcorr", "aflearn", "timing", "boost", "knock", "iamV", "battery", "coolant", "intake", "oil", "load"),
+        small = row(3, "afr", "afcorr", "aflearn", "timing", "boost", "knock", "iamV", "battery"),
+        swaps = mapOf("boost" to listOf("rpm")), extras = look(TileStyle.ICE, BuiltInBg.CARBON, 30),
+    ),
+    my(
+        "redneon", "Красный неон", "Красные светящиеся рамки и крупные числа, фон «Красные линии»", G_LOOKS,
+        row(4, "boost", "afr", "coolant", "oil", "fbkc", "battery"),
+        swaps = mapOf("boost" to listOf("rpm")), extras = look(TileStyle.RED, BuiltInBg.RED_LINES, 35),
+    ),
+    my(
+        "blueled", "Синий LED", "На стоянке: шестнадцать чисел в плотной сетке, у каждого полоска уровня и мин/макс", G_LOOKS,
+        row(3, "afr", "afcorr", "aflearn", "battery", "fbkc", "flkc", "iamV", "timing", "boost", "intake", "coolant", "oil",
+            "rpm", "load", "maf", "injDuty"),
+        small = row(3, "afr", "afcorr", "aflearn", "battery", "fbkc", "flkc", "iamV", "timing", "boost", "intake", "coolant", "oil"),
+        swaps = mapOf("boost" to listOf("map")), extras = look(TileStyle.LED, null),
     ),
     my(
         "turbo", "Турбо", "Наддув и обороты крупно, масло, смесь, откат и IAM, ниже ошибка наддува и форсунки", G_ENGINE,
@@ -168,6 +213,22 @@ private val HOME = listOf(
             f("range", 0.67f, 0.76f, 0.16f, 0.24f),
             f("battery", 0.835f, 0.76f, 0.165f, 0.24f),
         ),
+    ),
+    home(
+        "cockpit", "Кокпит", "Большой круглый наддув в центре, по бокам скошенные плитки с градиентными шкалами, фон HUD-сетка", G_LOOKS, null,
+        free = true,
+        tiles = cockpit("boost", listOf("coolant", "oil", "afr"), listOf("battery", "intake", "per100")),
+        swaps = mapOf("boost" to listOf("tach")), extras = look(TileStyle.COCKPIT, BuiltInBg.HUD, 25),
+    ),
+    home(
+        "neon", "Неон", "Машина и приборы, под ними пять чисел в розовых сегментах, фон «Неоновая волна»", G_LOOKS, 1,
+        row(1, "coolant", "oil", "battery", "afr", "boost"),
+        swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.NEON, BuiltInBg.WAVE, 40),
+    ),
+    home(
+        "redneon", "Красный неон", "Машина и приборы, пять чисел в красных светящихся рамках, фон «Красные линии»", G_LOOKS, 1,
+        row(1, "boost", "afr", "coolant", "oil", "knock"),
+        swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.RED, BuiltInBg.RED_LINES, 35),
     ),
     home(
         "turbo", "Турбо-контроль", "Наддув, смесь, детонация, IAM и масло, ниже цель наддува и форсунки", G_ENGINE, 1,

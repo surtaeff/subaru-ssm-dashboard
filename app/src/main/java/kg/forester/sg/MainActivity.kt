@@ -581,6 +581,8 @@ fun App() {
             DriverOverlays()
             return@BoxWithConstraints
         }
+        // the screen's own background from its look (Главная, Мой экран, Динамика), under everything else
+        kg.forester.sg.ui.ScreenWallpaper(lookBoard(screen), Modifier.fillMaxSize())
         val navPos by Repo.navPosition.collectAsState()
         // the tap shows at once: this frame has the button lit, the next one composes the new screen, whatever it weighs
         var shownScreen by remember { mutableStateOf(screen) }
@@ -632,15 +634,23 @@ fun App() {
     }
 }
 
+/** The board whose look ([kg.forester.sg.data.BoardLook]) [s] is drawn in; null for the screens of their own. */
+private fun lookBoard(s: Screen): String? = when (s) {
+    Screen.Home -> "homeTiles"
+    Screen.Mine -> "myTiles"
+    Screen.Drive -> "driveTiles"
+    else -> null
+}
+
 @Composable
 private fun ScreenBody(screen: Screen) {
     when (screen) {
         Screen.Home -> Box {
-            HomeScreen()
+            kg.forester.sg.ui.ProvideLook("homeTiles") { HomeScreen() }
             kg.forester.sg.ui.DiagonalPrompt()
         }
-        Screen.Mine -> kg.forester.sg.ui.MyScreen()
-        Screen.Drive -> kg.forester.sg.ui.DriveScreen()
+        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles") { kg.forester.sg.ui.MyScreen() }
+        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles") { kg.forester.sg.ui.DriveScreen() }
         // the text's floor, and the player's own controls, which keep their sizes and places at a glance
         Screen.Media -> kg.forester.sg.ui.Parked(tap = 48.dp) { kg.forester.sg.ui.MediaScreen() }
         // the catalog read parked; the players are full-screen dialogs of their own
@@ -784,8 +794,12 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                 kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
             }
             Spacer(Modifier.height(10.dp))
-            // over a drawn backdrop the ends fade out by mask, no colour would match it; on a plain one as they always did
-            val masked = C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN && !C.flat
+            // over a drawn backdrop or a screen's own background the ends fade out by mask, no colour would match it; on a
+            // plain one as they always did. A weak unit over a background: no fade at all, a band of colour would cut it
+            val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
+            val wall = lookBoard(current)?.let { looks[it]?.hasBg } == true
+            val masked = (C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN || wall) && !C.flat
+            val solid = !masked && !wall
             val density = androidx.compose.ui.platform.LocalDensity.current
             Box(Modifier.fillMaxWidth().weight(1f).navBarFill().then(
                 if (masked) with(density) { Modifier.fadeEnds(scroll.value > 0, scroll.value < scroll.maxValue, 28.dp.toPx(), 36.dp.toPx()) } else Modifier,
@@ -807,11 +821,11 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                 }
-                if (!masked && scroll.value > 0) {
+                if (solid && scroll.value > 0) {
                     Box(Modifier.fillMaxWidth().height(28.dp).align(Alignment.TopCenter)
                         .background(Brush.verticalGradient(listOf(C.palette.railTop, Color.Transparent))))
                 }
-                if (!masked && scroll.value < scroll.maxValue) {
+                if (solid && scroll.value < scroll.maxValue) {
                     Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, C.palette.railFoot))))
                 }
