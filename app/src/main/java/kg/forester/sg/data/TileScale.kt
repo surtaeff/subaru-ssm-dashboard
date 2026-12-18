@@ -65,11 +65,14 @@ object TileScale {
         return 3
     }
 
-    /** A tick's number as the scale writes it. */
-    fun label(value: Float, step: Float): String {
+    /**
+     * A tick's number as the scale writes it: with the decimal sign of the number over it (the card formats its value
+     * in the unit's language too, «14,5» on a Russian one), never «-0».
+     */
+    fun label(value: Float, step: Float, locale: java.util.Locale = java.util.Locale.getDefault()): String {
         val d = decimals(step)
-        val s = if (d == 0) Math.round(value).toString() else String.format(java.util.Locale.US, "%.${d}f", value)
-        return if (s == "-0") "0" else s
+        val s = if (d == 0) Math.round(value).toString() else String.format(locale, "%.${d}f", value)
+        return if (s.startsWith("-") && s.none { it in '1'..'9' }) s.substring(1) else s
     }
 
     /** Segments of [pitch] (a segment and its gap) along [width], between [minN] and [maxN]. */

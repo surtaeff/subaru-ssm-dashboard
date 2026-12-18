@@ -43,10 +43,21 @@ class TileScaleTest {
     @Test fun noFloatDustInTheNumbers() {
         val t = TileScale.ticks(0f, 0.3f, 3)
         val step = TileScale.step(0f, 0.3f, 3)
-        assertEquals(listOf("0.0", "0.1", "0.2", "0.3"), t.filter { it.major }.map { TileScale.label(it.value, step) })
-        assertEquals("0", TileScale.label(-0.0001f, 1f))
-        assertEquals("1.25", TileScale.label(1.25f, 0.25f))
-        assertEquals("-10", TileScale.label(-10f, 10f))
+        val us = java.util.Locale.US
+        assertEquals(listOf("0.0", "0.1", "0.2", "0.3"), t.filter { it.major }.map { TileScale.label(it.value, step, us) })
+        assertEquals("0", TileScale.label(-0.0001f, 1f, us))
+        assertEquals("0.0", TileScale.label(-0.01f, 0.5f, us))
+        assertEquals("1.25", TileScale.label(1.25f, 0.25f, us))
+        assertEquals("-10", TileScale.label(-10f, 10f, us))
+    }
+
+    /** The scale's numbers with the same decimal sign as the card's number over them («14,5» on a Russian unit). */
+    @Test fun numbersInTheUnitsLanguage() {
+        val ru = java.util.Locale("ru", "RU")
+        assertEquals("12,5", TileScale.label(12.5f, 2.5f, ru))
+        assertEquals("-0,5", TileScale.label(-0.5f, 0.5f, ru))
+        assertEquals("0,0", TileScale.label(-0.01f, 0.5f, ru))
+        assertEquals(String.format(ru, "%.1f", 14.5f).substring(2, 3), TileScale.label(0.5f, 0.5f, ru).substring(1, 2))
     }
 
     @Test fun decimalsFollowTheStep() {
