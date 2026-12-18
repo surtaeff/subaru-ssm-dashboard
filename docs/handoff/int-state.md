@@ -18,6 +18,7 @@ summary). The real patch was re-made from the main checkout's uncommitted MainAc
 | 3 | wip/fuel@aed4bc6 | 3634780 | en.tsv | OK |
 | 4 | wip/ux@fd247c0 | fd35468 (+5c8ac3f test) | en.tsv, MainActivity, Repo, LogColumns, HeaderPlan, Metrics | OK + 9 targeted test classes 75/75 |
 | 5 | wip/design@4452804 | 3808ad1 | en.tsv | OK + 9 design/λ test classes 60/60 |
+| 6 | wip/link@e231c15 | e48776e | en.tsv, EcuService | full run below |
 
 ## Conflict resolutions
 Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if a hunk differs):
@@ -40,6 +41,14 @@ Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if 
 - design (4452804): only en.tsv. Auto-merged EngineGuard checked by hand: ecu (afCorrHi/afLearnHi roles, fineTrim,
   camSkewText, RomRaider.borrowed), ux (sw64_* roles, DefogLog.feed/reset, Alerts.newTrip() in newTrip) and design
   (tripStats, rangeSample/RANGE_KEYS, tripAvg reset in newTrip) all present.
+
+- link (e231c15), resolve_link.py: service/EcuService.kt extras(): both — link's `engineSeenMs = now` stamp and ux's
+  `WakeWatch.engineSample(...)`. Auto-merged parts checked by hand: the poll loop keeps ecu's
+  `if (fast && EcuLink.sideReads !== client)` gating and the RomProbeJob hook beside link's recoverMute (bounded by
+  recoveredAtCycle) / muteEnds / stopLeftoverStream; onSnapshot keeps link's `UnitPower.state.ecuAnswered()` and ux's
+  defogger log gate + full-names file restart; BootReceiver keeps ux's WakeWatch.broadcastWake(); WakeWatch has link's
+  UnitPower calls before wake(). SsmClient: ecu's readBlock (A0) beside link's read() timing/reprobe (independent paths).
+  `node tools/log-upload/test.js`: 20/20.
 
 ## Semantic fixes (not flagged by git)
 - design × ux, λ: design's styled cards show the trip average from Repo.tripAvg (kept in AFR); ux converts the trip
