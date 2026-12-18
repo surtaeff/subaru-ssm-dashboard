@@ -434,10 +434,14 @@ data class BoxFrame(val timeMs: Long, val vccMv: Int, val raw: Map<String, Float
                     /** Every thermocouple the frame has (TC0…TC3): its °C, or null with its fault in [tcFaults]. */
                     val tcs: Map<String, Float?> = emptyMap(), val tcFaults: Map<String, Int> = emptyMap(),
                     /** The CAN bus's state (firmware 6+, see [BoxCan.parseStatus]); empty while it is closed. */
-                    val can: String = "")
+                    val can: String = "",
+                    /** A thermocouple module's own temperature, sent with a thermocouple fault (firmware 7+): it answers. */
+                    val cjs: Map<String, Float> = emptyMap())
 
 /** What an input shows now: the value, or why there is none ("обрыв"), and the raw reading under it. */
-data class BoxReading(val value: Float?, val problem: String?, val rawText: String)
+data class BoxReading(val value: Float?, val problem: String?, val rawText: String,
+                      /** What to check, in a sentence or two, when the plain «check the wires» says too little. */
+                      val hint: String? = null)
 
 data class BoxInfo(val board: String, val id: String, val rate: Int, val inputs: List<String>, val via: String, val fw: Int = 0,
                    /** The display the box found on I2C: "oled", "lcd" or "none". */
@@ -446,7 +450,7 @@ data class BoxInfo(val board: String, val id: String, val rate: Int, val inputs:
                    val can: String = "")
 
 /** The firmware version shipped in the app (FW_VERSION in hardware/sensorbox/sensorbox.ino; a unit test keeps them equal). */
-const val BOX_FIRMWARE = 6
+const val BOX_FIRMWARE = 7
 
 object SensorBox {
     /** The configured inputs (saved), the board the driver said they have. */
@@ -625,13 +629,7 @@ object SensorBox {
             BoxKind.TC -> {
                 val t = if (s.input == "TC0") f.tc ?: f.tcs["TC0"] else f.tcs[s.input]
                 val fault = if (s.input == "TC0") f.tcFault else f.tcFaults[s.input] ?: 0
-                when {
-                    fault and 8 != 0 -> BoxReading(null, "нет модуля MAX31855", "на пине CS ${BoxBoard.of(board.value.id).pinOf(s.input)} никто не отвечает")
-                    fault and 1 != 0 -> BoxReading(null, "обрыв термопары", "модуль сообщает обрыв")
-                    fault != 0 -> BoxReading(null, "замыкание термопары", "модуль сообщает замыкание")
-                    t == null -> BoxReading(null, "нет модуля MAX31855", if (s.input == "TC0") "плата не нашла модуль при включении" else "прошивке платы не задан пин CS: обновите её")
-                    else -> BoxReading(t, null, "термопара ${num(t, 1)} °C")
-                }
+                tcReading(s.input, t, fault, f.cjs[s.input], info.value?.fw ?: BOX_FIRMWARE, BoxBoard.of(board.value.id))
             }
             BoxKind.FREQ -> {
                 val hz = f.hz ?: return BoxReading(null, "нет входа", "")
@@ -675,6 +673,37 @@ object SensorBox {
 
     /** 0.5 V (x 0.1) is zero, 4.5 V (x 0.9) the full scale. */
     fun pressure(x: Float, pMax: Float) = ((x - 0.1f) / 0.8f * pMax).coerceAtLeast(0f)
+
+    /**
+     * A thermocouple input's reading: the °C [t], or what [fault] (sketch's tcCode: 1/2/4 the module's own, 8 SO always
+     * high, 16 always low, 32 garbled; firmware 6 and older send 8 for both of the first) says to check, with the pins of
+     * [b]. [cj] is the module's own temperature, sent with 1/2/4: it proves the wires to the module are right.
+     */
+    fun tcReading(input: String, t: Float?, fault: Int, cj: Float?, fw: Int, b: BoxBoard): BoxReading {
+        val pins = "SCK на ${b.sck}, SO на ${b.miso}, CS на ${b.pinOf(input).ifEmpty { "—" }}"
+        val alive = cj?.let { "модуль ${"%.0f".format(java.util.Locale("ru"), it)} °C" } ?: "модуль отвечает"
+        val power = "Модуль со своим стабилизатором (Adafruit 269 и многие другие: рядом с MAX31855 маленькая микросхема на 3 вывода) питайте от ${b.v5} платы, не от 3,3 В; " +
+            "питаете от своего преобразователя — его масса должна быть соединена с GND платы"
+        return when {
+            fault and 32 != 0 -> BoxReading(null, "связь с модулем искажена", "биты с ошибками",
+                "Уровни на грани: модуль на 3,3 В у платы 5 В, длинные провода SCK и SO или нет общей массы. $power. Провода до модуля до 20–30 см")
+            fault and 16 != 0 -> BoxReading(null, "модуль молчит", "SO всё время 0",
+                "У модуля нет питания или общей массы с платой, либо его единица ниже порога входа платы. $power. Проверьте: $pins")
+            fault and 8 != 0 -> BoxReading(null, "нет ответа модуля", if (fw >= 7) "SO всё время 1" else "нет ответа",
+                "Модуль не подключён, без питания или провода не на тех пинах (примеры Adafruit с пинами 3, 4, 5 не подходят): $pins. $power")
+            fault and 1 != 0 -> BoxReading(null, "обрыв термопары", alive,
+                "Модуль на связи, нет термопары: проверьте её провода в клеммах T+ и T− модуля и сам щуп (тестером, несколько Ом)")
+            fault and 2 != 0 -> BoxReading(null, "замыкание термопары на массу", alive,
+                "Модуль на связи. Спай щупа касается корпуса (щуп с заземлённым спаем MAX31855 не читает, нужен изолированный) или провод термопары касается массы")
+            fault and 4 != 0 -> BoxReading(null, "замыкание термопары на плюс", alive,
+                "Модуль на связи. Провод термопары касается плюса: проверьте изоляцию проводов до щупа")
+            fault != 0 -> BoxReading(null, "ошибка модуля термопары", "код $fault")
+            t == null -> if (input == "TC0") BoxReading(null, "нет ответа модуля", "не найден при включении",
+                "Прошивка платы до версии 7 ищет модуль только при включении: обновите её (Залить прошивку в плату) или переткните USB платы, когда модуль уже под питанием. Проверьте: $pins")
+                else BoxReading(null, "нет ответа модуля", "CS не задан", "Прошивке платы не задан пин CS этой термопары: обновите её")
+            else -> BoxReading(t, null, "термопара ${"%.1f".format(java.util.Locale("ru"), t)} °C")
+        }
+    }
 
     /** °C for [ohm] from a table, interpolated on ln R (an NTC is near exponential). */
     fun ntc(ohm: Float, table: List<Pair<Float, Float>>): Float {
@@ -753,6 +782,7 @@ object SensorBox {
         var outs = ""
         var fs = false
         var can = ""
+        val cjs = HashMap<String, Float>()
         val raw = HashMap<String, Float>()
         for (w in line.substring(2).split(' ')) {
             val i = w.indexOf('=')
@@ -769,6 +799,7 @@ object SensorBox {
                     if (bad != 0) faults[k] = bad
                     if (k == "TC0") { tc = t; fault = bad }
                 }
+                k.length == 3 && k.startsWith("CJ") -> v.toFloatOrNull()?.let { cjs["TC" + k[2]] = it }
                 k == "F0" -> hz = v.toFloatOrNull()
                 k == "Q" -> outs = v
                 k == "fs" -> fs = v == "1"
@@ -776,7 +807,7 @@ object SensorBox {
                 k.startsWith("A") -> v.toFloatOrNull()?.let { raw[k] = it }
             }
         }
-        return BoxFrame(t, vcc, raw, tc, fault, hz, outs, fs, tcs, faults, can)
+        return BoxFrame(t, vcc, raw, tc, fault, hz, outs, fs, tcs, faults, can, cjs)
     }
 }
 

@@ -1,9 +1,9 @@
 {
- "ino_sha256": "feab5fd4ed15874ea6dedff2e2b80b48bb2f6776c2784a2edbf06560b1389ccd",
+ "ino_sha256": "1833fb80e1d699279401c0afe9b312d998d1f2e15c8479155fc28fa1f65cf018",
  "core": "esp32:esp32@3.3.10",
  "files": {
   "esp32s3": {
-   "sha256": "49988ac37fdcb5221cbba1a1f852ee1a268ae43c0679c7baa9107e0998d04e0e",
+   "sha256": "8ee649267841054d301b9bd5f9d06e359f073a61df3cf962b8418b2a474bef79",
    "bytes": 454656
   }
  }

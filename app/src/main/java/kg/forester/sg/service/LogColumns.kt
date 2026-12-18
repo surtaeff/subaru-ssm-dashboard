@@ -111,6 +111,8 @@ object LogColumns {
     private val roleColumn = mapOf(
         "iam" to "iam", "fbkc" to "fbkc_deg", "flkc" to "flkc_deg", "target" to "target_boost_kpa",
         "mapAbs" to "map_kpa", "mapRel" to "map_kpa", "mapRelSea" to "map_kpa",
+        // the fine A/F trims fill the regular columns (EngineGuard.withDirectMap)
+        "afCorrHi" to "af_corr_pct", "afLearnHi" to "af_learn_pct",
     )
 
     /**

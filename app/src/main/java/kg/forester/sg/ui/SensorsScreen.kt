@@ -142,6 +142,8 @@ fun SensorsScreen() {
                             T(listOfNotNull(
                                 p.id, p.nameEn.takeIf { it != p.name && !kg.forester.sg.data.I18n.english }, p.unitsRu.ifEmpty { null },
                                 if (p.target == 2) "АКПП" else null,
+                                // an address not from this ROM's definition: found by the probe on this ECU (RomProbe)
+                                if (p.desc.startsWith(kg.forester.sg.ssm.RomProbe.NOTE)) "подобрано" else null,
                             ).joinToString(" · "), 11.sp, C.Sub, maxLines = 1)
                         }
                     }

@@ -45,6 +45,12 @@ class LearnedScale(private val key: String, val stock: Float, private val step: 
 
 /** The scales that adapt to the car: boost (bar), MAF (g/s) and load (g/rev). */
 object Scales {
+    /**
+     * The scale of a «Датчики» parameter with none of its own: RomRaider's gauge scale for its units where the
+     * definition has one (277 conversions in v370: −20…120 °C, −20…20 %…), else 0…100.
+     */
+    fun ofParam(p: kg.forester.sg.ssm.RrParam): ClosedFloatingPointRange<Float> = p.gauge?.let { (lo, hi) -> lo..hi } ?: 0f..100f
+
     val boost = LearnedScale("boost", 1.2f, 0.2f, 2.4f, sane = 2.5f)
     // up to 600 g/s: past 400 only on a car whose readings got through saneMaf's limit, which follows this scale
     val maf = LearnedScale("maf", 150f, 50f, 600f, sane = kg.forester.sg.ssm.MAF_CEIL)

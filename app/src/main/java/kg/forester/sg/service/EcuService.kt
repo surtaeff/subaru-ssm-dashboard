@@ -1306,6 +1306,8 @@ class EcuService : Service() {
             Repo.pollAddresses.value = addrs.size
             runCatching { connectChecks(client, init) }.onFailure { SsmTrace.log("connect checks: $it") }
             runCatching { readRomIam(client, init) }.onFailure { SsmTrace.log("rom iam: $it") }
+            // a ROM no definition knows: its extended addresses looked for beside the polling (RomProbe)
+            runCatching { RomProbeJob.start(scope, this, client, init) }.onFailure { SsmTrace.log("rom probe: $it") }
             ecuWatch.setup(init)
             tcuWatch.clear()
             // boost once seen on this ROM counts from the start: the boost cards must not leave at every connection

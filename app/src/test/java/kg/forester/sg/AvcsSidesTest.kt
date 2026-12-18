@@ -74,4 +74,29 @@ class AvcsSidesTest {
         // a cold thermostat's warm line counts
         assertTrue(EngineGuard.camSteady(e(800, 0, c = 66), 64))
     }
+
+    /** Which side is which, said with the cylinders: «левый» alone reads as the driver's side to some. */
+    @Test fun theSidesAreNamedWithTheirCylinders() {
+        val four = EngineGuard.camSkewText("выпускные", 63.5f, 81.9f, false)
+        assertTrue(four, four.startsWith("Левый (цилиндры 2 и 4) и правый (цилиндры 1 и 3) выпускные распредвалы стоят по-разному: 64° и 82°"))
+        assertTrue(EngineGuard.camSkewText("впускные", 10f, 30f, true).contains("цилиндры 2, 4, 6") )
+        assertEquals(emptyList<String>(), EngineGuard.avcsSidesGiven(setOf("P48")))
+        assertEquals(listOf("левый впускной", "правый выпускной", "левый выпускной"), EngineGuard.avcsSidesGiven(setOf("P49", "P83", "P84")))
+    }
+
+    /** The fine A/F trims (E82/E83…) stand in for the standard bytes only while they agree with them. */
+    @Test fun fineTrimsOnlyWhereTheyAgree() {
+        assertEquals(3.125f, EngineGuard.fineTrim(3.125f, 3.1f, 3f, true)!!, 1e-6f)
+        assertEquals("a wrong address leaves the byte", 3.1f, EngineGuard.fineTrim(40f, 3.1f, 3f, true)!!, 1e-6f)
+        assertEquals("junk", 3.1f, EngineGuard.fineTrim(Float.NaN, 3.1f, 3f, true)!!, 1e-6f)
+        assertEquals(3.1f, EngineGuard.fineTrim(null, 3.1f, 3f, true)!!, 1e-6f)
+        // the 2-byte formula's 0 is −0.000005: the checks for exactly 0 (learning reset, open loop) must still see 0
+        val zero = (1024 * .04882812 - 50).toFloat()
+        assertTrue(zero != 0f)
+        assertEquals(0f, EngineGuard.fineTrim(zero, 0f, 1.6f, true)!!, 0f)
+        assertTrue(EngineGuard.fineTrim(zero, 0f, 1.6f, true) == 0f)
+        // no standard byte: only the ROM's own address
+        assertEquals(2.5f, EngineGuard.fineTrim(2.5f, null, 3f, true)!!, 1e-6f)
+        assertNull(EngineGuard.fineTrim(2.5f, null, 3f, false))
+    }
 }

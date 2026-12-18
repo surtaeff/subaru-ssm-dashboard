@@ -40,6 +40,8 @@ data class RrParam(
      * convertor reads them.
      */
     val more: List<Int> = emptyList(),
+    /** RomRaider's gauge scale for [units] (gauge_min, gauge_max of its conversion), where the definition has one. */
+    val gauge: Pair<Float, Float>? = null,
 ) {
     enum class Kind { STD, SWITCH, EXT }
 
@@ -337,6 +339,8 @@ object RomRaider {
             // one value in memory, one storage: E36 leaves it out on its kPa conversion only, the others say float
             units = first?.getString(0) ?: "", format = first?.getString(2) ?: "0", storage = first?.getString(3)?.ifEmpty { typed } ?: "",
             expr = first?.let { RrExpr.parse(it.getString(1)) }, deps = deps, conversions = convs,
+            // [units, expr, format, storage, gauge min, gauge max]: the scale only where RomRaider gives one
+            gauge = first?.takeIf { it.length() >= 6 }?.let { it.getDouble(4).toFloat() to it.getDouble(5).toFloat() }?.takeIf { it.first < it.second },
         )
     }
 
@@ -363,7 +367,7 @@ object RomRaider {
             val known = byRom[rom]?.filter { it.expr != null }
             // a ROM only the driver's own file lists: its parameters, the rest from a sibling as before
             if (rom in baseRoms) known.orEmpty() else known.orEmpty().let { k -> k + sibling(rom).filter { p -> k.none { it.id == p.id } } }
-        }
+        }.ifEmpty { if (tcu) emptyList() else probed(rom) } // none at all: what RomProbe found on this ECU, if anything
         val ext = if (useCarberry(profile, rom, tcu)) withCarberry(stock, carberry(ctx)) else stock
         // the driver's own addresses (engine unit only), for ROMs this base has no extended parameters for
         val own = if (tcu) emptyList() else kg.forester.sg.data.CustomParams.list().map { it.toParam() }.filter { it.expr != null }
@@ -405,6 +409,36 @@ object RomRaider {
     /** ROMs whose extended parameters come from a sibling (see [sibling]), for the log. */
     fun siblingOf(rom: String): String? = if (rom.uppercase() in baseRoms) null
         else sibling(rom.uppercase()).firstOrNull()?.desc?.substringAfter("прошивки ")?.substringBefore(':')
+
+    /** An address not from this ROM's own definition (a sibling's, or found by [RomProbe]): the guard trusts it less. */
+    fun borrowed(p: RrParam?): Boolean = p != null && (p.desc.startsWith(SIBLING_NOTE) || p.desc.startsWith(RomProbe.NOTE))
+
+    /** No extended parameter for [rom] from the base, the driver's files or a sibling: [RomProbe] may find some. */
+    fun needsProbe(ctx: Context, rom: String): Boolean {
+        load(ctx)
+        val r = rom.uppercase()
+        return byRom[r].orEmpty().none { it.expr != null } && sibling(r).isEmpty()
+    }
+
+    /** The known ROMs to try for [init]'s ROM (see [RomProbe.donors]). */
+    fun probeDonors(ctx: Context, init: EcuInit, limit: Int): List<RomProbe.Donor> {
+        load(ctx)
+        return RomProbe.donors(init.romId, byRom, RomProbe.stdSupported(init), limit)
+    }
+
+    @Volatile private var templates: Pair<Map<String, List<RrParam>>, Map<String, RrParam>>? = null
+
+    /** Any ROM's definition of the extended parameter [id] (its name and formula), for one found at another address. */
+    private fun template(id: String): RrParam? {
+        val m = byRom
+        val t = templates?.takeIf { it.first === m }?.second
+            ?: HashMap<String, RrParam>().also { out -> m.values.forEach { l -> l.forEach { out.getOrPut(it.id) { it } } }; templates = m to out }
+        return t[id]
+    }
+
+    /** What [RomProbe] found for [rom] and the driver left on. */
+    private fun probed(rom: String): List<RrParam> =
+        RomProbe.params(RomProbe.parse(kg.forester.sg.data.Repo.settings.romProbe)[rom], ::template).filter { it.expr != null }
 
     private fun capOk(p: RrParam, init: EcuInit) = p.capByte < 0 || init.supports(p.capByte, p.capBit)
 

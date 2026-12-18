@@ -40,9 +40,19 @@ IMPERIAL = ('psi', 'mmhg', 'mph', 'f', 'inhg')
 EXPR_FIX = {'(x*.002542923463176)-.1999836': '(x*.002542923463176)-19.99836'}
 
 
+def gauge(c):
+    """RomRaider's gauge scale of a conversion ([gauge_min, gauge_max] as numbers), or nothing when it has none."""
+    try:
+        lo, hi = float(c.get('gauge_min')), float(c.get('gauge_max'))
+    except (TypeError, ValueError):
+        return []
+    return [int(v) if v == int(v) else v for v in (lo, hi)] if lo < hi else []
+
+
 def conversions(el):
-    """All conversions, a metric one first: some ecuparams list psi or mmHg before kPa."""
-    cs = [[c.get('units', ''), c.get('expr', 'x'), c.get('format', '0'), c.get('storagetype') or '']
+    """All conversions, a metric one first: some ecuparams list psi or mmHg before kPa. Each is [units, expr, format,
+    storage] and, where RomRaider gives one, its gauge scale [min, max] after them (the app's default scale)."""
+    cs = [[c.get('units', ''), c.get('expr', 'x'), c.get('format', '0'), c.get('storagetype') or ''] + gauge(c)
           for c in el.iter('conversion')]
     for c in cs:
         if c[0].lower().startswith('kpa'):

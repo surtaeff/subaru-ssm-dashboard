@@ -826,6 +826,25 @@ class SsmClient(val transport: SsmTransport) {
     /** The stream still runs: no other request has stopped it. */
     val streaming: Boolean get() = (transport as? KLineTransport)?.streaming == true
 
+    /** Unanswered A0 block reads in a row on this connection: at [BLOCK_MISSES] [readBlock] gives up for the rest of it. */
+    @Volatile private var blockMisses = 0
+
+    /** Block reads are still worth a try here: a K-line cable (not an ELM327's one-address frame, not CAN), not refused twice. */
+    val blockReads: Boolean get() = blockMisses < BLOCK_MISSES && !transport.isCan && transport.maxReadAddrs > 1
+
+    /**
+     * SSM2 block read (A0, read-only like A8): [len] (1..[BLOCK_MAX]) bytes from [address] on in one request, where A8
+     * needs 3 request bytes for every one (RomRaider's SSMProtocol: READ_MEMORY_COMMAND). Null when unanswered or not [blockReads]:
+     * then the caller reads by A8 ([read]). Additive: the A8 path knows nothing of it.
+     */
+    fun readBlock(address: Int, len: Int, dest: Int = ECU): ByteArray? {
+        if (len !in 1..BLOCK_MAX || !blockReads || transport.passive) return null
+        val got = blockAnswer(transport.exchange(dest, blockBody(address, len)), len)
+        blockMisses = if (got == null) blockMisses + 1 else 0
+        if (blockMisses == BLOCK_MISSES) SsmTrace.log("ECU: no answer to block reads (A0), reading by addresses (A8)")
+        return got
+    }
+
     /** SSM2 single write (B8): the byte the unit says it took (the F8 answer), null with no or a malformed answer. */
     fun write(address: Int, value: Int, dest: Int = ECU): Int? {
         val data = transport.exchange(dest, writeBody(address, value)) ?: return null
@@ -840,6 +859,21 @@ class SsmClient(val transport: SsmTransport) {
         const val TCU = 0x18
         /** The fewest addresses per request [read] goes down to. */
         const val MIN_SPLIT = 8
+
+        /** Bytes per A0 block: the answer (E0 and the data, 129 bytes) stays well inside its length byte and a 2 s wait at 4800 baud. */
+        const val BLOCK_MAX = 128
+        const val BLOCK_MISSES = 2
+
+        /** A0 00 <address, 3 bytes> <len − 1>: on the line 80 10 F0 06 A0 00 a2 a1 a0 n cs. */
+        fun blockBody(address: Int, len: Int) = byteArrayOf(
+            0xA0.toByte(), 0x00,
+            (address shr 16).toByte(), (address shr 8).toByte(), address.toByte(),
+            (len - 1).toByte(),
+        )
+
+        /** The data of an A0 answer: E0 and exactly [len] bytes; anything else (another frame, a short one) is none. */
+        fun blockAnswer(data: ByteArray?, len: Int): ByteArray? =
+            data?.takeIf { it.size == 1 + len && it[0] == 0xE0.toByte() }?.copyOfRange(1, 1 + len)
 
         /** B8 <address, 3 bytes> <value>: one byte written, the way FreeSSM's writeDatabyte sends it. */
         fun writeBody(address: Int, value: Int) = byteArrayOf(
