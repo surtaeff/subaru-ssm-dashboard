@@ -205,7 +205,11 @@ object Wallpapers {
         return out.asImageBitmap().also { shown.put(key, it) }
     }
 
-    /** A kept picture read at about the size it is shown at: never more than twice it in each direction. */
+    /**
+     * A kept picture read at the size it is shown at: decoded at most twice it in each direction (a power of two), then
+     * made just big enough to cover [w]×[h]. Up to three of these stay in [shown], and before Android 8 in the Java heap:
+     * a 1920×1080 picture on a 1280×720 screen is 3.7 MB so, not 8.3.
+     */
     private fun decodeFor(f: File, w: Int, h: Int, flat: Boolean): Bitmap? {
         if (!f.isFile) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -213,11 +217,20 @@ object Wallpapers {
         if (bounds.outWidth <= 0) return null
         var s = 1
         while (bounds.outWidth / (s * 2) >= w && bounds.outHeight / (s * 2) >= h) s *= 2
-        return BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply {
+        val b = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply {
             inSampleSize = s
             if (flat) inPreferredConfig = Bitmap.Config.RGB_565
-        })
+        }) ?: return null
+        val k = coverScale(b.width, b.height, w, h)
+        if (k >= 0.8f) return b
+        val out = Bitmap.createScaledBitmap(b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true)
+        if (out !== b) b.recycle()
+        return out
     }
+
+    /** How much a [iw]×[ih] picture is scaled to cover [w]×[h] (the larger of the two ratios), at most 1. */
+    internal fun coverScale(iw: Int, ih: Int, w: Int, h: Int): Float =
+        if (iw <= 0 || ih <= 0) 1f else minOf(1f, maxOf(w.toFloat() / iw, h.toFloat() / ih))
 
     /**
      * Softened once, on the processor: made small, a box blur over its pixels, drawn stretched with filtering. No
