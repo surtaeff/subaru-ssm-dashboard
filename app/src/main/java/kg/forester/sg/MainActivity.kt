@@ -812,7 +812,11 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
     val openEditor = { editor = true }
     val navPos by Repo.navPosition.collectAsState()
     val side = if (navPos == "right") kg.forester.sg.ui.SlantSide.RIGHT else kg.forester.sg.ui.SlantSide.LEFT
-    Box(Modifier.width(railWidth(car)).fillMaxHeight().chromeLayer()) {
+    val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
+    val wall = lookBoard(current)?.let { looks[it]?.hasBg } == true
+    // over a screen's picture the rail gets a veil of the theme's ground, or its names would sit on whatever the picture has
+    val veil = if (wall) Modifier.background(C.palette.bg.copy(alpha = 0.8f)) else Modifier
+    Box(Modifier.width(railWidth(car)).fillMaxHeight().then(veil).chromeLayer()) {
         val screens = visibleScreens()
         // «Настройки» stays at the foot of the rail whatever the scroll: the way out of the layout is never lost
         val pinned = Screen.Settings.takeIf { it in screens }
@@ -826,8 +830,6 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
             Spacer(Modifier.height(10.dp))
             // over a drawn backdrop or a screen's own background the ends fade out by mask, no colour would match it; on a
             // plain one as they always did. A weak unit over a background: no fade at all, a band of colour would cut it
-            val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
-            val wall = lookBoard(current)?.let { looks[it]?.hasBg } == true
             val masked = (C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN || wall) && !C.flat
             val solid = !masked && !wall
             val density = androidx.compose.ui.platform.LocalDensity.current

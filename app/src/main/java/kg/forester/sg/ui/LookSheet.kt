@@ -183,7 +183,7 @@ private fun Option(title: String, on: Boolean, width: Dp, onClick: () -> Unit, p
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(8.dp))) { picture() }
         Spacer(Modifier.height(4.dp))
-        FitText(title, 13.sp, Modifier.fillMaxWidth(), if (on) C.Text else C.Sub, FontWeight.Medium, textAlign = TextAlign.Center)
+        FitText(title, 13.sp, Modifier.fillMaxWidth(), if (on) C.Text else C.Sub, FontWeight.Medium, min = 10.sp, textAlign = TextAlign.Center)
     }
 }
 
