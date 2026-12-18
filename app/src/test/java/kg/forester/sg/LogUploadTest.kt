@@ -33,7 +33,7 @@ class LogUploadTest {
     // ---- C2: the reply is read, and only "ok" counts
 
     /** A request as the little server sees it. */
-    private class Req(val method: String, val path: String, val body: String)
+    private class Req(val method: String, val path: String, val body: String, val query: String = "")
 
     /** Answers: (code, headers, body). One connection a request, on 127.0.0.1 only. */
     private class Ans(val code: Int, val body: String = "", val location: String? = null)
@@ -50,7 +50,7 @@ class LogUploadTest {
                     var len = 0
                     while (true) { val h = line(); if (h.isEmpty()) break; if (h.lowercase().startsWith("content-length:")) len = h.substringAfter(":").trim().toInt() }
                     val body = String(inp.readNBytes(len), Charsets.US_ASCII)
-                    val req = Req(first[0], first[1].substringBefore('?'), body)
+                    val req = Req(first[0], first[1].substringBefore('?'), body, first[1].substringAfter('?', ""))
                     val a = if (req.method == "POST") post(req) else get(req)
                     val b = a.body.toByteArray()
                     val head = "HTTP/1.1 ${a.code} X\r\n" + (a.location?.let { "Location: $it\r\n" } ?: "") + "Content-Length: ${b.size}\r\nConnection: close\r\n\r\n"
@@ -83,7 +83,24 @@ class LogUploadTest {
         assertFalse(answerOf("bad id").ok)
         assertFalse(answerOf("error").ok)
         assertFalse(answerOf("<html><title>Sign in - Google Accounts</title>").ok)
-        assertFalse(answerOf("ok", code = 500).ok)
+        // the POST got the receiver's 302: it has the log, whatever became of the page after it (kept and sent again
+        // at the next start, it reached the owner two or three times)
+        val lost = answerOf("ok", code = 500)
+        assertTrue(lost.ok); assertTrue(lost.unconfirmed)
+        assertFalse(answerOf("ok").unconfirmed)
+    }
+
+    @Test fun theSameUploadHasTheSameIdEachTime() {
+        val a = LogUpload.uploadId("QUJD")
+        assertEquals(a, LogUpload.uploadId("QUJD"))
+        assertTrue(a.matches(Regex("[0-9a-f]{16}")))
+        assertFalse(a == LogUpload.uploadId("QUJE"))
+        // and it goes with the POST, next to the id and the key
+        var query = ""
+        withServer({ e -> query = e.query; Ans(200, "ok") }, { _ -> Ans(200, "ok") }) { base ->
+            assertTrue(LogUpload.Http.post(base, "ABCD2345", "00112233445566778899aabbccddeeff", "QUJD").ok)
+        }
+        assertTrue(query, query.split('&').contains("uid=$a"))
     }
 
     @Test fun httpFailures() {

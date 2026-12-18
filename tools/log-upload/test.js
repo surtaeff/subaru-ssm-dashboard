@@ -33,6 +33,7 @@ function world() {
     getFoldersByName(n) { return iter(this.dirs.filter(d => d.name === n)); }
     getFolders() { return iter(this.dirs); }
     getFiles() { return iter(this.files); }
+    searchFiles(q) { const m = /^title contains '([^']*)'$/.exec(q); assert.ok(m, 'searchFiles: ' + q); return iter(this.files.filter(f => f.name.includes(m[1]))); }
     createFolder(n) { const d = new Folder(n, this); this.dirs.push(d); w.driveWrites++; return d; }
     createFile(b) { const f = new File(b.name, b.bytes); f.parent = this; this.files.push(f); clock += 1000; return f; }
     setTrashed() { this.parent.dirs = this.parent.dirs.filter(d => d !== this); }
@@ -78,10 +79,11 @@ function world() {
   };
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
-  w.post = (id, key, body = GZ) => {
+  w.post = (id, key, body = GZ, uid) => {
     const parameter = {};
     if (id !== undefined) parameter.id = id;
     if (key !== undefined) parameter.key = key;
+    if (uid !== undefined) parameter.uid = uid;
     return vm.runInContext('doPost', sandbox)({ parameter, postData: { contents: body } }).text;
   };
   w.cleanup = () => vm.runInContext('dailyCleanup', sandbox)();
@@ -222,6 +224,33 @@ const tests = {
     assert.strictEqual(w.unverified('AAAA2345'), undefined);
     assert.strictEqual(w.dir('BBBB2345'), undefined);
     assert.strictEqual(w.dir('CCCC2345').files.length, 1);
+  },
+  'the same upload sent again (its answer lost) is one file, counted once'() {
+    const w = world();
+    const uid = '0123456789abcdef';
+    assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, uid), 'ok');
+    assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, uid), 'ok');
+    assert.strictEqual(w.dir('ABCD2345').files.length, 1);
+    assert.ok(w.dir('ABCD2345').files[0].name.endsWith(`-${uid}.txt.gz`));
+    assert.strictEqual(w.props.countOther, '1');
+    // another upload of the same unit is a file of its own
+    assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, 'fedcba9876543210'), 'ok');
+    assert.strictEqual(w.dir('ABCD2345').files.length, 2);
+  },
+  'a repeat is found in unverified too, and past the id limit'() {
+    const w = world();
+    w.post('ABCD2345', KEY_A);
+    const uid = '00000000000000aa';
+    assert.strictEqual(w.post('ABCD2345', KEY_B, GZ, uid), 'ok');
+    for (let i = 0; i < 40; i++) w.post('ABCD2345', KEY_A);
+    assert.strictEqual(w.post('ABCD2345', KEY_B, GZ, uid), 'ok');
+    assert.strictEqual(w.unverified('ABCD2345').files.length, 1);
+  },
+  'a malformed uid is taken as none'() {
+    const w = world();
+    for (const uid of ['XYZ', '0123456789ABCDEF', "x' or title contains '"]) assert.strictEqual(w.post('ABCD2345', KEY_A, GZ, uid), 'ok');
+    assert.strictEqual(w.dir('ABCD2345').files.length, 3);
+    assert.ok(w.dir('ABCD2345').files.every(f => /-[0-9a-f]{6}\.txt\.gz$/.test(f.name)));
   },
   'clean-up: a fresh unverified file keeps its folders'() {
     const w = world();

@@ -50,8 +50,20 @@ object LogUpload {
         return o.toString()
     }
 
-    /** What the receiver said: [ok] only when it answered exactly "ok"; else [reason] for the person. */
-    data class Result(val ok: Boolean, val reason: String = "")
+    /**
+     * What the receiver said: [ok] only when it answered exactly "ok"; else [reason] for the person. [unconfirmed]: taken as
+     * sent without its answer (the POST got the receiver's 302, the page after it could not be read, see [Http]).
+     */
+    data class Result(val ok: Boolean, val reason: String = "", val unconfirmed: Boolean = false)
+
+    /**
+     * The same upload's id however often it is sent (the kept file goes again as it was): 16 hex digits of the SHA-256 of
+     * the body. The receiver keeps one file per id and device (tools/log-upload/Code.gs), so a send whose answer was lost
+     * and that goes again is not a second copy.
+     */
+    fun uploadId(payload: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.US_ASCII))
+            .take(8).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 
     interface Sender {
         fun post(url: String, id: String, key: String, payload: String): Result
@@ -151,13 +163,15 @@ object LogUpload {
     /**
      * The real sender. The text goes in a POST (Apps Script runs it and answers 302 to the page with the result, whatever
      * the result was), so the redirect is not followed by the POST: its Location is read with a GET, and only the reply
-     * "ok" counts. Anything else is a reason, and the log was not taken.
+     * "ok" counts; another reply is a reason, and the log was not taken. The 302 itself says the receiver has run with the
+     * body: when the GET after it fails (a timeout, a 5xx), the log counts as sent, [Result.unconfirmed]. Taken as lost,
+     * it went again from the kept file at the next start and the owner got it twice or three times.
      */
     object Http : Sender {
         override fun post(url: String, id: String, key: String, payload: String): Result {
             val sep = if ('?' in url) '&' else '?'
             // the key is only in this request: the redirect's GET goes to the address the receiver gave
-            val first = URL("$url${sep}id=$id&key=$key")
+            val first = URL("$url${sep}id=$id&key=$key&uid=${uploadId(payload)}")
             val c = first.openConnection() as HttpURLConnection
             val code: Int
             val location: String?
@@ -187,13 +201,21 @@ object LogUpload {
                 try {
                     g.instanceFollowRedirects = false
                     g.connectTimeout = 10_000; g.readTimeout = 20_000
-                    if (g.responseCode !in 200..299) return Result(false, "ответ ${g.responseCode}")
+                    val gc = g.responseCode
+                    if (gc !in 200..299) return delivered("its page answered $gc")
                     return answer(readShort(g))
+                } catch (e: java.io.IOException) {
+                    return delivered(e.toString())
                 } finally {
                     g.disconnect()
                 }
             }
             return Result(false, "ответ $code")
+        }
+
+        private fun delivered(why: String): Result {
+            SsmTrace.log("log upload: the receiver took the POST (302), its answer not read ($why): counted as sent", keep = true)
+            return Result(true, unconfirmed = true)
         }
 
         private fun readShort(c: HttpURLConnection): String =
