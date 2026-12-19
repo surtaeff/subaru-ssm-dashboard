@@ -268,7 +268,7 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
         runCatching { clip.getText()?.text }.getOrNull()?.takeIf { PresetCodec.PREFIX in it }
             ?.let { (PresetCodec.decode(it) as? PresetCodec.Decoded.Ok)?.raw?.name }
     }
-    fun pick(e: Entry) { applyEntry(e, presetShapes); onClose() }
+    fun pick(e: Entry) = applyWithAddons(e.p.tiles.map { it.id } + e.tiles.map { it.id }) { applyEntry(e, presetShapes); onClose() }
     fun currentPreset(name: String, about: String, id: String) =
         PresetStore.current(RepoPresetHost, key, edit.shown(saved, small), name, about, id)
 
@@ -321,7 +321,7 @@ fun PresetWindow(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardName
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     list.forEach { e ->
-                        PresetCard(e, isOn(e), cardW, rowWeight, names, adaptNote(e.a, names)) { pick(e) }
+                        AddonNeedsBadge(e.p.tiles.map { it.id }) { PresetCard(e, isOn(e), cardW, rowWeight, names, adaptNote(e.a, names)) { pick(e) } }
                     }
                 }
                 if (tab == 0) {

@@ -147,6 +147,8 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */
 private fun android.app.Activity.pretendCodes(i: android.content.Intent) {
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("openscreen")?.let { Repo.openScreen.value = System.nanoTime() to it }
+    // adb: --es settingsTab addons (a debug build's way to a settings tab, for the screenshots)
+    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i.getStringExtra("settingsTab")?.let { kg.forester.sg.ui.AddonsNav.tab.value = it }
     if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && i.hasExtra("demohot")) kg.forester.sg.service.Demo.hotC = i.getIntExtra("demohot", 0)
     if (!i.hasExtra("pretendcodes") || applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
     Repo.checkEngine.value = kg.forester.sg.service.CheckEngine(engine = i.getIntExtra("pretendcodes", 0))
@@ -179,7 +181,8 @@ class MainActivity : ComponentActivity() {
         if (intent?.hasExtra("linkdemo") == true) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
         intent?.let(::pretendCodes)
         intent?.let(::lookTest)
-        if (intent?.getBooleanExtra("skipSetup", false) == true) Repo.settings.setupDone = true
+        // and every add-on on, so a demo or a screenshot shows everything
+        if (intent?.getBooleanExtra("skipSetup", false) == true) { Repo.settings.setupDone = true; kg.forester.sg.addons.Addons.controller.skipSetup() }
         window.dragsLikeFinger()
         testVin(intent)
         testAlert(intent)
@@ -200,10 +203,10 @@ class MainActivity : ComponentActivity() {
         if (isPhone(this)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        val perms = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.RECORD_AUDIO,
-        )
+        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        // the microphone for the assistant and the media's spectrum only: with both add-ons off nobody is asked
+        if (kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT) ||
+            kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.MEDIA)) perms += Manifest.permission.RECORD_AUDIO
         if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
         requestPermissions(perms.toTypedArray(), 1)
         EcuService.start(this)
@@ -232,8 +235,9 @@ class MainActivity : ComponentActivity() {
                         var appOn by remember { mutableStateOf(!kg.forester.sg.ui.splashComesFirst(this@MainActivity)) }
                         if (appOn) {
                             App()
-                            var setup by remember { mutableStateOf(!Repo.settings.setupDone) }
+                            var setup by remember { mutableStateOf(!Repo.settings.setupDone || kg.forester.sg.addons.Addons.state.value.profilePending) }
                             if (setup) kg.forester.sg.ui.FirstRunSetup { setup = false }
+                            kg.forester.sg.ui.AddonGateHost()
                         }
                         kg.forester.sg.ui.StartSplash(appOn) { appOn = true }
                     }
@@ -581,8 +585,10 @@ fun App() {
     val mini = remember { kg.forester.sg.ui.MiniPlayerState.shared }
     // a look at the other players' sessions every 2 s is for the strip on the screen: none of it behind the launcher
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(mini, owner) {
-        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { mini.run(ctx) }
+    // and only with «Медиа» on in «Дополнениях» (L5)
+    val mediaOn = kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.MEDIA)
+    LaunchedEffect(mini, owner, mediaOn) {
+        if (mediaOn) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { mini.run(ctx) }
     }
     val miniWhere by Repo.miniPlayer.collectAsState()
     androidx.compose.foundation.layout.BoxWithConstraints(
@@ -811,6 +817,9 @@ internal fun availableScreens(): List<Screen> {
     if (!s.feature("health")) list = list - Screen.Health
     if (!s.feature("mine")) list = list - Screen.Mine
     if (!s.feature("video")) list = list - Screen.Video
+    // the screens of the add-ons switched off (Настройки → «Дополнения»): the menu keeps their place for when they are back
+    kg.forester.sg.addons.Addons.state.collectAsState().value
+    list = list.filter { kg.forester.sg.addons.Addons.screenAllowed(it.name) }
     return list
 }
 
