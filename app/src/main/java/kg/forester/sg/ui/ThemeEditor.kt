@@ -99,10 +99,41 @@ object ThemeEditor {
     /** The tab on the right, kept between openings. */
     var tab by mutableStateOf(0)
 
-    /** Opens the editor on [spec]; [isNew] for a theme not saved yet. The screens' looks it has none for are taken as they are now. */
-    fun open(spec: ThemeSpec, isNew: Boolean) {
-        // a draft left from before is let go: what it left on the screens first, then the screens as they are
+    /** A theme asked to open while an unsaved one waits ([ThemeDrafts]): the driver says which ([ThemeOpenAsk]). */
+    class Pending(val spec: ThemeSpec, val isNew: Boolean)
+
+    var pending by mutableStateOf<Pending?>(null)
+        private set
+
+    /**
+     * Opens the editor on [spec]; [isNew] for a theme not saved yet. The screens' looks it has none for are taken as they
+     * are now. With an unsaved theme waiting nothing is let go unasked: false, and [pending] holds [spec] until the driver
+     * goes on with the unsaved one ([keepDraft]), lets it go for this one ([discardDraft]) or neither ([cancelOpen]).
+     */
+    fun open(spec: ThemeSpec, isNew: Boolean): Boolean {
+        if (ThemeDrafts.get() != null) { pending = Pending(spec, isNew); return false }
+        openNow(spec, isNew)
+        return true
+    }
+
+    /** The unsaved theme goes on; the one asked for is left. */
+    fun keepDraft() {
+        pending = null
+        ThemeDrafts.get()?.let(::resume)
+    }
+
+    /** The unsaved theme let go (what it left on the screens first), the one asked for opened. */
+    fun discardDraft() {
+        val p = pending ?: return
+        pending = null
         ThemeDrafts.discard()
+        openNow(p.spec, p.isNew)
+    }
+
+    /** Neither: the unsaved theme waits as it was. */
+    fun cancelOpen() { pending = null }
+
+    private fun openNow(spec: ThemeSpec, isNew: Boolean) {
         val now = LOOK_BOARDS.associateWith { BoardLooks.get(it) }
         val start = spec.copy(looks = LOOK_BOARDS.associateWith { spec.looks[it] ?: now.getValue(it) })
         session = Session(start, isNew, Repo.settings.uiTheme, now)

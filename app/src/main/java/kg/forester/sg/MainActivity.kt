@@ -627,6 +627,8 @@ fun App() {
     val miniWhere by Repo.miniPlayer.collectAsState()
     // a theme the app was closed under in «Конструктор темы»: offered back once, parked
     kg.forester.sg.ui.ThemeDraftPrompt()
+    // another theme asked for while the unsaved one waits: continue it, let it go, or neither
+    kg.forester.sg.ui.ThemeOpenAsk()
     // «Днём и ночью»: the pair switched by the unit's night mode or the sun
     kg.forester.sg.ui.DayNightRunner()
     // the theme sheet's pictures: the folder known, those of themes gone removed

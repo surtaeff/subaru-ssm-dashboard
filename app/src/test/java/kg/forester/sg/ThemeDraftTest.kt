@@ -61,13 +61,8 @@ class ThemeDraftTest {
         assertTrue(page.contains("LaunchedEffect(draft, name)"))
         assertTrue(page.contains("delay(ThemeEditor.DRAFT_WRITE_MS)"))
         assertTrue(page.contains("if (ThemeEditor.session !== session) return@LaunchedEffect"))
-        // saved or left: no draft
-        assertTrue(e.substringAfter("fun cancel()").substringBefore("\n    }").contains("ThemeDrafts.clear()"))
-        assertTrue(e.substringAfter("fun save(t: ThemeSpec)").substringBefore("\n    }").contains("ThemeDrafts.clear()"))
-        // a new theme is saved without going over another
-        assertTrue(e.substringAfter("fun save(t: ThemeSpec)").substringBefore("\n    }").contains("ThemeStore.saveNew(named)"))
-        // the editor opened afresh lets an old draft go first
-        assertTrue(e.substringAfter("fun open(spec: ThemeSpec, isNew: Boolean)").substringBefore("\n    }").contains("ThemeDrafts.discard()"))
+        // saved or left: no draft; opened afresh with one waiting: asked, never let go unasked — run over real settings
+        // in D2Theme2BehaviourTest
     }
 
     @Test fun theDraftIsOfferedBack() {

@@ -45,7 +45,7 @@ private object DraftOffer {
 fun ThemeDraftPrompt() {
     val pending by ThemeDrafts.flow().collectAsState()
     val d = pending ?: return
-    if (DraftOffer.asked || ThemeEditor.session != null) return
+    if (DraftOffer.asked || ThemeEditor.session != null || ThemeEditor.pending != null) return
     val sample = Repo.live.collectAsState()
     val demo by Repo.demoOn.collectAsState()
     val moving by remember { derivedStateOf { !demo && (sample.value.speedKmh ?: 0) > ThemeEditor.MOVING_KMH } }
@@ -84,4 +84,32 @@ fun ThemeDraftRow(onResume: () -> Unit) {
         }
         IconTap(Lucide.X, "Отбросить", { ThemeDrafts.discard() }, tint = C.Sub)
     }
+}
+
+/**
+ * Another theme asked to open in «Конструктор темы» while an unsaved one waits: never let go unasked. Go on with the
+ * unsaved one, let it go for the new one, or neither (a tap beside).
+ */
+@Composable
+fun ThemeOpenAsk() {
+    ThemeEditor.pending ?: return
+    val d = ThemeDrafts.flow().collectAsState().value
+    if (d == null) { androidx.compose.runtime.LaunchedEffect(Unit) { ThemeEditor.discardDraft() }; return }
+    // the start's offer is this one now
+    androidx.compose.runtime.SideEffect { DraftOffer.asked = true }
+    CarAlertDialog(
+        onDismissRequest = { ThemeEditor.cancelOpen() },
+        containerColor = C.CardHi,
+        title = { T("Тема не сохранена", 20.sp, weight = FontWeight.SemiBold) },
+        text = { T("«${d.name}» осталась в конструкторе: изменения не сохранены. Продолжить её или отбросить и открыть новую?", 17.sp) },
+        confirmButton = {
+            PageButton("Продолжить редактирование", Lucide.Pencil, ButtonKind.FILLED) { ThemeEditor.keepDraft() }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PageButton("Отмена", null, ButtonKind.GHOST) { ThemeEditor.cancelOpen() }
+                PageButton("Отбросить", null, ButtonKind.GHOST) { ThemeEditor.discardDraft() }
+            }
+        },
+    )
 }

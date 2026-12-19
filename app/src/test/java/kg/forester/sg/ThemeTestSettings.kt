@@ -59,6 +59,7 @@ object ThemeTestSettings {
     fun fresh() {
         prefs = MapPrefs()
         restart()
+        ThemeEditor.cancelOpen()
         if (ThemeEditor.session != null) ThemeEditor.cancel()
         DayNightLive.phase = null
         C.nightDim = false
@@ -76,6 +77,7 @@ object ThemeTestSettings {
 
     fun done() {
         if (ThemeEditor.session != null) ThemeEditor.cancel()
+        ThemeEditor.cancelOpen()
         DayNightLive.phase = null
         val f = Repo::class.java.getDeclaredField("settings")
         f.isAccessible = true
