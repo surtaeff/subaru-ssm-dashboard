@@ -63,6 +63,9 @@ object PermissionPlan {
 
     private const val PREFS = "permission_steps"
 
+    /** Whether an answer is kept for the next starts: only «Продолжить», which shows Android's prompt. */
+    fun persistAsked(request: Boolean): Boolean = request
+
     fun asked(ctx: Context): Set<String> = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("asked", null).orEmpty()
 
     fun markAsked(ctx: Context, id: String) {
@@ -96,7 +99,9 @@ fun PermissionSteps(enabled: Boolean) {
         round++
     }
     fun next(request: Boolean) {
-        PermissionPlan.markAsked(ctx, step.id)
+        // only the system's own prompt counts as asked; «Не сейчас» (or a tap beside the box) is for this run, the line
+        // comes again at the next start: the GPS card says «откройте приложение и разрешите» (wip/uxfix review)
+        if (PermissionPlan.persistAsked(request)) PermissionPlan.markAsked(ctx, step.id)
         PermissionPlan.answered += step.id
         if (request) ask.launch(step.perms.toTypedArray()) else round++
     }
