@@ -6,15 +6,12 @@ import kg.forester.sg.data.Repo
 import kg.forester.sg.data.Trip
 import kg.forester.sg.data.TripState
 import kg.forester.sg.ssm.EcuSnapshot
+import kg.forester.sg.ssm.Fuel
+import kg.forester.sg.ssm.FuelSpec
 import kotlin.math.abs
 
 object FuelCalc {
-    /**
-     * Petrol, g/L: the middle of EN 228's 720–775 kg/m³ at 15 °C. RomRaider's P203 takes 761; the refills calibrate
-     * [litersPerHour]'s k against the litres really bought, so this only sets the figures before the first refills
-     * (2 % apart), and another constant would shift every calibrated figure by as much: 745 stays.
-     */
-    private const val GASOLINE_G_PER_L = 745.0
+    // the fuel's stoichiometric ratio and density: FuelSpec (petrol 745 g/L as before, so a calibrated k stays right)
 
     /** Cylinders of the engine (6 on the EZ30/EZ36), for the count by the injectors; set on connecting. */
     @Volatile var cylinders = 4
@@ -27,34 +24,67 @@ object FuelCalc {
      * by the injectors, without those too by the manifold pressure ([speedDensityGs]).
      * [k] is learned from real refills, whichever way the number came.
      */
-    fun litersPerHour(s: EcuSnapshot, k: Double, cylinders: Int = this.cylinders): Double {
+    fun litersPerHour(s: EcuSnapshot, k: Double, cylinders: Int = this.cylinders, fuel: FuelSpec = Fuel.current()): Double {
         val rpm = s.rpm ?: return 0.0
         if (rpm < 300) return 0.0
         s.fuelRateLh?.takeIf { it in 0f..200f }?.let { source = "obd"; return it * k }
+        if (fuel.kind == FuelSpec.Kind.DIESEL) return dieselLh(s, rpm, k, cylinders, fuel)
         val pw = s.injPwMs
         if (pw != null && pw < 0.2f && rpm > 1100) return 0.0 // deceleration fuel cut
         if (obdCut(s, rpm)) return 0.0
-        s.mafGs?.let { source = "maf"; return byAir(it, s, k) }
+        if (pw == null && leanCut(s, rpm)) return 0.0
+        s.mafGs?.let { source = "maf"; return byAir(it, s, k, fuel) }
         if (pw != null && pw in 0.3f..40f) return byInjectors(pw, rpm, k, s.batteryV, cylinders)
         // neither a MAF nor an injection time: the air by the manifold pressure, metered as the MAF's
         val air = speedDensityGs(s, rpm, litres()) ?: run { source = ""; return 0.0 }
         source = "map"
-        return byAir(air, s, k)
+        return byAir(air, s, k, fuel)
+    }
+
+    /**
+     * The overrun cut seen by the mixture alone, for a unit that reports neither an injection time nor PID 03 = 4
+     * (some keep saying «closed loop» through the cut): λ 1.5 or leaner over idle with the throttle shut. Not with an
+     * injection time: an SG's ECU sends a constant λ 1.70 while it injects 1.3–6 ms (log B73CBUF9, warm and cold).
+     */
+    fun leanCut(s: EcuSnapshot, rpm: Int): Boolean =
+        rpm > 1100 && (s.lambda ?: 0f) >= 1.5f && (s.throttlePct ?: s.pedalPct ?: 100f) < 5f
+
+    /**
+     * A diesel: the unit's own injection quantity (mm³ a stroke, SSM P156: one stroke per cylinder every two turns),
+     * else the air over its λ × 14.5. A diesel runs at λ 1.3–4 and its throttle stays open on the overrun, so the
+     * petrol way (an AFR clamped to 10–18.5, the cut by the throttle) read it 1.5–4 times high. Nothing when neither is
+     * there (the trip then counts no fuel rather than a made-up one).
+     */
+    private fun dieselLh(s: EcuSnapshot, rpm: Int, k: Double, cylinders: Int, fuel: FuelSpec): Double {
+        s.injQtyMm3?.takeIf { it in 0f..150f }?.let { q ->
+            source = "inj"
+            // under half a cubic millimetre is the overrun's cut (the pilot shots alone are about 1-2)
+            if (q < 0.5f) return 0.0
+            return q.toDouble() * cylinders * rpm / 2.0 * 60.0 / 1e6 * k
+        }
+        val maf = s.mafGs
+        val lambda = s.lambda?.takeIf { it in 0.7f..8f }
+        if (maf == null || lambda == null) { source = ""; return 0.0 }
+        source = "maf"
+        return maf / (fuel.stoich * lambda) * k * 3600.0 / fuel.gPerL
     }
 
     /** L/h of the fuel for [maf] g/s of air: the MAF's own or the one [speedDensityGs] estimates. */
-    private fun byAir(maf: Float, s: EcuSnapshot, k: Double): Double {
-        val measured = s.afr?.toDouble() ?: estimatedEnrichedAfr(s)
+    private fun byAir(maf: Float, s: EcuSnapshot, k: Double, fuel: FuelSpec = FuelSpec.PETROL): Double {
+        // the measured AFR in petrol terms (a wideband's gauge reads λ × 14.7 whatever the fuel)
+        val measured = s.lambda?.let { it * 14.7 } ?: estimatedEnrichedAfr(s)
         val closedLoop = measured == null || measured in 13.5..16.0
+        // the fuel's own stoichiometric ratio over petrol's: E85 burns 1.5 times the mass for the same λ
+        val per = fuel.stoich / FuelSpec.PETROL.stoich
         val fuelGs = if (closedLoop) {
             // stoichiometric target corrected by the short + long term trims (real ones stay within ±25 %)
             val trims = ((s.afCorrPct ?: 0f) + (s.afLearnPct ?: 0f)) / 100.0
-            maf / 14.7 * (1 + trims.coerceIn(-0.35, 0.35))
+            maf / fuel.stoich * (1 + trims.coerceIn(-0.35, 0.35))
         } else {
             // enrichment / lean: the wideband AFR is air over the fuel actually injected, trims included
-            maf / measured!!.coerceIn(10.0, 18.5)
+            maf / (measured!!.coerceIn(10.0, 18.5) * per)
         } * k
-        return fuelGs * 3600.0 / GASOLINE_G_PER_L
+        return fuelGs * 3600.0 / fuel.gPerL
     }
 
     /**
