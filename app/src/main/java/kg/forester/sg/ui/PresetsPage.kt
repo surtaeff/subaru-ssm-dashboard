@@ -545,15 +545,30 @@ private fun GhostCard(onSave: () -> Unit) {
 }
 
 /** What a card says on its picture: one badge, the most important. */
-private enum class Badge { ON, PARKED, PICTURE, NEW }
+internal enum class Badge { ON, PARKED, PICTURE, NEW, ADAPTED }
 
-private fun badgeOf(e: Entry, on: Boolean): Badge? = when {
-    on -> Badge.ON
-    e.p.parkedOnly -> Badge.PARKED
-    e.p.extras[LOOK_EXTRA]?.let { BoardLook.parse(it).let { l -> l.file != null || l.pictureLeftBehind } } == true -> Badge.PICTURE
-    PresetNews.isNew(e.p) -> Badge.NEW
-    else -> null
-}
+/**
+ * The marks in the line under a preset's picture (never over it: they hid its cards' titles and values): one of what it
+ * is (on the screen › for parking › with your background › new), and «Подогнан» when cards of it were changed for this
+ * car (a misfit says why instead).
+ */
+internal fun badgesOf(on: Boolean, parkedOnly: Boolean, ownPicture: Boolean, isNew: Boolean, adapted: Boolean, misfit: Boolean): List<Badge> =
+    listOfNotNull(
+        when {
+            on -> Badge.ON
+            parkedOnly -> Badge.PARKED
+            ownPicture -> Badge.PICTURE
+            isNew -> Badge.NEW
+            else -> null
+        },
+        Badge.ADAPTED.takeIf { adapted && !misfit },
+    )
+
+private fun badgesOf(e: Entry, on: Boolean): List<Badge> = badgesOf(
+    on, e.p.parkedOnly,
+    e.p.extras[LOOK_EXTRA]?.let { BoardLook.parse(it).let { l -> l.file != null || l.pictureLeftBehind } } == true,
+    PresetNews.isNew(e.p), e.a.changes > 0, e.misfit,
+)
 
 /** The dot before a preset's name: its cards' colour when it has a look, the accent for the theme's own. */
 private fun dotOf(e: Entry): Color {
@@ -644,14 +659,7 @@ private fun PresetCard(
                 }
             }, onLongClick = { touch.fresh = false; onMore() }),
     ) {
-        Box {
-            ThumbFrame(e, job, kit, on, area)
-            badgeOf(e, on)?.let { b -> BadgeChip(b, Modifier.align(Alignment.TopStart).padding(10.dp)) }
-            if (e.a.changes > 0 && !e.misfit) Box(
-                Modifier.align(Alignment.BottomEnd).padding(10.dp).size(34.dp).clip(CircleShape).background(PresetTone.badge),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Lucide.ArrowLeftRight, "Подогнан под вашу машину", tint = C.Text, modifier = Modifier.size(18.dp)) }
-        }
+        ThumbFrame(e, job, kit, on, area)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(dotOf(e)))
@@ -659,7 +667,11 @@ private fun PresetCard(
             T(e.p.name, 24.sp, weight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
             IconTap(Lucide.Ellipsis, "Действия", onMore, tint = PresetTone.muted, iconSize = 24.dp, side = 48.dp)
         }
-        T(captionOf(e), 18.sp, if (e.misfit) C.Orange else PresetTone.muted, maxLines = 1)
+        // the marks first, then what it is for (cut short if they leave it little room)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            badgesOf(e, on).forEach { b -> BadgeChip(b, Modifier.padding(end = 8.dp)) }
+            T(captionOf(e), 18.sp, if (e.misfit) C.Orange else PresetTone.muted, maxLines = 1, modifier = Modifier.weight(1f))
+        }
     }
 }
 
@@ -670,16 +682,23 @@ private fun BadgeChip(b: Badge, modifier: Modifier) {
         Badge.PARKED -> Lucide.TriangleAlert to "На стоянке"
         Badge.PICTURE -> Lucide.PictureIcon to "Ваш фон"
         Badge.NEW -> Lucide.Sparkles to "Новый"
+        // some cards of it were changed for this car (the try-on bar says which)
+        Badge.ADAPTED -> Lucide.ArrowLeftRight to "Подогнан"
     }
-    val fill = if (b == Badge.ON) PresetTone.accentFill else PresetTone.badge
-    val fg = if (b == Badge.ON) PresetTone.onAccent else Color(0xFFECEFF4)
+    val fill = if (b == Badge.ON) PresetTone.accentFill else PresetTone.s3
+    val fg = if (b == Badge.ON) PresetTone.onAccent else C.Text
+    val tint = when (b) {
+        Badge.ON -> fg
+        Badge.PARKED -> C.Orange
+        else -> PresetTone.accent
+    }
     Row(
-        modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(fill).padding(start = 10.dp, end = 14.dp),
+        modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(fill).padding(start = 8.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        T(text, 18.sp, fg, FontWeight.Medium, maxLines = 1)
+        Icon(icon, if (b == Badge.ADAPTED) "Подогнан под вашу машину" else null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(5.dp))
+        T(text, 16.sp, fg, FontWeight.Medium, maxLines = 1)
     }
 }
 
