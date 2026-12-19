@@ -12,6 +12,15 @@ after 5c98270. Nothing pushed; versionCode/versionName, README, changelog, lates
 | b75942e | cache key: text size, screen inches, miles, λ, engine profile |
 | e7b94c0 | previews have no effect on live screens: `Repo.freeEditing`, `Locus`, touches on the off-screen stage |
 | 4fd82f0 | try-on bar over the bottom strip, not on the last row of cards |
+| c53f6c2 | «Вернуть» after the diesel preset also restores the polled parameters (`watch`), exactly |
+| f371d62 | previews no longer put their wallpapers / night-road art in the live caches (`Wallpapers.shown`, `RoadArt.last`) |
+| d116ac6 | an own theme edited in place re-keys the pictures (`paletteSig`: hash of the palette as drawn + accent) |
+| cfe0e4b | gearbox (via `Repo.carVersion`) and language are keys of the page's ThumbEnv |
+| 77cf0cc | a try-on only from a real tap (TapCheck by the events' own times); `EngineId.detect` off the main thread |
+| 76432da | badges moved under the picture into the caption line; «⇄» is now the labelled chip «Подогнан» |
+| 94abd0d | page padded by `WindowInsets.displayCutout` |
+
+Second round (the owner wanted the PLAUSIBLE items with a safe fix done too): c53f6c2…94abd0d.
 
 ## Findings
 
@@ -47,27 +56,37 @@ after 5c98270. Nothing pushed; versionCode/versionName, README, changelog, lates
    Fix: the swipe overlay stays the board's size; the bar is its own popup over the app's bottom strip (the rest of the
    strip stays touchable), 14 dp above the board's foot where there is no strip.
 
+### PLAUSIBLE, fixed in the second round
+- **Diesel «Вернуть»** (c53f6c2): the snapshot keeps `watch` (the polled set, raw) when a preset fills slots; undo puts the
+  slots back, then `watch` last. A preset applied after another (the driver's screen kept from before it) adds the sensors as
+  they are to that snapshot. Old snapshots have no `watch` and leave it alone. Test `PresetSensorUndoTest` (3).
+- **Wallpapers / RoadArt** (f371d62): `Wallpapers.render(keep = false)` and `RoadArt.make(keep = false)` under `LocalFrozen`.
+  The road3d card can still come out black in a picture if its art takes longer than the stage's frames (not changed).
+- **Own themes edited in place** (d116ac6): `paletteSig(palette, accent)` = SHA-1 of the palette data class with the font
+  replaced by what it is made of (resource ids, weights; never an object identity), plus the accent; in the key as `theme`.
+  Stable from run to run. Test in `ThumbEnvTest`.
+- **Language / gearbox** (cfe0e4b): keys of `thumbEnv`'s remember; the gearbox re-read on `Repo.carVersion`. (A language
+  switch recreates the activity anyway.)
+- **Spontaneous try-on / long press during a stall** (77cf0cc): `TapCheck` judges a released touch by its events' own
+  uptimes: TAP only if short, within the touch slop and the list not moving at its down or up; held past the long-press time
+  → the actions sheet; otherwise nothing. An accessibility click (no touch of its own) is a tap. Test `TapCheckTest` (4).
+  Emulator: tap → try-on (`55-review-fix-tap-tryon`), long press → actions (`54-review-fix-longpress-actions`), drag on a card
+  → scroll. **`EngineId.detect`** runs on `Dispatchers.Default` (first call parses `ecu_ids.json`); the last answer is used
+  meanwhile (a diesel owner's first opening may show the diesel preset under «Не для этой машины» for a frame).
+- **Badges** (76432da): out of the picture, at the start of the caption line: one of «На экране» › «На стоянке» › «Ваш фон» ›
+  «Новый», plus «⇄ Подогнан» (cards changed for this car; the try-on bar says which; a misfit shows its reason instead).
+  30 dp chips, 16 sp, on the page's surface; the description is cut short after them. en.tsv: «Подогнан → Fitted».
+  Test `PresetBadgeTest` (2). Shots `52-review-fix-badges-under-picture`, `53-review-fix-badges-home`.
+- **Display cutout** (94abd0d): content padded by `WindowInsets.displayCutout` (background still full). Not checked on a
+  cutout display: the AVD has none.
+
 ### PLAUSIBLE (documented, not changed)
-- Preview wallpapers go through `Wallpapers.shown` (LruCache 3) and can push out the live boards' wallpapers → one re-decode
-  and a flash on the next screen switch after the page.
-- `RoadArt.last` (one entry) is replaced by a preview's art; the road3d card can come out black in a picture.
 - The view fallback's own ComposeView gets `LocalCar` only, not the app's other CompositionLocals.
 - Two `ThumbWorks` run at once while the actions sheet is open (sheet picture + grid); one at a time each.
-- The diesel preset's `watchIds` additions are not reverted by «Вернуть» (only slots are).
-- d2-theme own themes edited in place keep their palette id → a stale picture until something else in the key changes.
-- «⇄» badge (ArrowLeftRight) can be confused with «Правый руль»; spec asked for ⇄ — kept.
-- `lang`/`gearbox` are read inside `remember` without being keys (a change while the page is open is not seen until reopen).
-- The page has no display-cutout padding (units with a cutout are rare).
-- `EngineId.detect` runs on the main thread when the page opens (existing pattern elsewhere).
-- Try-on popups stay above dialogs opened from the board (z-order untested).
+- Try-on popups stay above dialogs opened from the board (z-order untested; taps on the board are swallowed during a trial).
 - `LapCard` collects the whole `Repo.perf` (recomposes at the sample rate while a lap line is set); harmless for one card.
-- The «⇄» badge (34 dp, bottom-right of the picture) covers the value of the picture's bottom-right card («Каждый день»:
-  «Темп. ATF» 55; «Город»: speed); «Новый»/«На стоянке» cover the top-left card's title. Legibility of the picture only.
-- Session 1 (HEAD, the slow view capturer wrongly on): during the scroll swipes a try-on of «Прогрев и зима» started by
-  itself. Not reproduced with the same swipes on the fixed build (`46-review-fix-drag-on-card-scrolls`), cause not found;
-  a long press firing during a main-thread stall (view capture runs on the main thread) would open the sheet. Worth a look
-  on a unit that really needs the view capturer.
-- Touch targets: «⋯» 48 dp, left column rows 52 dp, top bar 52 dp; the ⇄ badge is not a target. OK.
+- The road3d card's art is made asynchronously: in a picture it can be black if not ready within the stage's frames.
+- Touch targets: «⋯» 48 dp, left column rows 52 dp, top bar 52 dp; chips are not targets. OK.
 
 ### REFUTED
 - Debug extras (`presets`, `thumbsView`) are behind the FLAG_DEBUGGABLE gate in `lookTest()`.
@@ -77,7 +96,9 @@ after 5c98270. Nothing pushed; versionCode/versionName, README, changelog, lates
 - The 12 state swaps are pass-throughs when `LocalFrozen` is null (same flows, same `collectAsState`).
 
 ## Tests
-New: `ThumbMemoryTest` 8 (incl. `anLruAloneLostTheFirstOnes`, the bug as it was), `ThumbBlankTest` 3, `ThumbEnvTest` 1.
+New: `ThumbMemoryTest` 8 (incl. `anLruAloneLostTheFirstOnes`, the bug as it was), `ThumbBlankTest` 3, `ThumbEnvTest` 2,
+`PresetSensorUndoTest` 3, `TapCheckTest` 4, `PresetBadgeTest` 2. Second round: full `:app:testDebugUnitTest` at 94abd0d:
+1938 tests, 0 failures, 0 skipped; `:app:assembleDebug` OK.
 Full `:app:testDebugUnitTest` at 4fd82f0: 1928 tests, 0 failures, 0 skipped (baseline 1916 at edc2fc3 + 12).
 `:app:assembleDebug` OK. No other branch's tests touched.
 
@@ -119,6 +140,8 @@ ARGB copy for the blank check and the WebP encoding. These are freed after the p
 - `47-review-fix-free-editing-after-presets`: fixed, editor intact after the page
 - `48-review-fix-tryon-bar-over-strip`, `49-review-fix-tryon-back`: bar over the bottom strip; Back puts the board back
 - `50-review-head-three-presets-never-drawn`, `51-review-fix-same-place-drawn`: false fallback (HEAD) vs fixed
+- `52-review-fix-badges-under-picture`, `53-review-fix-badges-home`: marks in the caption line, pictures uncovered
+- `54-review-fix-longpress-actions`, `55-review-fix-tap-tryon`: long press → actions, tap → try-on (second round build)
 
 Emulator sessions: settings backed up before each and put back byte for byte after (checked by `cmp`), thumbs cache cleared,
 `/data/local/tmp` cleaned. The device is left with the fixed debug build installed.
