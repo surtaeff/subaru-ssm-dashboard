@@ -39,6 +39,15 @@ internal class VoiceModel(val dir: String, val zip: String, val cacheName: Strin
         "https://alphacephei.com/vosk/models/$zip",
     )
 
+    /**
+     * What the voice's own download (before the packs) left when it was cut: the zip in the cache and, worse, a
+     * half-unpacked `<dir>.part` in the files (up to 90 MB) that nothing else ever removes. Gone at the next fetch.
+     */
+    fun dropLeftovers(filesDir: File, cacheDir: File) {
+        File(filesDir, "$dir.part").takeIf { it.exists() }?.deleteRecursively()
+        File(cacheDir, cacheName).takeIf { it.isFile }?.delete()
+    }
+
     companion object {
         // [pack]: the same file in the packs' catalog (tools/packs/external.json), fetched and checked by the one installer
         val RU = VoiceModel("vosk-ru", "vosk-model-small-ru-0.22.zip", "vosk.zip", 45, "voice_ru")
@@ -269,6 +278,7 @@ object Voice {
     private suspend fun download(ctx: Context, spec: VoiceModel) {
         status.value = "скачиваю модель распознавания (${spec.sizeMb} МБ)…"
         android.util.Log.i("Voice", "model ${spec.pack} through the packs")
+        runCatching { spec.dropLeftovers(ctx.filesDir, ctx.cacheDir) }
         var shown = -1
         try {
             kg.forester.sg.packs.PackManager.await(ctx, spec.pack, cancelled = { !enabled(ctx) || spec !== currentModel }) { got, total ->
