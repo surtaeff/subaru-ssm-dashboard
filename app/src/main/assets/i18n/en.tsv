@@ -6945,3 +6945,13 @@ Multitronics Bluetooth · экспериментально	Multitronics Bluetoot
 Уведомления: значок работающей службы и предупреждения о машине	Notifications: the icon of the running service and the car's warnings
 Сейчас Android спросит разрешение	Android will now ask for a permission
 Не сейчас	Not now
+Останавливать видео на ходу	Pause video while driving
+Выше 5 км/ч фильм, сериал или ролик встаёт на паузу, после остановки — кнопка «Продолжить». Выключено: видео идёт и на ходу, нельзя только выбрать новый торрент	Above 5 km/h a film, series or clip pauses; once stopped there is a “Continue” button. Off: video plays on the move too, only a new torrent can't be picked
+Фильмы и сериалы: ts.kg и oc.kg, YouTube, торренты (TorrServer). На ходу видео встаёт на паузу, если включено «Останавливать видео на ходу» (у новых установок включено); выключено — идёт и на ходу, нельзя только выбрать новый торрент.	Films and series: ts.kg and oc.kg, YouTube, torrents (TorrServer). On the move the video pauses if “Pause video while driving” is on (on for new installs); off, it plays on the move too, only a new torrent can't be picked.
+Функции → Останавливать видео на ходу	Features → Pause video while driving
+Фильмы и сериалы: ts.kg, oc.kg, YouTube, торренты; на ходу — пауза по выбору	Films and series: ts.kg, oc.kg, YouTube, torrents; paused on the move if you choose
+Машина едет: выбрать и открыть новую раздачу нельзя, видео на ходу стоит на паузе. Остановитесь, и можно будет смотреть дальше.	The car is moving: a new release can't be picked or opened, and video is paused on the move. Stop, and you can watch on.
+Пауза на ходу	Paused while driving
+Машина стоит	The car has stopped
+Видео остановлено, пока машина едет. После остановки его можно продолжить	The video is paused while the car is moving. Once you stop you can continue it
+Можно смотреть дальше с того же места	You can watch on from the same place

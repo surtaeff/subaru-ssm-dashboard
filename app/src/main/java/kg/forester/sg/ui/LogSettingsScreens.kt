@@ -1006,7 +1006,18 @@ private fun FeatureSettings() {
                 F("sensors", "Экран «Датчики»", "Все параметры ЭБУ из базы RomRaider")
                 F("health", "Экран «Мониторинг»", "Мотор, ТО, шины и журнал предупреждений (сами предупреждения настраиваются слева)")
                 F("mine", "Экран «Мой экран»", "Свой экран из любых карточек; выключите, если хватает главного")
-                if (s.feature("video")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { Column { VideoRegionSetting() } }
+                if (s.feature("video")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) {
+                    Column {
+                        // uxfix #15: on for a new install, off for an updated one (as it played before)
+                        var stop by remember { mutableStateOf(s.videoStopMoving) }
+                        SwitchRow("Останавливать видео на ходу", "Выше 5 км/ч фильм, сериал или ролик встаёт на паузу, после остановки — кнопка " +
+                            "«Продолжить». Выключено: видео идёт и на ходу, нельзя только выбрать новый торрент", stop) {
+                            stop = it; s.videoStopMoving = it
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        VideoRegionSetting()
+                    }
+                }
                 // SSM only (the fast poll, the transmission unit): another make has neither
                 if (!kg.forester.sg.data.CarKind.other.collectAsState().value) TcuRateSetting()
                 F("minmax", "Мин/макс за поездку на виджетах", "Справа от значения на карточках и метками на полосах и шкалах тахометра/спидометра")

@@ -145,12 +145,12 @@ object AddonCatalog {
         ),
         Addon(
             VIDEO, "Видео",
-            "Фильмы и сериалы на стоянке: ts.kg и oc.kg, YouTube, торренты (TorrServer).",
+            "Фильмы и сериалы: ts.kg и oc.kg, YouTube, торренты (TorrServer). На ходу видео встаёт на паузу, если включено «Останавливать видео на ходу» (у новых установок включено); выключено — идёт и на ходу, нельзя только выбрать новый торрент.",
             "Clapperboard", AddonCategory.MEDIA, legacyKey = "video", screens = listOf("Video"),
             loads = listOf("Память: 60–150 МБ при просмотре торрента"), weight = 1,
-            settings = listOf("Функции → Регион видео"),
+            settings = listOf("Функции → Останавливать видео на ходу", "Функции → Регион видео"),
             stops = listOf("TorrServer"),
-            lead = "Фильмы и сериалы на стоянке: ts.kg, oc.kg, YouTube, торренты",
+            lead = "Фильмы и сериалы: ts.kg, oc.kg, YouTube, торренты; на ходу — пауза по выбору",
         ),
         Addon(
             MAPS, "Карты и навигация",

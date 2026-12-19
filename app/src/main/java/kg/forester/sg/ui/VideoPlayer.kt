@@ -320,6 +320,8 @@ fun VideoPlayerDialog(start: VideoDetails, startEpisode: VideoEpisode, onClose: 
                     }
                 }
             }
+            // «Останавливать видео на ходу» (uxfix #15)
+            StopVideoOnTheMove(player)
         }
     }
 }
@@ -471,6 +473,8 @@ private fun StreamPlayerDialog(
                     }
                 }
             }
+            // «Останавливать видео на ходу» (uxfix #15)
+            StopVideoOnTheMove(player)
         }
     }
 }

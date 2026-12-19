@@ -578,6 +578,15 @@ class Settings private constructor(
      * Master switch for the «Торрент» section in Видео. On by default since 2026-11-18 (the owner: jacred on by default,
      * so the screen outside Kyrgyzstan is not empty with Rutube off); a driver who turned it off keeps it off.
      */
+    /**
+     * «Останавливать видео на ходу» (uxfix #15). Never set: on for a new install, off for an updated one, where the
+     * video went on playing on the move until now ([kg.forester.sg.ui.VideoMoving.defaultOn]).
+     */
+    var videoStopMoving: Boolean
+        get() = if (p.contains("videoStopMoving")) p.getBoolean("videoStopMoving", false)
+            else kg.forester.sg.ui.VideoMoving.defaultOn(kg.forester.sg.addons.Addons.state.value.kind)
+        set(v) = p.edit().putBoolean("videoStopMoving", v).apply()
+
     var torrentEnabled: Boolean
         get() = p.getBoolean("torrentEnabled", true)
         set(v) = p.edit().putBoolean("torrentEnabled", v).apply()

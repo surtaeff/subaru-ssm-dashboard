@@ -117,7 +117,7 @@ fun TorrentSection(query: String, onlinePosters: List<OnlinePoster> = emptyList(
         Spacer(Modifier.height(8.dp))
         when {
             !enabled.value -> T("Поиск по открытым трекерам выключен. Включите в настройках, если хотите видеть здесь раздачи.", 14.sp, C.Sub)
-            moving -> T(TorrentDriving.BODY, 14.sp, C.Sub)
+            moving -> T(TorrentDriving.body(Repo.settings.videoStopMoving), 14.sp, C.Sub)
             query.isBlank() -> T("Введите название в поиске выше — покажу живые раздачи.", 14.sp, C.Sub)
             else -> TorrentResults(query, onlinePosters) { r -> if (!TorrentDriving.gatePick(moving)) play = r }
         }
@@ -137,6 +137,10 @@ internal object TorrentDriving {
     /** Reuses the owner's established wording from before the online lock was dropped: «на стоянке / остановитесь». */
     const val TITLE = "Торрент: выбор раздачи только на стоянке"
     const val BODY = "Машина едет: выбрать и открыть новую раздачу нельзя. То, что уже играет, продолжит играть. Остановитесь, и можно будет открыть следующую."
+    /** The same with «Останавливать видео на ходу» on (uxfix #15): what plays is paused too. */
+    const val BODY_STOPPED = "Машина едет: выбрать и открыть новую раздачу нельзя, видео на ходу стоит на паузе. Остановитесь, и можно будет смотреть дальше."
+
+    fun body(stopOnTheMove: Boolean): String = if (stopOnTheMove) BODY_STOPPED else BODY
 
     /** Pick is gated while moving. Returns true when the UI should swallow the click. */
     fun gatePick(moving: Boolean): Boolean = moving
@@ -405,6 +409,8 @@ private fun TorrentPlayerDialog(r: TorrentRelease, onClose: () -> Unit) {
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0xCC000000)).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) { T(TorrentDriving.TITLE, 14.sp, Color.White, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
+            // «Останавливать видео на ходу» (uxfix #15): with it on the stream pauses too
+            StopVideoOnTheMove(player)
         }
     }
 }
@@ -437,7 +443,7 @@ private fun EpisodePicker(
             Spacer(Modifier.height(12.dp))
         }
         val shown = if (seasons.size > 1) eps.filter { seasonOf[it] == season || seasonOf[it] == null } else eps
-        if (moving) T(TorrentDriving.BODY, 15.sp, Color(0xFFCCCCCC))
+        if (moving) T(TorrentDriving.body(Repo.settings.videoStopMoving), 15.sp, Color(0xFFCCCCCC))
         else androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(shown.size) { i ->
                 val f = shown[i]
