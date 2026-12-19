@@ -504,3 +504,17 @@ Base 24a88f4. Order still to come: d2-theme2, addons2.
 - Debug APK: 1337 entries, 119.3 MB compressed.
 
 ## Status (round 7): DONE — logs2 merged, green. Next: d2-theme2, addons2.
+
+# Round 8 (wip/demofix)
+
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 21 | wip/demofix@8b0c884 (from int 8151ccc) | af447e4 | none | full run below |
+
+- LpgDemo (the demo and linkdemo drive the LPG switch in memory only), EcuService demoLoop/onSnapshot hooks,
+  TripTracker's lpgNow shared as lpgNowOf. scan.py stats 3681 pending chars (unchanged).
+- FINAL (af447e4): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m22s) — 270
+  classes, 2469 tests, 0 failures, 0 errors, 0 skipped (all fresh); LpgDemoTest 7, CarTurnStepTest 1, LpgSwitchTest 15,
+  LpgWiringTest 7.
+
+## Status (round 8): DONE. Next: d2-theme2, addons2.
