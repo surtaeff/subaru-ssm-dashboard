@@ -60,9 +60,16 @@ class PackInstaller(
             // a file that came wrong is fetched once more from the start, then the next address
             for (attempt in 0..1) {
                 val got = try {
-                    fetch(url, part, p.size, cancelled, progress)
+                    // never more on the disk than the catalog's size (and one read): a server that sends a bigger file
+                    // (whatever it says its length is) would otherwise fill the flash before the sha could refuse it
+                    fetch(url, part, p.size, cancelled) { done, total ->
+                        if (done > p.size) throw Failed("Пакет больше, чем должен быть")
+                        progress(done, total)
+                    }
                 } catch (e: Throwable) {
                     if (cancelled()) throw Failed("Загрузка остановлена")
+                    // too big is wrong, not cut: nothing in it to go on from
+                    if (part.length() > p.size) part.delete()
                     last = e
                     log("pack ${p.id}: $url: $e")
                     continue@loop

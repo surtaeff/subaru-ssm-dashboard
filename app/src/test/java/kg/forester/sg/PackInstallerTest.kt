@@ -223,4 +223,37 @@ class PackInstallerTest {
             assertEquals(200 * 1024L, File(root, "packs/car_sh/car_000.webp").length())
         } finally { ss.close() }
     }
+
+    /** A server that sends more than the catalog's size is cut off at it: the flash never fills before the sha says no. */
+    @Test fun aBiggerFileIsCutOffAtTheCatalogsSize() {
+        val z = zip("car_000.webp" to ByteArray(32 * 1024) { (it * 3).toByte() })
+        val body = z + ByteArray(4 * 1024 * 1024)
+        val ss = ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+        val t = Thread {
+            while (!ss.isClosed) {
+                val c = runCatching { ss.accept() }.getOrNull() ?: break
+                runCatching {
+                    val inp = c.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    while (true) { val h = inp.readLine() ?: break; if (h.isEmpty()) break }
+                    val out = c.getOutputStream()
+                    out.write("HTTP/1.1 200 OK\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.write(body)
+                    out.flush()
+                }
+                runCatching { c.close() }
+            }
+        }
+        t.isDaemon = true; t.start()
+        try {
+            val p = info(z)
+            val inst = PackInstaller(root, 1, {}, { Long.MAX_VALUE }, { url, part, size, c, pr ->
+                Updater.fetchResumable(url, part, size, c, pr, pause = {})
+            })
+            try { inst.install(p, listOf("http://127.0.0.1:${ss.localPort}/p.zip")); fail() } catch (e: PackInstaller.Failed) {
+                assertTrue(e.message, e.message!!.contains("больше"))
+            }
+            assertFalse("too big is not a part to go on from", inst.part(p).exists())
+            assertEquals(PackInstaller.State.MISSING, inst.state(p))
+        } finally { ss.close() }
+    }
 }
