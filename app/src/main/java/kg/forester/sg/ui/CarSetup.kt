@@ -267,6 +267,11 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 val rom = remember(msg) { s.ssm1Rom }
                 if (rom.isNotEmpty()) T("Найден старый ЭБУ, ROM $rom", 12.sp, C.Green)
             }
+            // the poll's own settings live in «Функции» (uxfix #3): a way there, SSM only
+            if (!otherCar && adapter != "canable" && adapter != "mt_bt") {
+                Spacer(Modifier.height(10.dp))
+                SettingHint(if (gearbox == "mt") "Ещё: Функции → «Быстрый опрос», «AVCS»" else "Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»")
+            }
             Spacer(Modifier.height(14.dp))
             InfoLine("Связь", msg)
             DeviceIdLine()

@@ -540,6 +540,8 @@ internal fun FuelSettings() {
         ) { t -> cc = t.filter { it.isDigit() }.take(4) }
         // as in the Link's injector setup: the time at 14 V, the app follows the battery voltage by itself
         Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> dead = t.filter { it.isDigit() || it == '.' || it == ',' }.take(5) }
+        // the same injector size is in the CAN adapter's block and shown in Система → «Доработки машины» (uxfix #6)
+        SettingHint("Ещё: размер форсунок виден в Система → «Доработки машины»")
         Field("Сейчас в баке, л (если знаете точно)", left) { left = it }
     }
     Spacer(Modifier.height(14.dp))
@@ -1006,7 +1008,7 @@ private fun FeatureSettings() {
                 F("minmax", "Мин/макс за поездку на виджетах", "Справа от значения на карточках и метками на полосах и шкалах тахометра/спидометра")
                 if (s.feature("minmax")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { MinMaxLegend() }
                 WarnColorSetting()
-                F("update", "Проверять обновления", "Раз в день смотреть, нет ли новой версии на GitHub, и сообщить")
+                F("update", "Проверять обновления", "Раз в день смотреть, нет ли новой версии на GitHub, и сообщить. Ещё: Система → «Обновление приложения»")
                 if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.TPMS))
                 SwitchRow("Давление в шинах (TPMS)", "Слушать Bluetooth-датчики давления. Разрешение и порог — в «Мониторинг» → «Шины»", tpms) {
                     tpms = it; s.tpms = it
@@ -1174,7 +1176,11 @@ private fun TcuRateSetting() {
     var atf by remember { mutableStateOf(s.tcuAtfOnly) }
     var fast by remember { mutableStateOf(s.fastPoll) }
     var avcs by remember { mutableStateOf(s.avcsBoth) }
+    val mt = Repo.carVersion.collectAsState().value.let { s.gearbox == "mt" }
     Column {
+        // the link itself (adapter, bus) is in «Машина и адаптер»; the poll's own settings stay here (uxfix #3)
+        SettingHint("Ещё: Машина и адаптер → «Адаптер» и «Шина»")
+        Spacer(Modifier.height(6.dp))
         SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. " +
             "Если ЭБУ так не умеет, приложение само вернётся к обычному опросу", fast) {
             fast = it; s.fastPoll = it
@@ -1206,6 +1212,8 @@ private fun TcuRateSetting() {
                 T("Этот ЭБУ отдаёт ещё: " + sides.joinToString(", "), 12.sp, C.Sub)
             }
         }
+        // a manual gearbox has no transmission unit to poll (EcuService skips pollTcu with gearbox "mt")
+        if (!mt) {
         Spacer(Modifier.height(10.dp))
         SettingTitle("Опрос АКПП")
         SettingHint("Каждый N-й опрос двигателя (при быстром опросе: раз в N × 0,25 с). Реже — быстрее обновляются данные ЭБУ (K-Line медленная).")
@@ -1216,6 +1224,7 @@ private fun TcuRateSetting() {
         Spacer(Modifier.height(6.dp))
         SwitchRow("Только температура ATF", "Читать с АКПП лишь ATF и селектор: запрос короче, двигатель опрашивается чаще", atf) {
             atf = it; s.tcuAtfOnly = it
+        }
         }
         StreamCareSwitch()
     }

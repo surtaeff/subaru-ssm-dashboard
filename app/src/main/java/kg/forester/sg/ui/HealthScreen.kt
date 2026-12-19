@@ -1079,6 +1079,8 @@ private fun TyresTab() {
                 Spacer(Modifier.height(6.dp))
                 T(tpmsStatus, 12.sp, C.Orange)
             }
+            // the same switch is in Настройки → «Функции»; the add-on itself in «Дополнения» (uxfix #4)
+            SettingHint("Ещё: Настройки → Функции → «Давление в шинах (TPMS)», тот же переключатель")
             Spacer(Modifier.height(10.dp))
             NumberField("Предупреждать ниже, бар", min) { min = it; it.toFloatOrNull()?.takeIf { v -> v in 0.5f..4f }?.let { v -> s.tpmsMinBar = v } }
             Spacer(Modifier.height(10.dp))
