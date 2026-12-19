@@ -38,9 +38,17 @@ object MusicOnStart {
     const val NET_GIVE_UP_MS = 120_000L
     private var job: Job? = null
 
-    enum class NetStep { GO, WAIT, GIVE_UP }
+    /**
+     * [sends]: the play goes now. GIVE_UP gives up the wait, not the music: up to 1.0-beta19 the play always went, and a
+     * network Android never marks checked can still carry it (its check blocked, a unit whose clock is still at 01-01
+     * failing the https probe), as Яндекс Музыка plays its saved tracks with none at all.
+     */
+    enum class NetStep(val sends: Boolean) { GO(true), WAIT(false), GIVE_UP(true) }
 
-    /** For a source that is [online] only: wait for a [validated] network, up to [NET_GIVE_UP_MS] of [waitedMs]. */
+    /**
+     * For a source that is [online] only: wait for a [validated] network, up to [NET_GIVE_UP_MS] of [waitedMs]; then the
+     * play goes all the same (GIVE_UP: the wait is given up, not the music).
+     */
     fun netStep(online: Boolean, validated: Boolean, waitedMs: Long): NetStep = when {
         !online || validated -> NetStep.GO
         waitedMs >= NET_GIVE_UP_MS -> NetStep.GIVE_UP
@@ -92,14 +100,15 @@ object MusicOnStart {
                 if (what == null) { if (tries > 0) SsmTrace.log("music on start: playing"); return@launch }
                 last = what
                 // an online source before the network: not sent to fail, waited for (the 45 s count after it)
-                if (tries == 0) when (netStep(online(what, internetRadio(app)), networkValidated(app), netWaited)) {
-                    NetStep.WAIT -> {
+                if (tries == 0) {
+                    val step = netStep(online(what, internetRadio(app)), networkValidated(app), netWaited)
+                    if (!step.sends) {
                         if (netWaited == 0L) SsmTrace.log("music on start ($why): $what waits for the network")
                         delay(STEP_MS); netWaited += STEP_MS
                         continue
                     }
-                    NetStep.GIVE_UP -> { SsmTrace.log("music on start: no network after ${NET_GIVE_UP_MS / 1000} s, $what not started"); return@launch }
-                    NetStep.GO -> if (netWaited > 0) SsmTrace.log("music on start: the network after ${netWaited / 1000} s")
+                    if (step == NetStep.GIVE_UP) SsmTrace.log("music on start: no checked network after ${NET_GIVE_UP_MS / 1000} s, $what sent anyway")
+                    else if (netWaited > 0) SsmTrace.log("music on start: the network after ${netWaited / 1000} s")
                 }
                 // Bluetooth asks again while the phone is still connecting, and a connected phone a few times; the others
                 // go once (a second play would toggle back). After that it is only watched, up to GIVE_UP_MS

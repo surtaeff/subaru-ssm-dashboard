@@ -24,6 +24,16 @@ class MusicNetTest {
         assertEquals(NetStep.GO, MusicOnStart.netStep(true, validated = true, waitedMs = 40_000))
     }
 
+    /**
+     * 1.0-beta19 always sent the play. After the wait it goes all the same: Яндекс Музыка plays saved tracks with no
+     * network, and a network that works is not always marked checked by Android.
+     */
+    @Test fun afterTheWaitThePlayGoesAllTheSame() {
+        assertTrue(MusicOnStart.netStep(true, false, MusicOnStart.NET_GIVE_UP_MS).sends)
+        assertTrue(MusicOnStart.netStep(true, true, 0).sends)
+        assertFalse(MusicOnStart.netStep(true, false, 0).sends)
+    }
+
     @Test fun theOthersGoAtOnce() {
         assertEquals(NetStep.GO, MusicOnStart.netStep(online = false, validated = false, waitedMs = 0))
         assertEquals(NetStep.GO, MusicOnStart.netStep(false, false, 10 * MusicOnStart.NET_GIVE_UP_MS))
