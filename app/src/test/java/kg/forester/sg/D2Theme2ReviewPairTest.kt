@@ -46,16 +46,5 @@ class D2Theme2ReviewPairTest {
         assertTrue(src("ui/DayNightUi.kt").substringAfter("fun chooseTheme(").substringBefore("\n}\n").contains("c.chosen(id, dark,"))
     }
 
-    @Test fun aLightThemeSavedAtNightLeavesNoDraftOnTheScreen() {
-        // before: chooseTheme put nothing on, the editor's palette (the light draft) stayed at night and the switch, seeing
-        // the setting unchanged, never put the night's theme back
-        val save = src("ui/ThemeEditor.kt").substringAfter("fun save(t: ThemeSpec)").substringBefore("\n    }\n")
-        val restore = save.substringAfter("if (!chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }) {")
-        assertTrue(save, restore.length < save.length)
-        assertTrue(restore.contains("beforeLooks?.forEach { (b, l) -> BoardLooks.set(b, l) }"))
-        assertTrue(restore.contains("putOn(kg.forester.sg.data.DayNightPrefs.get().night)"))
-        assertTrue(restore.contains("C.applyPalette(Repo.settings.uiTheme)"))
-        // before the session goes (its looks are read)
-        assertTrue(restore.indexOf("beforeLooks") < restore.indexOf("session = null"))
-    }
+    // a light theme saved at night: run for real in D2Theme2BehaviourTest.aLightThemeSavedAtNightLeavesTheNightOn
 }

@@ -147,14 +147,5 @@ class DayNightTest {
         assertNotNull(Regex("chooseTheme\\(p\\.id, isDark\\(p\\)\\)").find(sheet))
     }
 
-    @Test fun aSavedOrDeletedThemeKeepsThePairRight() {
-        val e = File("src/main/java/kg/forester/sg/ui/ThemeEditor.kt").readText()
-        // saved in the editor with the pair on: it becomes the phase's theme, not put back by the switch
-        assertTrue(e.substringAfter("fun save(t: ThemeSpec)").substringBefore("\n    }").contains("chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }"))
-        // deleted: its base takes its place in the pair, a dark one at night
-        val store = File("src/main/java/kg/forester/sg/data/ThemeStore.kt").readText()
-        val del = store.substringAfter("fun delete(id: String)").substringBefore("\n    }\n")
-        assertTrue(del.contains("DayNightPrefs.set("))
-        assertTrue(del.contains("DayNight.DEFAULT_NIGHT"))
-    }
+    // saved or deleted with the pair on: run over real settings in D2Theme2BehaviourTest (was a look at the source here)
 }
