@@ -1258,14 +1258,26 @@ fun hintLine(text: String, max: Int = HINT_MAX): Pair<String, String?> {
  * What opens behind a hint's «i»: the whole text when it is longer than [HINT_MAX], and also when the one line [overflow]s
  * the room it has (the row fits about 40 characters at 10" and 24 at 7"), so no text is ever out of reach.
  */
-fun hintInfo(text: String, overflow: Boolean): String? = hintLine(text).second ?: text.trim().takeIf { overflow && it.isNotEmpty() }
+fun hintInfo(text: String, overflow: Boolean, max: Int = HINT_MAX): String? = hintLine(text, max).second ?: text.trim().takeIf { overflow && it.isNotEmpty() }
+
+/**
+ * The calm themes' settings list (design-v2 A3): up to two lines of description before the «i», [HINT_MAX_TWO]
+ * characters; the other themes keep their one line.
+ */
+const val HINT_MAX_TWO = 120
+
+/** How many lines a hint has here: two in the calm themes' lists, one elsewhere. */
+fun hintLines(calm: Boolean): Int = if (calm) 2 else 1
+
+/** The characters those lines take before the rest goes behind «i». */
+fun hintMax(calm: Boolean): Int = if (calm) HINT_MAX_TWO else HINT_MAX
 
 /** One line of hint that tells when it doesn't fit its room, for the «i». */
 @Composable
-private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = Modifier) {
+private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = Modifier, lines: Int = 1) {
     val sp = LocalCar.current.secondary.value.coerceAtLeast(11f)
     Text(
-        line, modifier = modifier, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        line, modifier = modifier, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         onTextLayout = { if (it.hasVisualOverflow) onOverflow() },
         style = TextStyle(fontSize = sp.sp, color = C.Sub),
     )
@@ -1280,9 +1292,10 @@ private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = 
 @Composable
 fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, statusColor: Color = C.Sub, onChange: (Boolean) -> Unit) {
     val sub = kg.forester.sg.data.tr(sub)
-    val (line, _) = remember(sub) { hintLine(sub) }
-    var overflow by remember(sub) { mutableStateOf(false) }
-    val full = hintInfo(sub, overflow)
+    val calmHint = C.palette.calm
+    val (line, _) = remember(sub, calmHint) { hintLine(sub, hintMax(calmHint)) }
+    var overflow by remember(sub, calmHint) { mutableStateOf(false) }
+    val full = hintInfo(sub, overflow, hintMax(calmHint))
     var open by remember { mutableStateOf(false) }
     // the calm themes' list (design-v2 A3): rows of 72 dp at least, the name in the body size, a hairline under each
     val calm = C.palette.calm
@@ -1296,7 +1309,7 @@ fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, s
     ) {
         Column(Modifier.weight(1f)) {
             T(title, if (calm) SETTING_TITLE_CALM else 15.sp)
-            if (line.isNotEmpty()) HintLine(line, { overflow = true })
+            if (line.isNotEmpty()) HintLine(line, { overflow = true }, lines = hintLines(calmHint))
             if (!status.isNullOrEmpty()) T(status, LocalCar.current.secondary.value.coerceAtLeast(11f).sp, statusColor)
         }
         if (full != null) IconTap(Lucide.Info, "Подробнее", { open = true }, tint = C.Sub, iconSize = 20.dp)
@@ -1413,12 +1426,13 @@ val SETTING_TITLE_CALM = 16.sp
 @Composable
 fun SettingHint(text: String, modifier: Modifier = Modifier) {
     val text = kg.forester.sg.data.tr(text)
-    val (line, _) = remember(text) { hintLine(text) }
-    var overflow by remember(text) { mutableStateOf(false) }
-    val full = hintInfo(text, overflow)
+    val calm = C.palette.calm
+    val (line, _) = remember(text, calm) { hintLine(text, hintMax(calm)) }
+    var overflow by remember(text, calm) { mutableStateOf(false) }
+    val full = hintInfo(text, overflow, hintMax(calm))
     var open by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        HintLine(line, { overflow = true }, Modifier.weight(1f, fill = false))
+        HintLine(line, { overflow = true }, Modifier.weight(1f, fill = false), lines = hintLines(calm))
         if (full != null) IconTap(Lucide.Info, "Подробнее", { open = true }, iconSize = 18.dp, side = LocalMinTap.current)
     }
     if (open && full != null) CarAlertDialog(

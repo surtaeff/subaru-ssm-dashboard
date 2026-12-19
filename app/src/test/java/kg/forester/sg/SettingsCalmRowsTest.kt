@@ -50,4 +50,21 @@ class SettingsCalmRowsTest {
         assertTrue(calm, calm.contains("LocalCar.current.secondary, C.Sub"))
         assertFalse("no band in the calm head", calm.contains("titleBand"))
     }
+
+    @Test fun calmListsHaveTwoLinesOfHintBeforeTheInfo() {
+        // design-v2 A3: up to two lines of description in the calm themes' rows, one elsewhere as before
+        assertEquals(2, kg.forester.sg.ui.hintLines(true))
+        assertEquals(1, kg.forester.sg.ui.hintLines(false))
+        assertEquals(kg.forester.sg.ui.HINT_MAX, kg.forester.sg.ui.hintMax(false))
+        assertEquals(kg.forester.sg.ui.HINT_MAX_TWO, kg.forester.sg.ui.hintMax(true))
+        val long = "Опрос ЭБУ, расход, поездки, логи и уведомление о работе остаются, пока магнитола включена и приложение свёрнуто"
+        val (one, _) = kg.forester.sg.ui.hintLine(long, kg.forester.sg.ui.hintMax(false))
+        val (two, rest) = kg.forester.sg.ui.hintLine(long, kg.forester.sg.ui.hintMax(true))
+        assertTrue(two.length > one.length)
+        assertTrue(two.length <= kg.forester.sg.ui.HINT_MAX_TWO)
+        assertEquals(null, rest)
+        val c = java.io.File("src/main/java/kg/forester/sg/ui/Components.kt").readText()
+        assertTrue(c.contains("HintLine(line, { overflow = true }, lines = hintLines(calmHint))"))
+        assertTrue(c.contains("HintLine(line, { overflow = true }, Modifier.weight(1f, fill = false), lines = hintLines(calm))"))
+    }
 }
