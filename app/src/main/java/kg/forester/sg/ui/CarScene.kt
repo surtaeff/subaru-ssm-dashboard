@@ -235,8 +235,9 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
 
     private fun paint(scope: DrawScope, f: SceneFrame) = with(scope) {
         drawSky(0.75f + 0.25f * f.glow)
-        // the road bends with a turn ahead: none under the car, its far end swung most
-        val vx = w / 2f + f.turn * w * 0.15f * f.moving
+        // the road bends with a turn ahead: none under the car, its far end swung most (by the height: a wide band
+        // swung by its width hid one side's trails behind the car)
+        val vx = w / 2f + f.turn * h * 0.30f * f.moving
         // the floor: dots beside the road, four draw calls, nothing made on the way
         SceneMath.dots(w, h, SceneMath.rowPhase(f.metres), road, vx, dots, counts)
         drawIntoCanvas { cv ->

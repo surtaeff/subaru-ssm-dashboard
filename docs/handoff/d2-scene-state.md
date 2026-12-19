@@ -21,8 +21,8 @@ navigation face, Z its en.tsv block. Not pushed. Screenshots: `~/AndroidStudioPr
 
 ## F1 — «Ночная сцена» — done
 
-- `data/SceneMath.kt` (pure): horizon 0.37H, dot floor (4 depth buckets into caller arrays, no allocation), floor
-  phase from speed, 46 perspective streaks, lamp rects + their shift when the chase view turns (−4.3 % of the frame
+- `data/SceneMath.kt` (pure): horizon 0.37H, dot floor (4 depth buckets into caller arrays, no allocation) beside
+  the road, the road (see «Road» below), lamp rects + their shift when the chase view turns (−4.3 % of the frame
   a frame, measured on SG/SK), brake intensity, gear label, `SceneStyle` (CLASSIC/NIGHT/AUTO), `still(tier)`/`hz`
   (≤ 30 fps; LOW → one still picture), `clearSpan` (the dials lying over the card in the free layout).
 - `ui/CarScene.kt`: `NightBackdrop` (per size+accent in drawWithCache; LOW = pre-rendered bitmap) and `NightCar`
@@ -34,6 +34,28 @@ navigation face, Z its en.tsv block. Not pushed. Screenshots: `~/AndroidStudioPr
   check-engine icons, the navigation button; between the dials when they lie over it; speed hidden when a
   speedometer card covers it. `SceneSettingsBlock` in Настройки → Внешний вид → «Сцена за машиной».
 - Classic stays selectable. Updates keep CLASSIC (setupDone), new installs AUTO (night in dark themes).
+
+### Road — done (owner: «как будто трассы не хватает под колесами»; refs teyes-widget-13/14)
+
+- Ground plane: depth s = Z0/z (Z0 = 30 m at the bottom edge), y = hz + (h−hz)·s, x = centre + X·mPx·s. The scale
+  mPx comes from the car: its footprint (`meta.json` "ground" = widest opaque span in the bottom 20 % of the body
+  + lowest row, `tools/car_tails.py`) is TRACK_M = 1.8 m wide at the contact row CONTACT = 0.87H, where the tyres
+  of every model now stand (`SceneMath.frameWidth/frameTop`; the car is drawn by its own width, not the frame's).
+  `class Road` (w, h, hz, contactY, mPx; `ok` false at zero size or no car) holds it, built once per size.
+- `CarScene.NightBackdrop`: asphalt lane ±1.3 m (darker/bluer than the floor, vertical gradient, soft sheen along
+  the middle, accent glow under the car), two accent edge lines (glow + core, ADD, fading with distance), dashed
+  markings at ±1.0 m (2 m dash + 4 m gap, true foreshortening: `SceneMath.dash`), dots only outside the lane +
+  verge. The road's far end bends with a turn ((1−s)², nothing under the car).
+- Motion: `roadMetres` advances by speed (`metresAfter`, step capped, wraps at 1152 m — seamless for dots, dashes
+  and trails); dashes and the dot rows come at one pace; parked = still. From 25 km/h (full at 100) up to 32 light
+  trails lying ON the road plane, converging to the vanishing point and running under/past the car (`trail`,
+  `trailX`: 4 on the lane, the rest beside it; a left one half a run behind its right neighbour so no side is ever
+  bare). They replace the radial sky streaks; the classic scene's nitro blur no longer covers the night one.
+- `NightCar`: contact shadow (centre ellipse + two wheel-corner pools) under the car; tail-lamp reflections
+  stretched down the asphalt (halo + core streak, level² — much brighter braking), GT3R bar mirrored too.
+- LOW: the still picture has the lane, edges, static markings, shadow and reflections (no trails: it is parked).
+- No allocation per frame: Path, Paints, shaders, the Road and the 3-float scratch made in drawWithCache; ≤ 30 fps
+  and pause rules untouched.
 
 ## F2 — navigation face — done
 
@@ -53,7 +75,11 @@ Block `// wip/d2-scene` at the end (33 lines). Hint-matching words allow-listed 
 
 New: SplashPickerTest 12, SceneMathTest 16, NavFaceTest 10, SplashFrameTest +6 (focus in crop at 4 windows, ultra-wide
 glow, pill, blur). Changed: `whoNeverPickedGetsCarPulse…` → `whoNeverPickedGetsRandomAndWhoPickedKeepsIt` (spec).
-Last full run (4b27fdd): `:app:testDebugUnitTest` **1926 tests, 0 failed** (base 1884); `:app:assembleDebug` green.
+Road: SceneMathTest now 19 — dots beside the road, every shipped body's wheels on the lane with room either side
+(5 tile sizes × share × scale × zoom), dashes shorten and close up towards the horizon, dashes/dots/trails come with
+the speed and stand still parked (pace match, seamless loop), zero size / no car = no road, no trails below 25 and
+all at 100, trails on the road plane with both sides always populated.
+Last full run (road, 8e595b2+): `:app:testDebugUnitTest` **1933 tests, 0 failed**; `:app:assembleDebug` green.
 
 ## Screenshots (`carpulse-handoff/shots-v2/d2-scene/`, emulator 1280×720 160 dpi, demo data)
 
@@ -63,6 +89,8 @@ Last full run (4b27fdd): `:app:testDebugUnitTest` **1926 tests, 0 failed** (base
 - 09–10 LOW tier (still backdrop), 11 classic still selectable
 - 20, 20b splash pool in settings; 20c car block; 21 «Сцена за машиной» + «Навигация в виджете»
 - splash-<size>-<picture>: 1280×720 all six, 1024×600 and 1920×720 (blurred glow sides) for three
+- `road/`: 01 card parked · 02 card ~55 km/h (pulling) · 03 card 120 · 04 card braking · 05 band parked ·
+  06 band 120 · 07 LOW parked · 08 LOW at 120 (still) · 09 1024×600 at 120 · 10 1920×720 at 120 (turning)
 
 ## Cold start (`am start -W`, TotalTime ms, 5 runs each, base/mine interleaved, same emulator)
 
@@ -78,8 +106,11 @@ Android 12+ the system splash may hold up to 400 ms for the picture (by design, 
 
 ## Risks / for the merge
 
-- `assets/car*/meta.json`: `tail`/`bar` appended; wip/addons moves bodies into packs → keep the fields (FrameSource
-  ignores their absence: no lamps). `tools/car_tails.py --write` regenerates them for new bodies.
+- `assets/car*/meta.json`: `tail`/`bar`/`ground` appended; wip/addons moves bodies into packs → keep the fields
+  (FrameSource ignores their absence: no lamps; no "ground" → a guess around the car centre). `tools/car_tails.py
+  --write` regenerates them for new bodies.
+- Night car placement changed: it stands on the contact row 0.87H and is sized by its own width (was the frame's);
+  the classic scene is untouched. Sky streaks gone in favour of the road trails.
 - `Repo.splashMode` default is now `"random"` (only for who never picked); `car3dScene` CLASSIC for updates.
 - Debug-only intent extras: `splashStay`, `navHint "title|text|sub|pkg"` (FLAG_DEBUGGABLE gated).
 - en.tsv block `// wip/d2-scene` at the end; allowlist block for the hint words.
@@ -90,4 +121,6 @@ Android 12+ the system splash may hold up to 400 ms for the picture (by design, 
 ## Log
 
 - d589546 logic/meta · 9ff64a6 D1 · fcf16ef F1/F2 · 68b8b7e tests+i18n · 343899f meta style, lamps · 4a42642 streaks,
-  lamps follow the chase view · 95eb899 splash prefetch, nav polish · 4b27fdd ultra-wide blur. Done; not pushed.
+  lamps follow the chase view · 95eb899 splash prefetch, nav polish · 4b27fdd ultra-wide blur · 8c76ce4 state.
+- Review (not mine) 09b0df4…86934de: dots at height 0, ETA parser, navHint debug gate, nav access re-check, 30 fps.
+- 8e595b2 road · (next) trails on both sides, bend by height. Done; not pushed.

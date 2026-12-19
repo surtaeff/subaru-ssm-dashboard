@@ -243,11 +243,12 @@ object SceneMath {
 
     /**
      * Each trail's own start along its run (0..1): scattered, and not in step with [trailX] (a sequence tied to it
-     * made the far-out trails come and go together, the floor empty for seconds).
+     * made the far-out trails come and go together, the floor empty for seconds); a left one half a run behind its
+     * right neighbour, so neither side of the road is ever bare.
      */
     private val trailOff = FloatArray(TRAILS) { i ->
-        val v = kotlin.math.sin(i * 12.9898 + 1.7) * 43758.5453
-        (v - kotlin.math.floor(v)).toFloat()
+        val v = kotlin.math.sin((i / 2 * 7 + 3) * 12.9898 + 0.74) * 43758.5453
+        ((v - kotlin.math.floor(v) + 0.5 * (i % 2)) % 1.0).toFloat()
     }
 
     /**

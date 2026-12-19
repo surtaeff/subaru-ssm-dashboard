@@ -231,17 +231,18 @@ class SceneMathTest {
             assertTrue("$i: comes on", b[0] > a[0] || b[0] <= SceneMath.Z0 / (SceneMath.TRAIL_FAR_M - 1f))
             assertTrue("$i: fades in", a[2] in 0f..1f)
         }
-        SceneMath.trail(0, 0f, 1f, a)
-        // never all of them far away or all near at once: over a whole loop, always some beside the car, mid-way
+        // never a bare side: over a whole loop at full speed, at least three on each side lie where they are seen on a
+        // card (beside the car: |x|·s past the car's half, 0.9 m at its depth; inside the card's half-width, ~1.9 m·s)
         var m = 0f
         while (m < SceneMath.LOOP_M) {
-            var mid = 0
+            val seen = IntArray(2)
             for (i in 0 until SceneMath.TRAILS) {
                 SceneMath.trail(i, m, 1f, a)
-                if (a[0] in 0.15f..0.8f && kotlin.math.abs(SceneMath.trailX[i]) > 1.5f) mid++
+                val x = kotlin.math.abs(SceneMath.trailX[i])
+                if (x * minOf(a[0], 1f) > 0.79f && x * a[1] < 1.9f) seen[if (SceneMath.trailX[i] < 0f) 0 else 1]++
             }
-            assertTrue("at $m only $mid trails mid-way", mid >= 4)
-            m += 3f
+            assertTrue("at $m: ${seen[0]} left, ${seen[1]} right", seen[0] >= 3 && seen[1] >= 3)
+            m += 1.5f
         }
     }
 
