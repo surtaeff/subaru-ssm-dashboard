@@ -301,8 +301,15 @@ val SETTINGS_TABS = listOf(
 /** A heading inside a settings panel, with the room above it. */
 @Composable
 internal fun SettingsSection(title: String) {
-    Spacer(Modifier.height(16.dp))
     val p = C.palette
+    // the calm themes (design-v2 A3): a quiet heading in the captions' size and colour, no band, more air above it
+    if (p.calm) {
+        Spacer(Modifier.height(Ui.s6))
+        T(title, LocalCar.current.secondary, C.Sub, androidx.compose.ui.text.font.FontWeight.Medium, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(Ui.s1))
+        return
+    }
+    Spacer(Modifier.height(16.dp))
     T(
         p.titled(title), 16.sp, C.titleColor(C.Violet), androidx.compose.ui.text.font.FontWeight.SemiBold,
         Modifier.fillMaxWidth().then(p.titleBand?.let { Modifier.background(it).padding(horizontal = 8.dp, vertical = 3.dp) } ?: Modifier),
@@ -316,7 +323,7 @@ internal fun SettingsSection(title: String) {
 private fun DistanceUnitChooser() {
     val s = kg.forester.sg.data.Repo.settings
     val miles = kg.forester.sg.data.DistanceUnits.miles
-    T("Единицы расстояния", 15.sp)
+    SettingTitle("Единицы расстояния")
     SettingHint("Скорость, пробег, запас хода и расход. Топливо в литрах, давление и температура не меняются. Логи всегда в километрах")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -337,7 +344,7 @@ private fun TopIconsSettings() {
         if (modem) Repo.settings.topIcons = icons.copy(mobile = it)
     }
     Spacer(Modifier.height(10.dp))
-    T("Кнопки запуска в верхней строке", 15.sp)
+    SettingTitle("Кнопки запуска в верхней строке")
     SettingHint(if (shortcuts.isEmpty()) "Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь"
         else "Первые кнопки из Настройки → Кнопки запуска, в том же порядке: ${shortcuts.take(kg.forester.sg.data.TopIcons.MAX_APPS).joinToString(", ") { it.label }}. " +
             "На узком экране они теснят показатели верхней панели")
@@ -354,7 +361,7 @@ private fun TopIconsSettings() {
 private fun MixtureChooser() {
     val s = kg.forester.sg.data.Repo.settings
     val lambda = kg.forester.sg.data.Mixture.lambda
-    T("Смесь", 15.sp)
+    SettingTitle("Смесь")
     SettingHint("Состав смеси как AFR (норма на бензине 14,7) или как лямбда (норма 1,00): λ = AFR / 14,7. На карточках, графиках, " +
         "в шкалах и порогах. В логе CSV остаётся AFR (его ждут программы для настройки), лямбду можно добавить отдельным столбцом. " +
         "Правила выходов SensorBox задаются в AFR")
@@ -375,7 +382,7 @@ private fun AppearanceSettings() {
             Spacer(Modifier.height(12.dp))
             LanguageRow()
             Spacer(Modifier.height(12.dp))
-            T("Тема", 15.sp)
+            SettingTitle("Тема")
             SettingHint("Оформление всего приложения. Кнопка с палитрой есть и в верхней строке")
             Spacer(Modifier.height(6.dp))
             UiThemeChooser()
@@ -402,14 +409,14 @@ private fun AppearanceSettings() {
             MixtureChooser()
             SettingsSection("Меню и панели")
             var menu by remember { mutableStateOf(false) }
-            T("Меню", 15.sp)
+            SettingTitle("Меню")
             SettingHint("Порядок экранов, что скрыть. Это же открывает долгое нажатие на меню")
             Spacer(Modifier.height(6.dp))
             Chip("Настроить меню", false, { menu = true }, Lucide.ListChecks)
             if (menu) MenuEditorDialog { menu = false }
             Spacer(Modifier.height(14.dp))
             val navPos by Repo.navPosition.collectAsState()
-            T("Панель навигации", 15.sp)
+            SettingTitle("Панель навигации")
             Spacer(Modifier.height(6.dp))
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("left" to "Слева", "right" to "Справа", "top" to "Сверху", "bottom" to "Снизу").forEach { (k, l) ->
@@ -421,7 +428,7 @@ private fun AppearanceSettings() {
             Spacer(Modifier.height(14.dp))
             // the bars are also edited by a long press on them; here without having to find that out
             var barEditor by remember { mutableStateOf("") }
-            T("Верхняя и нижняя панели", 15.sp)
+            SettingTitle("Верхняя и нижняя панели")
             SettingHint("Какие показатели выводить. Это же открывает долгое нажатие на панель")
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -572,7 +579,7 @@ private fun SystemSettings() {
             var home by remember { mutableStateOf(isDefaultHome(ctx)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T("Главный экран магнитолы", 15.sp)
+                    SettingTitle("Главный экран магнитолы")
                     T("Открывать CarPulse кнопкой «Домой» вместо штатного лаунчера", 11.sp, C.Sub)
                 }
                 Switch(home, {
@@ -582,7 +589,7 @@ private fun SystemSettings() {
             Spacer(Modifier.height(14.dp))
             BackgroundSettings()
             Spacer(Modifier.height(14.dp))
-            T("Мини-карта открывает", 15.sp)
+            SettingTitle("Мини-карта открывает")
             T("Приложение, которое запускается по нажатию на мини-карту", 11.sp, C.Sub)
             Spacer(Modifier.height(6.dp))
             MapAppChooser()
@@ -681,7 +688,7 @@ private fun CarModsSettings() {
 @Composable
 private fun MiniPlayerSetting() {
     val where by Repo.miniPlayer.collectAsState()
-    T("Мини-плеер", 15.sp)
+    SettingTitle("Мини-плеер")
     SettingHint("Что играет и кнопки на всех экранах, кроме «Медиа» и тех, где включена карточка «Плеер»")
     Spacer(Modifier.height(6.dp))
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -754,7 +761,7 @@ private fun BackupSettings() {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> restoreUri = uri }
 
-    T("Резервная копия", 15.sp)
+    SettingTitle("Резервная копия")
     SettingHint("Поездки, заправки, калибровка, раскладки экранов, свои дизайны и настройки в одном файле.")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -807,7 +814,7 @@ private fun BackgroundSettings() {
         ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     }
 
-    T("Фон и автозапуск", 15.sp)
+    SettingTitle("Фон и автозапуск")
     Spacer(Modifier.height(6.dp))
     SwitchRow("Работать в фоне", "Опрос ЭБУ, расход, поездки, логи и голосовой ассистент продолжаются, когда приложение свёрнуто или открыто другое", bg) {
         bg = it; s.backgroundWork = it
@@ -901,7 +908,7 @@ internal fun PlateSettings() {
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) msg = if (kg.forester.sg.data.Plate.setImage(ctx, uri)) "Картинка номера загружена" else "Не удалось открыть картинку" }
 
-    T("Номер на 3D-модели", 15.sp)
+    SettingTitle("Номер на 3D-модели")
     Spacer(Modifier.height(6.dp))
     plate?.let {
         androidx.compose.foundation.Image(
@@ -1146,7 +1153,7 @@ private fun TcuRateSetting() {
         }
         Spacer(Modifier.height(10.dp))
         // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll
-        T("AVCS", 15.sp)
+        SettingTitle("AVCS")
         SettingHint("Обычно хватает одной стороны: распредвалы поворачиваются вместе, а K-Line медленная. Обе стороны: ещё левый впускной " +
             "и, где ЭБУ их отдаёт, выпускные. Видно в карточке AVCS, в текущих значениях и в логе, при расхождении впускных или выпускных " +
             "от 12° приходит предупреждение")
@@ -1172,7 +1179,7 @@ private fun TcuRateSetting() {
             }
         }
         Spacer(Modifier.height(10.dp))
-        T("Опрос АКПП", 15.sp)
+        SettingTitle("Опрос АКПП")
         SettingHint("Каждый N-й опрос двигателя (при быстром опросе: раз в N × 0,25 с). Реже — быстрее обновляются данные ЭБУ (K-Line медленная).")
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1194,7 +1201,7 @@ private fun TcuRateSetting() {
 @Composable
 private fun CarouselSettings() {
     val list by Repo.carousel.collectAsState()
-    T("Карусель экранов", 15.sp)
+    SettingTitle("Карусель экранов")
     SettingHint("Свайп влево или вправо по экрану листает выбранные экраны по кругу. Меню слева остаётся. " +
         "Отметьте от двух до четырёх экранов в нужном порядке; ничего не отмечено, карусель выключена")
     Spacer(Modifier.height(6.dp))
@@ -1216,7 +1223,7 @@ private fun CarouselSettings() {
 private fun WarnColorSetting() {
     var picked by remember { mutableStateOf(WarnColor.current) }
     Column {
-        T("Цвет предупреждений", 15.sp)
+        SettingTitle("Цвет предупреждений")
         SettingHint("Кольцо вокруг прибора, значок и цифры, когда значение выходит за порог")
         Spacer(Modifier.height(6.dp))
         androidx.compose.foundation.layout.FlowRow(

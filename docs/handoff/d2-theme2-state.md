@@ -5,9 +5,9 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | # | Item | State | Commit |
 |---|------|-------|--------|
 | 7 | Theme ids never collide; the editor's draft survives process death | done | fb93779 |
-| 2 | Header «скрыта на экранах с приборами» | done | (2+3 one commit) |
-| 3 | Rail width option | done | (2+3 one commit) |
-| 1 | Settings rows 72 dp / 20 sp | todo | |
+| 2 | Header «скрыта на экранах с приборами» | done | eb2a60c (2+3) |
+| 3 | Rail width option | done | eb2a60c (2+3) |
+| 1 | Settings rows 72 dp / 20 sp | done | (next) |
 | 4 | Day/night theme pair | todo | |
 | 5 | LOW-tier snapshot preview | todo | |
 | 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | todo | |
@@ -46,3 +46,18 @@ the files.
 - `railWidth` = `railNatural` × `railScale`, never under `car.tap + 4.dp`; NavBar items follow it too.
 - Not moved to the rail: the theme button, demo pill, status pill, GPS, exit — they stay on the other screens' header.
 - Tests: ThemeHeaderRailTest (4).
+
+## 1. Settings rows in the calm style
+
+- `SwitchRow` (Components.kt), calm themes only: min height `Ui.rowMin` (72 dp, or the tap token if larger), the name in
+  `SETTING_TITLE_CALM` (16 sp → on a parked page `parkedSp` makes it secondary + 2 = 20 sp on 10", ≈ body = secondary×1.11
+  on every diagonal; tested), a hairline (`Ui.hair()`) under each row. Other themes unchanged.
+- `SettingTitle(text)`: a setting's name over its hint and chips; calm → the same body size, else 15 sp as before. The 35
+  standalone `T("…", 15.sp)` names in the settings pages became `SettingTitle` (LogSettingsScreens 17, CarSetup 15, VoiceUi,
+  BrandLogo, OtherCar 1 each; one-line changes in others' files).
+- `SettingsSection`, calm: a quiet head in the captions' size and colour (Medium), no band, 24 dp above.
+- The hint stays one line + «i» (spec allows two lines; the one-line rule is tested elsewhere and kept).
+- SettingsMapTest updated: it looked for `T("Размер экрана"`, now `SettingTitle("Размер экрана"` (same title, new call).
+- Not done: tabs as a vertical list on ≥ 1100 dp (spec A3 option, not asked); the page-by-page check is by screenshots at
+  1280×720 and 1024×600 (see shots).
+- Tests: SettingsCalmRowsTest (4).

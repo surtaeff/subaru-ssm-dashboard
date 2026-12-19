@@ -137,7 +137,7 @@ fun CarKindSettings() {
     val other by CarKind.other.collectAsState()
     val make by CarKind.make.collectAsState()
     val kind = s.carKind
-    T("Тип машины", 15.sp)
+    SettingTitle("Тип машины")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("auto" to "Авто", "subaru" to "Subaru", "other" to "Другая").forEach { (k, l) ->

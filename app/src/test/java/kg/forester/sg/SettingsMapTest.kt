@@ -86,7 +86,8 @@ class SettingsMapTest {
         val size = setup.substring(setup.indexOf("internal fun ScreenSizeSettings"), setup.indexOf("internal fun ExchangeLogSettings"))
         assertTrue(size.indexOf("ScreenInchesChooser()") in 0 until size.indexOf("Масштаб интерфейса"))
         val chooser = setup.substring(setup.indexOf("internal fun ScreenInchesChooser"))
-        assertTrue(chooser.contains("T(\"Размер экрана\""))
+        // the settings' names are SettingTitle since the calm list (d2-theme2): the body size there, 15 sp elsewhere
+        assertTrue(chooser.contains("SettingTitle(\"Размер экрана\""))
         assertEquals("look", SETTINGS_TABS.first().id)
         val src = File(ui, "LogSettingsScreens.kt").readText()
         assertTrue(src.substring(src.indexOf("private fun AppearanceSettings"), src.indexOf("internal fun FuelSettings")).contains("ScreenSizeSettings()"))

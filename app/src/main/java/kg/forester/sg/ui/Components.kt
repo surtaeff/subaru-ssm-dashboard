@@ -1262,13 +1262,18 @@ fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, s
     var overflow by remember(sub) { mutableStateOf(false) }
     val full = hintInfo(sub, overflow)
     var open by remember { mutableStateOf(false) }
+    // the calm themes' list (design-v2 A3): rows of 72 dp at least, the name in the body size, a hairline under each
+    val calm = C.palette.calm
+    val hair = Ui.hair()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = LocalMinTap.current).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().heightIn(min = if (calm) maxOf(Ui.rowMin, LocalMinTap.current) else LocalMinTap.current)
+            .then(if (calm) Modifier.drawBehind { drawLine(hair, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) } else Modifier)
+            .clip(RoundedCornerShape(10.dp))
             .tapClickable(role = androidx.compose.ui.semantics.Role.Switch, afterClick = true) { onChange(!on) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            T(title, 15.sp)
+            T(title, if (calm) SETTING_TITLE_CALM else 15.sp)
             if (line.isNotEmpty()) HintLine(line, { overflow = true })
             if (!status.isNullOrEmpty()) T(status, LocalCar.current.secondary.value.coerceAtLeast(11f).sp, statusColor)
         }
@@ -1370,6 +1375,17 @@ fun Modifier.onLongPressBuzz(onLong: () -> Unit): Modifier {
     }
 }
 
+
+/**
+ * The name of a setting over its hint and its choices. In the calm themes the body size (design-v2 A3: 20 sp on a 10"
+ * screen, the secondary size and 2 sp on a parked page), elsewhere as it was.
+ */
+@Composable
+fun SettingTitle(text: String, modifier: Modifier = Modifier) =
+    T(text, if (C.palette.calm) SETTING_TITLE_CALM else 15.sp, modifier = modifier)
+
+/** On a parked page ([parkedSp]) 16 sp comes out as the secondary size and 2: the body size of design-v2. */
+val SETTING_TITLE_CALM = 16.sp
 
 /** A hint under a setting: one line of [HINT_MAX] characters, the rest of it (and what doesn't fit the line) behind «i». */
 @Composable
