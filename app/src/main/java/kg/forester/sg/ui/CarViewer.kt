@@ -145,6 +145,12 @@ private class FrameSource(private val ctx: Context, private val dir: String, pri
     val carX = meta?.optDouble("carX", 0.464)?.toFloat() ?: 0.464f // the car is not centred in its frame
     val exhaustX = meta?.optDouble("exhaustX", 0.366)?.toFloat() ?: 0.366f
     val exhaustY = meta?.optDouble("exhaustY", 0.86)?.toFloat() ?: 0.86f
+    /** The tail-lights in the rear view (left, right) and a light bar, as parts of the frame; none where no lamps were found. */
+    val tails: List<FloatArray> = runCatching {
+        val a = meta!!.getJSONArray("tail")
+        (0 until a.length()).map { i -> a.getJSONArray(i).let { q -> FloatArray(4) { q.getDouble(it).toFloat() } } }
+    }.getOrDefault(emptyList())
+    val bar: FloatArray? = runCatching { meta!!.getJSONArray("bar").let { q -> FloatArray(4) { q.getDouble(it).toFloat() } } }.getOrNull()
     /** Exhaust tips in the rear view (the SH XT has two). */
     val exhausts: List<Pair<Float, Float>> = listOfNotNull(
         exhaustX to exhaustY,
@@ -319,6 +325,10 @@ internal fun carFrameLeft(width: Float, drawn: Float, carX: Float): Float = (wid
 /** Where the car looks when it comes on the screen, in frames: the rear view it drives in, never driven or not. */
 internal fun carStartAngle(driveFrame: Int): Float = driveFrame.toFloat()
 
+/** «Ночная сцена»: the frame this many widget heights wide, its bottom this far up. */
+private const val NIGHT_FRAME_W = 1.5f
+private const val NIGHT_BOTTOM = 0.03f
+
 /** How long the car stands still before the half-size view gets its full-size frame. */
 private const val SHARPEN_AFTER_MS = 150L
 
@@ -395,6 +405,11 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
     }
     val turn = rememberSmooth(remember { derivedStateOf { (yaw / 22f).coerceIn(-1f, 1f) } }, tau = 0.15f, shownHz = RoadHz).value
     var road by remember { mutableFloatStateOf(0f) }
+    // «Ночная сцена»: the floor's dots run on with the road, the scene keeps to 30 frames a second
+    var floorPhase by remember { mutableFloatStateOf(0f) }
+    val sceneSet by kg.forester.sg.data.SceneSettings.style.collectAsState()
+    val night = kg.forester.sg.data.SceneStyle.resolve(sceneSet, C.palette.hair == Color.White) == kg.forester.sg.data.SceneStyle.NIGHT
+    val nightNow = androidx.compose.runtime.rememberUpdatedState(night)
     LaunchedEffect(src, returned) { withContext(Dispatchers.Default) { src.preload(angle.roundToInt()) { StartSteps.carShown.value = true } } }
     LaunchedEffect(src, wantHalves, returned) {
         if (wantHalves) { withContext(Dispatchers.Default) { src.loadHalves(angle.roundToInt()) }; wantHalves = false }
@@ -438,8 +453,9 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                     // ~2 road dashes per second at 30 km/h, faster with speed
                     kg.forester.sg.data.DeviceTier.drawing()
                     roadS += dt
-                    if (SmoothDriver.ticks(RoadHz())) {
+                    if (SmoothDriver.ticks(if (nightNow.value) kg.forester.sg.data.SceneMath.hz(kg.forester.sg.data.DeviceTier.current.value, RoadHz()).coerceAtLeast(1f) else RoadHz())) {
                         road = (road + roadS * speed / 14f) % 1f
+                        if (nightNow.value) floorPhase = kg.forester.sg.data.SceneMath.phaseAfter(floorPhase, speed.toFloat(), roadS)
                         roadS = 0f
                     }
                 }
@@ -523,7 +539,25 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
         },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.fillMaxSize().drawWithCache {
+        val scene = remember { SceneFrame() }
+        val staticScene = kg.forester.sg.data.SceneMath.still(tier)
+        if (night) Box(Modifier.fillMaxSize().drawWithCache {
+            val backdrop = NightBackdrop(size, SceneColours(C.Violet, C.Purple, C.theme.second), staticScene, this)
+            onDrawBehind {
+                // a weak unit draws its one picture: no reading read here, nothing redraws it
+                if (!staticScene) {
+                    scene.road = road
+                    scene.floor = floorPhase
+                    scene.moving = roadAlpha.floatValue
+                    scene.speed = speed
+                    scene.accel = accel
+                    scene.nitro = nitro.floatValue
+                    scene.turn = turn.floatValue
+                    scene.glow = glow.floatValue
+                }
+                backdrop.draw(this, scene)
+            }
+        }) else Box(Modifier.fillMaxSize().drawWithCache {
             val w = size.width
             val h = size.height
             // The frames are rendered from slightly above the roof: the vanishing point is at roof level, standing
@@ -636,6 +670,13 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
         val f = frame
         val paint = remember { android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG) }
         val rect = remember { android.graphics.RectF() }
+        val nightCar = remember { NightCar() }
+        // the plate's corners and its matrix, kept: they were made anew on every frame of the road
+        val plateSrc = remember { FloatArray(8) }
+        val plateDst = remember { FloatArray(8) }
+        val plateMatrix = remember { android.graphics.Matrix() }
+        // the tail-lights brighten as the car brakes
+        val lamps = rememberSmooth(remember { derivedStateOf { kg.forester.sg.data.SceneMath.tailIntensity(speed, accel) } }, tau = 0.12f, shownHz = RoadHz).value
         if (f != null) {
             Canvas(Modifier.fillMaxSize()) {
                 val zoom = zoom.floatValue
@@ -643,25 +684,32 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                 val turbo = turbo.floatValue
                 // fit the frame into the box (like ContentScale.Fit)
                 // the car itself (not the frame with its empty margins) fits the room between the dials
-                val scale = minOf(size.width * carShare / (f.width * src.carWidth(frameIdx).coerceAtLeast(0.35f)), size.height / f.height) * zoom * carScale
+                val byShare = size.width * carShare / (f.width * src.carWidth(frameIdx).coerceAtLeast(0.35f))
+                // night: the frame 1.5 heights wide, standing on the floor near the bottom edge, the roof just over the horizon
+                val scale = (if (night) minOf(byShare, size.height * NIGHT_FRAME_W / f.width) else minOf(byShare, size.height / f.height)) * zoom * carScale
                 val dw = f.width * scale
                 val dh = f.height * scale
                 // the car (not its frame) on the road's centre line, with or without the road
                 val ox = carFrameLeft(size.width, dw, src.carX)
-                val oy = (size.height - dh) / 2 + (1f - zoom) * size.height * 0.25f + (1f - carScale) * size.height * 0.32f
+                val oy = if (night) size.height * (1f - NIGHT_BOTTOM) - dh
+                    else (size.height - dh) / 2 + (1f - zoom) * size.height * 0.25f + (1f - carScale) * size.height * 0.32f
                 drawIntoCanvas { cnv ->
                     val nc = cnv.nativeCanvas
                     rect.set(ox, oy, ox + dw, oy + dh)
-                    nc.drawBitmap(f, null, rect, paint)
+                    if (night) nightCar.drawCar(nc, f, rect, C.Violet, rimOn = !staticScene) else nc.drawBitmap(f, null, rect, paint)
                     val pb = plate
                     val quads = src.plates.getOrNull(frameIdx)
                     if (pb != null && quads != null) {
-                        val srcPts = floatArrayOf(0f, 0f, pb.width.toFloat(), 0f, pb.width.toFloat(), pb.height.toFloat(), 0f, pb.height.toFloat())
+                        plateSrc[2] = pb.width.toFloat(); plateSrc[4] = pb.width.toFloat(); plateSrc[5] = pb.height.toFloat(); plateSrc[7] = pb.height.toFloat()
                         quads.values.forEach { q ->
-                            val dst = FloatArray(8) { j -> if (j % 2 == 0) ox + q[j] * dw else oy + q[j] * dh }
-                            val m = android.graphics.Matrix()
-                            if (m.setPolyToPoly(srcPts, 0, dst, 0, 4)) nc.drawBitmap(pb, m, paint)
+                            for (j in 0 until 8) plateDst[j] = if (j % 2 == 0) ox + q[j] * dw else oy + q[j] * dh
+                            if (plateMatrix.setPolyToPoly(plateSrc, 0, plateDst, 0, 4)) nc.drawBitmap(pb, plateMatrix, if (night) nightCar.plate else paint)
                         }
+                    }
+                    // the lamps: lit in the rear view, fading out as the car turns away from it
+                    val off = kotlin.math.abs(src.index(frameIdx - src.driveFrame + src.count / 2) - src.count / 2)
+                    if (night && off <= 2 && (src.tails.isNotEmpty() || src.bar != null)) {
+                        nightCar.drawLights(nc, src.tails, src.bar, ox, oy, dw, dh, lamps.floatValue * (1f - off / 3f), oy + dh * 0.975f)
                     }
                 }
                 // exhaust: orange backfire, blue turbo flicker under boost (only in the rear view)

@@ -100,7 +100,8 @@ private fun CarThumb(id: String, modifier: Modifier) {
     }
 }
 
-/** Настройки → «Внешний вид»: which 3D car, its paint and its plate. */
+/** Настройки → «Внешний вид»: which 3D car, its paint and its plate, the scene behind it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CarLookSettings() {
     val ctx = LocalContext.current
@@ -123,6 +124,8 @@ internal fun CarLookSettings() {
     if (car3d == CAR3D_UNKNOWN) T("У этой модели своя раскраска, цвет не меняется.", 11.sp, C.Sub) else CarPaintChooser(ctx, car3d)
     // the plate goes on the 3D Subaru: another car has only a silhouette
     if (!otherCar && car3d != CAR3D_UNKNOWN) { Spacer(Modifier.height(14.dp)); PlateSettings() }
+    Spacer(Modifier.height(14.dp))
+    SceneSettingsBlock()
 }
 
 /** «Автоматически», then every model with its picture, in a grid that scrolls. */

@@ -258,7 +258,7 @@ private fun HomeTile(
     if (id in ExtraCards) { ExtraCard(id, "home.$id", m, st); return }
     when (id) {
         "minimap" -> MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
-        "car3d" -> Panel(m, padding = 0.dp) { LiveCar(live, 1f, carScaleOf(st), Modifier.fillMaxSize().graphicsLayer()) }
+        "car3d" -> CarSceneTile(live, carScaleOf(st), m)
         kg.forester.sg.data.HomeLayout.ROAD -> NightRoadCard(live, trip, m)
         "tach", "speedo" -> {
             val styles by Repo.dialStyles.collectAsState()
