@@ -197,3 +197,10 @@ stopped on «no space left on device» — the disk had 2.2 GB free; it passed o
 
 **Emulator.** The emulator was not running after the usage-limit pause; started the AVD carpulse_hu on port 5554 under the
 emu.sh lock and left it running.
+
+**Follow-up shots** (shots-v2/d2-theme2/, APK after the merge): 70 compact, 71 normal, 72 wide, 73 icons-only rail with
+the header hidden (clock, link, GPS, demo ×, theme, exit); 74–76 the same at 1024×600; 77 the demo's ×, 78 the exit,
+79 the theme button — each from the rail; 80 the sheet with the built-in pictures, 81 an own theme saved in the editor
+with its picture (the others, made by a debug extra, keep the sketch); 82 the pair's night; 83–86 two-line hints at
+1280×720 and 1024×600 (85a Внешний вид); 87 a preset code typed into the theme's import → the presets window on
+«Мой экран» with «Импорт пресета» and the code. Settings backed up and restored byte for byte (cmp).
