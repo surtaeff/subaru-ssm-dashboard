@@ -52,13 +52,34 @@ private val filters = listOf("all" to "Все", "ecu" to "Двигатель", "
 @Composable
 fun SensorsScreen() {
     val s = Repo.settings
-    val avail by Repo.rrAvailable.collectAsState()
-    val values by Repo.rrValues.collectAsState()
-    val polled by Repo.rrPolled.collectAsState()
+    val carAvail by Repo.rrAvailable.collectAsState()
+    val carValues by Repo.rrValues.collectAsState()
+    val carPolled by Repo.rrPolled.collectAsState()
     val init by Repo.ecuInit.collectAsState()
     val obd by Repo.obdMode.collectAsState()
     Repo.watchVersion.collectAsState().value
-    val watch = s.watchIds
+    // the demo (uxfix #20): a Forester's usual parameters with the demo drive's values, ticks kept on this screen only
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val demoOn by Repo.demoOn.collectAsState()
+    val automatic = Repo.carVersion.collectAsState().value.let { s.gearbox != "mt" }
+    val demoList by androidx.compose.runtime.produceState(emptyList<RrParam>(), demoOn, automatic) {
+        value = if (!demoOn) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            SensorsDemo.params(kg.forester.sg.ssm.RomRaider.load(ctx), automatic)
+        }
+    }
+    val demoValues by androidx.compose.runtime.produceState(emptyMap<String, Double>(), demoOn) {
+        if (demoOn) Repo.live.collect { value = SensorsDemo.values(it, Repo.tcu.value, Repo.guard.value) }
+    }
+    var demoWatch by remember { mutableStateOf(SensorsDemo.TICKED) }
+    val demo = demoOn && carAvail.isEmpty() && demoList.isNotEmpty()
+    val avail = if (demo) demoList else carAvail
+    val values = if (demo) demoValues else carValues
+    val polled = if (demo) demoList else carPolled
+    val watch = if (demo) demoWatch else s.watchIds
+    fun tick(id: String, on: Boolean) {
+        val next = if (on) watch - id else watch + id
+        if (demo) demoWatch = next else s.watchIds = next
+    }
     var filter by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
     val mins = remember { mutableStateMapOf<String, Double>() }
@@ -99,7 +120,8 @@ fun SensorsScreen() {
                         "Отметьте, что смотреть (каждый отмеченный замедляет опрос, особенно на K-Line)."
                     kg.forester.sg.data.CanEcu.active -> "Спортивный ЭБУ по CAN: ${avail.size} значений из его потока и своих значений из CAN " +
                         "(Настройки, Машина и адаптер). Отметьте, что смотреть."
-                    init == null -> "Список зависит от ЭБУ и его прошивки: подключитесь к машине (в демо-режиме его нет)."
+                    demo -> "Демо: обычные параметры ЭБУ Forester, значения выдуманы. Отметки в демо не сохраняются. С машиной список зависит от её ЭБУ и прошивки."
+                    init == null -> "Список зависит от ЭБУ и его прошивки: подключитесь к машине."
                     else -> "ROM ${init?.romId}: доступно ${avail.size} (база RomRaider). Отметьте, что смотреть."
                 },
                 12.sp, C.Sub,
@@ -125,7 +147,7 @@ fun SensorsScreen() {
                     val on = p.id in watch
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .clickable { s.watchIds = if (on) watch - p.id else watch + p.id }
+                            .clickable { tick(p.id, on) }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
