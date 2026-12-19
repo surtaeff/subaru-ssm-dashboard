@@ -675,9 +675,10 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
         val plateSrc = remember { FloatArray(8) }
         val plateDst = remember { FloatArray(8) }
         val plateMatrix = remember { android.graphics.Matrix() }
-        // the tail-lights brighten as the car brakes; their places are the rear view's, so they fade out (not jump) as it turns
+        // the tail-lights brighten as the car brakes; turned further than the chase view goes, they fade out (not jump)
         val lamps = rememberSmooth(remember(src) { derivedStateOf {
-            if (frameIdx == src.driveFrame) kg.forester.sg.data.SceneMath.tailIntensity(speed, accel) else 0f
+            val off = kg.forester.sg.data.SceneMath.frameOff(frameIdx, src.driveFrame, src.count)
+            if (kotlin.math.abs(off) <= kg.forester.sg.data.SceneMath.LAMP_FRAMES) kg.forester.sg.data.SceneMath.tailIntensity(speed, accel) else 0f
         } }, tau = 0.08f, shownHz = RoadHz).value
         if (f != null) {
             Canvas(Modifier.fillMaxSize()) {
@@ -708,10 +709,12 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                             if (plateMatrix.setPolyToPoly(plateSrc, 0, plateDst, 0, 4)) nc.drawBitmap(pb, plateMatrix, if (night) nightCar.plate else paint)
                         }
                     }
-                    // the lamps: lit in the rear view
+                    // the lamps: lit in the rear view and the chase view's turns, moved with the frame
                     val lit = lamps.floatValue
                     if (night && lit > 0.01f && (src.tails.isNotEmpty() || src.bar != null)) {
-                        nightCar.drawLights(nc, src.tails, src.bar, ox, oy, dw, dh, lit, oy + dh * 0.975f)
+                        val off = kg.forester.sg.data.SceneMath.frameOff(frameIdx, src.driveFrame, src.count)
+                        val shift = kg.forester.sg.data.SceneMath.tailShift(off.coerceIn(-kg.forester.sg.data.SceneMath.LAMP_FRAMES, kg.forester.sg.data.SceneMath.LAMP_FRAMES)) * dw
+                        nightCar.drawLights(nc, src.tails, src.bar, ox + shift, oy, dw, dh, lit, oy + dh * 0.975f)
                     }
                 }
                 // exhaust: orange backfire, blue turbo flicker under boost (only in the rear view)

@@ -80,17 +80,20 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
     // the dials lying over the card's sides (the free layout): what is drawn over the scene keeps between them
     val saved by Repo.homeTiles.collectAsState()
     val small = LocalCar.current.small
-    val span = remember(saved, small) {
+    // and a speedometer card over it already shows the speed: then the scene shows only the gear
+    val (span, dialSpeed) = remember(saved, small) {
         val tiles = kg.forester.sg.data.HomeLayout.parse(kg.forester.sg.data.HomeLayout.effective(saved, small)).filter { it.on && it.free != null && it.id in HomeTileInfo }
         val car = tiles.firstOrNull { it.id == "car3d" }?.free
-        if (car == null) floatArrayOf(0f, 1f) else SceneMath.clearSpan(car, tiles.filter { it.id != "car3d" }.mapNotNull { it.free })
+        if (car == null) floatArrayOf(0f, 1f) to false
+        else SceneMath.clearSpan(car, tiles.filter { it.id != "car3d" }.mapNotNull { it.free }) to
+            tiles.any { it.id == "speedo" && SceneMath.clearSpan(car, listOf(it.free!!)).let { c -> c[0] > 0f || c[1] < 1f } }
     }
     Panel(m, padding = 0.dp) {
         AnimatedContent(nav, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) }, label = "face") { onMap ->
             if (onMap) SceneNavFace(onCar = toggle, span, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize()) {
                 CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = 1f, carScale = carScale)
-                SceneOverlay(live, if (mode != NavFace.Mode.NEVER) toggle else null, guiding, span)
+                SceneOverlay(live, if (mode != NavFace.Mode.NEVER) toggle else null, guiding, span, !dialSpeed)
             }
         }
     }
@@ -101,7 +104,7 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
  * navigation button in the bottom-right corner. Sized by the card's height, as the scene is.
  */
 @Composable
-private fun SceneOverlay(live: State<kg.forester.sg.ssm.EcuSnapshot>, onNav: (() -> Unit)?, guiding: Boolean, span: FloatArray) {
+private fun SceneOverlay(live: State<kg.forester.sg.ssm.EcuSnapshot>, onNav: (() -> Unit)?, guiding: Boolean, span: FloatArray, speedShown: Boolean) {
     val set by SceneSettings.style.collectAsState()
     val night = SceneStyle.resolve(set, C.palette.hair == Color.White) == SceneStyle.NIGHT
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -110,9 +113,9 @@ private fun SceneOverlay(live: State<kg.forester.sg.ssm.EcuSnapshot>, onNav: (()
         val left = maxWidth * span[0]
         val right = maxWidth * (1f - span[1])
         // the speed at the left of the clear part; where that is too narrow to keep it off the car, the dials show it
-        val room = maxWidth - left - right >= h * 2.2f
+        val room = maxWidth - left - right >= h * 1.6f
         if (night && room) Column(Modifier.align(Alignment.TopStart).padding(start = left + pad, top = pad * 0.6f)) {
-            SpeedDigits(live, h)
+            if (speedShown) SpeedDigits(live, h)
             GearPill(live, h)
             StatusIcons(live, h)
         }

@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -190,18 +191,23 @@ internal class NightBackdrop(private val size: Size, private val c: SceneColours
         if (n > 0) {
             val vx = w / 2f + f.turn * w * 0.09f * f.moving
             val pull = 1f + (f.accel.coerceAtLeast(0f) / 12f).coerceAtMost(1f)
+            val unit = h / 300f
             for (i in 0 until n) {
                 SceneMath.streak(i, f.road, amount, pull, w, vx, hz, seg)
                 val ph = SceneMath.streakPhase(f.road, i)
                 val up = seg[3] < hz
                 val base = streakHues[SceneMath.streakHue(i)]
-                val a = amount * (if (up) 0.4f else 1f) * (1f - ph * 0.6f)
+                // born faint at the vanishing point, the sky's ones dimmer than the floor's
+                val a = amount * (if (up) 0.5f else 1f) * (ph / 0.12f).coerceAtMost(1f)
                 val dx = (seg[2] - seg[0]) / 3f
                 val dy = (seg[3] - seg[1]) / 3f
-                val width = 1f + 2.2f * ph
-                drawLine(base.copy(alpha = 0.18f * a), Offset(seg[0], seg[1]), Offset(seg[0] + dx, seg[1] + dy), width)
-                drawLine(base.copy(alpha = 0.55f * a), Offset(seg[0] + dx, seg[1] + dy), Offset(seg[0] + 2 * dx, seg[1] + 2 * dy), width)
-                drawLine(base.copy(alpha = 0.95f * a), Offset(seg[0] + 2 * dx, seg[1] + 2 * dy), Offset(seg[2], seg[3]), width)
+                val width = unit * (0.9f + 3.4f * ph * ph)
+                // light adds up: where streaks cross the horizon's glow they burn brighter, as light does
+                drawLine(base.copy(alpha = (0.22f * a).coerceAtMost(1f)), Offset(seg[0], seg[1]), Offset(seg[0] + dx, seg[1] + dy), width, blendMode = BlendMode.Plus)
+                drawLine(base.copy(alpha = (0.6f * a).coerceAtMost(1f)), Offset(seg[0] + dx, seg[1] + dy), Offset(seg[0] + 2 * dx, seg[1] + 2 * dy), width, blendMode = BlendMode.Plus)
+                drawLine(base.copy(alpha = a.coerceAtMost(1f)), Offset(seg[0] + 2 * dx, seg[1] + 2 * dy), Offset(seg[2], seg[3]), width, blendMode = BlendMode.Plus)
+                // the head's halo
+                drawLine(base.copy(alpha = (0.28f * a).coerceAtMost(1f)), Offset(seg[0] + 2 * dx, seg[1] + 2 * dy), Offset(seg[2], seg[3]), width * 3.2f, blendMode = BlendMode.Plus)
             }
         }
         drawUnder(0.55f + 0.45f * f.glow)

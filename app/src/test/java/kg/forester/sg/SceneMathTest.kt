@@ -132,6 +132,18 @@ class SceneMathTest {
         assertEquals((a[3] - a[1]) * 2, b[3] - b[1], 1e-3f)
     }
 
+    @Test fun theLampsFollowTheChaseViewsTurn() {
+        assertEquals(0f, SceneMath.tailShift(0), 0f)
+        // measured: frame +2 of the SG moves its lamps 8.8 % of the frame to the left, −2 8.6 % to the right
+        assertEquals(-0.088f, SceneMath.tailShift(2), 0.006f)
+        assertEquals(0.086f, SceneMath.tailShift(-2), 0.006f)
+        assertEquals(0, SceneMath.frameOff(43, 43, 72))
+        assertEquals(3, SceneMath.frameOff(46, 43, 72))
+        assertEquals(-2, SceneMath.frameOff(41, 43, 72))
+        assertEquals("across the wrap", 1, SceneMath.frameOff(0, 71, 72))
+        assertEquals("the front view is half a turn away", 36, SceneMath.frameOff(7, 43, 72))
+    }
+
     @Test fun theLampsAreBrightestWhenBraking() {
         assertEquals(0.6f, SceneMath.tailIntensity(0, 0f), 0f)
         assertEquals(0.8f, SceneMath.tailIntensity(60, 0f), 0f)

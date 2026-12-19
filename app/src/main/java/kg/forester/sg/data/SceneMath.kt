@@ -187,14 +187,32 @@ object SceneMath {
         val ph = streakPhase(road, i)
         val dx = rays[i * 2]
         val dy = rays[i * 2 + 1]
-        val r0 = w * (0.08f + ph * 0.62f)
-        val r1 = r0 + w * (0.06f + 0.22f * amount) * (0.35f + ph) * pull
+        // in perspective: slow out of the vanishing point, rushing past at the edges (as lamp posts do)
+        val r0 = w * 0.045f / (1f - 0.92f * ph)
+        val r1 = r0 * (1f + (0.25f + 0.75f * amount) * 0.9f * pull)
         out[0] = vx + dx * r0; out[1] = vy + dy * r0
         out[2] = vx + dx * r1; out[3] = vy + dy * r1
     }
 
     /** What colour streak [i] gets: 0 the accent, 1 the theme's second hue, 2 the neighbouring hue, 3 white (one in seven). */
     fun streakHue(i: Int): Int = if (i % 7 == 3) 3 else i % 3
+
+    /**
+     * The tail-lights' sideways move, as a part of the frame's width, when the chase view turns [off] frames away from
+     * the straight rear view (5° a frame): measured on the SG and the SK renders (tools/car_tails.py on frames 40–46),
+     * some 4.3 % a frame, the same way for every model. Past [LAMP_FRAMES] the lamps go out rather than float.
+     */
+    fun tailShift(off: Int): Float = -0.043f * off
+
+    const val LAMP_FRAMES = 3
+
+    /** [frame] as a signed step from [drive] on a turntable of [count] frames: −count/2 … count/2. */
+    fun frameOff(frame: Int, drive: Int, count: Int): Int {
+        if (count <= 0) return 0
+        var d = ((frame - drive) % count + count) % count
+        if (d > count / 2) d -= count
+        return d
+    }
 
     /**
      * A lamp's rectangle from meta.json ([norm]: x0, y0, x1, y1 as parts of the frame) on the frame drawn at [ox], [oy],
