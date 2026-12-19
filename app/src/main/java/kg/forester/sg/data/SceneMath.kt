@@ -60,8 +60,11 @@ object SceneMath {
     /** A weak head unit draws the scene as one still picture: no dots moving, no streaks, no rim light. */
     fun still(tier: Tier): Boolean = tier == Tier.LOW
 
+    /** The night scene's most frames a second, on any unit (spec F1: 30 on HIGH and MID). */
+    const val MAX_HZ = 30f
+
     /** Frames a second the scene asks for at most: none on a still one, 30 otherwise (the road's own rate if lower). */
-    fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, 30f)
+    fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, MAX_HZ)
 
     /**
      * In the free layout other cards lie over the 3D car's (by default the tachometer and the speedometer at its sides):
@@ -117,6 +120,8 @@ object SceneMath {
      */
     fun dots(w: Float, h: Float, phase: Float, out: Array<FloatArray>, counts: IntArray) {
         for (b in 0 until BUCKETS) counts[b] = 0
+        // a card with no room (squeezed to nothing) has no floor: a gap of 0 below would never end a row
+        if (!(w >= 1f && h >= 1f)) return
         val cx = w / 2f
         for (k in 0..ROWS) {
             val t = (k + phase) / ROWS
@@ -124,8 +129,8 @@ object SceneMath {
             val y = floorY(h, t)
             var gap = dotSpacing(h, t)
             // the far rows thinned to their share: as many on each side as fit, never more than the row may have
-            val perSide = ((w / 2f) / gap).toInt()
-            if (perSide * 2 > MAX_PER_ROW) gap = (w / 2f) / (MAX_PER_ROW / 2)
+            // (counted in floats: a tiny gap made the Int count wrap round negative and skip the thinning)
+            if (kotlin.math.floor((w / 2f) / gap) * 2f > MAX_PER_ROW) gap = (w / 2f) / (MAX_PER_ROW / 2)
             val lane = laneHalf(w, h, t)
             val b = bucket(t)
             val arr = out[b]

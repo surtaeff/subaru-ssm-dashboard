@@ -219,4 +219,17 @@ class SceneMathTest {
         assertEquals("capped at 30", 30f, SceneMath.hz(Tier.HIGH, 1000f), 0f)
         assertEquals(30f, SceneMath.hz(Tier.MID, 30f), 0f)
     }
+
+    /**
+     * A card squeezed to no height (a short window, fixed rows taking all of it) still draws: with h = 0 the dot gap was
+     * 0, «as many as fit» overflowed an Int, and the row loop never ended — the UI thread hung on the draw.
+     */
+    @Test(timeout = 5_000) fun aFloorWithNoHeightOrWidthHasNoDotsAndEnds() {
+        for ((w, h) in listOf(700f to 0f, 0f to 260f, 0f to 0f, 700f to -1f, 700f to 0.0001f)) {
+            val (_, n) = floor(w, h, 0.4f)
+            assertEquals("$w x $h", 0, n.sum())
+        }
+        // a sliver still gets its few dots, as before
+        assertTrue(floor(700f, 3f, 0.4f).second.sum() > 0)
+    }
 }
