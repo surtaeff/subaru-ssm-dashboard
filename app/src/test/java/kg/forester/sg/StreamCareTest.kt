@@ -78,6 +78,37 @@ class StreamCareTest {
         assertEquals(0L, again.pauseMs("4244307006"))
     }
 
+    /**
+     * The key turned off while the stream restarted, on a unit with no ACC broadcast and a cable on the battery's pin 16:
+     * on the wire a silent restart, and the ECU never comes back (StreamRestarts.forget takes the count back). Its pause
+     * step goes too, or three such drives put 2 s before every stream restart of a healthy ECU for good.
+     */
+    @Test fun aKeyOffTakesItsStepBack() {
+        var saved = "x"
+        val p = RestartPause(save = { saved = it })
+        assertEquals(300L, p.silent(rom))
+        p.forget(rom)
+        assertEquals(0L, p.pauseMs(rom))
+        assertEquals("", saved)
+        repeat(3) { p.silent(rom); p.forget(rom) }
+        assertEquals("three drives ended by the key", 0L, p.pauseMs(rom))
+        // a real one: the ECU came back, the step stays, a later forget has nothing to take
+        assertEquals(300L, p.silent(rom))
+        p.kept(rom)
+        p.forget(rom)
+        assertEquals(300L, p.pauseMs(rom))
+        assertEquals("$rom=300", saved)
+        // the step after it, then the key: back to the one that worked
+        assertEquals(1000L, p.silent(rom))
+        p.forget(rom)
+        assertEquals(300L, p.pauseMs(rom))
+        // at the top there is no step to take back
+        val top = RestartPause(load = { "$rom=2000" })
+        assertEquals(2000L, top.silent(rom))
+        top.forget(rom)
+        assertEquals(2000L, top.pauseMs(rom))
+    }
+
     @Test fun restartPauseIgnoresJunk() {
         val p = RestartPause(load = { "=5,ABC=777,$rom=300,,X" })
         assertEquals(300L, p.pauseMs(rom))

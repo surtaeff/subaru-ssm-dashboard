@@ -46,6 +46,8 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
     }
     /** ROMs whose pause has been told in the log as working, once a run. */
     private val told = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    /** The pause each ROM had before its last step, while that step's silence is not known to be the ECU's (see [forget]). */
+    private val stepFrom = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun pauseMs(rom: String): Long = pauses[rom] ?: 0L
 
@@ -53,8 +55,23 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
     fun silent(rom: String): Long {
         val now = pauseMs(rom)
         val next = STEPS.firstOrNull { it > now } ?: STEPS.last()
-        if (next != now) { pauses[rom] = next; told.remove(rom); persist() }
+        if (next != now) { stepFrom[rom] = now; pauses[rom] = next; told.remove(rom); persist() } else stepFrom.remove(rom)
         return next
+    }
+
+    /** The ECU came back after that silent restart (frames, or the mute brought back): the step stays. */
+    fun kept(rom: String) { stepFrom.remove(rom) }
+
+    /**
+     * The silent restart that made the last step was not the ECU's: it never came back (the key turned off on a unit with
+     * no ACC broadcast, a cable on the battery's pin 16 echoing on; see StreamRestarts.forget). The step goes: kept, three
+     * key-offs over three drives put 2 s before every restart of that ROM's stream for good, at every transmission read.
+     */
+    fun forget(rom: String) {
+        val before = stepFrom.remove(rom) ?: return
+        if (before > 0) pauses[rom] = before else pauses.remove(rom)
+        told.remove(rom)
+        persist()
     }
 
     /** Frames came after a restart of [rom]: true the first time a pause has done it (for the log). */

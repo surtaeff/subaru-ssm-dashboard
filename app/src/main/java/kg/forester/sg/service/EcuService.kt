@@ -1676,6 +1676,8 @@ class EcuService : Service() {
                 if (recoverMute(client, init.romId, addrs.first()) { lineHeldLow = true }) {
                     if (engine) muteReal = true
                     restartCounted = false
+                    // the ECU's own silence: the restart pause learnt from it stays
+                    restartPause.kept(init.romId)
                     recoveredAtCycle = cycle
                     // plain requests went mute on an ECU whose stream has given far more: the stream again
                     if (!fast && fastOffByRestarts && Repo.settings.fastPoll && modeScore.preferStream(init.romId) == true) {
@@ -1687,6 +1689,8 @@ class EcuService : Service() {
                 if (restartCounted) {
                     restartCounted = false
                     streamRestarts.forget(init.romId)
+                    // nor its step of the restart pause (kept, three key-offs made it 2 s for good)
+                    restartPause.forget(init.romId)
                     SsmTrace.log("fast poll: that silent restart is not counted, the ECU did not come back")
                 }
                 return false
@@ -1857,6 +1861,7 @@ class EcuService : Service() {
                     if (++fastRun == 1) {
                         streamRestarts.streamed(init.romId); streamNever.streamed(init.romId)
                         silentInRow = 0
+                        restartPause.kept(init.romId)
                         if (restarting && restartPause.framed(init.romId))
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
                     }
