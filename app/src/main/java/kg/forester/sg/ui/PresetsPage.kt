@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -183,7 +185,14 @@ fun PresetsPage(start: String, onClose: () -> Unit) {
     PageWindow(onClose) {
         // the page's own sizes (24 sp names, 18 sp lines): read parked, nothing is made larger on top of them
         androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
-            Box(Modifier.fillMaxSize().background(PresetTone.bg)) { PageBody(start, onClose) }
+            Box(Modifier.fillMaxSize().background(PresetTone.bg)) {
+                // the window reaches into a display cutout (short edges): the page's own controls keep clear of it
+                Box(
+                    Modifier.fillMaxSize().windowInsetsPadding(
+                        androidx.compose.foundation.layout.WindowInsets.displayCutout,
+                    ),
+                ) { PageBody(start, onClose) }
+            }
         }
     }
 }
