@@ -686,16 +686,20 @@ internal fun thumbEnv(board: String): ThumbEnv {
     val palette = C.palette.id
     val accent = C.themeId
     val flat = C.flat
+    // an own theme edited in place keeps its id: its colours, shapes and type are what count
+    val paletteNow = C.palette
+    val accentNow = C.theme
+    val themeSig = remember(paletteNow, accentNow) { paletteSig(paletteNow, accentNow) }
     // what else draws the cards differently: the text size, the screen's inches (the cards' type), miles, λ, the engine's scales
     val text by Repo.textScale.collectAsState()
     val inches by Repo.screenInches.collectAsState()
     val engine by Repo.engineProfile.collectAsState()
     val miles = kg.forester.sg.data.DistanceUnits.miles
     val lambda = kg.forester.sg.data.Mixture.lambda
-    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda) {
+    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda, themeSig) {
         ThumbEnv(
             board, area, small, palette, accent, flat, look, pictureMtime(ctx, look), cluster, dials, model, paint, turbo,
-            thumbExtras(turbo, obd, other, kg.forester.sg.data.I18n.english, flat, Repo.settings.gearbox, text, inches, miles, lambda, engine.key),
+            thumbExtras(turbo, obd, other, kg.forester.sg.data.I18n.english, flat, Repo.settings.gearbox, text, inches, miles, lambda, engine.key, themeSig),
         )
     }
 }
@@ -703,12 +707,32 @@ internal fun thumbEnv(board: String): ThumbEnv {
 /** Whatever else a board's picture is drawn by, for its key: a change of any is a new picture, never a stale one off the disk. */
 internal fun thumbExtras(
     turbo: Boolean, obd: Boolean, other: Boolean, english: Boolean, flat: Boolean, gearbox: String,
-    textScale: Int, inches: Float, miles: Boolean, lambda: Boolean, engine: String,
+    textScale: Int, inches: Float, miles: Boolean, lambda: Boolean, engine: String, theme: String = "",
 ): Map<String, String> = mapOf(
     "turbo" to if (turbo) "1" else "0", "obd" to if (obd) "1" else "0", "other" to if (other) "1" else "0",
     "lang" to if (english) "en" else "ru", "flat" to if (flat) "1" else "0", "gearbox" to gearbox,
     "text" to "$textScale", "inch" to "$inches", "mi" to if (miles) "1" else "0", "lambda" to if (lambda) "1" else "0", "engine" to engine,
-)
+) + (if (theme.isNotEmpty()) mapOf("theme" to theme) else emptyMap())
+
+/**
+ * The interface's look as it is drawn, for the pictures' key: every colour, shape and flag of [p] and the accent [accent]
+ * as shown, and its type by what it is made of (a FontFamily's own text can change from run to run). Stable from run to
+ * run: the pictures on disk are found by it.
+ */
+internal fun paletteSig(p: Palette, accent: UiTheme): String {
+    val font = p.font?.let { f ->
+        when (f) {
+            is androidx.compose.ui.text.font.FontListFontFamily -> f.fonts.joinToString(",") { font ->
+                (if (font is androidx.compose.ui.text.font.ResourceFont) "r${font.resId}" else font.javaClass.simpleName) + "/${font.weight.weight}/${font.style}"
+            }
+            is androidx.compose.ui.text.font.GenericFontFamily -> f.name
+            else -> f.javaClass.simpleName
+        }
+    } ?: "-"
+    val text = "${p.copy(font = null)}|$accent|$font"
+    val d = java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray())
+    return d.take(6).joinToString("") { "%02x".format(it) }
+}
 
 private fun pictureMtime(ctx: Context, l: BoardLook): Long = l.file?.let { runCatching { java.io.File(Wallpapers.dir(ctx), it).lastModified() }.getOrNull() } ?: 0L
 
