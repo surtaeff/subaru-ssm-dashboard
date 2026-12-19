@@ -106,6 +106,34 @@ object SplashFrame {
     }
 
     /** How far the bar has come after [done] of the [StartSteps]: real steps only, and never a number on the screen. */
+    /**
+     * A box blur of ARGB [px] ([w]×[h]) in place, radius [r], edges clamped: the ultra-wide sides' glow is the picture
+     * shrunk, blurred by this twice and grown again (a 1/24 picture merely stretched showed its pixels as blocks).
+     */
+    fun boxBlur(px: IntArray, w: Int, h: Int, r: Int) {
+        if (r <= 0 || w <= 0 || h <= 0) return
+        val tmp = IntArray(maxOf(w, h))
+        fun pass(len: Int, lines: Int, at: (line: Int, i: Int) -> Int) {
+            for (line in 0 until lines) {
+                for (i in 0 until len) tmp[i] = px[at(line, i)]
+                var a = 0; var rr = 0; var g = 0; var b = 0
+                for (k in -r..r) { val c = tmp[k.coerceIn(0, len - 1)]; a += c ushr 24; rr += (c shr 16) and 255; g += (c shr 8) and 255; b += c and 255 }
+                val n = 2 * r + 1
+                for (i in 0 until len) {
+                    px[at(line, i)] = ((a / n) shl 24) or ((rr / n) shl 16) or ((g / n) shl 8) or (b / n)
+                    val out = tmp[(i - r).coerceIn(0, len - 1)]
+                    val inn = tmp[(i + r + 1).coerceIn(0, len - 1)]
+                    a += (inn ushr 24) - (out ushr 24)
+                    rr += ((inn shr 16) and 255) - ((out shr 16) and 255)
+                    g += ((inn shr 8) and 255) - ((out shr 8) and 255)
+                    b += (inn and 255) - (out and 255)
+                }
+            }
+        }
+        pass(w, h) { y, x -> y * w + x }
+        pass(h, w) { x, y -> y * w + x }
+    }
+
     fun share(done: Int): Float = (done.toFloat() / StartSteps.TOTAL).coerceIn(0f, 1f)
 }
 

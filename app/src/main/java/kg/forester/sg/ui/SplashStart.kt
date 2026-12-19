@@ -148,9 +148,19 @@ object SplashPrefetch {
     }
 }
 
-/** The sides of a wide screen: the same picture at 1/16, stretched (a blur for free). */
-private fun ambientOf(b: Bitmap, placed: SplashFrame.Placed): Bitmap? =
-    if (placed.ambient) Bitmap.createScaledBitmap(b, (b.width / 16).coerceAtLeast(2), (b.height / 16).coerceAtLeast(2), true) else null
+/** The sides of a wide screen: the same picture shrunk to 1/24, blurred, grown to 1/3 (stretched from there, smooth). */
+private fun ambientOf(b: Bitmap, placed: SplashFrame.Placed): Bitmap? {
+    if (!placed.ambient) return null
+    val sw = (b.width / 24).coerceAtLeast(4)
+    val sh = (b.height / 24).coerceAtLeast(4)
+    val small = Bitmap.createScaledBitmap(b, sw, sh, true)
+    val px = IntArray(sw * sh)
+    small.getPixels(px, 0, sw, 0, 0, sw, sh)
+    if (small !== b) small.recycle()
+    repeat(2) { SplashFrame.boxBlur(px, sw, sh, 2) }
+    val soft = Bitmap.createBitmap(px, sw, sh, Bitmap.Config.ARGB_8888)
+    return Bitmap.createScaledBitmap(soft, (b.width / 3).coerceAtLeast(sw), (b.height / 3).coerceAtLeast(sh), true).also { if (it !== soft) soft.recycle() }
+}
 
 /** Reads picture [id] at about the size it is drawn ([drawnW]×[drawnH]): half-size decode where that is enough, 565 on a weak unit. */
 private fun decodeArt(ctx: Context, id: String, drawnW: Int, drawnH: Int): Bitmap? = runCatching {

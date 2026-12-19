@@ -127,6 +127,23 @@ class SplashFrameTest {
         assertEquals(96f, p.y1 - p.y0, 0.01f)
     }
 
+    @Test fun theWideSidesGlowIsBlurredNotBlocky() {
+        val w = 9; val h = 5
+        val px = IntArray(w * h) { 0xFF000000.toInt() }
+        px[2 * w + 4] = 0xFFFFFFFF.toInt()
+        SplashFrame.boxBlur(px, w, h, 1)
+        val mid = px[2 * w + 4] and 255
+        val near = px[2 * w + 5] and 255
+        val corner = px[1 * w + 3] and 255
+        assertTrue("spread: $mid $near $corner", mid in 20..40 && near == mid && corner == mid)
+        assertEquals("far away untouched", 0, px[0] and 255)
+        assertEquals("alpha kept", 0xFF, px[2 * w + 4] ushr 24)
+        // a flat picture stays flat, edges included
+        val flat = IntArray(w * h) { 0xFF336699.toInt() }
+        SplashFrame.boxBlur(flat, w, h, 3)
+        assertTrue(flat.all { it == 0xFF336699.toInt() })
+    }
+
     @Test fun theOwnCarPulseArtKeepsItsBar() {
         assertSame(SplashFrame.Overlay.BAR_IN_ART, SplashFrame.LANDSCAPE.overlay)
         for (p in kg.forester.sg.ui.SplashArt.owner) assertSame(SplashFrame.Overlay.PILL, p.art.overlay)
