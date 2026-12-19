@@ -784,8 +784,8 @@ private fun BackupSettings() {
         if (uri == null) return@rememberLauncherForActivityResult
         failed = false
         msg = runCatching {
-            ctx.contentResolver.openOutputStream(uri)!!.use { kg.forester.sg.data.Backup.write(ctx, it) }
-            "Копия сохранена"
+            // a copy with gas refills keeps the database's version: 1.0-beta19 and older can't open it (uxfix #22)
+            kg.forester.sg.data.Backup.savedText(ctx.contentResolver.openOutputStream(uri)!!.use { kg.forester.sg.data.Backup.write(ctx, it) })
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("backup: $it"); failed = true; "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
     val open = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -803,6 +803,11 @@ private fun BackupSettings() {
     SwitchRow("Автокопия раз в сутки", "В папку Download/CarPulse, хранятся последние 7", auto, status = "Последняя: ${kg.forester.sg.data.Backup.lastAutoText()}") {
         auto = it; s.autoBackup = it
     }
+    // the daily copies are made with no one looking: the same warning here once there are gas refills (uxfix #22)
+    val gas by androidx.compose.runtime.produceState(false) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Repo.db.refills(gas = true).isNotEmpty() }.getOrDefault(false) }
+    }
+    if (gas) SettingHint("Копии с заправками газом (ГБО) не открыть в версиях до 1.0-beta20")
     restoreUri?.let { uri ->
         CarAlertDialog(
             onDismissRequest = { restoreUri = null },

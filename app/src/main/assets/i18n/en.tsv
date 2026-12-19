@@ -6972,3 +6972,7 @@ _обогрев	_обогрев
 Эффективность катализатора ниже порога	Catalyst efficiency below threshold
 Демо: ошибок нет	Demo: no codes
 Демо: найдено {}, коды выдуманы	Demo: {} found, the codes are made up
+Копии с заправками газом (ГБО) не открыть в версиях до 1.0-beta20	Copies with gas (LPG) refills can't be opened in versions before 1.0-beta20
+Копия сохранена. Эту копию не открыть в версиях до 1.0-beta20: в ней есть заправки газом (ГБО)	Copy saved. This copy can't be opened in versions before 1.0-beta20: it has gas (LPG) refills
+Эту копию не открыть в версиях до 1.0-beta20	This copy can't be opened in versions before 1.0-beta20
+в ней есть заправки газом (ГБО)	it has gas (LPG) refills
