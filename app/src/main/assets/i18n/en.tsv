@@ -6418,3 +6418,5 @@ Bluetooth-датчики давления и температуры в шина�
 Отдельный экран на ESP32 по USB с вашими приборами	A separate ESP32 screen over USB with your gauges
 Bluetooth-датчики давления и температуры в шинах, предупреждения	Bluetooth tyre pressure and temperature sensors, warnings
 Учёт газа и бензина: расход и запас газа, заправки по видам топлива	Gas and petrol accounting: gas consumption and range, refills by fuel
+Загружается: {} %	Downloading: {} %
+Скачается, когда будет сеть	Downloads when there is a network

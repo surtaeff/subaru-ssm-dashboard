@@ -267,3 +267,59 @@ fun CarPackMark(model: String, modifier: Modifier = Modifier) {
         T(if (job?.running == true) " ${job.percent} %" else " " + mb(size), 10.sp, C.Sub, maxLines = 1)
     }
 }
+
+/**
+ * Over the 3D car on «Главная» while the body it should show is a pack not on the unit yet (an update moved 12 bodies
+ * out of the APK, spec 0.1.1): the SG5 stands in, and this says which body is coming and how far it is; failed or
+ * waiting for the network, it offers the download by hand. Nothing at all once the body is here (or built in).
+ */
+@Composable
+fun CarPackStatus(modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val model by Repo.car3d.collectAsState()
+    val other by kg.forester.sg.data.CarKind.other.collectAsState()
+    val demo by Repo.demoOn.collectAsState()
+    val addons by Addons.state.collectAsState()
+    val v by kg.forester.sg.packs.PackFs.version.collectAsState()
+    val jobs by kg.forester.sg.packs.PackManager.jobs.collectAsState()
+    val pack = androidx.compose.runtime.remember(model, other, demo, addons.on, v) { kg.forester.sg.packs.AutoPacks.neededNow().firstOrNull() } ?: return
+    val here by androidx.compose.runtime.produceState(true, v, pack) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kg.forester.sg.packs.PackManager.usable(ctx, pack) }
+    }
+    if (here) return
+    val p = androidx.compose.runtime.remember(pack) { kg.forester.sg.packs.PackManager.catalog(ctx)[pack] } ?: return
+    val job = jobs[pack]
+    Row(
+        modifier.padding(8.dp).clip(RoundedCornerShape(12.dp)).background(C.Sheet.copy(alpha = 0.9f)).border(1.dp, C.Border, RoundedCornerShape(12.dp))
+            .padding(start = 12.dp, end = if (job?.running == true) 12.dp else 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (job?.running == true) {
+            val ring = C.Violet
+            val track = C.Border
+            androidx.compose.foundation.Canvas(Modifier.size(18.dp)) {
+                val w = 2.5.dp.toPx()
+                val inset = androidx.compose.ui.geometry.Offset(w / 2, w / 2)
+                val box = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+                drawArc(track, 0f, 360f, false, inset, box, style = Stroke(w))
+                drawArc(ring, -90f, 360f * job.percent / 100f, false, inset, box, style = Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            }
+        } else Icon(if (job?.error != null) Lucide.CloudOff else Lucide.Download, null, tint = C.Sub, modifier = Modifier.size(18.dp))
+        Column {
+            T(p.title, 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
+            T(
+                when {
+                    job?.running == true -> "Загружается: ${job.percent} %"
+                    job?.error != null -> job.error
+                    else -> "Скачается, когда будет сеть"
+                },
+                12.sp, C.Sub, maxLines = 1,
+            )
+        }
+        if (job?.running != true) Chip(if (job?.error != null) "Повторить" else "Скачать", false, {
+            kg.forester.sg.packs.AutoPacks.want(ctx, pack, byUser = true)
+        }, Lucide.Download)
+    }
+}
+

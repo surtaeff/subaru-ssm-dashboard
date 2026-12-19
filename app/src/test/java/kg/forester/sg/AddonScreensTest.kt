@@ -80,4 +80,22 @@ class AddonScreensTest {
         assertEquals(before.on, c.on)
         assertEquals(before.undo.items, c.state.value.undo.items)
     }
+
+    /**
+     * After the update an SH owner's car is a pack still on its way: «Главная» says which body and how far, and offers
+     * the download by hand when it failed or waits for the network (spec 8.7), right over the stand-in SG5.
+     */
+    @Test fun homeSaysWhichBodyIsComing() {
+        val home = java.io.File("src/main/java/kg/forester/sg/ui/HomeScreen.kt").readText()
+        val car = home.substring(home.indexOf("private fun LiveCar("), home.indexOf("private fun LiveDial("))
+        assertTrue(car, car.contains("CarPackStatus("))
+        val hooks = java.io.File("src/main/java/kg/forester/sg/ui/AddonHooks.kt").readText()
+        val st = hooks.substring(hooks.indexOf("fun CarPackStatus("))
+        assertTrue(st.contains("AutoPacks.neededNow()"))
+        assertTrue("gone once the body is here", st.contains("if (here) return"))
+        assertTrue(st.contains("T(p.title,"))
+        assertTrue("a retry by hand", st.contains("AutoPacks.want(ctx, pack, byUser = true)"))
+        assertFalse(st, st.contains("C.Red"))
+    }
 }
+

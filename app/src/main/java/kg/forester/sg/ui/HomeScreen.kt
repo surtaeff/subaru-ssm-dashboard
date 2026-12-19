@@ -234,7 +234,11 @@ private fun HomeCluster(
 /** The 3D car; it reads the readings where it draws them, a new one recomposes nothing. */
 @Composable
 private fun LiveCar(live: State<kg.forester.sg.ssm.EcuSnapshot>, carShare: Float, carScale: Float, modifier: Modifier) {
-    CarViewer(live, modifier, carShare = carShare, carScale = carScale)
+    Box(modifier) {
+        CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = carShare, carScale = carScale)
+        // the body still on its way after the update (a pack, «Дополнения»): which, how far, a retry
+        CarPackStatus(Modifier.align(Alignment.BottomCenter))
+    }
 }
 
 /** The tachometer ([tach]) or the speedometer in the design [style], reading only its own value. */
