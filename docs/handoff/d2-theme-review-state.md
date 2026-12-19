@@ -28,7 +28,10 @@ Shots (`carpulse-handoff/shots-v2/d2-theme/`, review build, emulator 1280×720 a
 `r01-home-graphite-1280.png`, `r03-home-graphite-1024.png` (rail: the last item seen shows its icon only; compare
 01-home-graphite.png), `r02-editor-graphite.png` (preview «0,00» is the needle under the point, see 10),
 `r04-home-neon-bars.png` (Неон rail and bars as beta19), `r06-editor-own-light-cards.png` (light grey «Карточки» on
-Графит: theme fixed, row warns «⚠ 1.6 : 1» + «Исправить»; taken before the hex fix, shows «#FF…»).
+Графит: theme fixed, row warns «⚠ 1.6 : 1» + «Исправить»; taken before the hex fix, shows «#FF…»); final build:
+`r06b-editor-own-light-cards-after.png`, `r06c-editor-own-light-cards-rows.png` (rows «Карточки» / «Подписи» warn with
+the real colour, «Текст» ✓ 7.4 : 1), `r08-settings-own-mint-dark-ground.png` (Мята with its ground set to #7C0036:
+its white cards turned dark grey, every word reads).
 
 ## Findings
 
@@ -55,6 +58,7 @@ Shots (`carpulse-handoff/shots-v2/d2-theme/`, review build, emulator 1280×720 a
 | 19 | PLAUSIBLE (pre-existing) | `Backup.FILES` has no «backgrounds»: pictures of boards and own themes are not in a backup | add the folder to the backup |
 | 20 | PLAUSIBLE | process death in the editor: the unsaved draft is lost; a picture picked in it stays on its board | acceptable; a draft in prefs if wanted |
 | 21 | PLAUSIBLE | while the editor is open, alerts show only in the small preview's header | owner to judge |
+| 25 | PLAUSIBLE — UX | a warned row is narrow: «⚠ 1.6 : 1» and «Исправить» leave room for «#C0…» only (r06c) | author: drop the hex on warned rows or put the ratio under it |
 | 22 | NOTE | B5 LOW-tier still-preview not built (no double compose: the editor replaces the app); settings rows 72 dp not done (author's note) | — |
 | 23 | NOTE — merge | wip/logs changes the TopBar line to `val linkNote = noLinkText(noLink, recovering)`; d2-theme's compact header `if (noLink \|\| !C.palette.headerCompact)` will conflict: resolve as `if (linkNote != null \|\| !C.palette.headerCompact)` | at merge |
 | 24 | NOTE | cleared data on an install never updated starts in «Графит» | acceptable: everything else is reset too |
