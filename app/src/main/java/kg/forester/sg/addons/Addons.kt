@@ -37,6 +37,8 @@ object Addons {
     /** Whether a card may be drawn: a core card always, an add-on's while it is on. */
     fun cardAllowed(card: String): Boolean = c.cardAllowed(card)
     fun screenAllowed(screen: String): Boolean = AddonScreens.allowed(reg, c.on, screen)
+    /** See [AddonController.naturalVoices]. */
+    fun naturalVoices(): Boolean = c.naturalVoices()
 
     /** Called after every change: Repo bumps featureVersion and so on (set by [init]). */
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<(AddonState) -> Unit>()

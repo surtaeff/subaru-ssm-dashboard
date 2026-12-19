@@ -113,7 +113,11 @@ fun AddonProfileStep(onDone: () -> Unit) {
                 }
                 Spacer(Modifier.height(18.dp))
                 ActionButton("Готово", true) {
-                    Addons.controller.finishFirstRun(custom ?: reg.profile(picked))
+                    val chosen = custom ?: reg.profile(picked)
+                    Addons.controller.finishFirstRun(chosen)
+                    // the natural voice waited for this choice (AddonController.naturalVoices): fetched now if kept
+                    if (kg.forester.sg.addons.AddonCatalog.VOICE_ALERTS in chosen && kg.forester.sg.data.Repo.settings.voiceAlerts)
+                        kg.forester.sg.service.Speech.prepare(ctx)
                     onDone()
                 }
             }

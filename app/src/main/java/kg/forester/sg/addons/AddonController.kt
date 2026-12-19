@@ -21,6 +21,13 @@ class AddonController(val reg: AddonRegistry, private val now: () -> Long = Syst
     fun isOn(id: String): Boolean = id in _state.value.on
     fun cardAllowed(card: String): Boolean = CardOwners.allowed(reg, _state.value.on, card)
 
+    /**
+     * The natural voices may be loaded and fetched: «Голоса предупреждений» on, and not a new install still before its
+     * profile («Стандарт» stands in until then; the 64 MB voice must not start downloading for someone about to pick
+     * «Минимум»). The first run's «Готово» gets the voice ready when it is kept.
+     */
+    fun naturalVoices(): Boolean = _state.value.let { AddonCatalog.VOICE_ALERTS in it.on && !it.profilePending }
+
     /** Load or migrate. A file that can't be read leaves everything on (fail-open: an old install loses nothing). */
     fun start(store: AddonStore, kind: () -> InstallKind, legacy: (String) -> Boolean, versionCode: Int) {
         this.store = store

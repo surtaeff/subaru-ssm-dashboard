@@ -127,4 +127,24 @@ class AddonMigrationTest {
         start(prefs, InstallKind.EXISTING).markSeen()
         assertTrue(start(prefs, InstallKind.EXISTING).state.value.seen)
     }
+
+    /** A new install doesn't fetch the 64 MB natural voice before it has picked its profile. */
+    @Test fun theNaturalVoiceWaitsForTheFirstRunsChoice() {
+        val n = start(MemoryAddonPrefs(), InstallKind.NEW)
+        assertTrue(AddonCatalog.VOICE_ALERTS in n.on) // «Стандарт» stands in…
+        assertFalse(n.naturalVoices()) // …but no voice is fetched for it
+        n.finishFirstRun(reg.profile(AddonProfile.MINIMUM))
+        assertFalse(n.naturalVoices())
+        val s = start(MemoryAddonPrefs(), InstallKind.NEW)
+        s.finishFirstRun(reg.profile(AddonProfile.STANDARD))
+        assertTrue(s.naturalVoices())
+        val e = start(MemoryAddonPrefs(), InstallKind.EXISTING, emptyMap())
+        assertTrue(e.naturalVoices())
+        e.set(AddonCatalog.VOICE_ALERTS, false)
+        assertFalse(e.naturalVoices())
+        val speech = java.io.File("src/main/java/kg/forester/sg/service/Speech.kt").readText()
+        assertTrue(speech.contains("val current get() = if (kg.forester.sg.addons.Addons.naturalVoices())"))
+        val picker = java.io.File("src/main/java/kg/forester/sg/ui/AddonProfilePicker.kt").readText()
+        assertTrue("«Готово» gets a kept voice ready", picker.contains("Speech.prepare(ctx)"))
+    }
 }

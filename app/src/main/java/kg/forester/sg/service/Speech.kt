@@ -61,8 +61,8 @@ object Speech {
         TtsVoice("system", "голос Android", Engine.SYSTEM)
 
     fun voice(id: String) = ALL.firstOrNull { it.id == id } ?: ALL.first()
-    /** The chosen voice; with «Голоса предупреждений» off in «Дополнениях», the head unit's own. */
-    val current get() = if (kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.VOICE_ALERTS)) voice(kg.forester.sg.data.Repo.settings.ttsVoice) else voice("system")
+    /** The chosen voice; with «Голоса предупреждений» off in «Дополнениях» (or not chosen yet), the head unit's own. */
+    val current get() = if (kg.forester.sg.addons.Addons.naturalVoices()) voice(kg.forester.sg.data.Repo.settings.ttsVoice) else voice("system")
 
     /** "Ирина", "Ирина, высокое качество", "Supertonic, женский 2", "голос Android". */
     fun title(v: TtsVoice) = when {
