@@ -348,6 +348,10 @@ object SensorBoxLink {
                 }
             }
         } finally {
+            // «SensorBox» switched off in «Дополнениях»: every output off and the failsafe disarmed, or a fan whose «если
+            // связи нет» is «включить» would run for good (see BoxRelease)
+            kg.forester.sg.addons.BoxRelease.lines(known, kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX))
+                .forEach { l -> runCatching { port.write("$l\n".toByteArray(Charsets.ISO_8859_1), 300) } }
             if (SensorBox.info.value?.via == "USB $id") { SensorBox.info.value = null; SensorBox.readings.value = emptyMap(); kg.forester.sg.data.BoxCan.status.value = null }
             runCatching { port.close() }
             runCatching { conn.close() }

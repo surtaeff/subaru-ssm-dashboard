@@ -6397,3 +6397,5 @@ Bluetooth-датчики давления и температуры в шина�
 Мотор EJ атмосферный в 3D	3D EJ NA engine
 Мотор FA/FB в 3D	3D FA/FB engine
 Платы SensorBox в 3D	SensorBox boards in 3D
+// wip/addons review
+Выходы платы выключатся: реле и вентиляторы платы останутся выключенными, пока SensorBox снова не включат.	The board's outputs switch off: its relays and fans stay off until SensorBox is turned on again.
