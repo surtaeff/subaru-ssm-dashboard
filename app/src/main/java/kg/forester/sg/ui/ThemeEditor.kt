@@ -70,6 +70,7 @@ import kg.forester.sg.data.ThemeDraft
 import kg.forester.sg.data.ThemeDrafts
 import kg.forester.sg.data.ThemeSpec
 import kg.forester.sg.data.ThemeStore
+import kotlinx.coroutines.launch
 
 /**
  * «Конструктор темы» (specs/design-v2.md B3): a page over the whole app. On the left the app itself, laid out as on this
@@ -133,19 +134,19 @@ object ThemeEditor {
     }
 
     /**
-     * Saves and puts [t] on; false when there is no room for another theme. A new one never goes over another: an id
+     * Saves and puts [t] on, as it was saved (a new id where its own was taken); null when there is no room for another theme. A new one never goes over another: an id
      * already taken (an import of a theme saved here before) gets a fresh one.
      */
-    fun save(t: ThemeSpec): Boolean {
+    fun save(t: ThemeSpec): ThemeSpec? {
         val named = t.copy(name = ThemeSpec.cleanName(t.name))
-        val saved = if (session?.isNew != false) ThemeStore.saveNew(named) ?: return false
-            else named.takeIf { ThemeStore.save(it) } ?: return false
+        val saved = if (session?.isNew != false) ThemeStore.saveNew(named) ?: return null
+            else named.takeIf { ThemeStore.save(it) } ?: return null
         // with «Днём и ночью» on it becomes the theme of the phase that is on (a light one at night: the day's), or the
         // switch would put the pair's back within seconds
         chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }
         ThemeDrafts.clear()
         session = null
-        return true
+        return saved
     }
 
     /** The draft is written this long after the last change: a slider's drag is one write. */
@@ -203,6 +204,8 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     var confirmLeave by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val dirty = draft != session.start || name != session.start.name || session.isNew
     // kept while it has changes, for a start after the app was closed under it; the session gone (saved, left), nothing
     LaunchedEffect(draft, name) {
@@ -222,7 +225,18 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
                 history.canRedo, { history.redo(); draft = history.current },
                 onReset = { push(ThemeSpec(draft.id, draft.name, draft.base, looks = session.start.looks)) },
                 onShare = { share = true },
-                onSave = { if (!ThemeEditor.save(named())) full = true },
+                onSave = {
+                    // the preview read first, as the theme's picture in the sheet (ThemeThumbs): the page goes with the save
+                    if (!saving) {
+                        saving = true
+                        scope.launch {
+                            val shot = PreviewGrab.shot()
+                            val saved = ThemeEditor.save(named())
+                            if (saved == null) { full = true; saving = false }
+                            else if (shot != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { ThemeThumbs.store(saved.id, shot) }
+                        }
+                    }
+                },
                 onClose = { if (dirty) confirmLeave = true else ThemeEditor.cancel() },
             )
             Row(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -383,14 +397,20 @@ private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean
     val root = LocalView.current.rootView
     val wDp = (root.width / density.density).coerceAtLeast(900f)
     val hDp = (root.height / density.density).coerceAtLeast(500f)
+    // the preview is read from this at a save, as the theme's picture (PreviewGrab)
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    androidx.compose.runtime.DisposableEffect(layer) {
+        PreviewGrab.layer = layer
+        onDispose { if (PreviewGrab.layer === layer) PreviewGrab.layer = null }
+    }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val s = minOf(maxWidth.value / wDp, maxHeight.value / hDp)
         val shape = RoundedCornerShape(Ui.rM)
         Box(Modifier.size((wDp * s).dp, (hDp * s).dp).clip(shape).border(1.dp, Ui.hair(onSheet = true), shape)) {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density.density * s, density.fontScale)) {
                 // a weak unit (design-v2 B5): a still of the preview, not a second live screen
-                if (C.flat) SnapshotBox(snapshot to screen) { preview(screen) }
-                else Box(Modifier.fillMaxSize()) { preview(screen) }
+                if (C.flat) SnapshotBox(snapshot to screen, layer) { preview(screen) }
+                else Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }) { preview(screen) }
             }
             Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitEachGesture {
@@ -413,8 +433,7 @@ private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean
  * a layer reads back empty (some old Androids, see Thumbs) it stays live, as on the other units.
  */
 @Composable
-private fun SnapshotBox(key: Any, content: @Composable () -> Unit) {
-    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+private fun SnapshotBox(key: Any, layer: androidx.compose.ui.graphics.layer.GraphicsLayer, content: @Composable () -> Unit) {
     var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var live by remember { mutableStateOf(true) }
     LaunchedEffect(key) {
@@ -429,6 +448,26 @@ private fun SnapshotBox(key: Any, content: @Composable () -> Unit) {
     val still = shot
     if (live || still == null) Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }) { content() }
     else androidx.compose.foundation.Image(still, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+}
+
+/**
+ * The editor's preview as a picture, for the theme sheet ([ThemeThumbs]): the home screen, as the built-in themes' were
+ * taken; another screen shown is switched to it first and given the still's time to settle.
+ */
+internal object PreviewGrab {
+    var layer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null
+
+    suspend fun shot(): android.graphics.Bitmap? {
+        if (ThemeEditor.previewScreen != "Home") {
+            ThemeEditor.previewScreen = "Home"
+            kotlinx.coroutines.delay(SNAPSHOT_MS + 150)
+        }
+        repeat(4) { androidx.compose.runtime.withFrameNanos { } }
+        val img = runCatching { layer?.toImageBitmap() }.getOrNull() ?: return null
+        val bmp = img.asAndroidBitmap()
+        val kind = runCatching { Thumbs.blank(bmp) }.getOrDefault(kg.forester.sg.data.ThumbBlank.Kind.PICTURE)
+        return bmp.takeIf { kind != kg.forester.sg.data.ThumbBlank.Kind.CLEAR }
+    }
 }
 
 /** After the last change, the still preview is taken this much later (design-v2 B5). */

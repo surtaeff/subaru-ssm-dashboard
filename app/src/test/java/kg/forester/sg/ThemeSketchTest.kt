@@ -6,13 +6,12 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The theme sheet's pictures stay sketches (d2-theme2 item 8): the preset renderer draws a board in the palette that is on
- * (C.palette is one for the whole app), so a picture in another theme would mean putting that theme on for a frame. The
- * sketch shows what a theme changes in the layout: the rail's width and plates, the header or its absence.
+ * The theme sheet's sketch, drawn where a theme has no picture (ThemeThumbs; d2-theme2 item 8 and its follow-up): it shows
+ * what a theme changes in the layout, the rail's width and plates, the header or its absence.
  */
 class ThemeSketchTest {
     private val sheet = File("src/main/java/kg/forester/sg/ui/ThemePicker.kt").readText()
-    private val sketch = sheet.substringAfter("internal fun ThemeThumbnail(").substringBefore("\n}\n")
+    private val sketch = sheet.substringAfter("internal fun ThemeSketch(").substringBefore("\n}\n")
 
     @Test fun theSketchFollowsTheLayoutOptions() {
         assertTrue(sketch.contains("p.railScale"))

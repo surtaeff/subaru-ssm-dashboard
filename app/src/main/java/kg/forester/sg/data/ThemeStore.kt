@@ -76,6 +76,8 @@ object ThemeStore {
     fun delete(id: String) {
         val t = get(id) ?: return
         write(own().filter { it.id != id })
+        // its picture in the sheet goes with it
+        kg.forester.sg.ui.ThemeThumbs.forget(id)
         if (Repo.settings.uiTheme == id) Repo.settings.uiTheme = t.base
         // «Днём и ночью» named it: its base in its place, Графит at night where the base is light
         DayNightPrefs.get().let { c ->
@@ -90,6 +92,8 @@ object ThemeStore {
     fun duplicate(id: String): ThemeSpec? {
         val t = get(id) ?: return null
         return saveNew(t.copy(id = ThemeSpec.newId(), name = ThemeSpec.cleanName("${t.name} (копия)")))
+            // the copy looks the same: its picture too
+            ?.also { kg.forester.sg.ui.ThemeThumbs.copy(id, it.id) }
     }
 
     /**

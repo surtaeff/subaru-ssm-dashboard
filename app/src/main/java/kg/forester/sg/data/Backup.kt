@@ -31,8 +31,11 @@ object Backup {
     private const val KEEP = 7
     /** Prefs files worth keeping; "gauge_images" only holds a pending gallery request. */
     private val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice")
-    /** Files under files/ (pictures); logs and caches are left out. «backgrounds»: the screens' and own themes' pictures. */
-    private val FILES = listOf("gauges", "plate.png", "defs", PICTURES)
+    /**
+     * Files under files/ (pictures); logs and caches are left out. «backgrounds»: the screens' and own themes' pictures;
+     * «theme-thumbs»: the own themes' pictures in the theme sheet (ThemeThumbs.DIR).
+     */
+    private val FILES = listOf("gauges", "plate.png", "defs", PICTURES, "theme-thumbs")
     private const val PICTURES = "backgrounds"
     /** The screens' pictures are the bulk of a copy: one bigger than this is left out (with a line in the log)… */
     const val PICTURE_MAX = 8L shl 20

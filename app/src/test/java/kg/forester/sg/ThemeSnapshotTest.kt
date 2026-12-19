@@ -10,7 +10,7 @@ class ThemeSnapshotTest {
 
     @Test fun aWeakUnitGetsTheStill() {
         val frame = e.substringAfter("private fun PreviewFrame(").substringBefore("\n}\n")
-        assertTrue(frame.contains("if (C.flat) SnapshotBox(snapshot to screen) { preview(screen) }"))
+        assertTrue(frame.contains("if (C.flat) SnapshotBox(snapshot to screen, layer) { preview(screen) }"))
         // the still follows the draft, the compare press and the screen shown
         assertTrue(e.contains("snapshot = Triple(palette, draft.looks, comparing)"))
         assertTrue(e.contains("private const val SNAPSHOT_MS = 250L"))

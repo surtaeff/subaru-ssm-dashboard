@@ -22,7 +22,7 @@ class BackupPicturesTest {
 
     @Test fun thePicturesAreInTheCopy() {
         val src = File("src/main/java/kg/forester/sg/data/Backup.kt").readText()
-        assertTrue(src.contains("private val FILES = listOf(\"gauges\", \"plate.png\", \"defs\", PICTURES)"))
+        assertTrue(src.contains("private val FILES = listOf(\"gauges\", \"plate.png\", \"defs\", PICTURES, \"theme-thumbs\")"))
         assertTrue(src.contains("private const val PICTURES = \"backgrounds\""))
         // the same folder the pictures are kept in
         assertTrue(File("src/main/java/kg/forester/sg/ui/Wallpapers.kt").readText().contains("File(ctx.filesDir, \"backgrounds\")"))

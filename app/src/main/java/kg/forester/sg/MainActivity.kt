@@ -623,6 +623,9 @@ fun App() {
     kg.forester.sg.ui.ThemeDraftPrompt()
     // «Днём и ночью»: the pair switched by the unit's night mode or the sun
     kg.forester.sg.ui.DayNightRunner()
+    // the theme sheet's pictures: the folder known, those of themes gone removed
+    val thumbsCtx = androidx.compose.ui.platform.LocalContext.current
+    remember { kg.forester.sg.ui.ThemeThumbs.init(thumbsCtx) }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat).windowInsetsPadding(WindowInsets.displayCutout) // the background under the cutout, the content beside it
     ) {

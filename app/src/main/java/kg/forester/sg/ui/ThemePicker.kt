@@ -212,9 +212,26 @@ private fun OwnThemeActions(t: ThemeSpec, onEdit: () -> Unit, onShare: () -> Uni
     }
 }
 
-/** A tiny screen in [p]'s colours: its background, a rail, two cards with a number and a bar. */
+/**
+ * [p]'s picture in the sheet: the app as it looks in it ([ThemeThumbs]: a built-in theme's taken on the emulator, an own
+ * one's when it was saved), else the sketch.
+ */
 @Composable
 internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val version = ThemeThumbs.version
+    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id), p.id, version) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id) }
+    }
+    val img = shot
+    if (img != null) androidx.compose.foundation.Image(img, p.title, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+    else ThemeSketch(p, modifier)
+}
+
+/** A tiny screen in [p]'s colours: its background, a rail, two cards with a number and a bar; where there is no picture. */
+@Composable
+internal fun ThemeSketch(p: Palette, modifier: Modifier) {
     // read for the update when the hue changes; the picture shows the hue as this theme would show it
     val accent = C.theme.let { p.accentFor(C.chosen) }
     Canvas(modifier.themeBackdrop(p, flat = false)) {
