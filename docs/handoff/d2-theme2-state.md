@@ -8,9 +8,9 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 2 | Header «скрыта на экранах с приборами» | done | eb2a60c (2+3) |
 | 3 | Rail width option | done | eb2a60c (2+3) |
 | 1 | Settings rows 72 dp / 20 sp | done | 9bed39a |
-| 4 | Day/night theme pair | done | dcd3721 |
+| 4 | Day/night theme pair | done | dcd3721, e3f187e |
 | 5 | LOW-tier snapshot preview | done | 6ebabaf |
-| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | 60952f2 |
+| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | 60952f2, f467fb5, 7b9e554 |
 | 8 | Theme sheet thumbnails via the preset renderer | not cheap: sketches kept, improved | 28774b3 |
 
 ## 7. Ids and the draft
@@ -126,3 +126,26 @@ the files.
 - The sketches stay and now show what a theme changes in the layout: the rail's width (`railScale`, narrower without
   names), plates under every item (`railPlates`), the header line and clock or none (`headerHidden`, the cards go up).
 - Tests: ThemeSketchTest (2).
+
+## Screenshots (carpulse-handoff/shots-v2/d2-theme2/, emulator 1280×720 160 dpi, demo data)
+
+- Settings, calm (Графит): 01–08 the eight tabs at 1280×720 (07b Система scrolled), 09 Внешний вид scrolled;
+  10–17 the same at `wm size 1024x600` (10b, 13b, 16b scrolled), 18 Home at 1024×600. Nothing clipped: the canvas
+  is ≈ 1180×691 dp there, rows keep 72 dp, names one size.
+- 20 Home with the header hidden (clock + link in the rail's top), 21 Динамика hidden, 22 Расход (no board: header stays);
+  23 rail compact, 24 rail wide; 25 editor «Меню»: «Ширина меню» and «Скрыть на экранах с приборами».
+- 26 the theme sheet's own themes: sketches without the header / narrow / wide.
+- 30 the pair at night (Графит), 31 by day (Светлая), 32 the sheet's section on «День», 32b the slots, 33 the night
+  picker (dark themes only), 34 «Авто» with «Сейчас день: по солнцу, закат около 17:38».
+- 40 a change in the editor, 41 after the app was killed: «Тема не сохранена», 42 the row in «Тема и цвет», 43 resumed
+  (the change is there), 44 after «Отбросить».
+- 50 a weak unit (Мощность магнитолы → Слабая): «Снимок, обновляется после изменения».
+- 59 the presets window, 59b its «Импорт», 60 a theme's code typed there → «Импорт темы» «Lagoon evening», 61 opened in
+  the editor.
+- Each session backed up settings.xml first and restored it byte-identical (cmp). The fourth pass's first restore read
+  back different (the app had written after the stop); restored again under the lock at once, identical, app not running.
+
+## Build
+
+- Full `:app:testDebugUnitTest :app:assembleDebug` at e3f187e: green, 2258 tests.
+- Final full run at 7b9e554 (all items + the import fixes): green, 2259 tests, 0 failures; debug APK built.
