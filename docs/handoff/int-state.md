@@ -407,3 +407,71 @@ Order still to come (coordinator): sensors2 → d2-theme2, logs2 → wip/3d last
   is app/src/main/assets), then build_packs.py.
 
 ## Status (round 4): DONE — addons merged, green. Next: sensors2.
+
+# Round 5 (wip/3d)
+
+wip/3d branches from 7ae1bf9 (beta19), not from int; it already put its four new bodies in packs-src/.
+Order still to come (coordinator): sensors2 → d2-theme2, logs2, addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 18 | wip/3d@1c95021 | 13eaef5 | none | full run below |
+
+## What came in, and the merge work
+- CarHeader `car3dFor`: SF for Foresters ≤2001 (and non-JDM 2002), BH for Legacy/Outback/Lancaster ≤2003 (USDM 2004);
+  GH/BP only by hand. CarViewer `CarModels3d` gains SF, BP, BH, GH (the generated three marked «(из фото, бета)»).
+  int's PackFs `car3dDir`/FrameSource/scene/PreviewCar code untouched (auto-merge, no conflict).
+- packs-src/car_{gh,bh,bp,sf}: 72 car/white/mask frames each, plates.json, meta.json.
+- tools/car_tails.py: the REVIEWED boxes for car_gh, car_bh (+bar), car_sf added (BP keeps what is found).
+  `python3 -I tools/car_tails.py packs-src --write`: all 16 pack bodies' meta.json byte-identical to before (wip/3d had
+  written the same values) — the tool now reproduces them.
+- Packs: build_packs.py → 20 packs (56.3 MB), the 4 new ones 2.4–2.6 MB each (under AutoPacks' 8 MB, so the SF and BH
+  are fetched by themselves once the ECU names the car), titles straight from CarModels3d; 4 new car_thumbs; `--check`
+  ok; `verify_release.py --dir build/packs` all 20 ok (offline).
+- en.tsv `// wip/3d` block at the end: the three «(из фото, бета)» model names and the four «Кузов …» pack titles.
+  scan.py stats back to 3681 pending chars.
+- README «3D-модели» credits came in with the branch (SF by goldenblack4, CC BY 4.0; the photo sources). Not edited
+  here. Stale since addons, not touched: README line ~237 still says `app/src/main/assets/car_va, car_22b, car_gc`
+  (now packs-src/).
+- AddonsIntegrationTest +1: SF/BH cars → their pack, the 3D add-on's, ≤ AUTO_MAX, a thumbnail, not in the APK; GH/BP
+  titles marked. SceneMathTest's bodyDirs() now sees 18 bodies.
+
+## Build / test status (round 5)
+- FINAL (13eaef5): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (2m36s) — 250
+  classes, 2339 tests, 0 failures, 0 errors, 0 skipped (all fresh). Car3dChoiceTest 19 (wip/3d's 4 new cases),
+  SceneMathTest 19 on 18 bodies, PackCatalogTest 4, AutoPacksTest 8, AddonsIntegrationTest 5, I18nCoverageTest 4.
+- Debug APK: 1337 entries, 119.3 MB compressed (the 4 bodies are packs: only their thumbnails, ~41 KB, in it); the file
+  168 204 860 bytes is the incremental packaging's (see round 4).
+
+## Status (round 5): DONE — wip/3d merged, green. Next: sensors2.
+
+# Round 6 (wip/sensors2)
+
+Base 8657144 (int after round 2). Order still to come: d2-theme2, logs2 (after its review), addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 19 | wip/sensors2@1b76f91 | af87d85 | en.tsv | full run below |
+
+## Conflicts / checks
+- en.tsv → both (`// wip/sensors2` block last); tsv_resolve 0 duplicates; scan.py stats 3681 pending chars (unchanged).
+- EcuService (auto): HandBits (`decodeEcu`, `skipping`/`skippingJunk`, `withoutHandJunk`), LockWatch, Ssm1Values,
+  `carNotFromRom`, the OBD PID 0B scale memo sit beside addons' ModuleHost and the integration's SlowRound
+  (`later`, `slowRound.answered/lost`) untouched. EngineGuard drops hand-set-bit misfire roles before `slowRoles()`
+  sees them, so the slow round never asks for an address the ECU lacks.
+- Repo: `obdMapScales` beside the d2-theme/addons settings; no pref key read twice. Backup copies the whole
+  "settings" prefs file, so it is in a copy.
+- LogColumns: misfire_c1…c6 after every other column, only as many as the guard reads (LogHeaderBeta19Test below).
+- EcuCapsUi/SensorBoxUi: d2-theme has not restyled these files in int (SensorBoxUi: 3 lines since round 2); the new
+  BoxVccTrim panel uses the file's own pattern (C.CardHi/C.Border, 12 dp, Chip, SettingHint). For d2-theme2.
+- AlertKinds: no new id missing (tyre$wheel/leak$wheel are the old templated ones).
+
+## Build / test status (round 6)
+- FINAL (af87d85): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (6m43s, the
+  queue shared) — 259 classes, 2407 tests, 0 failures, 0 errors, 0 skipped (all fresh). LogHeaderBeta19Test 3,
+  Sensors2ReviewTest 9, HandBitsTest 10, ObdRound2Test 19, SlowRoundTest 9, AlertMuteTest 11, I18nCoverageTest 4.
+- Debug APK: 1337 entries, 119.3 MB compressed (file 168 204 860 bytes, incremental packaging).
+
+## Status (round 6): DONE — sensors2 merged, green. Next: d2-theme2, logs2, addons2.

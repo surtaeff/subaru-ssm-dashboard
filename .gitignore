@@ -16,9 +16,14 @@ research/
 render/*
 !render/render_turntable.py
 !render/plate_sg5.png
+# bodies generated from photos: scripts + config only (meshes stay outside git)
+!render/gen3d/
+render/gen3d/**/*.glb
+render/gen3d/**/*.blend
 
 # Kotlin compiler caches
 .kotlin/
 
 # agent plans and notes, not for the public repo
 docs/superpowers/
+render/gen3d/__pycache__/

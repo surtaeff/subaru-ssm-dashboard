@@ -475,6 +475,40 @@ object SensorBox {
     /** The CS pin of each extra thermocouple (TC1…TC3), picked from the free output pins. */
     val tcCs = MutableStateFlow<Map<String, String>>(emptyMap())
 
+    /**
+     * B-05: an Arduino box measures its 5 V against its own 1.1 V bandgap, which is anywhere from 1.0 to 1.2 V, so a
+     * 0–5 V output read through it (a wideband controller's) can be up to ±9 % off: an LC-2 at a true 14.70 read
+     * 14.09 to 15.43. The driver measures the 5 V once with a multimeter; the factor (multimeter ÷ the box's own
+     * figure) is kept per box (its id in the I line, kept in its EEPROM). Not on the ESP32-S3: its ADC reads volts
+     * by its own calibration, the 5 V figure only scales them back (see [trimmable]).
+     */
+    val vccTrim = MutableStateFlow<Map<String, Float>>(emptyMap())
+    /** The 5 V the box sent in its last frame, mV, as it measured it (0 before any). */
+    val lastVccMv = MutableStateFlow(0)
+
+    enum class Trim { OK, NO_DATA, OUT_OF_RANGE }
+
+    /** The factor is ±15 % at most: the bandgap's spread is ±9 %; past that it is a wrong pin measured, or a typo. */
+    const val TRIM_MAX = 0.15f
+
+    /** The box's 5 V figure is the bandgap's (an AVR), so a trim makes sense. */
+    fun trimmable(): Boolean = info.value?.board?.startsWith("esp") != true && board.value != BoxBoard.ESP32S3
+
+    /** The trim of the box on the cable, 1 when none is set (or it can't be trimmed). */
+    fun vccTrimNow(): Float = if (!trimmable()) 1f else info.value?.id?.let { vccTrim.value[it] } ?: 1f
+
+    /** The driver's multimeter reads [measuredV] on the 5 V pin of box [id], which said [reportedMv] itself. */
+    fun setVccTrim(id: String, measuredV: Float?, reportedMv: Int): Trim {
+        if (reportedMv !in 4000..5600 || measuredV == null) return Trim.NO_DATA
+        val k = measuredV * 1000f / reportedMv
+        if (k.isNaN() || kotlin.math.abs(k - 1f) > TRIM_MAX) return Trim.OUT_OF_RANGE
+        vccTrim.value = vccTrim.value + (id to k)
+        save()
+        return Trim.OK
+    }
+
+    fun clearVccTrim(id: String) { vccTrim.value = vccTrim.value - id; save() }
+
     fun load() {
         val o = runCatching { JSONObject(Repo.settings.sensorBox) }.getOrNull() ?: JSONObject()
         enabled.value = o.optBoolean("on", false)
@@ -484,6 +518,8 @@ object SensorBox {
             List(a.length()) { BoxSlot.fromJson(a.getJSONObject(it)) }
         }.getOrDefault(emptyList())
         tcCs.value = o.optJSONObject("tcCs")?.let { m -> m.keys().asSequence().associateWith { m.getString(it) } } ?: emptyMap()
+        vccTrim.value = o.optJSONObject("vccTrim")?.let { m -> m.keys().asSequence().associateWith { m.getDouble(it).toFloat() } }
+            ?.filterValues { kotlin.math.abs(it - 1f) <= TRIM_MAX } ?: emptyMap()
         BoxCan.load(o.optJSONObject("can"))
     }
 
@@ -491,7 +527,8 @@ object SensorBox {
         runCatching {
             Repo.settings.sensorBox = JSONObject().put("on", enabled.value).put("board", board.value.id)
                 .put("slots", JSONArray().also { a -> slots.value.forEach { a.put(it.toJson()) } })
-                .put("tcCs", JSONObject(tcCs.value as Map<*, *>)).put("can", BoxCan.cfg.value.toJson()).toString()
+                .put("tcCs", JSONObject(tcCs.value as Map<*, *>)).put("can", BoxCan.cfg.value.toJson())
+                .put("vccTrim", JSONObject().also { o -> vccTrim.value.forEach { (k, v) -> o.put(k, v.toDouble()) } }).toString()
         } // (no settings in the unit tests)
     }
 
@@ -643,6 +680,7 @@ object SensorBox {
     fun values(): Map<String, Double> = readings.value.mapNotNull { (k, r) -> r.value?.let { "box_$k" to it.toDouble() } }.toMap()
 
     fun apply(f: BoxFrame) {
+        lastVccMv.value = f.vccMv
         readings.value = slots.value.associate { it.input to read(it, f) }
         Relays.boxStates.value = f.outs
         Relays.boxFailsafe.value = f.failsafe
@@ -666,7 +704,8 @@ object SensorBox {
             else -> {
                 val raw = f.raw[s.input] ?: return BoxReading(null, "нет такого входа", "")
                 val x = raw / 1023f
-                val vcc = if (f.vccMv in 4000..5600) f.vccMv / 1000f else 5f
+                // the box's own 5 V figure with the driver's trim (B-05); a figure it couldn't measure is taken as 5.00
+                val vcc = if (f.vccMv in 4000..5600) f.vccMv / 1000f * vccTrimNow() else 5f
                 val u = x * vcc
                 val rawText = "${num(u, 2)} В"
                 when (p.kind) {

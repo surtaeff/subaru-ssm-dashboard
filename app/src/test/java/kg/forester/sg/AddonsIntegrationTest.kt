@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * Where wip/addons meets the branches merged before it (beta20-int): the new presets page, the scene's 3D card, the
- * debug-only adb extras, and the preset pictures of a body that is still a pack on its way.
+ * debug-only adb extras, the preset pictures of a body that is still a pack on its way, and wip/3d's new bodies as packs.
  */
 class AddonsIntegrationTest {
     private fun src(path: String) = File("src/main/java/kg/forester/sg/$path").readText()
@@ -41,6 +41,29 @@ class AddonsIntegrationTest {
         assertTrue(gated, "i.getStringExtra(\"settingsTab\")" in gated)
         assertEquals("skipSetup read once, in the gate", 1, Regex("getBooleanExtra\\(\"skipSetup\"").findAll(main).count())
         assertEquals("settingsTab read once, in the gate", 1, Regex("getStringExtra\\(\"settingsTab\"").findAll(main).count())
+    }
+
+    /**
+     * wip/3d's bodies are packs: the SF and the BH, chosen for their cars by themselves, are fetched by themselves too
+     * (small enough, the 3D add-on's); GH and BP are only picked by hand, then fetched the same way.
+     */
+    @Test fun theNewBodiesComeAsPacksForTheirCars() {
+        val app = if (File("src/main/assets").isDirectory) File(".") else File("app")
+        val catalog = kg.forester.sg.packs.PackCatalog.parse(File(app, "src/main/assets/" + kg.forester.sg.packs.PackCatalog.ASSET).readText())
+        for ((car, model) in listOf("USDM Forester 2.5L 2001 AT" to "SF", "JDM Legacy Lancaster 2001 AT" to "BH")) {
+            val shown = kg.forester.sg.ui.car3dFromEcu("SG", false, car)
+            assertEquals(car, model, shown)
+            val id = kg.forester.sg.packs.AutoPacks.bodyPack(shown)!!
+            val p = catalog[id]!!
+            assertEquals(id, "car3d", p.addon)
+            assertTrue("$id fetched without asking", p.size <= kg.forester.sg.packs.AutoPacks.AUTO_MAX)
+            assertTrue(id, File(app, "src/main/assets/car_thumbs/$id.webp").isFile)
+            assertTrue(id, !File(app, "src/main/assets/$id").exists())
+        }
+        for (m in listOf("GH", "BP")) {
+            val p = catalog[kg.forester.sg.packs.AutoPacks.bodyPack(m)!!]!!
+            assertTrue(m, p.title.endsWith("(из фото, бета)"))
+        }
     }
 
     /** A preset's picture drawn with the SG5 stand-in is not kept for the body that arrives later. */
