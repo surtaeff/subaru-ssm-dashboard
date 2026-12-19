@@ -40,6 +40,10 @@ object Speech {
      */
     class TtsVoice(val id: String, val name: String, val engine: Engine, val pack: String = "", val mb: Int = 0, val sid: Int = 0)
 
+    /** The voice could not be downloaded and the head unit has none in Russian: what the warnings do meanwhile. */
+    const val VOICE_MISSING = "Голос для предупреждений ещё не скачан (сервер с голосами недоступен), а в магнитоле нет русского голоса. " +
+        "Пока предупреждения звучат сигналом; голос скачается сам, когда сервер станет доступен"
+
     /** A server that didn't answer is tried again this often, with no event to go by. */
     private const val RETRY_MS = 120_000L
     /** Never closer than this, whatever a flapping network says. */
@@ -172,6 +176,10 @@ object Speech {
                 downloading = false
                 unpacking = null
                 if (kg.forester.sg.data.Failure.passes(it)) retryLater(app)
+                // nothing to speak with at all (VWBNW9VF: GitHub unreachable, Google TTS with no Russian voice): the
+                // driver is told once why the warnings only beep, not left to find it in the settings
+                if (!Alerts.systemReady && kg.forester.sg.data.Repo.settings.voiceAlerts) Alerts.raise("voiceMissing", VOICE_MISSING,
+                    Alerts.Level.INFO, 12 * 3600_000L, speak = false)
             }
             // picked another voice while this one was downloading: the Android one needs nothing loaded, another
             // downloaded voice comes next
