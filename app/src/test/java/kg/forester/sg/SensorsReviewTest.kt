@@ -7,6 +7,7 @@ import kg.forester.sg.data.SensorBox
 import kg.forester.sg.service.Alerts
 import kg.forester.sg.service.Analyzer
 import kg.forester.sg.service.BoxInput
+import kg.forester.sg.service.FuelRegulator
 import kg.forester.sg.service.MemoryRuleStore
 import kg.forester.sg.service.MisfireWatch
 import kg.forester.sg.service.RuleInput
@@ -99,6 +100,16 @@ class SensorsReviewTest {
         r.feed(40) { RuleInput(idle(it), box = BoxInput(fuelBar = 1.6f)) }
         assertTrue(r.ids().contains("fuelDp"))
         assertTrue(r.text("fuelDp").contains("ниже"))
+    }
+
+    @Test fun aRegulatorOnceSureStaysWhatItIs() {
+        val reg = FuelRegulator()
+        repeat(100) { reg.feed(-0.6f, 2.4f); reg.feed(-0.3f, 2.7f) }
+        assertEquals(FuelRegulator.Kind.REFERENCED, reg.kind)
+        // later the pump gives up and the rail sits at 2.0 bar whatever the manifold: still a referenced system, so the
+        // «low» warning (which a FIXED verdict would silence) keeps its say
+        repeat(2000) { reg.feed(-0.6f, 2.0f); reg.feed(-0.3f, 2.0f) }
+        assertEquals(FuelRegulator.Kind.REFERENCED, reg.kind)
     }
 
     // ---- an H6's banks: the one named is the one the ECU corrects more, lean or rich
