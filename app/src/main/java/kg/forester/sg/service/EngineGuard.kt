@@ -298,7 +298,8 @@ class EngineGuard {
             afLearnPct = afLearn,
             injQtyMm3 = v("injQty")?.takeIf { it in 0f..150f } ?: e.injQtyMm3,
             altDutyPct = alive(deadAlt, e.altDutyPct, e, "alternator duty"),
-            wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty"),
+            // a wastegate is dead only if it stays put under boost: at 0 % through a gentle drive it reads a real 0
+            wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty", busy = (e.gaugeKpa ?: 0f) >= 30f),
             pedalPct = alive(deadPedal, e.pedalPct, e, "accelerator pedal"),
         )
         return if (out == e) e else out
@@ -320,10 +321,10 @@ class EngineGuard {
     private val deadWgdc = kg.forester.sg.ssm.DeadValue()
     private val deadPedal = kg.forester.sg.ssm.DeadValue()
 
-    private fun alive(d: kg.forester.sg.ssm.DeadValue, v: Float?, e: EcuSnapshot, name: String): Float? {
+    private fun alive(d: kg.forester.sg.ssm.DeadValue, v: Float?, e: EcuSnapshot, name: String, busy: Boolean? = null): Float? {
         val was = d.dead
-        val out = d.feed(v, e.rpm, e.timeMs)
-        if (d.dead != was) kg.forester.sg.ssm.SsmTrace.log(if (d.dead) "$name: the same %.1f for 5 min from idle to 2500 rpm, shown as «—»".format(v) else "$name: moves again")
+        val out = d.feed(v, e.rpm, e.timeMs, busy)
+        if (d.dead != was) kg.forester.sg.ssm.SsmTrace.log(if (d.dead) "$name: the same %.1f for 5 min from idle to ${if (busy != null) "boost" else "2500 rpm"}, shown as «—»".format(v) else "$name: moves again")
         return out
     }
 

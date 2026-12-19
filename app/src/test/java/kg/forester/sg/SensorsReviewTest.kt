@@ -10,6 +10,7 @@ import kg.forester.sg.service.BoxInput
 import kg.forester.sg.service.MemoryRuleStore
 import kg.forester.sg.service.MisfireWatch
 import kg.forester.sg.service.RuleInput
+import kg.forester.sg.ssm.DeadValue
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.TcuSnapshot
 import org.junit.After
@@ -135,6 +136,23 @@ class SensorsReviewTest {
         val one = MisfireWatch()
         one.feed(listOf(0, 0, 0, 0), 0)
         assertEquals(MisfireWatch.Verdict.ONE, one.feed(listOf(0, 5, 1, 0), 500).verdict)
+    }
+
+    // ---- a wastegate at 0 % off boost is a reading, not a dead byte
+
+    @Test fun aWastegateAtZeroOnAGentleDriveStaysZero() {
+        val d = DeadValue()
+        var t = 0L
+        // six minutes from idle to 2600 rpm, never on boost: the duty is a real 0 (it read «—» after five minutes)
+        repeat(360) { i -> assertEquals(0f, d.feed(0f, if (i % 60 < 20) 800 else 2600, t, busy = false)); t += 1000 }
+        assertFalse(d.dead)
+        // the same 0 on boost too, five minutes on from idle: a byte this ROM doesn't fill
+        repeat(360) { i -> d.feed(0f, if (i % 60 < 20) 800 else 3500, t, busy = i % 60 >= 20); t += 1000 }
+        assertTrue(d.dead)
+        // the revs alone still decide where no [busy] is given (the alternator, the pedal)
+        val alt = DeadValue()
+        repeat(360) { i -> alt.feed(0f, if (i % 60 < 20) 800 else 2600, i * 1000L) }
+        assertTrue(alt.dead)
     }
 
     // ---- an absolute sensor's atmosphere taken off once
