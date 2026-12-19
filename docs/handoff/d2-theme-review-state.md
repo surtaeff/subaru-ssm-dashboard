@@ -18,9 +18,12 @@ Done. Fix commits on `wip/d2-theme` (not pushed), each with tests:
 | 01dfb5b | the calm menu ends across an icon, not across a name |
 | a750f37 | «✕» in the editor finds the picture it puts back |
 | 5f2110b | a fixed «Карточки» row prints its colour |
+| 25e252a | coordinator: «Фиолетовый» as in beta19, the lavender is Графит's own (item 16) |
+| c8ca919 | coordinator: Графит's bars in its accent, the fill under words only (item 17) |
+| 2d6ef13 | coordinator: the screens' and own themes' pictures go into backups (item 19; Backup.kt, outside the zone) |
 
-Tests: full `:app:testDebugUnitTest` + `:app:assembleDebug` at 5f2110b: 1963 tests in 190 classes, 0 failed (baseline
-1943 at 4e9afd8). New: ThemeReviewTest (2000 random own themes over every base + cases), ThemeKeepsTest,
+Tests: full `:app:testDebugUnitTest` + `:app:assembleDebug` at 2d6ef13: 1971 tests in 192 classes, 0 failed (1963 at
+5f2110b, baseline 1943 at 4e9afd8); Beta19LooksTest and BackupPicturesTest added with the coordinator's decisions. New: ThemeReviewTest (2000 random own themes over every base + cases), ThemeKeepsTest,
 AccentFillTest, ThemeEditorLockTest, CalmRailTest. Updated with a reason: GraphiteTest (firstTheme takes «empty»),
 ThemeEditorWiringTest (the moving flag is a derivedStateOf).
 
@@ -52,10 +55,10 @@ its white cards turned dark grey, every word reads).
 | 13 | REFUTED | hostile CPT1 / `.cptheme` | input ≤ 4096 chars, inflate ≤ 16 KB, file ≤ PresetFile.MAX_FILE, JSON parse in runCatching (incl. StackOverflowError), values clamped, ids `t-[0-9a-z]{1,24}`; no crash, memory bounded |
 | 14 | REFUTED | «can't save while it fails contrast» trapping the driver | saving never checks contrast: the raw colours are stored, the fixer runs at every build; the row offers «Исправить» |
 | 15 | REFUTED | 13-home-light partial icon at the rail foot | the beta19 scroll peek; Светлая is not a calm palette |
-| 16 | PLAUSIBLE — owner | VIOLET retuned (#A855F7 → #A898FF and its shades) as the spec says, but every Неон/violet driver sees it | owner to confirm |
-| 17 | PLAUSIBLE — owner | Графит's bars use the fill (#6F57F2); the spec names the accent (#A898FF) | owner to confirm |
+| 16 | DECIDED → fixed | VIOLET was retuned (#A855F7 → #A898FF and its shades) for every look: every Неон/violet driver saw it | coordinator: «Фиолетовый» back to beta19 byte for byte; Графит shows it as its own lavender (`Palette.violet` = `GRAPHITE_VIOLET` #A898FF / #6F57F2 / #4E7CFF); the editor's accent row keeps #A898FF as a choice. Beta19LooksTest pins every old look × every hue to beta19's formula. With the stock violet back (4.2:1 on Неон's card, as in beta19), own themes now always lift the followed hue (`accentLift = !accentSet`), so a copy of Неон reads; Неон itself is untouched |
+| 17 | DECIDED → fixed | Графит's bars used the fill (#6F57F2); the spec mockup has the accent (#A898FF) | coordinator: `C.Accent` (bars, progress, lines) is the accent itself in the solid looks; the new `C.AccentButton` (dialogs' ActionButton, media's selected mode and play control, video's play button) the fill. Identical to `C.Accent` in every look from before |
 | 18 | PLAUSIBLE | `ThemeSpec.newId` = millis in base 36: on a unit without a clock that starts at the same time every boot, a new theme at the same millisecond as an old one would overwrite it on save | very unlikely; make ids unique against the store if it ever shows |
-| 19 | PLAUSIBLE (pre-existing) | `Backup.FILES` has no «backgrounds»: pictures of boards and own themes are not in a backup | add the folder to the backup |
+| 19 | DECIDED → fixed (outside the zone: Backup.kt, minimal) | `Backup.FILES` had no «backgrounds»: pictures of boards and own themes were not in a backup | the folder is in the copy: newest first, one picture over 8 MB left out with a log line, 48 MB in all; restore writes what the copy holds and deletes nothing, so an old copy (no folder) leaves the unit's pictures as they are. BackupPicturesTest |
 | 20 | PLAUSIBLE | process death in the editor: the unsaved draft is lost; a picture picked in it stays on its board | acceptable; a draft in prefs if wanted |
 | 21 | PLAUSIBLE | while the editor is open, alerts show only in the small preview's header | owner to judge |
 | 25 | PLAUSIBLE — UX | a warned row is narrow: «⚠ 1.6 : 1» and «Исправить» leave room for «#C0…» only (r06c) | author: drop the hex on warned rows or put the ratio under it |
