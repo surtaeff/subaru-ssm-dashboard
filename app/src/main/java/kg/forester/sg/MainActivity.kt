@@ -240,6 +240,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Android 12+: its own splash hands over to the start-up picture, not to a black frame (at most 400 ms more)
+        if (kg.forester.sg.ui.splashComesFirst(this)) kg.forester.sg.ui.SplashHold.hold(findViewById(android.R.id.content))
     }
 
     private var lastCfg: android.content.res.Configuration? = null

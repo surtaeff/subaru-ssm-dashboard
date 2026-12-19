@@ -14,7 +14,11 @@ object SplashFrame {
         val focusX0: Int, val focusY0: Int, val focusX1: Int, val focusY1: Int,
         /** Where the loader belongs: its pill, and the word under it. */
         val barX0: Int, val barY0: Int, val barX1: Int, val barY1: Int, val wordY0: Int, val wordY1: Int,
+        /** How the loader goes over it: on the bar painted into the art (CarPulse's), or the same pill on any picture. */
+        val overlay: Overlay = Overlay.BAR_IN_ART,
     )
+
+    enum class Overlay { BAR_IN_ART, PILL }
 
     /** Measured on the owner's two pictures; the bar and the word are retouched out of the files at these places. */
     val LANDSCAPE = Art(1672, 941, 920, 280, 1590, 540, 960, 629, 1550, 661, 675, 702)
@@ -42,6 +46,47 @@ object SplashFrame {
             return o.coerceIn(window - full, 0f)
         }
         return Cover(scale, offset(w, a.w * scale, a.focusX0, a.focusX1), offset(h, a.h * scale, a.focusY0, a.focusY1))
+    }
+
+    /** Wider than this a picture is not cropped to the window but shown whole by height, the sides filled with its own glow. */
+    const val WIDE = 2.0f
+
+    /**
+     * Where a [Overlay.PILL] picture goes in a [w]×[h] window: covering it (cropped around the focus) up to an aspect of
+     * [WIDE]; wider (1920×720, 2560×720) the whole height, centred, [ambient] true: the bands left and right of it get a
+     * blurred, darkened copy of the same picture.
+     */
+    class Placed(val cover: Cover, val ambient: Boolean, val drawnW: Float, val drawnH: Float) {
+        /** The bands beside the picture: left 0..[leftBand], right [rightBand]..window width. */
+        val leftBand get() = if (ambient) cover.left else 0f
+        val rightBand get() = if (ambient) cover.left + drawnW else 0f
+    }
+
+    fun place(a: Art, w: Float, h: Float): Placed {
+        if (w / h <= WIDE) {
+            val c = cover(a, w, h)
+            return Placed(c, false, a.w * c.scale, a.h * c.scale)
+        }
+        val scale = h / a.h
+        val dw = a.w * scale
+        return Placed(Cover(scale, (w - dw) / 2f, 0f), true, dw, h)
+    }
+
+    /** Feathered edges of the picture over its ambient sides: this part of its width at each side. */
+    const val FEATHER = 0.07f
+
+    /**
+     * The loader pill of [Overlay.PILL] pictures, in px for a window [w]×[h] at [density] px per dp: 600×96 dp at the
+     * bottom centre, 26 dp clear of the bottom edge, narrower where the window is (always 16 dp clear of the sides).
+     */
+    class Pill(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
+
+    fun pill(w: Float, h: Float, density: Float): Pill {
+        val margin = 16f * density
+        val pw = minOf(600f * density, w - 2 * margin)
+        val ph = minOf(96f * density, h * 0.2f)
+        val bottom = h - 26f * density
+        return Pill((w - pw) / 2f, bottom - ph, (w + pw) / 2f, bottom)
     }
 
     class Bar(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val wordY0: Float, val wordY1: Float)

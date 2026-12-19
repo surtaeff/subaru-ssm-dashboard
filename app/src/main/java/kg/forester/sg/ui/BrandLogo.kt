@@ -167,13 +167,21 @@ private fun MakeName(name: String, modifier: Modifier, color: Color) {
 }
 
 /** The pick for this start: the demo drives a Subaru and the header says SUBARU, so the last real car's logo would contradict it. An own picture or the app's name, picked on purpose, stays. */
-private fun splashPick(ctx: android.content.Context): SplashPick {
+private fun splashPick(ctx: android.content.Context): SplashPick = picked ?: run {
     val s = Repo.settings
-    return if (s.demo && (s.splashMode == "subaru" || s.splashMode == "car")) SplashPick.Subaru else BrandLogos.splash(ctx)
-}
+    when {
+        s.demo && (s.splashMode == "subaru" || s.splashMode == "car") -> SplashPick.Subaru
+        // «Случайная»: rolled once per process, MainActivity's question and the splash itself get the same answer
+        s.splashMode == "random" -> randomSplash(ctx)
+        else -> BrandLogos.splash(ctx)
+    }
+}.also { picked = it }
+
+/** This start's pick. */
+private var picked: SplashPick? = null
 
 /** The picture that goes up before the app is composed, so it covers the real loading; only once per process. */
-fun splashComesFirst(ctx: android.content.Context): Boolean = !splashShown && splashPick(ctx) == SplashPick.CarPulse
+fun splashComesFirst(ctx: android.content.Context): Boolean = !splashShown && splashPick(ctx).let { it == SplashPick.CarPulse || it is SplashPick.Art }
 
 /**
  * The start-up screen over everything for a moment (the 3D frames load meanwhile). «Как сейчас» is the Subaru picture
@@ -192,7 +200,9 @@ fun StartSplash(appOn: Boolean = true, onPicture: () -> Unit = {}) {
     DisposableEffect(Unit) { onDispose { splashShown = true } }
     // a full-screen picture stays its whole time, as the Subaru one always did
     val subaru = pick == SplashPick.Subaru || pick == SplashPick.Route
-    val own = pick == SplashPick.CarPulse
+    val own = pick == SplashPick.CarPulse || pick is SplashPick.Art
+    // the next start shows another picture of «Случайная»
+    LaunchedEffect(Unit) { splashId(pick)?.let { if (Repo.settings.splashMode == "random") Repo.settings.splashLast = it } }
     var show by remember { mutableStateOf(true) }
     var done by remember { mutableStateOf(0) }
     val appIsOn = androidx.compose.runtime.rememberUpdatedState(appOn)
@@ -224,6 +234,7 @@ fun StartSplash(appOn: Boolean = true, onPicture: () -> Unit = {}) {
         ) {
             when (pick) {
                 SplashPick.CarPulse -> CarPulseSplash(done, { done = maxOf(done, 1) }, onPicture)
+                is SplashPick.Art -> ArtSplash(pick.id, done, { done = maxOf(done, 1) }, onPicture)
                 SplashPick.Route -> RouteSplash()
                 // drawable-port has an upright version for phones, so cropping never cuts the emblem
                 SplashPick.Subaru -> Image(painterResource(R.drawable.splash), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -272,12 +283,13 @@ private fun CarPulseSplash(done: Int, onDecoded: () -> Unit, onPicture: () -> Un
         LaunchedEffect(tried) {
             if (tried) {
                 onDecoded()
+                SplashHold.shown("splash carpulse")
                 androidx.compose.runtime.withFrameNanos { } // drawn, and the first step shown: composing the app holds the thread
                 androidx.compose.runtime.withFrameNanos { }
                 onPicture()
             }
         }
-        LaunchedEffect(Unit) { delay(OWN_PICTURE_MS); onPicture() }
+        LaunchedEffect(Unit) { delay(OWN_PICTURE_MS); SplashHold.shown("splash carpulse (late)"); onPicture() }
         val share by androidx.compose.animation.core.animateFloatAsState(SplashFrame.share(done), if (done <= 1) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(220), label = "bar")
         val moving = androidx.compose.animation.core.rememberInfiniteTransition(label = "sheen")
         val sheen = moving.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100)), label = "sheenAt")
@@ -373,10 +385,6 @@ private fun AppName() {
 }
 
 private val logoModes = listOf("auto" to "Авто по машине", "subaru" to "Subaru", "custom" to "Своя картинка", "none" to "Без логотипа")
-private val splashModes = listOf(
-    "carpulse" to "CarPulse", "route" to "Неоновый маршрут", "subaru" to "Авто: Subaru или логотип марки", "car" to "Логотип машины",
-    "custom" to "Своя картинка", "name" to "Только название",
-)
 
 /** Настройки → «Внешний вид»: the header's logo and the start-up screen. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -406,13 +414,7 @@ fun BrandSettings() {
         PicturePreview(BrandLogos.custom(ctx, "logo")) { pickPicture("brand:logo") }
     }
     Spacer(Modifier.height(14.dp))
-    ChoiceRow("Экран загрузки", splashModes, splash) { k ->
-        if (k == "custom" && BrandLogos.custom(ctx, "splash") == null) pickPicture("brand:splash") else s.splashMode = k
-    }
-    if (splash == "custom") {
-        Spacer(Modifier.height(8.dp))
-        PicturePreview(BrandLogos.custom(ctx, "splash")) { pickPicture("brand:splash") }
-    }
+    SplashSettings(splash, pickPicture)
     if (splash == "car") {
         val make = CarKind.make.collectAsState().value
         T(make?.let { "Сейчас: ${it.name}" } ?: "Марка определится по VIN, пока — название приложения или Subaru", 11.sp, C.Sub)
@@ -420,7 +422,7 @@ fun BrandSettings() {
 }
 
 @Composable
-private fun PicturePreview(path: String?, onPick: () -> Unit) {
+internal fun PicturePreview(path: String?, onPick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(width = 110.dp, height = 58.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black)
