@@ -25,8 +25,9 @@ class ThemeEditorWiringTest {
     @Test fun editingIsForAParkedCar() {
         val e = src("ui/ThemeEditor.kt")
         assertTrue(e.contains("const val MOVING_KMH = 5"))
-        // the demo's made-up drive doesn't lock it: the car stands
-        assertTrue(e.contains("val moving = !demo && speed > ThemeEditor.MOVING_KMH"))
+        // the demo's made-up drive doesn't lock it: the car stands (review: the same rule, read through derivedStateOf so a
+        // sample doesn't recompose the page)
+        assertTrue(e.contains("derivedStateOf { !demo && (sample.value.speedKmh ?: 0) > ThemeEditor.MOVING_KMH }"))
         assertTrue(e.contains("Редактор доступен на стоянке"))
     }
 

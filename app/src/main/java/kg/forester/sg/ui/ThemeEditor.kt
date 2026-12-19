@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -159,10 +160,11 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
         push(draft.copy(looks = draft.looks + boards.associateWith { b -> (draft.looks[b] ?: BoardLook()).copy(bg = look.bg, fill = look.fill) }))
     }
 
-    val speed = Repo.live.collectAsState().value.speedKmh ?: 0
+    // the samples are read apart from the page: one recomposes nothing here unless the car starts or stops
+    val sample = Repo.live.collectAsState()
     // the demo's drive is made up: the car stands
     val demo by Repo.demoOn.collectAsState()
-    val moving = !demo && speed > ThemeEditor.MOVING_KMH
+    val moving by remember { derivedStateOf { !demo && (sample.value.speedKmh ?: 0) > ThemeEditor.MOVING_KMH } }
     var confirmLeave by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
@@ -172,6 +174,7 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     Parked {
         Column(Modifier.fillMaxSize().background(C.Bg)) {
             EditorBar(
+                moving,
                 name, { name = it.take(ThemeSpec.NAME_MAX) },
                 history.canUndo, { history.undo(); draft = history.current },
                 history.canRedo, { history.redo(); draft = history.current },
@@ -222,9 +225,10 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     if (share) ThemeShareDialog(named()) { share = false }
 }
 
-/** The page's top bar: close, the name, undo and redo, reset, share, save. */
+/** The page's top bar: close, the name, undo and redo, reset, share, save; [moving], only the close works. */
 @Composable
 private fun EditorBar(
+    moving: Boolean,
     name: String, onName: (String) -> Unit,
     canUndo: Boolean, onUndo: () -> Unit, canRedo: Boolean, onRedo: () -> Unit,
     onReset: () -> Unit, onShare: () -> Unit, onSave: () -> Unit, onClose: () -> Unit,
@@ -241,7 +245,7 @@ private fun EditorBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
-                name, onName, singleLine = true,
+                name, onName, singleLine = true, enabled = !moving,
                 textStyle = TextStyle(color = C.Text, fontSize = Ui.body(car)),
                 cursorBrush = SolidColor(C.Violet),
                 modifier = Modifier.weight(1f, fill = false).widthIn(min = 120.dp),
@@ -250,14 +254,14 @@ private fun EditorBar(
             Icon(Lucide.Pencil, null, tint = C.Sub, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.weight(1f))
-        IconTap(Lucide.Undo2, "Отменить", onUndo, tint = C.Text, enabled = canUndo)
-        IconTap(Lucide.Redo2, "Вернуть", onRedo, tint = C.Text, enabled = canRedo)
+        IconTap(Lucide.Undo2, "Отменить", onUndo, tint = C.Text, enabled = canUndo && !moving)
+        IconTap(Lucide.Redo2, "Вернуть", onRedo, tint = C.Text, enabled = canRedo && !moving)
         Spacer(Modifier.width(4.dp))
-        PageButton("Сбросить", Lucide.RotateCcw, ButtonKind.GHOST, onClick = onReset)
+        PageButton("Сбросить", Lucide.RotateCcw, ButtonKind.GHOST, enabled = !moving, onClick = onReset)
         Spacer(Modifier.width(8.dp))
-        PageButton("Поделиться", Lucide.Share2, ButtonKind.TONAL, onClick = onShare)
+        PageButton("Поделиться", Lucide.Share2, ButtonKind.TONAL, enabled = !moving, onClick = onShare)
         Spacer(Modifier.width(8.dp))
-        PageButton("Сохранить", Lucide.Check, ButtonKind.FILLED, onClick = onSave)
+        PageButton("Сохранить", Lucide.Check, ButtonKind.FILLED, enabled = !moving, onClick = onSave)
     }
 }
 
