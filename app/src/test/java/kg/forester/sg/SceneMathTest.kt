@@ -28,12 +28,20 @@ class SceneMathTest {
         return out to n
     }
 
-    /** The models shipped, with their meta.json. */
-    private fun bodies(): List<Pair<String, JSONObject>> {
-        val dirs = File("src/main/assets").listFiles()!!.filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").exists() }
+    /**
+     * The models shipped: the SG5 and the GT3 R in the APK's assets, the other bodies as content packs (packs-src/, since
+     * wip/addons; tools/packs/build_packs.py), each with its meta.json.
+     */
+    private fun bodyDirs(): List<File> {
+        val assets = File("src/main/assets")
+        val packs = File("../packs-src")
+        val dirs = (assets.listFiles()!! + (packs.listFiles() ?: emptyArray()))
+            .filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").exists() }
         assertTrue(dirs.size >= 13)
-        return dirs.map { it.name to JSONObject(File(it, "meta.json").readText()) }
+        return dirs
     }
+
+    private fun bodies(): List<Pair<String, JSONObject>> = bodyDirs().map { it.name to JSONObject(File(it, "meta.json").readText()) }
 
     @Test fun theDotsGoDeeperRowByRowAndTheBucketsByDepth() {
         for ((w, h) in listOf(700f to 260f, 1100f to 330f, 460f to 300f)) for (phase in listOf(0f, 0.3f, 0.99f)) {
@@ -277,10 +285,7 @@ class SceneMathTest {
     }
 
     @Test fun everyModelHasItsLampsWhereACarsTailIs() {
-        val assets = File("src/main/assets")
-        val dirs = assets.listFiles()!!.filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").exists() }
-        assertTrue(dirs.size >= 13)
-        for (d in dirs) {
+        for (d in bodyDirs()) {
             val meta = JSONObject(File(d, "meta.json").readText())
             assertTrue("${d.name} has tail-lights", meta.has("tail"))
             val t = meta.getJSONArray("tail")

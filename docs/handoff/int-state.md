@@ -346,3 +346,64 @@ packs-src/car_*/meta.json (or re-run tools/car_tails.py --write there), then bui
   173 458 990 bytes (165.4 MiB, before addons moves the bodies out).
 
 ## Status (round 3, part 4): DONE — the road merged, green. Next: wip/addons.
+
+# Round 4 (wip/addons)
+
+Order still to come (coordinator): sensors2 → d2-theme2, logs2 → wip/3d last.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 17 | wip/addons@d3b41db | a734499 | en.tsv, MainActivity, Backup, Speech, HomeScreen, PresetsUi | OK 2m10s (main + unit tests) |
+
+## Conflict resolutions
+- en.tsv → both blocks (`// wip/addons`, `// wip/addons review` at the end); tsv_resolve: 0 duplicates. scan.py stats
+  unchanged: 3681 pending chars (every addons string translated).
+- MainActivity → addons' `skipSetup` (+ `Addons.controller.skipSetup()`, every add-on on) and `settingsTab` moved into
+  logs' debug-only `testExtras()`; "settingsTab" added to TEST_EXTRAS (a release build logs and ignores it). The
+  profile-step hook (`setup` also while `profilePending`), AddonGateHost, the microphone ask, the mini player gate and
+  availableScreens' filter came in clean.
+- Backup → addons' PREFS (+ AddonStore.FILE) and `remigrate` + d2-theme's pictures (FILES with PICTURES, the caps,
+  `restoreFiles`); on restore: the addons file dropped when the copy had none, then `restoreFiles`.
+- Speech → addons' `unloadNow()` + the integration's `trim(critical)` with the link check; `current` gated by
+  `Addons.naturalVoices()`; SpeechPipeline untouched.
+- HomeScreen `LiveCar` → a preset picture's `FrozenCar` first (d2-presets), else CarViewer + `CarPackStatus` (addons).
+- PresetsUi → the old `PresetWindow` dropped (d2-presets rewrote it as PresetsPage; HEAD side empty). The gate is wired in
+  the new page instead: `AddonNeedsBadge(addonCards(e))` round each PresetCard; `applyNow` (the sheet's «Применить
+  сразу» and the import) goes through `applyWithAddons`; `TryOnUi.commit()` (the try-on bar's «Применить») too —
+  «Отмена» leaves the trial on. `addonCards(e)` = the preset's cards as written + as fitted (addons' own rule).
+
+## Auto-merged, checked by hand
+- meta.json: every packs-src/car_*/meta.json is byte-identical to int's assets/car_*/meta.json (tail + ground, GT3R's
+  bar stays in assets with SG5). build_packs.py rebuilt the catalog (the 12 body packs get new sha/file names; engines
+  and boards unchanged); `--check` ok; `verify_release.py --dir build/packs` all 16 ok (offline; the «packs» release
+  does not exist yet). car_thumbs/ committed (12).
+- CarViewer/CarLookSettings: every frame/meta/plates read goes through `car3dDir` → PackFs (FrameSource, carStill,
+  CarFrames keyed by PackFs.version, CarLookSettings thumbs); d2-scene's tail/bar/ground parsed from the same meta.
+- Rail: the calm rail and the plain one both draw `visibleScreens()` → `availableScreens()` (addons' filter), so a
+  switched-off add-on's screen leaves both.
+- EcuService: addons' ModuleHost replaced the direct starts; the integration's SlowRound untouched.
+- New-install rules: addons' InstallKind signals are read before Settings writes the «Графит» theme (Repo init order).
+
+## Fixes made in the merge
+- CarSceneTile (d2-scene's 3D card, which replaced LiveCar in the home tile) gets `CarPackStatus` as LiveCar has.
+- Preset pictures: ThumbEnv extras carry `body=1/0` (is the body pack here, `car3dDir != null`, re-read on
+  PackFs.version) — a picture drawn with the SG5 stand-in is not taken off the disk once the body arrives; PreviewCar's
+  still is keyed by PackFs.version too.
+- AddonsIntegrationTest (4): the presets page gate, CarPackStatus on the scene card, the debug-only extras, the
+  pictures' body key.
+
+## Build / test status (round 4)
+- First full run (a734499): 2334 tests, 2 failed — SceneMathTest `everyModelHasItsLampsWhereACarsTailIs` and
+  `everyModelStandsOnTheRoadWithRoomBesideItsWheels` still listed the bodies in src/main/assets only; addons moved 12
+  of them to packs-src/ (the test found 2 < 13). Updated to read assets + packs-src (one `bodyDirs()`, as addons did in
+  CarPoseTest); the same checks on all 14 bodies, nothing weakened.
+- FINAL: `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL — 250 classes, 2334
+  tests, 0 failures, 0 errors, 0 skipped (all fresh). build_packs.py `--check` ok.
+- Debug APK: the file is 168 204 560 bytes, but that is AGP's incremental packaging (the removed bodies leave holes in
+  the zip): its 1333 entries hold 119.2 MB compressed (lib 74.4 MB for two ABIs, dex 23 MB, assets/usbscreen 4.1, car
+  2.7, car_gt3r 2.7). A clean build ≈ 114 MiB (was 165.4 MiB at f81b692). No car_<body> other than car/car_gt3r in it.
+- tools/car_tails.py takes the root: `python3 -I tools/car_tails.py packs-src --write` for the pack bodies (default
+  is app/src/main/assets), then build_packs.py.
+
+## Status (round 4): DONE — addons merged, green. Next: sensors2.
