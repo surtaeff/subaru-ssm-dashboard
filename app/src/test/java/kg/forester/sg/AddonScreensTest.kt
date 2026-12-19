@@ -46,4 +46,38 @@ class AddonScreensTest {
         // what the menu shows with them on again is what it showed before
         assertEquals(NavMenu.merge(menu.order, all), NavMenu.merge(NavMenu.parse(order, hidden).order, all))
     }
+
+    /**
+     * An install updated with everything on is the usual case and nothing is wrong with it: the load meter says
+     * «полная» in the accent, no red anywhere on the screen unless something failed (a pack's error line).
+     */
+    @Test fun everythingOnDoesNotLookLikeAnError() {
+        assertEquals(listOf("небольшая", "средняя", "полная"), kg.forester.sg.ui.AddonLoad.TITLES)
+        assertEquals(2, kg.forester.sg.ui.AddonLoad.of(reg.all.sumOf { it.weight }))
+        val ui = java.io.File("src/main/java/kg/forester/sg/ui/AddonsScreen.kt").readText()
+        fun part(from: String, to: String) = ui.substring(ui.indexOf(from), ui.indexOf(to))
+        listOf(
+            part("private fun LoadMeter(", "private fun ProfileSegment("),
+            part("private fun AddonCard(", "private fun LoadPill("),
+            part("fun AddonsScreen()", "private fun snapshotWhy("),
+        ).forEach { assertFalse(it, it.contains("C.Red")) }
+        val hooks = java.io.File("src/main/java/kg/forester/sg/ui/AddonHooks.kt").readText()
+        val tint = hooks.substring(hooks.indexOf("fun addonTint("), hooks.indexOf("fun CarPackMark("))
+        assertFalse(tint, tint.contains("C.Red"))
+    }
+
+    /** The banner's «Вернуть как было» after «Включить всё» is an undo: the stack is as before it. */
+    @Test fun theAllOnBannerUndoes() {
+        val ui = java.io.File("src/main/java/kg/forester/sg/ui/AddonsScreen.kt").readText()
+        val banner = ui.substring(ui.indexOf("AddonBanner(\"Включено всё\""), ui.indexOf("AnimatedVisibility(alsoNote"))
+        assertTrue(banner, banner.contains("Addons.controller.undo()"))
+        assertFalse(banner, banner.contains("controller.apply("))
+        val c = AddonController(reg) { 1000L }.also { it.start(AddonStore(MemoryAddonPrefs(), reg), { InstallKind.EXISTING }, { true }, 1) }
+        c.set(AddonCatalog.MEDIA, false)
+        val before = c.state.value
+        c.apply(kg.forester.sg.addons.AddonOps.allOn(reg, c.on), "all on (by user)")
+        c.undo()
+        assertEquals(before.on, c.on)
+        assertEquals(before.undo.items, c.state.value.undo.items)
+    }
 }

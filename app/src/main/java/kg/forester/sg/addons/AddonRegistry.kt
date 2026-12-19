@@ -39,6 +39,8 @@ class Addon(
     val soft: Set<String> = emptySet(),
     /** An add-on of a later version: on at an existing install if an existing function moved into it, off if it's new. */
     val defaultForExisting: Boolean = true,
+    /** The card's line, whole in two lines (at most [LEAD_MAX] characters); [description] is the details sheet's. */
+    val lead: String = description,
     /** The load chips of the card: «Память: 7–15 МБ», «Фон: микрофон постоянно». */
     val loads: List<String> = emptyList(),
     /** 0…3: how much it weighs on a weak unit, summed into the screen's load meter. */
@@ -51,6 +53,11 @@ class Addon(
     val warning: String? = null,
 ) {
     fun ownsCard(card: String): Boolean = card in cards || cardPrefixes.any { card.startsWith(it) }
+
+    companion object {
+        /** Two lines of a card at its narrowest (300 dp, 13 sp, the parked text floor): never cut with «…». */
+        const val LEAD_MAX = 70
+    }
 }
 
 /** A set of add-ons with their links; [AddonCatalog.registry] is the app's, the tests build their own. */
@@ -125,6 +132,7 @@ object AddonCatalog {
             loads = listOf("Память: 7–15 МБ", "Скачать: кузов 2,5–4,5 МБ"), weight = 3,
             settings = listOf("Внешний вид → Машина на экране", "Мониторинг → 3D-мотор"),
             stops = listOf("3D-машина на «Главной»", "3D-мотор в «Мониторинге»"),
+            lead = "3D-модель вашей машины на «Главной» и 3D-мотор в «Мониторинге»",
         ),
         Addon(
             MEDIA, "Медиа",
@@ -133,6 +141,7 @@ object AddonCatalog {
             soft = emptySet(), loads = listOf("Память: 5–15 МБ", "Фон: связь с радио магнитолы"), weight = 2,
             settings = listOf("Звук и голос → Музыка при запуске"),
             stops = listOf("мини-плеер", "связь с радио магнитолы", "музыка при запуске"),
+            lead = "Экран «Медиа», мини-плеер и виджет «Плеер»: радио, флешка, Bluetooth",
         ),
         Addon(
             VIDEO, "Видео",
@@ -141,6 +150,7 @@ object AddonCatalog {
             loads = listOf("Память: 60–150 МБ при просмотре торрента"), weight = 1,
             settings = listOf("Функции → Область видео"),
             stops = listOf("TorrServer"),
+            lead = "Фильмы и сериалы на стоянке: ts.kg, oc.kg, YouTube, торренты",
         ),
         Addon(
             MAPS, "Карты и навигация",
@@ -148,6 +158,7 @@ object AddonCatalog {
             "MapPinned", AddonCategory.NAV, cards = setOf("minimap", "navmap", "navcluster"),
             loads = listOf("Память: 5–20 МБ, пока видна карта", "GPS 10 раз в секунду"), weight = 2,
             stops = listOf("подсказки навигатора на приборке", "связь с 2ГИС"),
+            lead = "Мини-карта, карта с маршрутом и подсказки навигатора на приборке",
         ),
         Addon(
             VOICE_ALERTS, "Голоса предупреждений",
@@ -156,6 +167,7 @@ object AddonCatalog {
             loads = listOf("Память: 60–200 МБ на минуту после предупреждения", "Скачать: голос 20–123 МБ"), weight = 2,
             settings = listOf("Звук и голос → Голос предупреждений"),
             stops = listOf("естественные голоса (останется голос Android)"),
+            lead = "Естественные голоса без интернета для голосовых предупреждений",
         ),
         Addon(
             VOICE_ASSISTANT, "Голосовой помощник",
@@ -165,6 +177,7 @@ object AddonCatalog {
             loads = listOf("Память: около 300 МБ", "Фон: микрофон постоянно", "Скачать: 41–46 МБ"), weight = 3,
             settings = listOf("Звук и голос → Голосовой помощник"),
             stops = listOf("слово-активатор и голосовые команды"),
+            lead = "Управление голосом без интернета: экраны, музыка, навигатор",
         ),
         Addon(
             PERF, "Замеры и трек",
@@ -173,6 +186,7 @@ object AddonCatalog {
             cards = setOf("run", "peaks", "p_accel", "p_brake"), soft = setOf(MOTION),
             loads = listOf("GPS 10 раз в секунду"), weight = 1,
             stops = listOf("запись замеров и трека"),
+            lead = "Экран «Замеры»: 0–100, 402 м, диностенд, круги и карта трека",
         ),
         Addon(
             MOTION, "G-метр и крен",
@@ -181,6 +195,7 @@ object AddonCatalog {
             cards = setOf("gmeter", "incline", "gforce", "p_tilt", "p_gradar"),
             loads = listOf("Фон: датчик 50 раз в секунду"), weight = 1,
             stops = listOf("акселерометр (журнал детонации перестанет отличать ямы)"),
+            lead = "Перегрузки и наклон по акселерометру: G-метр, крен, G-радар",
         ),
         Addon(
             SENSORBOX, "SensorBox (Arduino, ESP32)",
@@ -190,6 +205,7 @@ object AddonCatalog {
             settings = listOf("Датчики и экраны → SensorBox"),
             stops = listOf("связь с платой", "реле и кнопки", "дисплеи платы"),
             warning = "Выходы платы выключатся: реле и вентиляторы платы останутся выключенными, пока SensorBox снова не включат.",
+            lead = "Своя плата с датчиками: масло, ЕГТ, реле и кнопки, дисплеи, CAN",
         ),
         Addon(
             WIDEBAND, "ШДК Innovate по USB",
@@ -198,6 +214,7 @@ object AddonCatalog {
             loads = listOf("Фон: раз в секунду"), weight = 1,
             settings = listOf("Датчики и экраны → ШДК по USB"),
             stops = listOf("чтение ШДК"),
+            lead = "Лямбда-зонд Innovate по USB: AFR и λ на экранах и в логе",
         ),
         Addon(
             USB_SCREEN, "Цветной USB-экран",
@@ -206,6 +223,7 @@ object AddonCatalog {
             loads = listOf("Фон: поиск экрана на USB", "Скачать: прошивка 0,3 МБ"), weight = 1,
             settings = listOf("Датчики и экраны → Цветной экран"),
             stops = listOf("вывод на USB-экран"),
+            lead = "Отдельный экран на ESP32 по USB с вашими приборами",
         ),
         Addon(
             TPMS, "Давление в шинах (TPMS)",
@@ -214,6 +232,7 @@ object AddonCatalog {
             loads = listOf("Фон: поиск датчиков по Bluetooth"), weight = 1,
             settings = listOf("Функции → Давление в шинах", "Мониторинг → Шины"),
             stops = listOf("приём датчиков шин и их предупреждения"),
+            lead = "Bluetooth-датчики давления и температуры в шинах, предупреждения",
         ),
         Addon(
             LPG, "ГБО (газ)",
@@ -222,6 +241,7 @@ object AddonCatalog {
             loads = listOf("Нагрузки почти нет"), weight = 0,
             settings = listOf("Расход → ГБО"),
             stops = listOf("учёт газа"),
+            lead = "Учёт газа и бензина: расход и запас газа, заправки по видам топлива",
         ),
     )
 

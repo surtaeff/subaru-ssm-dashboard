@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -78,7 +79,11 @@ object AddonLoad {
         else -> 2
     }
 
-    val TITLES = listOf("Лёгкая", "Средняя", "Высокая")
+    /**
+     * Said as a measure, not as a warning: an install updated with everything on is «полная», and that is no fault
+     * (it was red «Высокая» and read like an error to the people who had changed nothing).
+     */
+    val TITLES = listOf("небольшая", "средняя", "полная")
 }
 
 /**
@@ -111,27 +116,32 @@ fun AddonsScreen() {
 
     Parked {
         Row(Modifier.fillMaxSize()) {
-            // the left column: what is on and the ways back
+            // the left column: what is on and the ways back. «Включить всё» and «Вернуть как было» come before anything
+            // else that is long, so both are in sight without scrolling at 1024×600 too
             Panel(Modifier.width(310.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
                 PanelTitle(Lucide.Puzzle, "Дополнения")
-                T("Включите только то, чем пользуетесь: выключенное не работает в фоне и не занимает память. Ничего не удаляется", 13.sp, C.Sub)
-                Spacer(Modifier.height(12.dp))
+                T("Выключенное не работает в фоне и не занимает память. Ничего не удаляется", 13.sp, C.Sub)
+                Spacer(Modifier.height(10.dp))
                 val profile = reg.profileOf(on)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // the three profiles side by side, as one segmented row: a chip each wrapped «Всё» to a line of its own
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(AddonProfile.MINIMUM, AddonProfile.STANDARD, AddonProfile.ALL).forEach { p ->
-                        Chip(p.title, profile == p, {
-                            if (moving || profile == p) return@Chip
+                        ProfileSegment(p.title, profile == p, Modifier.weight(1f)) {
+                            if (moving || profile == p) return@ProfileSegment
                             val ch = AddonOps.profile(reg, on, p)
                             if (ch.turnedOff.isNotEmpty()) ask = AddonAsk.Profile(p, ch) else Addons.controller.apply(ch, "profile ${p.name} (by user)")
-                        })
+                        }
                     }
-                    if (profile == AddonProfile.CUSTOM) Chip(AddonProfile.CUSTOM.title, true, {})
                 }
-                Spacer(Modifier.height(12.dp))
-                T("Включено ${on.count { reg[it] != null }} из ${reg.all.size}", 15.sp, weight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("Включено ${on.count { reg[it] != null }} из ${reg.all.size}", 15.sp, weight = FontWeight.SemiBold)
+                    // none of the three profiles: said here, not as a fourth chip that pushed the buttons down
+                    if (profile == AddonProfile.CUSTOM) { Spacer(Modifier.width(8.dp)); T("Свой набор", 13.sp, C.Sub) }
+                }
+                Spacer(Modifier.height(6.dp))
                 LoadMeter(reg.all.filter { it.id in on }.sumOf { it.weight })
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 val allIn = reg.ids.all { it in on }
                 ActionButton("Включить всё", !allIn && !moving) {
                     Addons.controller.apply(AddonOps.allOn(reg, on), "all on (by user)")
@@ -146,8 +156,6 @@ fun AddonsScreen() {
                     ask = AddonAsk.Undo(AddonOps.to(reg, on, t.on), t.at)
                 }
                 if (target != null) T(tr(snapshotWhy(target.why)) + " · " + stamp, 12.sp, C.Sub, modifier = Modifier.padding(top = 4.dp))
-                Spacer(Modifier.height(14.dp))
-                StorageBlock { packs = true }
                 if (moving) {
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,6 +164,8 @@ fun AddonsScreen() {
                         T("Остановитесь, чтобы менять дополнения", 13.sp, C.Warn)
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                StorageBlock { packs = true }
             }
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -164,8 +174,9 @@ fun AddonsScreen() {
                     AnimatedVisibility(allOnBanner, enter = fadeIn(), exit = fadeOut()) {
                         AddonBanner("Включено всё", "Вернуть как было") {
                             allOnBanner = false
-                            val t = Addons.controller.undoTarget() ?: return@AddonBanner
-                            Addons.controller.apply(AddonOps.to(reg, Addons.on, t.on), "undo all on (by user)")
+                            // an undo, not a new change: the stack is then as before «Включить всё» (an apply() put
+                            // «всё включено» on it, and the left «Вернуть как было» led back to everything on)
+                            Addons.controller.undo()
                         }
                     }
                     AnimatedVisibility(alsoNote != null, enter = fadeIn(), exit = fadeOut()) {
@@ -200,25 +211,43 @@ private fun snapshotWhy(why: String): String = when (why) {
     else -> "К предыдущему набору"
 }
 
-/** Three segments: how much the add-ons on weigh on a weak unit. */
+/**
+ * Three segments: how much the add-ons on weigh on a weak unit. In the theme's accent at every level: a measure, not an
+ * alarm (everything on is how every updated install starts, and nothing is wrong with it).
+ */
 @Composable
 private fun LoadMeter(weights: Int) {
     val level = AddonLoad.of(weights)
-    val colors = listOf(C.Green, C.Orange, C.Red)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Нагрузка: ", 13.sp, C.Sub)
-            T(AddonLoad.TITLES[level], 13.sp, colors[level], FontWeight.SemiBold)
+            T("Нагрузка на магнитолу:", 13.sp, C.Sub)
+            Spacer(Modifier.width(4.dp))
+            T(AddonLoad.TITLES[level], 13.sp, C.Violet, FontWeight.SemiBold)
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             (0..2).forEach { i ->
                 Box(
                     Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp))
-                        .background(if (i <= level) colors[level] else C.Border),
+                        .background(if (i <= level) C.Violet.copy(alpha = 0.55f + 0.15f * level) else C.Border),
                 )
             }
         }
+    }
+}
+
+/** One of the three profiles in the left column's segmented row: as tall as a finger needs, the title never cut. */
+@Composable
+private fun ProfileSegment(title: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier.heightIn(min = LocalMinTap.current).clip(shape)
+            .background(if (selected) C.activeFill(C.Purple.copy(alpha = 0.28f)) else C.idleFill(C.CardHi))
+            .border(1.dp, if (selected) C.activeEdge(C.Purple) else C.Border, shape)
+            .tapClickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        FitText(title, 14.sp, Modifier, if (selected) C.activeText(C.Text) else C.Sub, FontWeight.Medium, min = 11.sp)
     }
 }
 
@@ -284,11 +313,11 @@ private fun AddonGrid(on: Set<String>, moving: Boolean, switch: (String, Boolean
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddonCard(a: Addon, on: Boolean, used: List<String>, moving: Boolean, onSwitch: (Boolean) -> Unit, onOpen: () -> Unit) {
-    val tint = addonTint(a.id)
     val shape = RoundedCornerShape(16.dp)
     Column(
+        // the edge in the theme's accent when on, whatever the category's colour: a red edge read as an error
         Modifier.fillMaxWidth().clip(shape).background(if (on) C.Card else C.Card.copy(alpha = C.Card.alpha * 0.6f))
-            .border(1.dp, if (on) tint.copy(alpha = 0.35f) else C.Border, shape)
+            .border(1.dp, if (on) C.Purple.copy(alpha = 0.45f) else C.Border, shape)
             .tapClickable(onClick = onOpen).padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +330,12 @@ private fun AddonCard(a: Addon, on: Boolean, used: List<String>, moving: Boolean
             )
         }
         Spacer(Modifier.height(8.dp))
-        T(a.description, 13.sp, C.Sub, maxLines = 2)
+        // the short line, whole; the full text is in the sheet the card opens (the arrow says so)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T(a.lead, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 2)
+            Spacer(Modifier.width(6.dp))
+            Icon(Lucide.ChevronRight, "Подробнее", tint = C.Sub, modifier = Modifier.size(20.dp))
+        }
         if (a.loads.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

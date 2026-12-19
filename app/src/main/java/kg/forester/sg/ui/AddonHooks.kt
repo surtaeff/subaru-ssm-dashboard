@@ -234,13 +234,13 @@ fun AddonBadgeIcon(id: String, on: Boolean, side: androidx.compose.ui.unit.Dp = 
     }
 }
 
-/** One colour per category, from the theme's own hues. */
+/** One colour per category, from the theme's own hues; never the red of the warnings (Медиа was red and read as one). */
 @Composable
 fun addonTint(id: String): androidx.compose.ui.graphics.Color = when (Addons.reg[id]?.category) {
     kg.forester.sg.addons.AddonCategory.LOOK -> C.Violet
-    kg.forester.sg.addons.AddonCategory.MEDIA -> C.Red
+    kg.forester.sg.addons.AddonCategory.MEDIA -> C.Blue
     kg.forester.sg.addons.AddonCategory.NAV -> C.Green
-    kg.forester.sg.addons.AddonCategory.VOICE -> C.Blue
+    kg.forester.sg.addons.AddonCategory.VOICE -> C.Violet
     kg.forester.sg.addons.AddonCategory.PERF -> C.Orange
     kg.forester.sg.addons.AddonCategory.HARDWARE -> C.Yellow
     null -> C.Sub

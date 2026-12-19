@@ -6399,3 +6399,22 @@ Bluetooth-датчики давления и температуры в шина�
 Платы SensorBox в 3D	SensorBox boards in 3D
 // wip/addons review
 Выходы платы выключатся: реле и вентиляторы платы останутся выключенными, пока SensorBox снова не включат.	The board's outputs switch off: its relays and fans stay off until SensorBox is turned on again.
+небольшая	light
+средняя	medium
+полная	full
+Нагрузка на магнитолу:	Load on the head unit:
+Свой набор	Custom set
+Выключенное не работает в фоне и не занимает память. Ничего не удаляется	What is off doesn't run in the background or take memory. Nothing is deleted
+3D-модель вашей машины на «Главной» и 3D-мотор в «Мониторинге»	A 3D model of your car on «Home» and the 3D engine in «Monitoring»
+Экран «Медиа», мини-плеер и виджет «Плеер»: радио, флешка, Bluetooth	The «Media» screen, the mini player and the «Player» widget: radio, USB stick, Bluetooth
+Фильмы и сериалы на стоянке: ts.kg, oc.kg, YouTube, торренты	Films and series while parked: ts.kg, oc.kg, YouTube, torrents
+Мини-карта, карта с маршрутом и подсказки навигатора на приборке	Mini map, the route map and the navigator's hints on the dashboard
+Естественные голоса без интернета для голосовых предупреждений	Natural offline voices for the spoken warnings
+Управление голосом без интернета: экраны, музыка, навигатор	Offline voice control: screens, music, navigator
+Экран «Замеры»: 0–100, 402 м, диностенд, круги и карта трека	The «Measure» screen: 0–100, 402 m, dyno, laps and the track map
+Перегрузки и наклон по акселерометру: G-метр, крен, G-радар	G-forces and tilt from the accelerometer: G-meter, roll, G-radar
+Своя плата с датчиками: масло, ЕГТ, реле и кнопки, дисплеи, CAN	Your own sensor board: oil, EGT, relays and buttons, displays, CAN
+Лямбда-зонд Innovate по USB: AFR и λ на экранах и в логе	Innovate wideband over USB: AFR and λ on the screens and in the log
+Отдельный экран на ESP32 по USB с вашими приборами	A separate ESP32 screen over USB with your gauges
+Bluetooth-датчики давления и температуры в шинах, предупреждения	Bluetooth tyre pressure and temperature sensors, warnings
+Учёт газа и бензина: расход и запас газа, заправки по видам топлива	Gas and petrol accounting: gas consumption and range, refills by fuel
