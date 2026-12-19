@@ -1,0 +1,123 @@
+package kg.forester.sg
+
+import kg.forester.sg.ssm.Obd2
+import kg.forester.sg.ssm.ObdLink
+import kg.forester.sg.ssm.ObdMapScale
+import kg.forester.sg.ssm.ObdScaleMemo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Cases found in the review of wip/sensors2 (docs/handoff/sensors2-review-state.md): each failed before its fix. */
+class Sensors2ReviewTest {
+    private fun b(vararg x: Int) = ByteArray(x.size) { x[it].toByte() }
+
+    /** A CAN engine unit with [pids] whose answers are [data] (a PID missing from it isn't answered). */
+    private class Car(val pids: Set<Int>) : ObdLink {
+        override val name = "fake"
+        override val isCan = true
+        val data = HashMap<Int, ByteArray>()
+        override fun request(req: ByteArray): List<ByteArray>? {
+            if (req[0].toInt() != 0x01) return null
+            val asked = req.drop(1).map { it.toInt() and 0xFF }
+            if (asked.size == 1 && asked[0] % 0x20 == 0) {
+                val base = asked[0]
+                var bits = 0L
+                for (p in pids + (base + 0x20)) if (p in base + 1..base + 32) bits = bits or (1L shl (31 - (p - base - 1)))
+                if (pids.none { it > base }) return null
+                return listOf(byteArrayOf(0x41, base.toByte(), (bits shr 24).toByte(), (bits shr 16).toByte(), (bits shr 8).toByte(), bits.toByte()))
+            }
+            val out = ArrayList<Byte>().apply { add(0x41) }
+            for (p in asked) data[p]?.let { d -> out += p.toByte(); d.forEach { out += it } }
+            return if (out.size == 1) null else listOf(out.toByteArray())
+        }
+        override fun close() {}
+    }
+
+    private fun rpm(r: Int) = b(r * 4 shr 8, r * 4 and 0xFF)
+
+    // ---- O-05: PID 0B's scale only on a steady engine-off reading
+
+    /**
+     * A unit whose 4F says 340 kPa but whose 0B is the standard 1 kPa a bit (the case the engine-off check is there
+     * for), connected with the engine running; then the engine stops with the key on and the manifold fills up to the
+     * barometer's 95 kPa, [stepKpa] every [everyMs]. On its way it passes 71, which × 340/255 is the barometer.
+     */
+    private fun stopAndFill(stepKpa: Float, everyMs: Long): Pair<Obd2, Float> {
+        val car = Car(setOf(0x0B, 0x0C, 0x0D, 0x11, 0x33, 0x4F))
+        car.data[0x4F] = b(0, 0, 0, 0x22)
+        car.data[0x0C] = rpm(800); car.data[0x0D] = b(0); car.data[0x11] = b(40)
+        car.data[0x0B] = b(35); car.data[0x33] = b(95)
+        val obd = Obd2(car)
+        assertTrue(obd.init())
+        var t = 1000L
+        repeat(3) { obd.poll(t); t += everyMs }
+        car.data[0x0C] = rpm(0)
+        var map = 35f
+        var last = 0f
+        while (map < 95f) {
+            map = minOf(95f, map + stepKpa)
+            car.data[0x0B] = b(map.toInt())
+            last = obd.poll(t)!!.mapKpa!!
+            t += everyMs
+        }
+        // and the key stays on a few seconds more
+        repeat((4000 / everyMs).toInt()) { last = obd.poll(t)!!.mapKpa!!; t += everyMs }
+        return obd to last
+    }
+
+    @Test fun aManifoldFillingAfterTheEngineStopsIsNoScaleEvidence() {
+        // a slow K-line-like pace: 3 kPa a poll, 200 ms apart (15 kPa/s)
+        val (slow, slowMap) = stopAndFill(3f, 200L)
+        assertNotEquals(ObdMapScale.Verdict.SCALED, slow.mapScale.verdict)
+        assertEquals(95f, slowMap, 0.5f)
+        // a fast CAN pace: 0.5 kPa a poll, 50 ms apart (10 kPa/s): the passing reading stays put for several polls
+        val (fast, fastMap) = stopAndFill(0.5f, 50L)
+        assertNotEquals(ObdMapScale.Verdict.SCALED, fast.mapScale.verdict)
+        assertEquals(95f, fastMap, 0.5f)
+        // the barometer held: the standard scale, now on evidence
+        assertEquals(ObdMapScale.Verdict.STANDARD, slow.mapScale.verdict)
+    }
+
+    // ---- O-05: the scale kept per car, so a connection that starts with the engine running reads 0B right
+
+    @Test fun theScaleSettledBeforeIsTakenAtOnceAndStillChecked() {
+        val vin = "JF1GH7KS0BG000000"
+        assertEquals("vin:$vin", ObdScaleMemo.key(vin, "ECM 1234"))
+        assertEquals("ecu:ECM 1234", ObdScaleMemo.key(null, "ECM 1234"))
+        assertNull(ObdScaleMemo.key(null, " "))
+        var memo = ObdScaleMemo.put("", "vin:$vin", 340, ObdMapScale.Verdict.SCALED)
+        memo = ObdScaleMemo.put(memo, "vin:OTHER", 340, ObdMapScale.Verdict.STANDARD)
+        assertEquals(ObdMapScale.Verdict.SCALED, ObdScaleMemo.get(memo, "vin:$vin", 340))
+        assertNull(ObdScaleMemo.get(memo, "vin:$vin", 300)) // another 4F: another unit
+        assertNull(ObdScaleMemo.get(memo, null, 340))
+        // the latest wins, KEEP at most
+        memo = ObdScaleMemo.put(memo, "vin:$vin", 340, ObdMapScale.Verdict.STANDARD)
+        assertEquals(ObdMapScale.Verdict.STANDARD, ObdScaleMemo.get(memo, "vin:$vin", 340))
+        repeat(30) { memo = ObdScaleMemo.put(memo, "vin:$it", 340, ObdMapScale.Verdict.SCALED) }
+        assertEquals(ObdScaleMemo.KEEP, memo.lines().size)
+
+        // connected with the engine running: the kept scale reads 0B from the first poll
+        val car = Car(setOf(0x0B, 0x0C, 0x0D, 0x11, 0x33, 0x4F))
+        car.data[0x4F] = b(0, 0, 0, 0x22)
+        car.data[0x0C] = rpm(800); car.data[0x0D] = b(0); car.data[0x11] = b(40)
+        car.data[0x0B] = b(26); car.data[0x33] = b(99)
+        val obd = Obd2(car)
+        obd.init()
+        obd.restoreMapScale(ObdMapScale.Verdict.SCALED)
+        assertEquals(34.7f, obd.poll(1000)!!.mapKpa!!, 0.1f)
+        // this connection's own evidence still counts: stopped, 0B reads the barometer 1:1 for 2 s
+        car.data[0x0C] = rpm(0); car.data[0x0B] = b(99)
+        for (t in 2000L..5000L step 500L) obd.poll(t)
+        assertEquals(ObdMapScale.Verdict.STANDARD, obd.mapScale.verdict)
+        assertEquals(99f, obd.poll(5500)!!.mapKpa!!, 0f)
+        // a unit with no 4F (or one saying 255 kPa) is never scaled, whatever was kept
+        val plain = ObdMapScale(null)
+        plain.restore(ObdMapScale.Verdict.SCALED)
+        assertEquals(ObdMapScale.Verdict.STANDARD, plain.verdict)
+        assertFalse(plain.needsEvidence)
+    }
+}

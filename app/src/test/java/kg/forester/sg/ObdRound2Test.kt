@@ -64,31 +64,32 @@ class ObdRound2Test {
         assertEquals(ObdMapScale.Verdict.UNKNOWN, m.verdict)
         assertEquals(74f, m.kpa(74), 0f) // the standard way until shown otherwise
         // running: no evidence (the manifold isn't the atmosphere)
-        repeat(5) { assertNull(m.see(30, 99, 800)) }
+        repeat(5) { assertNull(m.see(30, 99, 800, it * 1000L)) }
         // stopped without a barometer: none either
-        repeat(5) { assertNull(m.see(74, null, 0)) }
-        // stopped: 74 × 340/255 = 98.7 against the barometer's 99, three times
-        assertNull(m.see(74, 99, 0)); assertNull(m.see(74, 99, 0))
-        assertEquals(ObdMapScale.Verdict.SCALED, m.see(75, 99, 0))
+        repeat(5) { assertNull(m.see(74, null, 0, 5000L + it * 1000L)) }
+        // stopped: 74 × 340/255 = 98.7 against the barometer's 99, three times over 2 s (a steady reading: see
+        // Sensors2ReviewTest for a manifold still filling)
+        assertNull(m.see(74, 99, 0, 10_000L)); assertNull(m.see(74, 99, 0, 11_000L))
+        assertEquals(ObdMapScale.Verdict.SCALED, m.see(75, 99, 0, 12_000L))
         assertEquals(98.7f, m.kpa(74), 0.1f)
         assertEquals(340f, m.kpa(255), 0.1f) // 2.4 bar of boost where 0B read 1.5 at most
     }
 
     @Test fun aUnitThatReadsTheAtmosphereOneToOneStaysStandard() {
         val m = ObdMapScale(340)
-        repeat(3) { m.see(99, 99, 0) }
+        repeat(3) { m.see(99, 99, 0, it * 1000L) }
         assertEquals(ObdMapScale.Verdict.STANDARD, m.verdict)
         assertEquals(99f, m.kpa(99), 0f)
         // and a vote that changes its mind starts over
         val n = ObdMapScale(340)
-        n.see(74, 99, 0); n.see(74, 99, 0); n.see(99, 99, 0)
+        n.see(74, 99, 0, 0L); n.see(74, 99, 0, 1000L); n.see(99, 99, 0, 2000L)
         assertEquals(ObdMapScale.Verdict.UNKNOWN, n.verdict)
     }
 
     @Test fun scalesTooCloseToTellApartAndNoFourFStayStandard() {
         // 270 kPa: 94 reads 94 or 99.5, both within the tolerance of 99: no vote ever
         val m = ObdMapScale(270)
-        repeat(10) { assertNull(m.see(94, 99, 0)) }
+        repeat(10) { assertNull(m.see(94, 99, 0, it * 1000L)) }
         assertEquals(94f, m.kpa(94), 0f)
         assertEquals(ObdMapScale.Verdict.STANDARD, ObdMapScale(null).verdict)
         assertEquals(ObdMapScale.Verdict.STANDARD, ObdMapScale(260).verdict)
@@ -103,12 +104,13 @@ class ObdRound2Test {
         assertTrue(obd.init())
         assertEquals(340, obd.mapScale.maxKpa)
         assertEquals(74f, obd.poll(1000)!!.mapKpa!!, 0f)
-        obd.poll(1200)
-        val s = obd.poll(1400)!!
+        // (the engine-off reading has to hold 2 s: the review's steady check)
+        obd.poll(2000)
+        val s = obd.poll(3000)!!
         assertEquals(98.7f, s.mapKpa!!, 0.1f)
         // started: the scale stays for the connection
         car.data[0x0C] = rpm(800); car.data[0x0B] = b(26)
-        assertEquals(34.7f, obd.poll(1600)!!.mapKpa!!, 0.1f)
+        assertEquals(34.7f, obd.poll(3200)!!.mapKpa!!, 0.1f)
     }
 
     // ---- O-06: a PID that stops answering

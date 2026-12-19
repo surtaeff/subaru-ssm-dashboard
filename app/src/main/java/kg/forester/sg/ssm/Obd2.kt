@@ -211,6 +211,17 @@ class Obd2(val link: ObdLink) {
         private set
     private val throttleSpan = ThrottleSpan()
     private val pedalSpan = ThrottleSpan()
+
+    /**
+     * 0B's scale as a past connection of this car settled it ([ObdScaleMemo]), for 4F's same MAP maximum: taken until
+     * this connection's own engine-off evidence comes. Called once the car is known (its VIN), after [init].
+     */
+    fun restoreMapScale(v: ObdMapScale.Verdict?) {
+        val was = mapScale.verdict
+        mapScale.restore(v)
+        if (mapScale.verdict != was) SsmTrace.log("OBD 0B: ${if (mapScale.verdict == ObdMapScale.Verdict.SCALED) "scaled" else "standard"} " +
+            "as on this car before (PID 4F's MAP max ${mapScale.maxKpa} kPa)")
+    }
     private var multi = link.isCan
     private var slowIdx = 0
     private var cycle = 0
@@ -368,7 +379,7 @@ class Obd2(val link: ObdLink) {
         fun ab(pid: Int) = values[pid]?.takeIf { it.size >= 2 }?.let { ((it[0].toInt() and 0xFF) shl 8) or (it[1].toInt() and 0xFF) }
         val rpm = ab(0x0C)?.let { it / 4 }
         val map0B = a(0x0B)
-        if (map0B != null) mapScale.see(map0B, a(0x33), rpm)?.let { v ->
+        if (map0B != null) mapScale.see(map0B, a(0x33), rpm, now)?.let { v ->
             SsmTrace.log("OBD 0B with the engine stopped: $map0B against the barometer's ${a(0x33)} kPa, PID 4F's MAP max " +
                 "${mapScale.maxKpa} kPa: " + if (v == ObdMapScale.Verdict.SCALED) "0B taken at %.3f kPa a bit".format(java.util.Locale.US, mapScale.k) else "0B is 1 kPa a bit")
         }

@@ -1106,6 +1106,11 @@ class Settings(ctx: Context) {
         get() = p.getString("boostRom", "") ?: ""
         set(v) = p.edit().putString("boostRom", v).apply()
 
+    /** OBD-II PID 0B's scale per car as the engine-off evidence settled it (ObdScaleMemo's text). */
+    var obdMapScales: String
+        get() = p.getString("obdMapScales", "") ?: ""
+        set(v) = p.edit().putString("obdMapScales", v).apply()
+
     var carTurbo: Boolean
         get() = p.getBoolean("carTurbo", true)
         set(v) { p.edit().putBoolean("carTurbo", v).apply(); Repo.carTurbo.value = v }

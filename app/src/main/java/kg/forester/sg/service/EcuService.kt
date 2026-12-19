@@ -2470,6 +2470,10 @@ class EcuService : Service() {
             val ecuIds = EcuLink.mutex.withLock { runCatching { obd.ecuIds() }.getOrNull() }
             SsmTrace.log("ECU (OBD 09 0A/04): ${ecuIds ?: "—"}")
             Repo.obdEcu.value = ecuIds.orEmpty()
+            // PID 0B's scale as this car's last connection settled it (O-05): right from the start, the engine running or not
+            val scaleKey = kg.forester.sg.ssm.ObdScaleMemo.key(vin, ecuIds)
+            if (obd.mapScale.needsEvidence) obd.restoreMapScale(kg.forester.sg.ssm.ObdScaleMemo.get(Repo.settings.obdMapScales, scaleKey, obd.mapScale.maxKpa))
+            var scaleKept = obd.mapScale.verdict
             var obdb = obdbPoller(vin)
             var obdbSeen = kg.forester.sg.ssm.Obdb.changed.value
             Repo.pollAddresses.value = obd.polledCount
@@ -2498,6 +2502,13 @@ class EcuService : Service() {
                     continue
                 }
                 failures = 0
+                // a scale the engine-off evidence settled is kept for the car's next connection
+                val scale = obd.mapScale
+                if (scaleKey != null && scale.needsEvidence && scale.maxKpa != null && scale.verdict != scaleKept &&
+                    scale.verdict != kg.forester.sg.ssm.ObdMapScale.Verdict.UNKNOWN) {
+                    scaleKept = scale.verdict
+                    Repo.settings.obdMapScales = kg.forester.sg.ssm.ObdScaleMemo.put(Repo.settings.obdMapScales, scaleKey, scale.maxKpa, scale.verdict)
+                }
                 if (obdb != null) EcuLink.mutex.withLock { runCatching { obdb?.poll(link, now) }.onFailure { SsmTrace.log("OBDb: $it") } }
                 Repo.rrValues.value = obd.extraValues() + (obdb?.values() ?: emptyMap())
                 onSnapshot(snap, now)
