@@ -56,6 +56,7 @@ fun MenuEditorDialog(onClose: () -> Unit) {
         }
         Spacer(Modifier.padding(top = 4.dp))
         SettingHint("Порядок и видимость экранов. Скрытый открывается голосом и по ссылкам. На боковой панели «Настройки» всегда внизу")
+        AddonsMenuNote()
         Spacer(Modifier.padding(top = 4.dp))
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             rows.forEachIndexed { i, sc ->

@@ -350,9 +350,11 @@ object Metrics {
     fun all(avail: List<RrParam>, watch: Set<String>): List<Indicator> {
         val can = kg.forester.sg.data.CanChannels.list()
         val canIds = can.map { it.id }.toSet()
-        return builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + derivedNow() +
+        // the values of switched-off add-ons (SensorBox, ШДК, ГБО) aren't offered; [of] still gives them for the cards kept
+        val box = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
+        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
-            kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)
+            kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)).filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     }
 }
 

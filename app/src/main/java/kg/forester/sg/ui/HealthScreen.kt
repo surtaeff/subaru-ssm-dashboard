@@ -71,6 +71,11 @@ fun HealthScreen() {
     // another make: no Subaru engine in 3D, no ECU learning, idle references or knock map (all of them SSM)
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if (other && tab in setOf(4, 5, 6)) tab = 0
+    // «Дополнения»: the tyres' tab with TPMS, the engine in 3D with the 3D car
+    val addonsOn = kg.forester.sg.addons.Addons.state.collectAsState().value.on
+    val tyres = kg.forester.sg.addons.AddonCatalog.TPMS in addonsOn
+    val car3d = kg.forester.sg.addons.AddonCatalog.CAR3D in addonsOn
+    if (!tyres && tab == 2) tab = 0
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Мотор", tab == 0, { tab = 0 }, Lucide.HeartPulse, Modifier.keepInView(tab == 0))
@@ -80,7 +85,7 @@ fun HealthScreen() {
                 Chip("Откаты и наддув", tab == 6, { tab = 6 }, Lucide.Grid3x3, Modifier.keepInView(tab == 6))
             }
             Chip("ТО", tab == 1, { tab = 1 }, Lucide.Wrench, Modifier.keepInView(tab == 1))
-            Chip("Шины", tab == 2, { tab = 2 }, Lucide.Disc3, Modifier.keepInView(tab == 2))
+            if (tyres) Chip("Шины", tab == 2, { tab = 2 }, Lucide.Disc3, Modifier.keepInView(tab == 2))
             Chip("Предупреждения", tab == 3, { tab = 3 }, Lucide.Bell, Modifier.keepInView(tab == 3))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -88,7 +93,7 @@ fun HealthScreen() {
                 0 -> {
                     // the engine as a 3D model or as a table of panels, whichever one likes
                     val switch: @Composable () -> Unit = { EngineViewSwitch(engine3d) { engine3d = it; Repo.settings.engine3d = it } }
-                    if (other) EngineTable {} else if (engine3d) Engine3DTab(switch) else EngineTable(switch)
+                    if (other || !car3d) EngineTable {} else if (engine3d) Engine3DTab(switch) else EngineTable(switch)
                 }
                 1 -> ServiceTab()
                 2 -> TyresTab()

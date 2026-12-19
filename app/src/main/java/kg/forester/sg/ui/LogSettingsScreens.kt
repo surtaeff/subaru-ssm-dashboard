@@ -257,6 +257,10 @@ private fun LiveGroup(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
 @Composable
 fun SettingsScreen() {
     var tab by remember { mutableStateOf(0) }
+    // the tabs of switched-off add-ons go (Настройки → «Дополнения»), and «Открыть» elsewhere comes to that tab
+    val tabs = settingsTabs()
+    AddonsTabRequest(tabs) { tab = it }
+    if (tab >= tabs.size) tab = 0
     // Back from a tab goes to the first one, then out; it was out to Home at once
     androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     val tabsScroll = androidx.compose.foundation.rememberScrollState()
@@ -264,17 +268,20 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         // one line that scrolls: on a 7" screen two lines of tabs left a panel no room
         Row(Modifier.fillMaxWidth().horizontalScroll(tabsScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SETTINGS_TABS.forEachIndexed { i, t ->
-                Chip(if (t.id == "contact") kg.forester.sg.data.I18n.pick(t.title, "Contact") else t.title, tab == i, { tab = i }, t.icon, Modifier.keepInView(tab == i))
+            tabs.forEachIndexed { i, t ->
+                AddonsNewBadge(t.id) {
+                    Chip(if (t.id == "contact") kg.forester.sg.data.I18n.pick(t.title, "Contact") else t.title, tab == i, { tab = i }, t.icon, Modifier.keepInView(tab == i))
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
         Box(Modifier.weight(1f)) {
-            when (SETTINGS_TABS[tab].id) {
+            when (tabs[tab].id) {
                 "look" -> AppearanceSettings()
                 "voice" -> VoiceSettings()
-                "car" -> CarAdapterSettings(onOpenLook = { tab = SETTINGS_TABS.indexOfFirst { it.id == "look" } })
+                "car" -> CarAdapterSettings(onOpenLook = { tab = tabs.indexOfFirst { it.id == "look" } })
                 "features" -> FeatureSettings()
+                "addons" -> AddonsScreen()
                 "shortcuts" -> ShortcutSettings()
                 "sensors" -> ExtraSensorSettings()
                 "system" -> SystemSettings()
@@ -292,6 +299,7 @@ val SETTINGS_TABS = listOf(
     SettingsTab("voice", "Звук и голос", Lucide.Volume2),
     SettingsTab("car", "Машина и адаптер", Lucide.Car),
     SettingsTab("features", "Функции", Lucide.ToggleRight),
+    SettingsTab("addons", "Дополнения", Lucide.Puzzle),
     SettingsTab("shortcuts", "Кнопки запуска", Lucide.LayoutGrid),
     SettingsTab("sensors", "Датчики и экраны", Lucide.Cpu),
     SettingsTab("system", "Система", Lucide.Cog),
@@ -383,8 +391,11 @@ private fun AppearanceSettings() {
             AccentSection()
             SettingsSection("Логотип и заставка")
             BrandSettings()
-            SettingsSection("Машина на экране")
-            CarLookSettings()
+            // the 3D car's look, while «3D-автомобиль» is on in «Дополнениях»
+            if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.CAR3D)) {
+                SettingsSection("Машина на экране")
+                CarLookSettings()
+            }
         }
         Spacer(Modifier.width(12.dp))
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -828,6 +839,7 @@ private fun BackgroundSettings() {
         T("Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.", 12.sp, C.Orange)
         Spacer(Modifier.height(4.dp))
     }
+    if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.MEDIA))
     SwitchRow("Включать музыку при запуске", "При включении магнитолы и при открытии приложения играет то, что выбрано в Медиа: USB, Bluetooth, радио или плеер", music) {
         music = it; s.musicOnStart = it
     }
@@ -962,12 +974,11 @@ private fun FeatureSettings() {
             PanelTitle(Lucide.Timer, "Замеры, датчики, экраны")
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                F("perf", "Замеры разгона и круги", "Экран «Замеры»: разгон, диностенд, секундомер кругов")
-                F("motion", "G-метр и крен", "Перегрузки и наклон (акселерометр магнитолы, VDC или GPS)")
+                // «Замеры», G-метр и «Видео» are add-ons now: one line to where they are switched
+                AddonsMovedHint()
                 F("sensors", "Экран «Датчики»", "Все параметры ЭБУ из базы RomRaider")
                 F("health", "Экран «Мониторинг»", "Мотор, ТО, шины и журнал предупреждений (сами предупреждения настраиваются слева)")
                 F("mine", "Экран «Мой экран»", "Свой экран из любых карточек; выключите, если хватает главного")
-                F("video", "Экран «Видео»", "Фильмы и сериалы: в Кыргызстане ts.kg и oc.kg, в других странах YouTube и приложения кинотеатров")
                 if (s.feature("video")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { Column { VideoRegionSetting() } }
                 // SSM only (the fast poll, the transmission unit): another make has neither
                 if (!kg.forester.sg.data.CarKind.other.collectAsState().value) TcuRateSetting()
@@ -975,6 +986,7 @@ private fun FeatureSettings() {
                 if (s.feature("minmax")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { MinMaxLegend() }
                 WarnColorSetting()
                 F("update", "Проверять обновления", "Раз в день смотреть, нет ли новой версии на GitHub, и сообщить")
+                if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.TPMS))
                 SwitchRow("Давление в шинах (TPMS)", "Слушать Bluetooth-датчики давления. Разрешение и порог — в «Мониторинг» → «Шины»", tpms) {
                     tpms = it; s.tpms = it
                     if (it) kg.forester.sg.service.Tpms.start(ctx) else kg.forester.sg.service.Tpms.stop(ctx)
@@ -1021,7 +1033,9 @@ internal fun SoundSettings() {
         if (it) kg.forester.sg.service.Speech.prepare(ctx)
     }
     if (voice) {
-        SpeechVoicePicker()
+        // the natural voices are an add-on: without it the head unit's voice speaks
+        if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.VOICE_ALERTS)) SpeechVoicePicker()
+        else AddonOffLine(kg.forester.sg.addons.AddonCatalog.VOICE_ALERTS, "Говорит голос Android: естественные голоса выключены в «Дополнениях»")
         var loud by remember { mutableStateOf(s.voiceLoud) }
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
