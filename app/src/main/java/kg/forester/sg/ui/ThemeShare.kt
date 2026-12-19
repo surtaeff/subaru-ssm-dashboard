@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
@@ -34,7 +37,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -51,6 +56,7 @@ import kg.forester.sg.data.ThemeCode
 import kg.forester.sg.data.ThemeSpec
 import kg.forester.sg.data.tr
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -138,7 +144,19 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
     val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { ThemeCode.isTheme(it) } }
     // a file with its picture is read as a file, a code as a code
     val given = remember { initial?.let { if (PresetFile.IMAGE_PREFIX in it) ThemeCode.readFile(it) else null } }
-    var text by remember { mutableStateOf(initial?.let { PresetFile.read(it).text } ?: fromClip ?: "") }
+    // the cursor after the text: a code begun in the presets window goes on at its end
+    val start = remember { initial?.let { PresetFile.read(it).text } ?: fromClip ?: "" }
+    var field by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+    val text = field.text
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // handed over mid-typing (a code begun there, not whole yet): the typing goes on here; a whole code or a file
+        // doesn't bring the keyboard up
+        if (initial != null && given == null && ThemeCode.decode(start) !is ThemeCode.Decoded.Ok) {
+            delay(60)
+            runCatching { focus.requestFocus() }
+        }
+    }
     var fromFile by remember { mutableStateOf(given) }
     var note by remember { mutableStateOf(if (given?.pictureDamaged == true) "Картинка фона в файле повреждена: тема встанет без неё" else "") }
     // a preset's code or file brought here: it has its own «Импорт», in «Пресеты»
@@ -176,15 +194,15 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
         ) {
             T("Импорт темы", 22.sp, weight = FontWeight.SemiBold)
             androidx.compose.material3.OutlinedTextField(
-                value = text, onValueChange = { text = it; fromFile = null }, maxLines = 3, label = { FieldLabel("Код темы (CPT1:…)") },
-                modifier = Modifier.fillMaxWidth(),
+                value = field, onValueChange = { field = it; fromFile = null }, maxLines = 3, label = { FieldLabel("Код темы (CPT1:…)") },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                     focusedTextColor = C.Text, unfocusedTextColor = C.Text, focusedBorderColor = C.Purple, unfocusedBorderColor = C.Border,
                 ),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PageButton("Вставить из буфера", Lucide.ClipboardPaste, ButtonKind.TONAL) {
-                    runCatching { clip.getText()?.text }.getOrNull()?.let { text = it; fromFile = null }
+                    runCatching { clip.getText()?.text }.getOrNull()?.let { field = TextFieldValue(it, TextRange(it.length)); fromFile = null }
                 }
                 PageButton("Открыть файл", Lucide.FolderOpen, ButtonKind.TONAL) { runCatching { open.launch(arrayOf("*/*")) } }
             }

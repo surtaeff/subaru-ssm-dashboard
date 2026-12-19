@@ -61,4 +61,15 @@ class SharedImportTest {
         val share = File("src/main/java/kg/forester/sg/ui/ThemeShare.kt").readText()
         assertTrue(share.contains("SharedImport.kind(text) == SharedImport.Kind.PRESET"))
     }
+
+    @Test fun aCodeHandedOverMidTypingGoesOnAtItsEnd() {
+        // typed in the presets window, the code turns into a theme's at «CPT1:» and the theme's window takes it: the
+        // cursor after the text and the field focused, or the rest lands before «CPT1:» (seen on the emulator)
+        val share = File("src/main/java/kg/forester/sg/ui/ThemeShare.kt").readText()
+        val dialog = share.substringAfter("fun ThemeImportDialog(").substringBefore("CarDialog(")
+        assertTrue(dialog.contains("TextFieldValue(start, TextRange(start.length))"))
+        assertTrue(dialog.contains("ThemeCode.decode(start) !is ThemeCode.Decoded.Ok"))
+        assertTrue(dialog.contains("focus.requestFocus()"))
+        assertTrue(share.contains(".focusRequester(focus)"))
+    }
 }

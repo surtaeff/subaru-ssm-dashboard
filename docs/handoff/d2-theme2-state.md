@@ -100,7 +100,10 @@ the files.
   along. PresetsPage closes itself when «Конструктор темы» opens (1 line).
 - `ThemeImportDialog(initial)`: reads a whole file (with picture) or a code; given a preset's code or file it says where it
   goes («Пресеты» → «Импорт» on that screen) instead of «нет кода темы».
-- Tests: SharedImportTest (4: codes, files by content, a theme file through the presets window whole, wiring).
+- Found on the emulator: typed into the presets field, the code turns into a theme's at «CPT1:» and the theme's window
+  took over with the cursor at 0, so the rest landed before «CPT1:». `ThemeImportDialog` now starts with the cursor after
+  the text and, when handed an unfinished code (not a whole code, not a file), focuses its field so the typing goes on.
+- Tests: SharedImportTest (5: codes, files by content, a theme file through the presets window whole, wiring, hand-over).
 
 ## 5. LOW tier: the editor's preview as a still
 
