@@ -1,0 +1,70 @@
+# wip/d2-presets — state
+
+Branch `wip/d2-presets` (worktree `cpwt-d2-presets`, base `beta20-int` @ 6c18398). Spec: `carpulse-handoff/specs/design-v2.md` §C
+(C1 renderer, C2 page, C2b try-on, C3 presets, C3b lap card). Nothing pushed.
+
+## Done
+
+### C1 — real previews (`ui/Thumbs.kt`, `ui/Frozen.kt`, `data/ThumbKey.kt`)
+- `PreviewData` (`ui/Frozen.kt`): one frozen moment of the demo (T = 22 s, flat out, ~113 km/h; a non-turbo car gets no boost),
+  trip/GPS/guard, the minute of history before it for the charts. `LocalFrozen` + `LocalBoardShow` (layout, Home block, dials, look).
+- Seams (one-line swaps, no signature changes): `Repo.live/trip/tcu/gps/guard.collectAsState()` → `liveState()/tripState()/…`
+  in 12 UI files; `boardLayoutState`, `clusterSizeState`, `dialStylesState` in Home/BoardScreen; `rememberMetricCtx`,
+  `rememberChart` (charts the frozen minute), `rememberLater` (draws whole), `ScreenWallpaper` (preview look).
+  Stand-ins: 3D car → `FrozenCar` (a still of the chosen model/paint, prewarmed off the main thread); maps (`minimap`, `navmap`,
+  `navcluster`) → `FrozenMap`. `PresetUndoBar`/`PresetHint`/Home tip are off in a preview.
+- `ThumbStage`: the real board composed off screen at its real dp size, `Density(outW / areaWidthDp)` so it renders straight at
+  thumbnail pixels, recorded with `drawWithContent { layer.record { … } }` and read with `GraphicsLayer.toImageBitmap()` after 4 frames.
+- Blank check (64 samples) → View fallback (`captureView`: own ComposeView beside the content, `view.draw(Canvas(bitmap))`),
+  logged `thumbs: fallback capturer`; debug `--ez thumbsView true` forces it.
+- `ThumbWorks`: one picture at a time, `ThumbQueue` order visible → rest of the list → board's other presets, paced 2/4/8 frames
+  by tier, paused while the grid scrolls; kept pictures are read from disk unpaced. Memory `LruCache` 16 MB (6 MB LOW),
+  disk `cacheDir/thumbs/<sha1>.webp` q80 (`WEBP` <30, `WEBP_LOSSY` ≥30), tmp + rename, RGB_565 on LOW, prune LRU >250 files /
+  24 MB when the page closes. Key = `ThumbKey.of(ThumbInputs)` (board, preset, adapted layout, look, palette, accent, small,
+  area, versionCode, car model|paint, Home block, picture mtime, dial designs, turbo/obd/other/lang/flat/gearbox, output width).
+- Board area for the picture's shape: measured on each board by a zero-size node in `PresetUndoBar` (`Thumbs.areas`).
+
+### C2 — the page (`ui/PresetsPage.kt`, `ui/PresetsUi.kt`, `ui/PresetSketch.kt`)
+- Full screen (`FullScreen` of VideoPlayer.kt): 84 dp top bar ✕ | «Пресеты» | board switcher | «Импорт» | «+ Сохранить»
+  (title hidden under 1180 dp so it fits 1024); left column 248/220 dp: «Все», groups in `PRESET_GROUPS` order with counts,
+  «Мои», «Не для этой машины» (faint, only when there are some), «Вернуть как было» when there is an undo, «Правый руль».
+- Grid 3 columns ≥1100 dp, else 2; group headers under «Все». Card: real picture in the board's shape (radius 12, hairline),
+  one badge (✓ На экране › ⚠ На стоянке › Ваш фон › Новый), ⇄ when adapted, dot in the look's colour, name 24 sp, line 18 sp
+  (`short`; the reason in orange for a misfit), selected = 3 dp accent outline 2 dp off. Tap = try-on; «⋯»/long press = sheet
+  (Применить сразу, Примерить, Поделиться, Дублировать в Мои и изменить; own: Переименовать, Обновить из текущего, Удалить ×2).
+- Empty «Мои»: dashed ghost card with «Сохранить». Clipboard hint: neutral s3 row + ghost «Посмотреть». Import dialog shows
+  the incoming preset's real picture. Colours via `PresetTone` (all from `C.*` tokens: d2-theme applies by itself).
+- Schematic `drawLayout` kept as the placeholder (moved to `PresetSketch.kt`), 150 ms fade to the picture.
+- «Новый» until first tried/applied (`PresetNews`, pref `presetSeen`).
+
+### C2b — try-on
+- `PresetHost.show(key, layout?, extras)` (default no-op) + `PresetTryOn` (start / commit / cancel, one at a time; another
+  board's trial is put back first). `RepoPresetHost.show` sets only the in-memory flows (`boardFlow`, `clusterSize`,
+  `dialStyles`, `BoardLooks.set(persist = false)`); cancel reloads them from the settings. Commit = `PresetStore.apply` (undo).
+- Bar (`TryOnBar` in `PresetUndoBar`): Popup over the board area, 80 dp, radius 20, shadow; ‹ «Примерка: X» / «2 из 9 · данные
+  живые» or the adaptation note › | «Отмена» (ghost) | «✓ Применить» (filled); RHD puts the primary first. Swipe on the board
+  = ‹ ›; taps on the board are swallowed (no editing under a trial). Back, leaving the screen, ON_PAUSE → cancel.
+
+### C3 — 20 presets (`data/BuiltInPresets.kt`)
+- All 20 rows of the table; `short` for every preset (table `SHORTS` for the old ones), `parkedOnly` (Лёд, Синий LED, Карбон,
+  Диагностика ×2, АКПП диагностика), `since = 20` → «Новый».
+- `Need.NA`, `Need.DIESEL` (`CarFacts.diesel` from `EngineId.detect(ctx).diesel`), `PresetFit.why(p, facts, adapted)` = the one
+  place that decides fit and why (+ `PresetFit.extra` hook for wip/addons). `@lpgT` role «Темп. редуктора ГБО» (SensorBox),
+  falls back to `maf` via reserve.
+- Diesel `rr:` params: Board.parse drops `rr:` ids, so the preset uses the «Датчик 1–4» cards with extras `slot1…4 = rr:P165/
+  P192/P189/P206`; apply fills the slots and ticks the params for polling; «Вернуть» restores the slots.
+- Deviations from the table (ids not on the board): Динамика «Атмо: отклик» (`ve`, `intake` not on Динамика → pedal/AVCS),
+  «ГБО: коррекции» (`afcorr/aflearn/afr` not on Динамика → AFR/MAF charts), «Круг» (`coolant/oil/speed` not on Динамика →
+  rpm, knock, rpm chart; gmeter → load without MOTION).
+
+### C3b — `lap` card
+- `LapCard` in `ui/ExtraCards.kt` (lap being driven, last and best; a sample lap in previews), `lap` added to `EXTRA_CARDS`.
+
+### Z — strings
+- `en.tsv`: block `// wip/d2-presets` at the end (138 lines).
+
+## Tests
+`ThumbKeyTest`, `ThumbQueueTest`, `PresetCatalogTest`, `TryOnTest`, `PresetCompatTest` (+ existing preset tests).
+
+## Not done / risks
+- see the final report (updated at the end of the run).
