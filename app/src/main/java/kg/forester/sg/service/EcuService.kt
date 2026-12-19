@@ -31,6 +31,13 @@ import kg.forester.sg.data.GpsFix
 import kg.forester.sg.data.LinkState
 import kg.forester.sg.data.afterLinkLoss
 import kg.forester.sg.data.Repo
+import kg.forester.sg.addons.AddonRuntimes
+import kg.forester.sg.addons.Addons
+import kg.forester.sg.addons.GpsRate
+import kg.forester.sg.addons.ModuleHost
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Elm327
@@ -109,6 +116,8 @@ object EcuLink {
 class EcuService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** The add-ons' background work (Настройки → «Дополнения»): on ones started, switched-off ones stopped. */
+    private val modules = ModuleHost(scope, Addons::isOn) { SsmTrace.log(it, keep = true) }
     private val faultWatch = FaultWatch()
     private val codeWatch = CodeWatch()
     private var pollJob: Job? = null
@@ -216,27 +225,36 @@ class EcuService : Service() {
         // the open folder for own RomRaider files, there from the first start for a file manager to find
         Thread { kg.forester.sg.data.EcuDefs.prepareFolder(this) }.start()
         Alerts.init(this)
-        Motion.start(this)
-        // the feature switched in the settings: the sensor follows
-        scope.launch { Repo.featureVersion.collect { Motion.start(this@EcuService) } }
+        // «Дополнения»: each add-on's background work starts here when it is on, in the order it always had (see AddonRuntimes)
+        modules.add(AddonRuntimes.motion(this))
         // the USB devices an ECU has answered on: the cable, never a board for the firmware update (FirmwareFlasher.chooseBoard)
         scope.launch { Repo.link.collect { if (it == LinkState.CONNECTED) SensorBoxLink.noteEcuAnswered() } }
         scope.launch { linkLossWatch() }
-        Tpms.start(this)
+        modules.add(AddonRuntimes.tpms(this))
         startGps()
         battery // restore the last battery readings for the UI right away
         guard.analyzer = RulesHost.create(this)
         guard.ctx = applicationContext
-        Voice.start(this)
-        Fyt.bind(this)
+        modules.add(AddonRuntimes.voice(this))
+        modules.add(AddonRuntimes.voiceAlerts(this))
+        Fyt.bind(this) // the core's: the unit's source and volume for the voice alerts too, not only the media
+        modules.add(AddonRuntimes.media(this))
+        modules.add(AddonRuntimes.video(this))
         pollJob = scope.launch { pollLoop() }
         (getSystemService(Context.USB_SERVICE) as UsbManager).let { usb ->
-            RelayEngine.start(scope)
-            SensorBoxLink.start(scope, usb, { SensorBoxLink.drivers(usb).let { it + unknownSerial(usb, it).filterNot(::isUnitChip) } },
-                { isOp2(it) || isOp13(it) || isCanable(it) }) { requestUsbPermission(usb, it) }
-            ScreenLink.start(scope, this, usb) { requestUsbPermission(usb, it) }
-            InnovateLink.start(scope, usb) { requestUsbPermission(usb, it) }
+            modules.add(AddonRuntimes.sensorBox { s ->
+                RelayEngine.start(s)
+                SensorBoxLink.start(s, usb, { SensorBoxLink.drivers(usb).let { it + unknownSerial(usb, it).filterNot(::isUnitChip) } },
+                    { isOp2(it) || isOp13(it) || isCanable(it) }) { requestUsbPermission(usb, it) }
+            })
+            modules.add(AddonRuntimes.screen { s -> ScreenLink.start(s, this, usb) { requestUsbPermission(usb, it) } })
+            modules.add(AddonRuntimes.wideband { s -> InnovateLink.start(s, usb) { requestUsbPermission(usb, it) } })
         }
+        modules.watch(CoroutineScope(scope.coroutineContext + Dispatchers.Main), Addons.state.map { it.on })
+        // the content packs the screen needs now (the body of the car shown): fetched by themselves, see AutoPacks
+        kg.forester.sg.packs.AutoPacks.start(this, scope)
+        // the runs and the map want every GPS fix the receiver gives, the rest once a second
+        scope.launch(Dispatchers.Main) { Addons.state.map { GpsRate.ms(it.on) }.distinctUntilChanged().drop(1).collect { startGps() } }
         wakeWatch.start(scope)
         scope.launch { headUnitWatch() }
         scope.launch(Dispatchers.Main) {
@@ -311,6 +329,7 @@ class EcuService : Service() {
         scope.launch { tracker.shutdown() }
         logger?.close()
         scope.cancel()
+        modules.stopAll()
         Motion.stop()
         Voice.stop(wait = false) // the speech model's memory back; the next start of the service loads it again
         stopGps()
@@ -3022,7 +3041,7 @@ class EcuService : Service() {
         satellitesListen(lm, false)
         runCatching {
             // as often as the receiver gives (most 1 Hz, some 5–10 Hz): the run timer goes by GPS from 4 Hz on
-            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 100L, 0f, gpsListener, gpsLooper)
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, GpsRate.ms(Addons.on), 0f, gpsListener, gpsLooper)
         }.onFailure { SsmTrace.log("gps: $it") }
         satellitesListen(lm, true)
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) runCatching {

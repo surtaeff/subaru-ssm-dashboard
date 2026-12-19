@@ -61,7 +61,8 @@ object Speech {
         TtsVoice("system", "голос Android", Engine.SYSTEM)
 
     fun voice(id: String) = ALL.firstOrNull { it.id == id } ?: ALL.first()
-    val current get() = voice(kg.forester.sg.data.Repo.settings.ttsVoice)
+    /** The chosen voice; with «Голоса предупреждений» off in «Дополнениях», the head unit's own. */
+    val current get() = if (kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.VOICE_ALERTS)) voice(kg.forester.sg.data.Repo.settings.ttsVoice) else voice("system")
 
     /** "Ирина", "Ирина, высокое качество", "Supertonic, женский 2", "голос Android". */
     fun title(v: TtsVoice) = when {
@@ -240,6 +241,11 @@ object Speech {
     private fun scheduleUnload() {
         main.removeCallbacks(unloadIfIdle)
         main.postDelayed(unloadIfIdle, SpeechIdle.IDLE_MS)
+    }
+
+    /** The add-on was switched off: the voice in memory goes now. */
+    fun unloadNow() {
+        worker.execute { unload() }
     }
 
     /** Memory is short: an unused voice goes now, not in a minute. */

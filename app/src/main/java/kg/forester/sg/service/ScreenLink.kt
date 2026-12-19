@@ -44,7 +44,9 @@ object ScreenLink {
     fun start(scope: CoroutineScope, ctx: Context, usb: UsbManager, askPermission: (android.hardware.usb.UsbDevice) -> Unit) {
         scope.launch(Dispatchers.IO) {
             while (isActive) {
-                val all = runCatching { SensorBoxLink.drivers(usb).filter { isScreen(it.device.vendorId) } }.getOrDefault(emptyList())
+                // L1 («Дополнения»): the serial drivers are looked for only when an Espressif board is plugged in at all
+                val maybe = runCatching { kg.forester.sg.addons.IdleRules.screenMayBeThere(usb.deviceList.values.map { it.vendorId }) }.getOrDefault(true)
+                val all = if (!maybe) emptyList() else runCatching { SensorBoxLink.drivers(usb).filter { isScreen(it.device.vendorId) } }.getOrDefault(emptyList())
                 val present = all.map { it.device.deviceName }.toSet()
                 boxes.retainAll(present)
                 knownScreens.retainAll(present)
@@ -65,7 +67,7 @@ object ScreenLink {
                         finally { lease.close(); active -= n }
                     }.invokeOnCompletion { lease.close(); active -= n }
                 }
-                delay(2000)
+                delay(kg.forester.sg.addons.IdleRules.screenPollMs(maybe))
             }
         }
     }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -134,6 +135,12 @@ object RelayEngine {
         scope.launch(Dispatchers.IO) {
             runner.fire(OutEvent.WOKE, System.currentTimeMillis(), Relays.channels.value)
             while (isActive) {
+                // L2 («Дополнения»): no output, none to take back and no display: nothing to do until one is added
+                if (kg.forester.sg.addons.IdleRules.relaysIdle(Relays.channels.value.size, configured.size, kg.forester.sg.data.Displays.list.value.size)) {
+                    session = -1
+                    kotlinx.coroutines.flow.combine(Relays.channels, kg.forester.sg.data.Displays.list) { c, d -> c.isNotEmpty() || d.isNotEmpty() }.first { it }
+                    continue
+                }
                 runCatching { tick(System.currentTimeMillis()) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("relays: $it") }
                 delay(250)
             }
