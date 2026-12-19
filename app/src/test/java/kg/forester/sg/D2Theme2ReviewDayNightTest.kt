@@ -60,7 +60,7 @@ class D2Theme2ReviewDayNightTest {
         // wired: each change seen is the new time; the tick asks with the wall clock
         val ui = src("ui/DayNightUi.kt")
         assertTrue(ui.contains("DayNightPrefs.systemSeenAt = System.currentTimeMillis()"))
-        assertTrue(ui.contains("DayNightPrefs.systemTrusted(utc)"))
-        assertTrue(src("data/DayNight.kt").contains("DayNight.trusted(systemSeenAt, now)"))
+        // the trust itself goes through Engine.step(cfg, …), run in D2Theme2BehaviourTest
+        assertTrue(ui.contains("engine.step(cfg, android.os.SystemClock.elapsedRealtime(), utc, zone, systemNight, DayNightPrefs.systemSeenAt,"))
     }
 }

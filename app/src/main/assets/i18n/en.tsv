@@ -6834,3 +6834,9 @@ Arduino меряет свои 5 В по внутреннему опорному 
 Давление наддува (абсолютное): заданное	Boost pressure (absolute): commanded
 Давление наддува (абсолютное): фактическое	Boost pressure (absolute): actual
 Пропуски зажигания: цилиндр {}	Misfires: cylinder {}
+
+// wip/d2-theme2 review
+По солнцу	By the sun
+По магнитоле	By the head unit
+Магнитола, подключённая к фарам, видит ночь всегда, когда горит ближний свет	A head unit wired to the headlights sees night whenever the dipped beam is on
+Магнитола ещё не меняла ночной режим при работе приложения: пока по солнцу	The head unit hasn't changed its night mode while the app was running: by the sun for now

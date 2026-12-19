@@ -59,7 +59,8 @@ fun DayNightRunner() {
         android.content.res.Configuration.UI_MODE_NIGHT_NO -> false
         else -> null
     }
-    // the unit seen to change its night mode by itself (the lights, its own schedule): for a week from then «Авто» goes by it
+    // the unit seen to change its night mode by itself (the lights, its own schedule): for a week from then «Авто» may go by
+    // it, where the driver chose «По магнитоле»
     val seen = remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(systemNight) {
         val was = seen.value
@@ -94,7 +95,7 @@ private fun dayNightTick(engine: DayNight.Engine, cfg: DayNight.Config, systemNi
     }
     // the zone's standard middle: summer time moves the clocks, not the sun
     val zone = DayNight.sunZoneOffset(java.util.TimeZone.getDefault())
-    val phase = engine.step(cfg.mode, android.os.SystemClock.elapsedRealtime(), utc, zone, systemNight, DayNightPrefs.systemTrusted(utc),
+    val phase = engine.step(cfg, android.os.SystemClock.elapsedRealtime(), utc, zone, systemNight, DayNightPrefs.systemSeenAt,
         place?.first, place?.second)
     DayNightLive.phase = phase
     DayNightLive.source = engine.source
@@ -145,6 +146,15 @@ fun DayNightSection() {
     Spacer(Modifier.height(10.dp))
     val modes = listOf(DayNight.Mode.AUTO to "Авто", DayNight.Mode.DAY to "День", DayNight.Mode.NIGHT to "Ночь")
     Segmented(modes.map { it.second }, modes.indexOfFirst { it.first == cfg.mode }) { DayNightPrefs.set(cfg.copy(mode = modes[it].first)) }
+    if (cfg.mode == DayNight.Mode.AUTO) {
+        // what «Авто» goes by: the sun unless the driver picks the unit's night mode (headlights by day read as night)
+        Spacer(Modifier.height(10.dp))
+        Segmented(listOf("По солнцу", "По магнитоле"), if (cfg.unit) 1 else 0) { DayNightPrefs.set(cfg.copy(unit = it == 1)) }
+        Spacer(Modifier.height(4.dp))
+        SettingHint("Магнитола, подключённая к фарам, видит ночь всегда, когда горит ближний свет")
+        if (cfg.unit && DayNightLive.source != DayNight.Source.SYSTEM)
+            SettingHint("Магнитола ещё не меняла ночной режим при работе приложения: пока по солнцу")
+    }
     Spacer(Modifier.height(8.dp))
     T(statusLine(cfg), LocalCar.current.secondary, C.Sub, maxLines = 2)
     picking?.let { ph -> PairPicker(ph, cfg) { picking = null } }

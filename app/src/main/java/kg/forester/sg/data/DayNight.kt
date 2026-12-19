@@ -103,8 +103,18 @@ object DayNight {
     const val DEFAULT_DAY = "light"
     const val DEFAULT_NIGHT = "graphite"
 
-    data class Config(val on: Boolean = false, val day: String = DEFAULT_DAY, val night: String = DEFAULT_NIGHT, val mode: Mode = Mode.AUTO) {
-        fun format(): String = org.json.JSONObject().apply { put("on", on); put("d", day); put("n", night); put("m", mode.id) }.toString()
+    /**
+     * [unit]: «Авто» goes by the unit's night mode (once seen to change) rather than the sun — the driver's own choice, off
+     * by default: many units take it from the headlights' wire, and where dipped beams are on by day (the law in Russia and
+     * around) they see night all day.
+     */
+    data class Config(
+        val on: Boolean = false, val day: String = DEFAULT_DAY, val night: String = DEFAULT_NIGHT, val mode: Mode = Mode.AUTO,
+        val unit: Boolean = false,
+    ) {
+        fun format(): String = org.json.JSONObject().apply {
+            put("on", on); put("d", day); put("n", night); put("m", mode.id); if (unit) put("u", true)
+        }.toString()
 
         /** The theme for [phase]. */
         fun themeFor(phase: Phase): String = if (phase == Phase.NIGHT) night else day
@@ -130,6 +140,7 @@ object DayNight {
                     o.optBoolean("on", false),
                     o.optString("d", "").ifBlank { d.day }, o.optString("n", "").ifBlank { d.night },
                     Mode.entries.firstOrNull { it.id == o.optString("m") } ?: Mode.AUTO,
+                    o.optBoolean("u", false),
                 )
             }
         }
@@ -195,6 +206,15 @@ object DayNight {
             return phase!!
         }
 
+        /**
+         * The step for the pair [cfg]: its mode; the unit's night mode only where the driver chose it ([Config.unit]) and the
+         * unit was seen to change it lately ([trusted], [systemSeenAt] on the wall clock), else the sun.
+         */
+        fun step(
+            cfg: Config, nowMs: Long, utcMs: Long, zoneOffsetMs: Int,
+            systemNight: Boolean?, systemSeenAt: Long, lat: Double?, lon: Double?,
+        ): Phase = step(cfg.mode, nowMs, utcMs, zoneOffsetMs, systemNight, cfg.unit && trusted(systemSeenAt, utcMs), lat, lon)
+
         private fun take(p: Phase, nowMs: Long) {
             if (phase != p) { phase = p; switchedAt = nowMs }
         }
@@ -232,9 +252,6 @@ object DayNightPrefs {
     var systemSeenAt: Long
         get() = Repo.settings.text(TRUST_KEY).toLongOrNull() ?: 0L
         set(v) = Repo.settings.setText(TRUST_KEY, if (v > 0L) v.toString() else "")
-
-    /** The unit changes its night mode by itself (seen lately, [DayNight.trusted]): «Авто» goes by it. */
-    fun systemTrusted(now: Long = System.currentTimeMillis()): Boolean = DayNight.trusted(systemSeenAt, now)
 
     var place: Pair<Double, Double>?
         get() = DayNight.parsePlace(Repo.settings.text(PLACE_KEY))
