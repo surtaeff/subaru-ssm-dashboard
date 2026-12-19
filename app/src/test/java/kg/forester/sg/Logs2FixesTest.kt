@@ -3,6 +3,7 @@ package kg.forester.sg
 import kg.forester.sg.service.CodeWatch
 import kg.forester.sg.service.ModeScore
 import kg.forester.sg.service.MuteMemory
+import kg.forester.sg.service.MuteSeen
 import kg.forester.sg.service.SpeechPipeline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,5 +124,41 @@ class Logs2FixesTest {
         val flag = Thread.interrupted()
         assertTrue("the interrupt is not swallowed", flag)
         assertTrue(played.size <= 2)
+    }
+
+    // ---- muteSeen: only real mutes
+
+    @Test fun aKeyOffLadderIsNoMute() {
+        var now = 0L
+        val m = MuteSeen { now }
+        m.trying("R")
+        // the ladder failed: the key; no init for the stop at the shop (5 min)
+        now = 5 * 60_000L
+        m.answered("R")
+        assertFalse(m.recent("R"))
+    }
+
+    @Test fun aMuteIsOneTheEcuCameBackFrom() {
+        var now = 0L
+        val m = MuteSeen { now }
+        // brought back by the ladder
+        m.trying("A"); now += 3000; m.back("A")
+        assertTrue(m.recent("A"))
+        // the ladder failed, the reconnect's init answered 3.2 s later (the A41009 in the logs)
+        m.trying("B"); now += 3200; m.answered("B")
+        assertTrue(m.recent("B"))
+        // remembered for a drive
+        now += MuteMemory.DRIVE_MS + 1
+        assertFalse(m.recent("A"))
+        // an init with no recovery tried before it: nothing
+        m.answered("C")
+        assertFalse(m.recent("C"))
+    }
+
+    @Test fun recoverMuteCountsOnlyWhatCameBack() {
+        val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        assertTrue(src.contains("recoverMuteSteps(client, kl, rom, probe, held).also { if (it) muteSeen.back(rom) }"))
+        assertTrue(src.contains("muteSeen.answered(init.romId)"))
+        assertFalse(src.contains("muteSeenAt[rom] = "))
     }
 }

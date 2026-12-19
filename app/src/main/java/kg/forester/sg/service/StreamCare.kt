@@ -183,6 +183,35 @@ object MuteMemory {
 
     /** A mute at [atMs] still counts at [nowMs] (both SystemClock.elapsedRealtime). */
     fun recent(atMs: Long, nowMs: Long): Boolean = nowMs - atMs in 0..DRIVE_MS
+
+    /** A silence the ECU answered again within this long (a reconnect's init) was a mute, not the key. */
+    const val CONFIRM_MS = 60_000L
+}
+
+/**
+ * The mutes of each ROM this drive, for EcuService.muteEarly. Only real ones: the ECU answered again after it, the
+ * recovery bringing it back ([back]) or the next connection's init within [MuteMemory.CONFIRM_MS] ([answered]). Up to
+ * 1.0-beta20's review every recovery tried counted, the ignition turned off among them: after a stop at a shop the key-
+ * off ladder of the drive before made the next key-off start its recovery a second after the silence.
+ */
+internal class MuteSeen(private val clock: () -> Long) {
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val tried = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** A recovery of [rom]'s silence starts: a mute or the key, not known yet. */
+    fun trying(rom: String) { tried[rom] = clock() }
+
+    /** The recovery brought the ECU back: a mute. */
+    fun back(rom: String) { tried.remove(rom)?.let { seen[rom] = it } ?: run { seen[rom] = clock() } }
+
+    /** [rom] answered an init: a recovery that failed shortly before was a mute all the same (the reconnect did it). */
+    fun answered(rom: String) {
+        val at = tried.remove(rom) ?: return
+        if (clock() - at in 0..MuteMemory.CONFIRM_MS) seen[rom] = at
+    }
+
+    /** [rom] went mute earlier in this drive. */
+    fun recent(rom: String): Boolean = seen[rom]?.let { MuteMemory.recent(it, clock()) } == true
 }
 
 /**

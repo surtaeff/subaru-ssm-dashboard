@@ -1201,10 +1201,11 @@ class EcuService : Service() {
     /** What the stream and plain requests have each given per ROM (see [ModeScore]). */
     private val modeScore = ModeScore(load = { Repo.settings.streamModeScores }, save = { Repo.settings.streamModeScores = it })
     /**
-     * ROMs that went mute in this run, with the elapsed time of the last one: on them the recovery starts at the first
-     * unanswered request (see [muteEarly]), not after 2.5 s of the same request sent again (95 % of those failed).
+     * ROMs that went mute in this drive (really: the ECU answered again after it, see [MuteSeen]): on them the recovery
+     * starts at the first unanswered request (see [muteEarly]), not after 2.5 s of the same request sent again (95 % of
+     * those failed).
      */
-    private val muteSeenAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val muteSeen = MuteSeen { android.os.SystemClock.elapsedRealtime() }
     /** ECUs whose stream never gave a frame, connection after connection in this run (see [StreamNever]). */
     private val streamNever = StreamNever()
 
@@ -1222,14 +1223,13 @@ class EcuService : Service() {
     private fun ecuMuteOnLine(t: SsmTransport?) = t is kg.forester.sg.ssm.KklTransport && t.ecuMute()
 
     /**
-     * An ECU that went mute earlier in this drive ([muteSeenAt]) left a request unanswered on a live line (our echo came
+     * An ECU that went mute earlier in this drive ([muteSeen]) left a request unanswered on a live line (our echo came
      * back): the recovery starts now. A41009 logs: the same request sent again 4-8 ms after a timeout failed 95 % of the
      * time (Z259PJUQ 1314 of 1375), and the ladder waited 2.5 s of those.
      */
     private fun muteEarly(t: SsmTransport?, rom: String): Boolean {
         val k = t as? kg.forester.sg.ssm.KklTransport ?: return false
-        val at = muteSeenAt[rom] ?: return false
-        return MuteMemory.recent(at, android.os.SystemClock.elapsedRealtime()) && k.echoedLately()
+        return muteSeen.recent(rom) && k.echoedLately()
     }
 
     /** The steps tried on a mute, and how each went per ROM this run (see [MuteLadder]). */
@@ -1268,9 +1268,12 @@ class EcuService : Service() {
             SsmTrace.log("ECU silent after the head unit's ACC off (or its screen going off with it): the ignition, no line reset")
             return false
         }
-        muteSeenAt[rom] = android.os.SystemClock.elapsedRealtime()
+        // a mute or the key turned off: known when the ECU answers again (see MuteSeen)
+        muteSeen.trying(rom)
         Repo.linkRecovering.value = true
-        try { return recoverMuteSteps(client, kl, rom, probe, held) } finally { Repo.linkRecovering.value = false }
+        try {
+            return recoverMuteSteps(client, kl, rom, probe, held).also { if (it) muteSeen.back(rom) }
+        } finally { Repo.linkRecovering.value = false }
     }
 
     private suspend fun recoverMuteSteps(client: SsmClient, kl: kg.forester.sg.ssm.KLineTransport, rom: String, probe: Int, held: () -> Unit): Boolean {
@@ -1559,6 +1562,8 @@ class EcuService : Service() {
             Repo.checkEngine.value = null
             // a fragile ECU's codes are read before its stream starts (see StreamCare)
             codeWatch.newConnection(kg.forester.sg.data.Mono.ms(), StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare))
+            // the ECU answers again: a recovery that failed a moment ago was a mute (the reconnect brought it back)
+            muteSeen.answered(init.romId)
             SsmTrace.log("ECU init: SSM ${init.ssmId} ROM ${init.romId} caps ${init.capabilities.toHex(" ")}")
             activeRomId = init.romId
             ecuInitAtMs = android.os.SystemClock.elapsedRealtime()
