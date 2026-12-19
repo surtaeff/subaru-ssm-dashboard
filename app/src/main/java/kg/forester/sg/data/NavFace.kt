@@ -62,10 +62,23 @@ object NavFace {
         val empty get() = leftM == null && leftMin == null && arrival == null
     }
 
-    private val DIST = Regex("(\\d+(?:[.,]\\d+)?)\\s*(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
-    private val HOURS = Regex("(\\d+)\\s*(ч|час|часа|часов|h|hr|hrs|hour|hours)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
-    private val MINUTES = Regex("(\\d+)\\s*(мин|минут|минуты|min|mins|minute|minutes)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
-    private val CLOCK = Regex("(?<!\\d)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?!\\d)")
+    /** The spaces navigators put between a number and its unit or between thousands: plain, no-break, narrow no-break, thin. */
+    private const val SP = "[\\s\\u00A0\\u202F\\u2009]"
+    /** «1 245» (thousands apart, as Yandex writes a long trip), «4,2» / «1.5», «1,245» (English thousands): see [number]. */
+    private const val NUM = "(?<![\\d:.,])((?:\\d{1,3}(?:[ \\u00A0\\u202F\\u2009]\\d{3})+(?:,\\d+)?)|\\d+(?:[.,]\\d+)?)"
+    private const val UNIT = "(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])"
+    private val DIST = Regex("$NUM$SP*$UNIT", RegexOption.IGNORE_CASE)
+    private val HOURS = Regex("(\\d+)$SP*(ч|час|часа|часов|h|hr|hrs|hour|hours)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
+    private val MINUTES = Regex("(\\d+)$SP*(мин|минут|минуты|min|mins|minute|minutes)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
+    /** «18:54», «9.05»; not «10.25 km», a distance with two decimals. */
+    private val CLOCK = Regex("(?<!\\d)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?!\\d)(?!$SP*$UNIT)", RegexOption.IGNORE_CASE)
+    private val ENGLISH_THOUSANDS = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?")
+
+    /** A number as written: the spaces between its thousands dropped; «1,245» (English thousands) or «4,2» (a decimal comma). */
+    private fun number(s: String): Double? {
+        val t = s.filter { it.isDigit() || it == ',' || it == '.' }
+        return (if (ENGLISH_THOUSANDS.matches(t)) t.replace(",", "") else t.replace(',', '.')).toDoubleOrNull()
+    }
 
     /**
      * The arrival line of Yandex («4,2 км · 12 мин · 18:54», its own layout's three fields), Google Maps («12 мин · 4,2 км
@@ -75,7 +88,7 @@ object NavFace {
     fun eta(text: String): Eta {
         if (text.isBlank()) return Eta(null, null, null)
         val dist = DIST.find(text)?.let { m ->
-            val n = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return@let null
+            val n = number(m.groupValues[1]) ?: return@let null
             when (m.groupValues[2].lowercase()) {
                 "км", "km" -> n * 1000.0
                 "mi", "миль" -> n * 1609.344

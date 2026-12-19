@@ -92,6 +92,31 @@ class NavFaceTest {
         assertEquals(5, NavFace.eta("5 минут").leftMin)
     }
 
+    /**
+     * A long trip: Yandex writes «1 245 км» (thousands apart by a no-break or a thin space), Google in English «1,245 km»;
+     * read as 245 km / 1.245 km the face showed a fifth of the way left. And a distance with two decimals is no clock.
+     */
+    @Test fun thousandsAreOneNumberAndADistanceIsNoArrivalTime() {
+        for (sp in listOf(" ", "\u00A0", "\u202F", "\u2009")) {
+            val e = NavFace.eta("1${sp}245${sp}км · 14${sp}ч 35${sp}мин · 19:12")
+            assertEquals("separator U+%04X".format(sp[0].code), 1_245_000.0, e.leftM!!, 0.01)
+            assertEquals(14 * 60 + 35, e.leftMin)
+            assertEquals("19:12", e.arrival)
+        }
+        assertEquals(1_245_000.0, NavFace.eta("14 hr 35 min · 1,245 km · ETA 19:12").leftM!!, 0.01)
+        assertEquals(12_300.0, NavFace.eta("12 300 м").leftM!!, 0.01)
+        // the plain ones stay as they were
+        assertEquals(4200.0, NavFace.eta("4,2 км").leftM!!, 0.01)
+        assertEquals(1500.0, NavFace.eta("1.5 km").leftM!!, 0.01)
+        // «10.25 km» is a distance, not 10:25; the real clock is the arrival
+        val km = NavFace.eta("10.25 km · 15 min · 18:54")
+        assertEquals(10_250.0, km.leftM!!, 0.01)
+        assertEquals("18:54", km.arrival)
+        assertNull(NavFace.eta("12.30 km").arrival)
+        // the minutes are not read out of a clock written with a dot either
+        assertEquals("9:05", NavFace.eta("прибытие 9.05").arrival)
+    }
+
     @Test fun aHintWithNoArrowGetsOneFromItsWords() {
         assertEquals("right", NavFace.kindOf("Поверните направо на Киевскую"))
         assertEquals("left", NavFace.kindOf("Turn left onto Main St"))
