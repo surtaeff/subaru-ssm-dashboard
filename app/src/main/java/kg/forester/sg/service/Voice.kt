@@ -27,14 +27,12 @@ import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
-import java.net.URL
-import java.util.zip.ZipInputStream
 
 /** Screens the voice can open in our UI. */
 enum class VoiceTarget { HOME, DRIVE, FUEL, GEARBOX, BATTERY, DTC, MEDIA }
 
 /** A language's speech model: where it lives on the unit, where it comes from. The zip's file name is what a release must hold. */
-internal class VoiceModel(val dir: String, val zip: String, val cacheName: String, val sizeMb: Int) {
+internal class VoiceModel(val dir: String, val zip: String, val cacheName: String, val sizeMb: Int, val pack: String) {
     // our GitHub copy first: alphacephei.com sits on Hetzner, which some Russian operators block (timeouts on every try)
     val urls = listOf(
         "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/voice-model/$zip",
@@ -42,8 +40,9 @@ internal class VoiceModel(val dir: String, val zip: String, val cacheName: Strin
     )
 
     companion object {
-        val RU = VoiceModel("vosk-ru", "vosk-model-small-ru-0.22.zip", "vosk.zip", 45)
-        val EN = VoiceModel("vosk-en", "vosk-model-small-en-us-0.15.zip", "vosk-en.zip", 40)
+        // [pack]: the same file in the packs' catalog (tools/packs/external.json), fetched and checked by the one installer
+        val RU = VoiceModel("vosk-ru", "vosk-model-small-ru-0.22.zip", "vosk.zip", 45, "voice_ru")
+        val EN = VoiceModel("vosk-en", "vosk-model-small-en-us-0.15.zip", "vosk-en.zip", 40, "voice_en")
     }
 }
 
@@ -263,72 +262,31 @@ object Voice {
     }
 
     /**
-     * With timeouts: on a head unit with a weak connection a plain openStream could hang for good, and the assistant
-     * stayed "starting" forever, so neither the switch nor the watchdog could start it again.
+     * The model through the packs' installer (one catalog, one queue, sha256 checked, a cut download goes on where it
+     * stopped, unpacked aside and swapped in whole). A model an older version unpacked (its am/ or conf/ there) counts
+     * as installed: nobody downloads it again.
      */
-    private fun download(ctx: Context, spec: VoiceModel) {
+    private suspend fun download(ctx: Context, spec: VoiceModel) {
         status.value = "скачиваю модель распознавания (${spec.sizeMb} МБ)…"
-        android.util.Log.i("Voice", "downloading model ${spec.zip}")
-        val tmp = File(ctx.cacheDir, spec.cacheName)
-        var failure: java.io.IOException? = null
-        for (url in spec.urls) {
-            try {
-                fetch(ctx, url, tmp, spec)
-                failure = null
-                break
-            } catch (e: java.io.IOException) {
-                android.util.Log.w("Voice", "model download from $url failed: $e")
-                tmp.delete()
-                if (!enabled(ctx)) throw e
-                if (spec !== currentModel) return
-                failure = e
-            }
-        }
-        failure?.let { throw ModelNotThere(kg.forester.sg.data.Failure.waitingText(it, "модель"), it) }
-        status.value = "распаковываю модель…"
-        // unpacked aside and moved in at the end: a half-unpacked folder would look like a ready model
-        val part = File(ctx.filesDir, "${spec.dir}.part").apply { deleteRecursively(); mkdirs() }
-        ZipInputStream(tmp.inputStream()).use { zip ->
-            var e = zip.nextEntry
-            while (e != null) {
-                // strip the top-level "vosk-model-small-…/" folder
-                val rel = e.name.substringAfter('/', "")
-                if (rel.isNotEmpty()) {
-                    val f = File(part, rel)
-                    if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { zip.copyTo(it) } }
-                }
-                e = zip.nextEntry
-            }
-        }
-        tmp.delete()
-        val out = File(ctx.filesDir, spec.dir).apply { deleteRecursively() }
-        if (!part.renameTo(out)) error("не удалось распаковать модель")
-    }
-
-    /** One source into [tmp]; any failure (no connection, a cut-off file) is an IOException, so the next source is tried. */
-    private fun fetch(ctx: Context, url: String, tmp: File, spec: VoiceModel) {
-        val con = URL(url).openConnection().apply { connectTimeout = 20_000; readTimeout = 30_000 }
-        val total = con.contentLength.toLong()
-        con.getInputStream().use { inp ->
-            tmp.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024)
-                var got = 0L
-                var shown = -1
-                while (true) {
-                    val n = inp.read(buf)
-                    if (n < 0) break
-                    if (!enabled(ctx)) throw java.io.IOException("выключено")
-                    if (spec !== currentModel) throw java.io.IOException("language changed")
-                    out.write(buf, 0, n)
-                    got += n
-                    val pct = if (total > 0) (got * 100 / total).toInt() else -1
-                    if (pct != shown) {
-                        shown = pct
-                        status.value = if (pct >= 0) "скачиваю модель распознавания: $pct %" else "скачиваю модель распознавания: ${got / 1_000_000} МБ"
+        android.util.Log.i("Voice", "model ${spec.pack} through the packs")
+        var shown = -1
+        try {
+            kg.forester.sg.packs.PackManager.await(ctx, spec.pack, cancelled = { !enabled(ctx) || spec !== currentModel }) { got, total ->
+                val pct = if (total > 0) (got * 100 / total).toInt() else -1
+                if (pct != shown) {
+                    shown = pct
+                    status.value = when {
+                        pct >= 100 -> "распаковываю модель…"
+                        pct >= 0 -> "скачиваю модель распознавания: $pct %"
+                        else -> "скачиваю модель распознавания: ${got / 1_000_000} МБ"
                     }
                 }
-                if (total > 0 && got != total) throw java.io.IOException("модель скачалась не до конца")
             }
+        } catch (e: kg.forester.sg.packs.PackInstaller.Failed) {
+            android.util.Log.w("Voice", "model ${spec.pack}: $e")
+            // the language changed meanwhile: the other model is what is wanted, the caller goes on to it
+            if (spec !== currentModel) return
+            throw ModelNotThere(kg.forester.sg.data.Failure.waitingText(e, "модель"), e)
         }
     }
 

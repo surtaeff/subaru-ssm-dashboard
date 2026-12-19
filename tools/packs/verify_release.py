@@ -4,7 +4,8 @@ Checks that every pack in the APK's catalog can be fetched and is what the catal
 APK that carries the catalog goes out. Reads only.
 
   python3 tools/packs/verify_release.py                 # each file from the catalog's base URL (the «packs» release)
-  python3 tools/packs/verify_release.py --dir build/packs   # the files built locally, before the upload
+  python3 tools/packs/verify_release.py --dir build/packs   # the files built locally, before the upload (the packs
+                                                          # hosted elsewhere, the speech models, are skipped there)
 
 Exit 1 when one is missing or differs: then the APK must not be released (its bodies would never download).
 """
@@ -33,6 +34,10 @@ def main():
     bad = 0
     for p in cat['packs']:
         urls = p.get('urls') or [cat['base'] + p['file']]
+        if a.dir and p.get('urls'):
+            # hosted elsewhere (tools/packs/external.json): nothing of it is built here, only the online check reads it
+            print(f'online  {p["file"]}: hosted at {urls[0]}, checked without --dir')
+            continue
         try:
             if a.dir:
                 with open(os.path.join(a.dir, p['file']), 'rb') as f:

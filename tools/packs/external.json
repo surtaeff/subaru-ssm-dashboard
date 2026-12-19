@@ -1,0 +1,44 @@
+[
+ {
+  "id": "voice_en",
+  "group": "voice_model",
+  "addon": "voice_assistant",
+  "title": "Модель распознавания речи (английский)",
+  "file": "vosk-model-small-en-us-0.15.zip",
+  "format": "zip",
+  "strip": 1,
+  "size": 41205931,
+  "unpacked": 70898967,
+  "files": 14,
+  "sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+  "dir": "vosk-en",
+  "urls": [
+   "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/voice-model/vosk-model-small-en-us-0.15.zip",
+   "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
+  ],
+  "asset": "",
+  "probe": "",
+  "tree": ""
+ },
+ {
+  "id": "voice_ru",
+  "group": "voice_model",
+  "addon": "voice_assistant",
+  "title": "Модель распознавания речи (русский)",
+  "file": "vosk-model-small-ru-0.22.zip",
+  "format": "zip",
+  "strip": 1,
+  "size": 46236750,
+  "unpacked": 91289240,
+  "files": 14,
+  "sha256": "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4",
+  "dir": "vosk-ru",
+  "urls": [
+   "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/voice-model/vosk-model-small-ru-0.22.zip",
+   "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+  ],
+  "asset": "",
+  "probe": "",
+  "tree": ""
+ }
+]
