@@ -75,8 +75,9 @@ class AddonRegistryTest {
     }
 
     /**
-     * The card shows [kg.forester.sg.addons.Addon.lead] in two lines: short enough never to end in «…» mid-word (the
-     * full descriptions were cut at «окраск…», «TorrServ…»); the whole text stays in the details sheet.
+     * The card shows [kg.forester.sg.addons.Addon.lead] in up to three lines: short enough never to end in «…» mid-word
+     * (the full descriptions were cut at «окраск…», «TorrServ…»; at 1280×720 a card holds ~27 characters a line); the
+     * whole text stays in the details sheet.
      */
     @Test fun everyCardLineFitsAndTheFullTextIsKept() {
         reg.all.forEach {
@@ -85,7 +86,7 @@ class AddonRegistryTest {
         }
         val ui = java.io.File("src/main/java/kg/forester/sg/ui/AddonsScreen.kt").readText()
         val card = ui.substring(ui.indexOf("private fun AddonCard("), ui.indexOf("private fun LoadPill("))
-        assertTrue(card.contains("T(a.lead,"))
+        assertTrue(card.contains("T(a.lead, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 3)"))
         assertTrue("the card opens the sheet", card.contains("tapClickable(onClick = onOpen)"))
         val sheet = ui.substring(ui.indexOf("private fun AddonDetails("))
         assertTrue("the sheet has the whole text", sheet.contains("T(a.description, 15.sp)"))

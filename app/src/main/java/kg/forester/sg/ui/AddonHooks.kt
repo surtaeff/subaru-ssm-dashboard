@@ -314,7 +314,7 @@ fun CarPackStatus(modifier: Modifier = Modifier) {
                     job?.error != null -> job.error
                     else -> "Скачается, когда будет сеть"
                 },
-                12.sp, C.Sub, maxLines = 1,
+                12.sp, C.Sub, maxLines = 2,
             )
         }
         if (job?.running != true) Chip(if (job?.error != null) "Повторить" else "Скачать", false, {

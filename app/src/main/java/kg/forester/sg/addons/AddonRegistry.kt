@@ -55,7 +55,7 @@ class Addon(
     fun ownsCard(card: String): Boolean = card in cards || cardPrefixes.any { card.startsWith(it) }
 
     companion object {
-        /** Two lines of a card at its narrowest (300 dp, 13 sp, the parked text floor): never cut with «…». */
+        /** Three lines of a card at its narrowest (the two-column grid at 1280×720, the parked text floor): never «…». */
         const val LEAD_MAX = 70
     }
 }

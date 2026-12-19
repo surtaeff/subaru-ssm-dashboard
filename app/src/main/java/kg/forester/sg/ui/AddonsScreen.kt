@@ -134,11 +134,9 @@ fun AddonsScreen() {
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("Включено ${on.count { reg[it] != null }} из ${reg.all.size}", 15.sp, weight = FontWeight.SemiBold)
-                    // none of the three profiles: said here, not as a fourth chip that pushed the buttons down
-                    if (profile == AddonProfile.CUSTOM) { Spacer(Modifier.width(8.dp)); T("Свой набор", 13.sp, C.Sub) }
-                }
+                T("Включено ${on.count { reg[it] != null }} из ${reg.all.size}", 15.sp, weight = FontWeight.SemiBold)
+                // none of the three profiles: said here, not as a fourth chip that pushed the buttons down
+                if (profile == AddonProfile.CUSTOM) T("Свой набор", 13.sp, C.Sub, maxLines = 1)
                 Spacer(Modifier.height(6.dp))
                 LoadMeter(reg.all.filter { it.id in on }.sumOf { it.weight })
                 Spacer(Modifier.height(12.dp))
@@ -330,9 +328,10 @@ private fun AddonCard(a: Addon, on: Boolean, used: List<String>, moving: Boolean
             )
         }
         Spacer(Modifier.height(8.dp))
-        // the short line, whole; the full text is in the sheet the card opens (the arrow says so)
+        // the short line, whole (two lines, three in the narrow two-column grid at 1280×720 with the parked text
+        // floor); the full text is in the sheet the card opens (the arrow says so)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T(a.lead, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 2)
+            T(a.lead, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 3)
             Spacer(Modifier.width(6.dp))
             Icon(Lucide.ChevronRight, "Подробнее", tint = C.Sub, modifier = Modifier.size(20.dp))
         }
@@ -350,7 +349,8 @@ private fun AddonCard(a: Addon, on: Boolean, used: List<String>, moving: Boolean
 @Composable
 private fun LoadPill(text: String) {
     Box(Modifier.clip(RoundedCornerShape(8.dp)).background(C.CardHi).padding(horizontal = 8.dp, vertical = 3.dp)) {
-        T(text, 11.sp, C.Sub, maxLines = 1)
+        // two lines when it must: «Память: 60–200 МБ на минуту посл…» lost what the number means
+        T(text, 11.sp, C.Sub, maxLines = 2)
     }
 }
 
@@ -393,7 +393,8 @@ fun PackLine(ctx: android.content.Context, id: String, compact: Boolean = false)
     val job = jobs[id]
     Row(Modifier.fillMaxWidth().padding(top = if (compact) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            T("${p.title} · ${mb(p.size)}", 13.sp, maxLines = 1)
+            // in a card's half of the grid the title and an error were cut («Сервер отказал, по…»): both may wrap
+            T("${p.title} · ${mb(p.size)}", 13.sp, maxLines = 2)
             val sub = when {
                 job?.running == true -> "Скачивается: ${job.percent} %"
                 job?.error != null -> job.error
@@ -402,7 +403,7 @@ fun PackLine(ctx: android.content.Context, id: String, compact: Boolean = false)
                 inApk -> "Встроен в приложение"
                 else -> "Не скачан"
             }
-            T(sub, 12.sp, if (job?.error != null) C.Red else C.Sub, maxLines = 1)
+            T(sub, 12.sp, if (job?.error != null) C.Red else C.Sub, maxLines = if (job?.error != null) 3 else 1)
         }
         when {
             job?.running == true -> Chip("Остановить", false, { PackManager.cancel(id) }, Lucide.X)
