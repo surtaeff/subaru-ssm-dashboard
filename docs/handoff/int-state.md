@@ -533,3 +533,22 @@ Base 24a88f4. Order still to come: d2-theme2, addons2.
   failures, 0 errors, 0 skipped (all fresh).
 
 ## Status (round 9): DONE. Next: addons2.
+
+# Round 10 (wip/addons2)
+
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 23 | wip/addons2@25ac568 (held int af447e4) | a53a9b4 | en.tsv | full run below |
+
+- en.tsv → both blocks; tsv_resolve 0 duplicates; 3681 pending chars.
+- MainActivity: `packsBase` in TEST_EXTRAS and inside the debug-only `testExtras()` (beside settingsTab).
+- Settings: no addons2 code or test constructs Settings (d2-theme2's private constructor + `Settings.over(p)` holds).
+- build.gradle: `usbscreen-*` left out of the APK unless `-PbundlePacks=true`; no usbscreen-*.bin in the debug APK.
+- Packs: `python3 -I tools/packs/build_packs.py` → 37 release packs, 67.3 MB (64.2 MiB): 16 bodies, 3 engines,
+  boards3d, 17 usbfw_*; catalog unchanged by the rebuild (the auto-merge was already right); `--check` ok;
+  `verify_release.py --dir build/packs` all ok (offline). The 2 voice models (vosk en 41.2 MB, ru 46.2 MB) are external
+  entries (tools/packs/external.json) on the existing «voice-model» release + alphacephei, not in build/packs.
+- FINAL (a53a9b4): full suite + assembleDebug via gbuild.sh BUILD SUCCESSFUL (3m46s) — 293 classes, 2571 tests, 0
+  failures, 0 errors, 0 skipped (all fresh). Debug APK: 1334 entries, 115.4 MB compressed (≈110 MiB clean build).
+
+## Status (round 10): DONE. Upload for the «packs» release: every file in build/packs/ except SHA256SUMS (37).
