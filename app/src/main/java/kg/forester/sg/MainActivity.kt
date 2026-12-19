@@ -311,8 +311,9 @@ class MainActivity : ComponentActivity() {
         i?.getStringExtra("voiceText")?.let { kg.forester.sg.service.Voice.runText(this, it) }
         i?.getStringExtra("orbDemo")?.let { kg.forester.sg.service.Voice.rehearse(this, it) }
         // adb: … --es navHint "300 м|Поверните направо на Киевскую": a navigator's turn hint («Приборка с картой»); "" clears it;
-        // a third and a fourth part: the arrival line and the navigator's package ("…|4,2 км · 12 мин · 18:54|ru.yandex.yandexnavi")
-        i?.getStringExtra("navHint")?.let { h ->
+        // a third and a fourth part: the arrival line and the navigator's package ("…|4,2 км · 12 мин · 18:54|ru.yandex.yandexnavi").
+        // Debug builds only: the activity is exported, and in a release any app could put a made-up turn on the dashboard
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i?.getStringExtra("navHint")?.let { h ->
             val f = h.split('|')
             kg.forester.sg.service.NavGuidance.hint.value = if (h.isEmpty()) null
             else kg.forester.sg.service.NavHint(f.getOrElse(3) { "adb" }, f[0], f.getOrElse(1) { "" }, f.getOrElse(2) { "" }, null)
