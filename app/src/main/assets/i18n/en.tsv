@@ -6924,3 +6924,9 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 Ещё: Функции → «Быстрый опрос», «AVCS»	More: Features → “Fast polling”, “AVCS”
 Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»	More: Features → “Fast polling”, “AVCS”, “Transmission polling”
 Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. Точнее станет после заправок до полного. Это же поле — слева в «Топливо»	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 260 NA, 0.6 ms. More accurate after full refills. The same field is on the left in “Fuel”
+Подробный лог всех параметров, пока работает двигатель.	A detailed log of all parameters while the engine runs.
+Опрос ЭБУ, расход, поездки, логи и голосовой помощник продолжаются, когда приложение свёрнуто или открыто другое	ECU polling, consumption, trips, logs and the voice assistant continue when the app is minimised or another one is open
+после звонка микрофон свободен ещё {} мин. Вернуть сейчас: выключите и включите помощника	after a call the microphone stays free for {} more min. To get it back now, switch the assistant off and on
+Имя помощника (на что он откликается)	Assistant name (what it answers to)
+Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.	Silence doesn't go to recognition. If the assistant stopped hearing its name, turn this off.
+Как будто сказали «{}, …»: шар покажет фразу, помощник ответит и выполнит	As if you said “{}, …”: the orb shows the phrase, the assistant answers and acts

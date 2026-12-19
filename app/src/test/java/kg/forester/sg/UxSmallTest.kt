@@ -19,4 +19,22 @@ class UxSmallTest {
         val section = look.indexOf("SettingsSection(\"Машина на экране\")")
         assertTrue(look.lastIndexOf("AddonCatalog.CAR3D", section) in section - 200..section)
     }
+
+    /**
+     * #8: one name each. The add-on and the switch are «Голосовой помощник» (no «ассистент» of ours in the UI; «другой
+     * ассистент» in Voice.kt is another app's). The CSV of the parameters is «лог», the adapter's is «журнал обмена».
+     */
+    @Test fun oneNameEach() {
+        val main = File("src/main/java/kg/forester/sg")
+        val skip = setOf("Commands.kt", "CommandsEn.kt", "SpeechText.kt")
+        val lit = Regex("\"[^\"\\n]*ассистент[^\"\\n]*\"", RegexOption.IGNORE_CASE)
+        val bad = main.walkTopDown().filter { it.extension == "kt" && it.name !in skip }.flatMap { f ->
+            f.readLines().filter { !it.trimStart().startsWith("//") && !it.trimStart().startsWith("*") }
+                .flatMap { l -> lit.findAll(l).map { "${f.name}: ${it.value}" } }
+        }.filter { "другой ассистент" !in it }.toList()
+        assertTrue(bad.toString(), bad.isEmpty())
+        assertTrue(src("VoiceUi.kt").contains("SettingTitle(\"Голосовой помощник\")"))
+        assertTrue(kg.forester.sg.addons.AddonCatalog.list.first { it.id == kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT }.title == "Голосовой помощник")
+        assertTrue(src("InfoTexts.kt").contains("what = \"Подробный лог всех параметров"))
+    }
 }

@@ -97,7 +97,7 @@ fun VoiceSettings() {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    SettingTitle("Голосовой ассистент")
+                    SettingTitle("Голосовой помощник")
                     T("Офлайн, слушает своё имя. Модель ~45 МБ скачается один раз", 11.sp, C.Sub)
                 }
                 Switch(on, { on = it; Voice.setEnabled(ctx, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
@@ -105,7 +105,7 @@ fun VoiceSettings() {
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = wake, onValueChange = { wake = it }, singleLine = true,
-                label = { FieldLabel("Имя ассистента (на что он откликается)") },
+                label = { FieldLabel("Имя помощника (на что он откликается)") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = C.Text, unfocusedTextColor = C.Text,
                     focusedBorderColor = C.Purple, unfocusedBorderColor = C.Border,
@@ -142,7 +142,7 @@ fun VoiceSettings() {
                 Switch(gate, { gate = it; Voice.setGate(ctx, it); if (on) Voice.restart(ctx) },
                     colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
             }
-            SettingHint("Тишина не идёт в распознавание. Если ассистент перестал слышать имя, выключите.")
+            SettingHint("Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.")
             Spacer(Modifier.height(10.dp))
             T("Статус: $status", 13.sp, if (status.startsWith("слушаю")) C.Green else if (kg.forester.sg.data.Failure.looksFailed(status)) C.Orange else C.Sub)
             T("Услышано: ${heard.ifBlank { "—" }}", 13.sp, C.Sub)
@@ -165,7 +165,7 @@ fun VoiceSettings() {
                 // the grey example looks typed in, so with the field empty the button says the example instead of greying out
                 Box(Modifier.width(120.dp)) { ActionButton("Сказать", true) { Voice.rehearse(ctx, typed.trim().ifEmpty { Voice.grammar.SAMPLE_ASK }) } }
             }
-            SettingHint("Как будто сказали «${Voice.wakeWord(ctx)}, …»: шар покажет фразу, ассистент ответит и выполнит")
+            SettingHint("Как будто сказали «${Voice.wakeWord(ctx)}, …»: шар покажет фразу, помощник ответит и выполнит")
             Spacer(Modifier.height(12.dp))
             MediaAccessRow()
         }
