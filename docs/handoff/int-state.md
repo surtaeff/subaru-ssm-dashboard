@@ -268,3 +268,53 @@ there) and re-run build_packs.py; FrameSource treats missing fields as «no lamp
 - Compact header + demo: the short DemoPill relies on the line under the name saying «демо-данные»; a compact
   header hides that line (d2-theme's own behaviour, unchanged) — the pill still says demo, just shorter.
 - Nothing run on a device: «Графит» + night scene on a fresh install is only unit-tested.
+
+# Round 3 (part 3: wip/d2-presets)
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 14 | wip/d2-presets@872cb63 | 25a6042 | en.tsv, MainActivity (lookTest), HomeScreen (tiles) | OK (2m11s) |
+| 15 | presets × theme × scene test | 9de7ed1 | — | full run below |
+
+## Conflict resolutions / checks
+- en.tsv: both tails kept (0 duplicate keys, 0 differing values).
+- MainActivity lookTest (debug only, its own FLAG_DEBUGGABLE check at the top): d2-theme's editor shot extras
+  (uiTheme / themeTab / themeEditor) and d2-presets' `presetsDebug(i)` (presets / thumbsView) both kept.
+- HomeScreen HomeTile: "minimap" = the presets' FrozenMap in a preset's picture; "car3d" = the scene's
+  CarSceneTile when live, and in a preset's picture (LocalFrozen) the presets' `Panel { LiveCar(…) }`, whose
+  LiveCar draws FrozenCar: a thumbnail never starts CarViewer's 3D, DgisDashboard or the nav face. (The preview shows
+  the still car on an accent floor, not the night scene.)
+- Wallpapers.kt (auto-merged): wip/logs' `trim()`, d2-theme's `prune` (own themes' pictures, editor open) and
+  d2-presets' `keep = false` for preview renders + previewLook — all three present. The presets' undo snapshot lives
+  in `presetPrev.*`, which prune already counts; Thumbs.prune is the presets' own cache, a separate folder.
+- Thumbnails × d2-theme: ThumbKey's `theme` extra is `paletteSig(C.palette, C.theme)` = SHA-1 of the whole Palette
+  data class (font aside) + the shown accent → every d2-theme field (violet, solidAccent → AccentButton, accentFill,
+  headerCompact, calm, own «t-…» themes built by ThemeBuild into C.palette, an own theme edited in place) changes
+  the key; C.theme is `palette.accentFor(chosen)` (Palette.violet applied). Pictures render through the same C.*
+  accessors as the screens.
+- d2-theme's LookSheet «Конструктор темы» chip: LookSheet untouched by d2-presets, present. PresetFit.extra (the
+  hook addons will set) present in data/Presets.kt.
+- Need.DIESEL: the presets' CarFacts.diesel comes from EngineId.detect, the same source as wip/sensors'
+  Fuel.diesel (EngineId.fromCar / fromRomId) — consistent.
+- Other overlaps auto-merged in separate places: Components (presets' LocalFrozen log), Metrics (frozen metric),
+  SensorBox (one name for lpgT).
+- i18n scan.py stats: 3681 pending chars (below beta19's 3717: the presets translated BuiltInPresets' 3 old ones).
+- New test app/src/test/java/kg/forester/sg/PresetsThemeSceneTest.kt: paletteSig changes with headerCompact,
+  Palette.violet, solidAccent and the accent; HomeScreen's "car3d" draws the still car in a preset's picture and the
+  scene otherwise.
+
+## Build / test status (round 3, part 3)
+- Merge: `:app:compileDebugKotlin` green (2m11s).
+- FINAL (9de7ed1): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m29s) —
+  231 classes, 2217 tests, 0 failures, 0 errors, 0 skipped (all result files fresh; 2161 part 2 + the presets' 54 +
+  PresetsThemeSceneTest 2); debug APK built (still …beta19). Preset*/Thumb* tests, GraphiteTest, SceneMathTest,
+  ThemeSceneDefaultTest, I18nCoverageTest: green.
+
+## Status (round 3, part 3): DONE — d2-presets merged, green. Next and last: wip/addons (carry the scene's
+meta.json `tail`/`bar` into packs-src/ and re-run build_packs.py; PresetFit.extra is its hook).
+
+## Open (round 3, part 3)
+- Nothing run on a device: the presets page's thumbnails in «Графит»/own themes and the try-on are unit-tested only.
+- The theme editor previews the live app: with the scene on the home board it draws the live CarSceneTile there (not
+  a still picture as in the presets' thumbnails) — fine by design, worth a look on a weak unit.
