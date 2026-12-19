@@ -32,7 +32,7 @@ class ThemeSceneDefaultTest {
     /** Both written in the one branch of the start; the scene's unset value no longer hangs on when it is first read. */
     @Test fun theSettingsWriteBothFromTheOneRule() {
         val repo = File("src/main/java/kg/forester/sg/data/Repo.kt").readText()
-        val init = repo.substring(repo.indexOf("class Settings(ctx: Context)"), repo.indexOf("var tankL"))
+        val init = repo.substring(repo.indexOf("class Settings private constructor("), repo.indexOf("var tankL"))
         val branch = init.substringAfter("ThemeDefaults.firstTheme(empty,").substringBefore("\n    }")
         assertTrue(branch, "putString(\"uiTheme\", it)" in branch && "putString(\"car3dScene\", SceneStyle.initial(null, newInstall = true).id)" in branch)
         val getter = repo.substringAfter("var car3dScene: String").substringBefore("set(v)")

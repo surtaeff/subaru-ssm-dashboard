@@ -101,7 +101,7 @@ class GraphiteTest {
 
     @Test fun theSettingsAskForTheDefaultOnceAtTheStart() {
         val repo = File("src/main/java/kg/forester/sg/data/Repo.kt").readText()
-        val init = repo.substring(repo.indexOf("class Settings(ctx: Context)"), repo.indexOf("var tankL"))
+        val init = repo.substring(repo.indexOf("class Settings private constructor("), repo.indexOf("var tankL"))
         // review: asked with «nothing stored at all», read before the init's own writes
         assertTrue(init.contains("ThemeDefaults.firstTheme(empty,"))
         assertTrue(init.indexOf("val empty = p.all.isEmpty()") in 0 until init.indexOf("p.edit()"))
