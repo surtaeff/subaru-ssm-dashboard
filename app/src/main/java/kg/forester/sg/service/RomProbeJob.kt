@@ -59,7 +59,7 @@ object RomProbeJob {
         SsmTrace.log("rom probe $rom: donors ${donors.joinToString(" ") { it.rom }}")
         job = scope.launch {
             try {
-                run(client, rom, donors, tries)
+                run(client, rom, donors, tries, gen)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -72,9 +72,9 @@ object RomProbeJob {
 
     /** The driver asked to probe [rom] again: the old result goes, and the probe starts now if that ECU is connected. */
     fun again(rom: String) {
-        val m = RomProbe.parse(Repo.settings.romProbe).toMutableMap()
-        m.remove(rom.uppercase())
-        Repo.settings.romProbe = RomProbe.format(m)
+        // the running probe's result, if it comes in after this, is the old one: dropped (see save)
+        ++generation
+        edit { it.remove(rom.uppercase()); true }
         Repo.defsVersion.value++
         val l = last ?: return
         if (l.init.romId.equals(rom, ignoreCase = true) && EcuLink.client === l.client) start(l.scope, l.ctx, l.client, l.init)
@@ -82,19 +82,38 @@ object RomProbeJob {
 
     /** The driver switched what was found for [rom] on or off. */
     fun setOff(rom: String, off: Boolean) {
-        val m = RomProbe.parse(Repo.settings.romProbe).toMutableMap()
-        val e = m[rom.uppercase()] ?: return
-        m[rom.uppercase()] = e.copy(off = off)
-        Repo.settings.romProbe = RomProbe.format(m)
+        val changed = edit { m ->
+            val e = m[rom.uppercase()] ?: return@edit false
+            m[rom.uppercase()] = e.copy(off = off)
+            true
+        }
+        if (changed) Repo.defsVersion.value++
+    }
+
+    /** A probe's result for [rom]; dropped when [gen] is no longer the running start (cancelled, or «Подобрать заново» since). */
+    private fun save(rom: String, e: RomProbe.Entry, gen: Int = generation) {
+        if (!edit { m -> if (gen != generation) false else { m[rom] = e; true } }) return
         Repo.defsVersion.value++
     }
 
-    private fun save(rom: String, e: RomProbe.Entry) {
-        val m = RomProbe.parse(Repo.settings.romProbe).toMutableMap()
-        m[rom] = e
-        Repo.settings.romProbe = RomProbe.format(m)
-        Repo.defsVersion.value++
-    }
+    /**
+     * Read, change and write [Settings.romProbe] as one step. The UI's switch and «Подобрать заново» (main thread) and the
+     * probe's result (its coroutine) each wrote the whole map from what they had read: one of two close writes was lost.
+     * [change] returns false to leave the setting as it was.
+     */
+    internal fun edit(change: (MutableMap<String, RomProbe.Entry>) -> Boolean): Boolean = editRaw(
+        { Repo.settings.romProbe }, { Repo.settings.romProbe = it }, change)
+
+    private val lock = Any()
+
+    /** [edit] over any [get]/[put] pair: the tests give their own. */
+    internal fun editRaw(get: () -> String, put: (String) -> Unit, change: (MutableMap<String, RomProbe.Entry>) -> Boolean): Boolean =
+        synchronized(lock) {
+            val m = RomProbe.parse(get()).toMutableMap()
+            if (!change(m)) return@synchronized false
+            put(RomProbe.format(m))
+            true
+        }
 
     /**
      * One sample; null when the connection is gone. The lock is taken for each request, not for the sample: one is 20-40
@@ -116,7 +135,7 @@ object RomProbeJob {
         return out
     }
 
-    private suspend fun run(client: SsmClient, rom: String, donors: List<RomProbe.Donor>, tries: Int) {
+    private suspend fun run(client: SsmClient, rom: String, donors: List<RomProbe.Donor>, tries: Int, gen: Int) {
         status.value = "Прошивки $rom нет в базе: адреса обучения и IAM подберу по похожим прошивкам, когда двигатель поработает несколько секунд"
         // the engine running steadily: the anchors need it (MAP, load and the injector pulse say nothing with it stopped)
         var since = 0L
@@ -141,6 +160,6 @@ object RomProbeJob {
         if (!out.said) return
         val f = out.found
         SsmTrace.log("rom probe $rom: " + (f?.let { "donors ${it.donors}, " + it.picks.joinToString(" ") { p -> "${p.id}@%06X".format(p.addr) } } ?: "nothing"), keep = true)
-        save(rom, RomProbe.Entry(f, out.why, System.currentTimeMillis(), tries = tries))
+        save(rom, RomProbe.Entry(f, out.why, System.currentTimeMillis(), tries = tries), gen)
     }
 }

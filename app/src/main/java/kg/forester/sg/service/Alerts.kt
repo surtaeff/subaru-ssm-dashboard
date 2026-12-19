@@ -215,6 +215,7 @@ object Alerts {
      * back on, and offers «Вернуть» while it lasts (the tap may have been a slip on a moving car).
      */
     fun muteFromBanner(a: Alert) {
+        if (!bannerMayMute(a)) return
         val key = kg.forester.sg.data.AlertKinds.keyOf(a.id)
         val s = Repo.settings
         s.alertMute = s.alertMute.show(key, false)
@@ -227,6 +228,12 @@ object Alerts {
         }
         current.value = Alert(MUTED_ID, text, Level.INFO, System.currentTimeMillis(), undoKey = key)
     }
+
+    /**
+     * Whether [a]'s banner offers «Не показывать такие»: never on a red one. A danger kind is switched off only in
+     * Мониторинг → «Предупреждения», where the row says what still comes through (once a trip, always in the journal).
+     */
+    fun bannerMayMute(a: Alert): Boolean = a.level != Level.DANGER && a.undoKey == null && a.id != MUTED_ID
 
     /** «Вернуть» on that banner. */
     fun undoMute(key: String) {
