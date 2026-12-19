@@ -53,6 +53,12 @@ class LockWatchTest {
         assertEquals(LockState.SLIPPING, run(95f, 12f, 4000, lagMs = 250L).last())
     }
 
+    @Test fun aFastTcuRoundStillTellsASteadySpeed() {
+        // the TCU read every 250 ms (tcuEvery 1 on a fast cable): the speed is judged over half a second or more
+        assertEquals(LockState.SLIPPING, run(95f, 12f, 4000, everyMs = 250L).last())
+        assertTrue(LockState.SLIPPING !in run(95f, 12f, 6000, everyMs = 250L, accel = 3f))
+    }
+
     @Test fun aSampleReadApartKeepsTheCountButProvesNothing() {
         val w = LockWatch()
         fun step(t: Long, lag: Long, speed: Int = 90) = w.step(95f, 2200, 2500, speed, t - lag, t).lock
