@@ -112,7 +112,16 @@ object NavFace {
      */
     fun kindOf(text: String): String? {
         val t = text.lowercase()
-        val head = HEAD_END.find(t)?.let { t.substring(0, it.range.first) } ?: t
+        // the manoeuvre's clause: the first one between commas that says one («At the fork, keep right»: up to the review
+        // of wip/logs2 only the first clause was read, and «At the end of the road, turn left» had no arrow)
+        val clauses = t.split(',')
+        for (c in clauses) kindOfClause(c, t)?.let { return it }
+        return null
+    }
+
+    /** [kindOf] for one [clause] of the lowercased [t]: its words up to the street, the finish and a ring in all of [t]. */
+    private fun kindOfClause(clause: String, t: String): String? {
+        val head = HEAD_END.find(clause)?.let { clause.substring(0, it.range.first) } ?: clause
         fun has(vararg w: String) = w.any { it in t }
         fun headHas(vararg w: String) = w.any { it in head }
         val left = headHas("лев", "left")
@@ -134,11 +143,14 @@ object NavFace {
         }
     }
 
-    /** Where a manoeuvre's words end and its street begins: « на », « onto », « on », « в сторону », a comma. */
     /** «Въезд на кольцо», «Съезд с кольца»: not «на Кольцевую», a street. */
     private val RING = Regex("(?:на|с) кольц[оеа](?![а-яё])")
 
-    private val HEAD_END = Regex("\\s(?:на|onto|on|в сторону|toward|towards)\\s|,")
+    /**
+     * Where a manoeuvre's words end and its street begins in a clause: « на », « onto », « on », « в сторону ». Not « на »
+     * before a junction («Через 300 м на развилке держитесь правее»: the words come after it).
+     */
+    private val HEAD_END = Regex("\\s(?:на\\s(?!развилк|перекр|светофор|кругов|развязк|т-образн)|onto\\s|on\\s|в сторону\\s|toward\\s|towards\\s)")
 
     /**
      * 2GIS's dashboard fields read each as what it is: [total] a distance, [remaining] a duration («18 мин»,

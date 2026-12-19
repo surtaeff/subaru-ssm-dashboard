@@ -46,4 +46,20 @@ class Logs2ReviewNavTest {
         assertEquals("800 м", trip.distance)
         assertEquals("12 мин · 4,2 км · 18:54", trip.eta)
     }
+
+    /** The manoeuvre after a comma or a junction: «At the fork, keep right» had no arrow (only the first clause was read). */
+    @Test fun theManoeuvresClauseIsReadWhereverItIs() {
+        assertEquals("slight_right", NavFace.kindOf("At the fork, keep right to continue on I-5"))
+        assertEquals("left", NavFace.kindOf("At the end of the road, turn left onto Main St"))
+        assertEquals("slight_right", NavFace.kindOf("Через 300 м на развилке держитесь правее"))
+        assertEquals("right", NavFace.kindOf("Через 200 м на перекрёстке поверните направо на ул. Левобережную"))
+        assertEquals("round", NavFace.kindOf("Через 200 м на круговом движении 2-й съезд"))
+        // as before: the first clause that says it, the street after « на » never
+        assertEquals("right", NavFace.kindOf("Поверните направо, затем налево"))
+        assertEquals("right", NavFace.kindOf("Поверните направо на Кольцевую"))
+        assertEquals("sharp_right", NavFace.kindOf("Резко направо на Левобережную"))
+        assertEquals("slight_left", NavFace.kindOf("Держитесь левее, проспект Чуй"))
+        assertNull(NavFace.kindOf("Поверните на Левобережную"))
+        assertNull(NavFace.kindOf("Проспект Чуй, Правобережная"))
+    }
 }
