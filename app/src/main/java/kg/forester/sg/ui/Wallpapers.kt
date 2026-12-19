@@ -75,6 +75,9 @@ object Wallpapers {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val shown = LruCache<String, ImageBitmap>(3)
 
+    /** Memory short (MemoryTrim): the pictures made for the screens go; the one on screen stays with the screen that holds it. */
+    fun trim() = shown.evictAll()
+
     /** The screen whose picture is being read now («Своя картинка» shows it); the one whose picture wouldn't open. */
     val busy = MutableStateFlow<String?>(null)
     val failed = MutableStateFlow<String?>(null)

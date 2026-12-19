@@ -459,6 +459,24 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("tcuAtfOnly", false)
         set(v) { p.edit().putBoolean("tcuAtfOnly", v).apply(); Repo.watchVersion.value++ }
 
+    /**
+     * «Беречь быстрый опрос»: on an ECU whose stream falls silent when a request stops it (service.StreamCare), the
+     * transmission is read once a minute and the trouble codes only while the stream is down anyway.
+     */
+    var streamCare: Boolean
+        get() = p.getBoolean("streamCare", true)
+        set(v) = p.edit().putBoolean("streamCare", v).apply()
+
+    /** The pause before a stream restart, learnt per ROM (service.RestartPause): "ROM=ms,…". */
+    var streamPauses: String
+        get() = p.getString("streamPauses", "")!!
+        set(v) = p.edit().putString("streamPauses", v).apply()
+
+    /** Samples a second per ROM with the stream and with plain requests (service.ModeScore): "ROM:stream:plain;…". */
+    var streamModeScores: String
+        get() = p.getString("streamModeScores", "")!!
+        set(v) = p.edit().putString("streamModeScores", v).apply()
+
     /** CSV log columns switched off (keys of LogColumns); everything else is written. */
     var logOff: Set<String>
         get() = p.getString("logOff", "")!!.split(',').filter { it.isNotBlank() }.toSet()
@@ -903,6 +921,16 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("autostartService", !phone)
         set(v) { p.edit().putBoolean("autostartService", v).apply() }
 
+    /** How fast each downloaded voice makes its sound on this device (service.SpeechRtf): "voice=rtf;…". */
+    var speechRtf: String
+        get() = p.getString("speechRtf", "")!!
+        set(v) = p.edit().putString("speechRtf", v).apply()
+
+    /** An ACC on/off broadcast has come on this device: a car head unit (service.HeadUnitSign). */
+    var accSeen: Boolean
+        get() = p.getBoolean("accSeen", false)
+        set(v) { p.edit().putBoolean("accSeen", v).apply() }
+
     /** Also bring the app on screen then (needs "display over other apps" on Android 10+). */
     var autostartApp: Boolean
         get() = p.getBoolean("autostartApp", false)
@@ -1117,6 +1145,9 @@ object Repo {
     val link = MutableStateFlow(LinkState.NO_CABLE)
     /** Wall clock until which a lost link keeps the last values: a mute ECU being brought back (see LINK_RECOVERY_MS). */
     val linkHoldUntil = MutableStateFlow(0L)
+
+    /** A mute ECU is being brought back in place (EcuService.recoverMute): the values on screen are the last ones, dimmed. */
+    val linkRecovering = MutableStateFlow(false)
     /**
      * The fuel sender the ECU reports, marked by hand in the settings: the litres in the tank now (a point at its
      * present reading, see FuelSensorCal.mark), or a negative value to forget the points; taken by the trip tracker.

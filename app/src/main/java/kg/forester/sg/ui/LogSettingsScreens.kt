@@ -1182,6 +1182,7 @@ private fun TcuRateSetting() {
         SwitchRow("Только температура ATF", "Читать с АКПП лишь ATF и селектор: запрос короче, двигатель опрашивается чаще", atf) {
             atf = it; s.tcuAtfOnly = it
         }
+        StreamCareSwitch()
     }
 }
 

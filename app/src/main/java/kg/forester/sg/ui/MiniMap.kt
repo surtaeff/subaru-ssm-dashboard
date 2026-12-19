@@ -226,7 +226,7 @@ internal fun rememberOsmMap(setUp: MapView.() -> Unit): MapView? {
             tiles?.detach()
             throw e
         }
-        made.value = MapView(ctx, ready).apply(setUp).also { it.onResume() }
+        made.value = MapView(ctx, ready).apply(setUp).also { it.onResume(); MemoryTrim.mapMade(it) }
     }
     DisposableEffect(Unit) { onDispose { made.value?.let { it.onPause(); it.onDetach() } } }
     return made.value

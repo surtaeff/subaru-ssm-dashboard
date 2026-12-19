@@ -1,0 +1,133 @@
+package kg.forester.sg.service
+
+/**
+ * The model's phrase in parts, said while the next one is made: on the Unisoc head units (Q5255HMQ, B73CBUF9) the
+ * voice made its sound slower than it plays (223 chars in 15-17 s for 14 s of sound), and every warning began 10-20 s
+ * after its event, the whole phrase made before the first word. Now the first part plays as soon as it is made.
+ */
+object SpeechSplit {
+    /** A part no longer than this (a sentence of a warning is 40-120). */
+    const val MAX_CHARS = 140
+    /** The first part no longer than this: it is what the driver waits for. */
+    const val FIRST_MAX_CHARS = 80
+    /** A shorter piece goes with its neighbour: the voice's intonation needs a whole clause. */
+    const val MIN_CHARS = 20
+
+    private val SENTENCE_END = Regex("(?<=[.!?…])\\s+")
+    private val CLAUSE_END = Regex("(?<=[,;:])\\s+|\\s+(?=[—–]\\s)")
+
+    /** [text] (already as the voice gets it, see SpeechText) in parts to make and play one after the other. */
+    fun parts(text: String): List<String> {
+        val t = text.trim()
+        if (t.isEmpty()) return emptyList()
+        val sentences = merge(t.split(SENTENCE_END).map { it.trim() }.filter { it.isNotEmpty() })
+        val out = ArrayList<String>()
+        for (s in sentences) {
+            val max = if (out.isEmpty()) FIRST_MAX_CHARS else MAX_CHARS
+            if (s.length <= max) out += s else out += byClauses(s, max)
+        }
+        return merge(out)
+    }
+
+    /** A long sentence cut at its commas and dashes, the pieces packed up to [max]; one with none stays whole. */
+    private fun byClauses(s: String, max: Int): List<String> {
+        val clauses = s.split(CLAUSE_END).map { it.trim() }.filter { it.isNotEmpty() }
+        if (clauses.size < 2) return listOf(s)
+        val out = ArrayList<String>()
+        var cur = ""
+        for (c in clauses) {
+            val limit = if (out.isEmpty()) max else MAX_CHARS
+            cur = when {
+                cur.isEmpty() -> c
+                cur.length + 1 + c.length <= limit -> "$cur $c"
+                else -> { out += cur; c }
+            }
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    /** Pieces under [MIN_CHARS] joined to the next one (the last to the one before). */
+    private fun merge(parts: List<String>): List<String> {
+        val out = ArrayList<String>()
+        var carry = ""
+        for (p in parts) {
+            val joined = if (carry.isEmpty()) p else "$carry $p"
+            if (joined.length < MIN_CHARS) { carry = joined; continue }
+            out += joined; carry = ""
+        }
+        if (carry.isNotEmpty()) { if (out.isEmpty()) out += carry else out[out.size - 1] = out.last() + " " + carry }
+        return out
+    }
+}
+
+/**
+ * How fast a voice makes its sound, per voice: the time to make it over the time it plays (RTF), an exponential
+ * average kept over runs ([load]/[save]: "voice=rtf;…"). F87H4RUJ's tablet makes it at 0.47, the Unisoc units at
+ * 1.07-1.26. Over [SLOW] the warnings go by the head unit's own voice when it can speak (see [Speech.say]).
+ */
+class SpeechRtf(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
+    private val rtf = HashMap<String, Double>().also { m ->
+        load().split(';').forEach { e ->
+            val v = e.substringAfter('=', "").toDoubleOrNull() ?: return@forEach
+            val id = e.substringBefore('=').trim()
+            if (id.isNotEmpty() && v > 0) m[id] = v
+        }
+    }
+
+    /** [voice] made [soundMs] of sound in [madeMs]. Short pieces (under [MIN_SOUND_MS]) say little and are not counted. */
+    @Synchronized
+    fun add(voice: String, madeMs: Long, soundMs: Long) {
+        if (soundMs < MIN_SOUND_MS || madeMs < 0) return
+        val r = madeMs.toDouble() / soundMs
+        val old = rtf[voice]
+        rtf[voice] = if (old == null) r else old * (1 - WEIGHT) + r * WEIGHT
+        save(rtf.entries.joinToString(";") { "${it.key}=${"%.2f".format(java.util.Locale.ROOT, it.value)}" })
+    }
+
+    @Synchronized
+    fun of(voice: String): Double? = rtf[voice]
+
+    /** The voice is known to make its sound slower than [SLOW] of real time. */
+    fun slow(voice: String): Boolean = (of(voice) ?: 0.0) > SLOW
+
+    companion object {
+        const val SLOW = 0.6
+        const val WEIGHT = 0.3
+        const val MIN_SOUND_MS = 800L
+    }
+}
+
+/**
+ * Makes the parts one after the other on the calling thread and plays each on a thread of its own as soon as it is
+ * made, so the next one is made while the one before plays. The order is kept; a failure to make a part ends the
+ * phrase after what is made has played, and is thrown; a failure to play ends it too.
+ */
+object SpeechPipeline {
+    fun <C : Any> run(parts: List<String>, make: (String) -> C?, play: (C) -> Unit) {
+        if (parts.isEmpty()) return
+        if (parts.size == 1) { make(parts[0])?.let(play); return }
+        val q = java.util.concurrent.LinkedBlockingQueue<Any>()
+        val end = Any()
+        val failed = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+        val player = Thread({
+            try {
+                while (true) {
+                    val c = q.take()
+                    if (c === end) break
+                    @Suppress("UNCHECKED_CAST") play(c as C)
+                }
+            } catch (t: Throwable) { failed.set(t) }
+        }, "speech-play").apply { isDaemon = true; start() }
+        try {
+            for (p in parts) {
+                if (failed.get() != null) break
+                make(p)?.let { q.put(it) }
+            }
+        } finally {
+            q.put(end)
+            player.join()
+        }
+        failed.get()?.let { throw it }
+    }
+}

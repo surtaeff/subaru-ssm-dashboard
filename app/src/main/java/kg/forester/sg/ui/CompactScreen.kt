@@ -108,7 +108,8 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                 }
                 val noLink = rememberNoLink()
-                FitText(kg.forester.sg.data.noLinkText(noLink) ?: rememberCarHeader().first, car.label, Modifier.weight(1f), if (noLink) C.Orange else C.Text, weight = FontWeight.Bold)
+                val linkNote = kg.forester.sg.data.noLinkText(noLink, rememberLinkRecovering())
+                FitText(linkNote ?: rememberCarHeader().first, car.label, Modifier.weight(1f), if (linkNote != null) C.Orange else C.Text, weight = FontWeight.Bold)
                 DemoPill(short = true)
                 if (rememberCheckEngineShown()) CheckEngineIcon()
                 // nothing on petrol: the mark takes no room then

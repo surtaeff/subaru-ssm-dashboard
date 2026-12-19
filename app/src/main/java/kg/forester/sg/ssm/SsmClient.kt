@@ -194,7 +194,7 @@ abstract class KLineTransport : SsmTransport {
             val k = sent.indexOfFirst { it.first.contentEquals(f) && now - it.second < SENT_MAX_AGE_MS }
             if (k >= 0) { // our own echo; the ones before it never came back whole
                 repeat(k + 1) { sent.removeFirst() }
-                if (dst == SsmClient.ECU) ecuEchoes++
+                if (dst == SsmClient.ECU) { ecuEchoes++; unechoed = 0; echoSeen = true }
                 return
             }
             // the very bytes of a request of ours lately, on this connection or the one before: our own echo, late. A
@@ -282,10 +282,28 @@ abstract class KLineTransport : SsmTransport {
      * (the head unit's ACC off, the ECU coming back after the recovery or not).
      */
     fun ecuMute(now: Long = System.currentTimeMillis()): Boolean =
-        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMs >= ECU_MUTE_MS
+        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMs >= ECU_MUTE_MS && unechoed < NO_ECHO_REQUESTS
 
     /** Our requests to the engine unit heard back off the line since it last sent anything: the line is live, it lets them pass. */
     val ignoredRequests: Int get() = ecuEchoes
+
+    /**
+     * Our requests to the engine unit sent since one of them last came back off the line. [ecuEchoes] alone kept counting
+     * the echoes of before: NTKFT86J and WX55SX7S (CH340) got 0 bytes back for a dozen requests, not even their own, and
+     * were still taken for an ECU mute on a live line (the line held low, the long gap switched on, for nothing).
+     */
+    @Volatile private var unechoed = 0
+    /** Our own request has come back off the line on this connection at least once: the cable does echo. */
+    @Volatile private var echoSeen = false
+
+    /** The last request to the engine unit came back off the line (the line is live), and the ECU let it pass. */
+    fun echoedLately(): Boolean = echoSeen && unechoed == 0 && ecuEchoes >= 1
+
+    /**
+     * A cable that echoed has stopped: [NO_ECHO_REQUESTS] requests running came back with nothing at all. Not the ECU:
+     * the cable's power (the socket's pin 16) or its USB side. The caller reopens it instead of resetting the K-line.
+     */
+    fun echoGone(): Boolean = echoSeen && unechoed >= NO_ECHO_REQUESTS
 
     /**
      * A plain cable answers as fast as the line carries it: a read the unit has answered before gets a timeout for its
@@ -381,6 +399,7 @@ abstract class KLineTransport : SsmTransport {
     private fun send(packet: ByteArray) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
+            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) unechoed++
             sent.addLast(packet to now)
             while (sent.size > SENT_KEPT) sent.removeFirst()
             rememberOwn(packet, now)
@@ -549,6 +568,8 @@ abstract class KLineTransport : SsmTransport {
         const val QUIET_MS = 3000L
         /** Silent this long, with [ECU_MUTE_ECHOES] of our requests heard back: see [ecuMute]. */
         const val ECU_MUTE_MS = 2500L
+        /** Requests running with no echo at all after which an echoing cable counts as gone quiet (see [echoGone]). */
+        const val NO_ECHO_REQUESTS = 2
         const val ECU_MUTE_ECHOES = 3
         /** The margin of a quick read over the time its bytes take on the line. */
         const val QUICK_MARGIN_MS = 600L
