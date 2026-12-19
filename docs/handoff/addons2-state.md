@@ -43,8 +43,8 @@ carpulse-handoff/specs/phase2-rules.md. Not pushed, version/changelog/latest.jso
 
 ## Checks
 
-- Full `clean :app:testDebugUnitTest :app:assembleDebug` on 55140e0 (int 8151ccc merged): BUILD SUCCESSFUL,
-  272 classes, 2484 tests, 0 failures, 0 errors.
+- Final full `clean :app:testDebugUnitTest :app:assembleDebug` on 5a28b92 (int af447e4 merged): BUILD SUCCESSFUL,
+  274 classes, 2492 tests, 0 failures, 0 errors; APK 115 336 696 bytes. (Earlier on 55140e0, int 8151ccc: 2484 / 0.)
 - `build_packs.py --check`: ok, 37 built packs + 2 external = 39 in the catalog.
 - Debug APK (clean build): 115 331 529 bytes, 1320 entries, 115.1 MB compressed; no `usbscreen-*.bin` inside
   (the 17 images weigh ≈4.1 MB compressed, 8.3 MB raw).
@@ -57,7 +57,7 @@ carpulse-handoff/specs/phase2-rules.md. Not pushed, version/changelog/latest.jso
 - The first session froze the emulator (adb shell hung, then offline); it was restarted with the HANDOFF.md command
   under the emu lock and the app data restored.
 - Commit after the screenshots: the firmware step's action moved under its text (the title was cut in the 360 dp
-  panel). The full run above is on 55140e0; the later commit is UI-only (assembleDebug + UsbFirmwareTest + I18n* green).
+  panel). It is included in the final full run.
 
 ## Open / risks
 
