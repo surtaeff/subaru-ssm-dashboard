@@ -56,4 +56,33 @@ class Logs2FixesTest {
         assertTrue(src.contains("if (fast && EcuLink.sideReads !== client && !codeWatch.holdsStream("))
         assertTrue(src.contains("codeWatch.found(kg.forester.sg.data.Mono.ms(), (ecu ?: 0) + (tcu ?: 0) > 0)"))
     }
+
+    // ---- ModeScore: a RomProbe side read is neither mode's
+
+    @Test fun roundsOfNeitherModeAreLeftOut() {
+        val rom = "2F04207406"
+        val m = ModeScore()
+        var t = 0L
+        // 25 s of the stream at 12 a second
+        repeat(300) { m.at(rom, true, t); m.sample(); t += 83 }
+        val before = m.rate(rom, true)!!
+        // a RomProbe read: 10 s of plain requests at 1 a second while the loop's mode said «fast»
+        repeat(10) { m.at(rom, null, t); m.sample(); t += 1000 }
+        repeat(300) { m.at(rom, true, t); m.sample(); t += 83 }
+        val after = m.rate(rom, true)!!
+        assertEquals(before, after, 0.6)
+        assertNull("nothing counted to plain requests", m.rate(rom, false))
+        // counted as the stream (the old way), its 10 s at 1/s pull the rate down
+        val old = ModeScore()
+        t = 0
+        repeat(300) { old.at(rom, true, t); old.sample(); t += 83 }
+        repeat(10) { old.at(rom, true, t); old.sample(); t += 1000 }
+        repeat(300) { old.at(rom, true, t); old.sample(); t += 83 }
+        assertTrue(old.rate(rom, true)!! < after - 1.0)
+    }
+
+    @Test fun theLoopScoresOnlyTheRegularList() {
+        val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        assertTrue(src.contains("modeScore.at(init.romId, if (EcuLink.sideReads === client || dynoShort != null"))
+    }
 }

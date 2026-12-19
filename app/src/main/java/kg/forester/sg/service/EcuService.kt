@@ -1712,7 +1712,6 @@ class EcuService : Service() {
                     SsmTrace.log("the other tester went quiet: polling again")
                     Repo.linkMessage.value = "ROM ${init.romId} · ${client.transport.name}"
                 }
-                modeScore.at(init.romId, fast, android.os.SystemClock.elapsedRealtime())
                 if (fast && !Repo.settings.fastPoll) { fast = false; EcuLink.mutex.withLock { client.stopStream() } }
                 // the Fast Poll switch on again while connected: the stream is tried now, whatever turned it off (until
                 // 1.0-beta14 only the next connection did, and Enderold's 572 stayed on plain requests the whole drive
@@ -1729,6 +1728,10 @@ class EcuService : Service() {
                 val dynoNow = System.currentTimeMillis()
                 val dynoShort = if (dynoFine && dynoPoll.wanted(Repo.dynoTab.value, Repo.live.value, dynoNow))
                     DynoPoll.shortList(addrs, skip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
+                // the round counts to its mode's rate when it reads the regular list: not a side job's reads (RomProbe),
+                // the dyno's short list, or the plain wait for the codes' start-up look (see ModeScore.at)
+                modeScore.at(init.romId, if (EcuLink.sideReads === client || dynoShort != null || codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) null
+                    else fast, android.os.SystemClock.elapsedRealtime())
                 // another job reading on this link (EcuLink.sideReads): plain requests meanwhile, the stream again after it
                 // (a fragile ECU whose first look found codes: plain requests until the look again, see CodeWatch.found)
                 if (fast && EcuLink.sideReads !== client && !codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) {

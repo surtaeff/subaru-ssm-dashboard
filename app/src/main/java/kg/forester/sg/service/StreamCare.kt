@@ -103,22 +103,29 @@ internal class ModeScore(load: () -> String = { "" }, private val save: (String)
     }
     private val acc = HashMap<Pair<String, Boolean>, Acc>()
     private var lastRom = ""
-    private var lastStream = false
+    /** The mode of the round going on; null: one that counts to neither (see [at]). */
+    private var lastMode: Boolean? = null
     private var lastMs = -1L
 
-    /** A round of the poll of [rom] in [stream] mode at [now] (elapsed ms). */
+    /**
+     * A round of the poll of [rom] in [stream] mode at [now] (elapsed ms); the round before took the time since, in its
+     * mode. [stream] null: this round counts to neither, its time and its sample left out: a side job's reads on the
+     * link (RomProbe), the dyno's short list, the wait for the codes' start-up look. A RomProbe read counted as the
+     * stream's (the loop's mode stayed «fast» while it read plain) and pulled the stream's rate down.
+     */
     @Synchronized
-    fun at(rom: String, stream: Boolean, now: Long) {
-        if (lastMs >= 0 && lastRom == rom) {
+    fun at(rom: String, stream: Boolean?, now: Long) {
+        val last = lastMode
+        if (lastMs >= 0 && lastRom == rom && last != null) {
             val d = now - lastMs
-            if (d in 0..MAX_GAP_MS) add(rom, lastStream, d, 0)
+            if (d in 0..MAX_GAP_MS) add(rom, last, d, 0)
         }
-        lastRom = rom; lastStream = stream; lastMs = now
+        lastRom = rom; lastMode = stream; lastMs = now
     }
 
-    /** One sample delivered in the mode of the last [at]. */
+    /** One sample delivered in the mode of the last [at] (none counted in a round of neither). */
     @Synchronized
-    fun sample() { if (lastMs >= 0) add(lastRom, lastStream, 0, 1) }
+    fun sample() { val m = lastMode ?: return; if (lastMs >= 0) add(lastRom, m, 0, 1) }
 
     private fun add(rom: String, stream: Boolean, ms: Long, n: Int) {
         val a = acc.getOrPut(rom to stream) { Acc() }
