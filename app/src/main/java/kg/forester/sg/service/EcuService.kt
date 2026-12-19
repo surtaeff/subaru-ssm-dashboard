@@ -1659,7 +1659,7 @@ class EcuService : Service() {
             /** Our requests stopped coming back off the line: the cable is reopened, not the K-line reset (see echoGone). */
             var cableQuiet = false
             /** A fragile ECU now (see [StreamCare]): its stream is spared the code look and most transmission reads. */
-            fun fragileNow() = StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare)
+            fun fragileNow() = StreamCare.fragile(init.romId, streamRestarts.silentCountInDrive(init.romId), Repo.settings.streamCare)
             /** The engine unit silent on our requests: the cable gone quiet, or a mute to bring back early (see [muteEarly]). */
             fun cableGone(): Boolean {
                 val kl = transport as? kg.forester.sg.ssm.KLineTransport ?: return false
@@ -3575,6 +3575,13 @@ internal class StreamRestarts(
      * first look), the last drive's saved count made the first connection of the next one fragile.
      */
     fun silentCount(rom: String): Int { retried(); return count(rom, clock())?.n ?: 0 }
+
+    /**
+     * [silentCount] inside a connection (the loop asks at every frame): no expiry. The ECU has answered all along, so a
+     * connection longer than [DRIVE_GAP_MS] is still the drive; read through [count] the entry went at 30 min with the
+     * saved «off», and a ROM made fragile by its restarts had the code look and the transmission stop its stream again.
+     */
+    fun silentCountInDrive(rom: String): Int { retried(); return counts[rom]?.n ?: 0 }
 
     companion object {
         const val MAX = 2
