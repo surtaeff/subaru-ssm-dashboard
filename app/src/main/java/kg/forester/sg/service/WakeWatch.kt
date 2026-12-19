@@ -232,7 +232,9 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
             val interactive = DeviceNow.interactive(ctx)
             val charging = DeviceNow.charging(ctx)
             val near = DeviceNow.adapterNear(ctx)
-            if (!WakePolicy.shouldOpen(WakePolicy.why(why), headUnit, interactive, charging, near)) {
+            // only looked at when it decides: a phone or tablet on battery with its screen on and an adapter
+            val cable = !headUnit && interactive && near && !charging && DeviceNow.serialOnUsb(ctx)
+            if (!WakePolicy.shouldOpen(WakePolicy.why(why), headUnit, interactive, charging, near, cable)) {
                 SsmTrace.log("wake ($why): not opening the app on a phone/tablet: ${WakePolicy.whyNot(interactive, charging, near)}")
                 return
             }
