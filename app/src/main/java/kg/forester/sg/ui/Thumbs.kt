@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kg.forester.sg.data.BoardLook
 import kg.forester.sg.data.DeviceTier
 import kg.forester.sg.data.LOOK_BOARDS
+import kg.forester.sg.data.ThumbBlank
 import kg.forester.sg.data.ThumbMemory
 import kg.forester.sg.data.ThumbQueue
 import kg.forester.sg.data.Tier
@@ -152,23 +153,14 @@ object Thumbs {
     }
 
     /**
-     * A picture that came out empty: 64 pixels over it, all see-through or all one colour. A layer's picture is a
-     * hardware bitmap on Android 9+ (no pixel access): its copy is looked at.
+     * What a captured picture has in it (see [ThumbBlank]). A layer's picture is a hardware bitmap on Android 9+ (no pixel
+     * access): its copy is looked at.
      */
-    fun isBlank(src: Bitmap): Boolean {
-        if (src.width < 2 || src.height < 2) return true
+    fun blank(src: Bitmap): ThumbBlank.Kind {
         val hw = android.os.Build.VERSION.SDK_INT >= 26 && src.config == Bitmap.Config.HARDWARE
-        val b = if (hw) src.copy(Bitmap.Config.ARGB_8888, false) ?: return false else src
+        val b = if (hw) src.copy(Bitmap.Config.ARGB_8888, false) ?: return ThumbBlank.Kind.PICTURE else src
         try {
-            var first = 0
-            for (i in 0 until 64) {
-                val x = (i % 8 * 2 + 1) * b.width / 16
-                val y = (i / 8 * 2 + 1) * b.height / 16
-                val p = b.getPixel(x.coerceIn(0, b.width - 1), y.coerceIn(0, b.height - 1))
-                if (i == 0) first = p
-                if ((p ushr 24) != 0 && p != first) return false
-            }
-            return true
+            return ThumbBlank.of(b.width, b.height) { x, y -> b.getPixel(x, y) }
         } finally {
             if (b !== src) b.recycle()
         }
@@ -251,13 +243,30 @@ fun ThumbWorks(jobs: Map<String, ThumbJob>, order: Triple<List<String>, List<Str
                     val st = Stage(job, data, kotlinx.coroutines.CompletableDeferred())
                     running = st
                     val r = try { st.done.await() } finally { running = null }
-                    val b = r?.asAndroidBitmap()
-                    if (b == null || runCatching { Thumbs.isBlank(b) }.getOrDefault(false)) {
+                    val kind = r?.let { runCatching { Thumbs.blank(it.asAndroidBitmap()) }.getOrDefault(ThumbBlank.Kind.PICTURE) }
+                    when (kind) {
                         // the layer gave nothing: this Android draws the rest the other way
-                        android.util.Log.w("CarPulse", "thumbs: fallback capturer")
-                        Thumbs.viewCapturer = true
-                        captureView(view, car, job, data)
-                    } else r
+                        null, ThumbBlank.Kind.CLEAR -> {
+                            android.util.Log.w("CarPulse", "thumbs: fallback capturer")
+                            Thumbs.viewCapturer = true
+                            captureView(view, car, job, data)
+                        }
+                        // all one colour: a broken layer, or a board that plain (a panel on black). The other way
+                        // decides: only a real picture from it switches this run over
+                        ThumbBlank.Kind.FLAT -> {
+                            val v = captureView(view, car, job, data)
+                            if (v != null && runCatching { Thumbs.blank(v.asAndroidBitmap()) }.getOrNull() == ThumbBlank.Kind.PICTURE) {
+                                android.util.Log.w("CarPulse", "thumbs: fallback capturer (flat layer)")
+                                Thumbs.viewCapturer = true
+                                v
+                            } else {
+                                // the same plain board: the layer's is kept, this one goes at once
+                                v?.asAndroidBitmap()?.recycle()
+                                r
+                            }
+                        }
+                        ThumbBlank.Kind.PICTURE -> r
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -359,8 +368,10 @@ private suspend fun captureView(anchor: View, car: CarTokens, job: ThumbJob, dat
         // refuses); older ones draw into a bitmap canvas
         val bmp = if (android.os.Build.VERSION.SDK_INT >= 29) drawOnGpu(composeView, job.outW, job.outH) ?: return null
         else Bitmap.createBitmap(job.outW, job.outH, Bitmap.Config.ARGB_8888).also { composeView.draw(android.graphics.Canvas(it)) }
-        img = if (Thumbs.isBlank(bmp)) {
+        // see-through all over: nothing was drawn. One colour is kept: a board can be that plain
+        img = if (Thumbs.blank(bmp) == ThumbBlank.Kind.CLEAR) {
             android.util.Log.w("CarPulse", "thumbs: ${job.key.take(8)} blank from the view")
+            bmp.recycle()
             null
         } else bmp.asImageBitmap()
     } catch (e: kotlinx.coroutines.CancellationException) {

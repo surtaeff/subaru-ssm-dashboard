@@ -161,3 +161,33 @@ class ThumbMemory<K, V>(private val maxBytes: Long, private val sizeOf: (V) -> L
     /** Lets everything go (the window closed): returns the keys. */
     fun clear(): List<K> = map.keys.toList().also { map.clear(); bytes = 0L }
 }
+
+/**
+ * Whether a captured picture has anything in it, from a grid of its pixels ([pixel] gives ARGB at x, y). [Kind.CLEAR]:
+ * all see-through, the capture drew nothing (a layer on some old Android); [Kind.FLAT]: all one colour, which a plain
+ * board can be (a single panel on black: 64 samples missed its thin lines, so the window took that for a broken capture
+ * and switched every picture after it to the slow way); [Kind.PICTURE]: anything else.
+ */
+object ThumbBlank {
+    enum class Kind { CLEAR, FLAT, PICTURE }
+
+    const val COLS = 24
+    const val ROWS = 14
+
+    fun of(w: Int, h: Int, pixel: (Int, Int) -> Int): Kind {
+        if (w < 2 || h < 2) return Kind.CLEAR
+        var first = 0
+        var clear = true
+        var flat = true
+        for (j in 0 until ROWS) for (i in 0 until COLS) {
+            val x = ((2 * i + 1) * w / (2 * COLS)).coerceIn(0, w - 1)
+            val y = ((2 * j + 1) * h / (2 * ROWS)).coerceIn(0, h - 1)
+            val p = pixel(x, y)
+            if (i == 0 && j == 0) first = p
+            if ((p ushr 24) != 0) clear = false
+            if (p != first) flat = false
+            if (!clear && !flat) return Kind.PICTURE
+        }
+        return if (clear) Kind.CLEAR else Kind.FLAT
+    }
+}
