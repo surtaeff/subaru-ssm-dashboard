@@ -39,24 +39,54 @@ object MusicOnStart {
      * [GIVE_UP_MS] watch counts from the play, after this wait (in [STEP_MS] steps: the play at 5 + 32 s at most).
      */
     const val NET_GIVE_UP_MS = 30_000L
+    /**
+     * Starts in a row whose online source saw no checked network at all, from the first look to the end of the watch:
+     * the unit has none (no modem, no hotspot), and the wait was 30 s of silence before Яндекс Музыка's saved tracks at
+     * every start (5 s up to 1.0-beta19). From this many on the play goes at once again; a checked network seen in any
+     * start sets the count back to 0, so a unit whose network comes in time keeps the wait.
+     */
+    const val NO_NET_STARTS = 2
+    private const val PREFS = "music_on_start"
+    private const val NO_NET_KEY = "no_net_starts"
     private var job: Job? = null
 
     /**
      * [sends]: the play goes now. GIVE_UP gives up the wait, not the music: up to 1.0-beta19 the play always went, and a
      * network Android never marks checked can still carry it (its check blocked, a unit whose clock is still at 01-01
-     * failing the https probe), as Яндекс Музыка plays its saved tracks with none at all.
+     * failing the https probe), as Яндекс Музыка plays its saved tracks with none at all. NO_NET: not waited for, this
+     * unit has had no network in its last [NO_NET_STARTS] starts.
      */
-    enum class NetStep(val sends: Boolean) { GO(true), WAIT(false), GIVE_UP(true) }
+    enum class NetStep(val sends: Boolean) { GO(true), WAIT(false), GIVE_UP(true), NO_NET(true) }
 
     /**
      * For a source that is [online] only: wait for a [validated] network, up to [NET_GIVE_UP_MS] of [waitedMs]; then the
-     * play goes all the same (GIVE_UP: the wait is given up, not the music).
+     * play goes all the same (GIVE_UP: the wait is given up, not the music). No wait on a unit whose last [noNetStarts]
+     * starts saw no network at all (see [NO_NET_STARTS]).
      */
-    fun netStep(online: Boolean, validated: Boolean, waitedMs: Long): NetStep = when {
+    fun netStep(online: Boolean, validated: Boolean, waitedMs: Long, noNetStarts: Int = 0): NetStep = when {
         !online || validated -> NetStep.GO
+        noNetStarts >= NO_NET_STARTS -> NetStep.NO_NET
         waitedMs >= NET_GIVE_UP_MS -> NetStep.GIVE_UP
         else -> NetStep.WAIT
     }
+
+    /**
+     * The count of starts with no network after one whose source was [online] ([online] false: another source, the count
+     * as it was) and that saw a checked network or not ([netSeen]).
+     */
+    fun noNetAfter(count: Int, online: Boolean, netSeen: Boolean): Int = when {
+        !online -> count
+        netSeen -> 0
+        else -> minOf(count + 1, 100)
+    }
+
+    /**
+     * A start sent without the wait ([NetStep.NO_NET]) that plays before any checked network came: it goes on looking at
+     * the network for as long as the wait would have been ([NET_GIVE_UP_MS]), playing. Ended at the play, such a start
+     * never saw the hotspot that comes 10-60 s after ACC, and two starts with no network turned the wait off for good.
+     */
+    fun netWatchAfterPlay(noNetStarts: Int, online: Boolean, netSeen: Boolean): Boolean =
+        online && !netSeen && noNetStarts >= NO_NET_STARTS
 
     /** The source plays from the internet. */
     fun online(what: String, internetRadio: Boolean): Boolean = what == "yandex" || what == "zaycev" || (what == "radio" && internetRadio)
@@ -97,20 +127,46 @@ object MusicOnStart {
             var toPhone = 0
             var last = ""
             var netWaited = 0L
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val noNet = prefs.getInt(NO_NET_KEY, 0)
+            // the source is an online one, and a checked network came in this start (looked at each step)
+            var onlineSource = false
+            var netSeen = false
+            /** How this start went, for the next ones' wait (only a start watched to its end: not one a new start cancelled). */
+            fun remember() = prefs.edit().putInt(NO_NET_KEY, noNetAfter(noNet, onlineSource, netSeen)).apply()
             while (waited <= GIVE_UP_MS) {
                 val s = Repo.settings
+                // before the play's check: a network that came just as the music began counts for this start
+                val validated = networkValidated(app)
+                if (validated) netSeen = true
                 val what = plan(s.musicOnStart, playingNow(app), s.mediaSource, s.musicApp)
-                if (what == null) { if (tries > 0) SsmTrace.log("music on start: playing"); return@launch }
+                if (what == null) {
+                    if (tries > 0) {
+                        SsmTrace.log("music on start: playing")
+                        // sent without the wait: the network looked at as long as the wait would have been (see netWatchAfterPlay)
+                        if (netWatchAfterPlay(noNet, onlineSource, netSeen)) {
+                            var looked = waited - FIRST_MS
+                            while (!netSeen && looked < NET_GIVE_UP_MS) {
+                                delay(STEP_MS); looked += STEP_MS
+                                if (networkValidated(app)) netSeen = true
+                            }
+                        }
+                        remember()
+                    }
+                    return@launch
+                }
                 last = what
+                onlineSource = online(what, internetRadio(app))
                 // an online source before the network: not sent to fail, waited for (the 45 s count after it)
                 if (tries == 0) {
-                    val step = netStep(online(what, internetRadio(app)), networkValidated(app), netWaited)
+                    val step = netStep(onlineSource, validated, netWaited, noNet)
                     if (!step.sends) {
                         if (netWaited == 0L) SsmTrace.log("music on start ($why): $what waits for the network")
                         delay(STEP_MS); netWaited += STEP_MS
                         continue
                     }
                     if (step == NetStep.GIVE_UP) SsmTrace.log("music on start: no checked network after ${NET_GIVE_UP_MS / 1000} s, $what sent anyway")
+                    else if (step == NetStep.NO_NET) SsmTrace.log("music on start: no network in the last $noNet starts, $what sent without the wait")
                     else if (netWaited > 0) SsmTrace.log("music on start: the network after ${netWaited / 1000} s")
                 }
                 // Bluetooth asks again while the phone is still connecting, and a connected phone a few times; the others
@@ -125,6 +181,7 @@ object MusicOnStart {
                 delay(STEP_MS); waited += STEP_MS
             }
             SsmTrace.log("music on start: nothing plays after ${GIVE_UP_MS / 1000} s, $sent sent" + if (last == "bt") ", ${btWhy(app)}" else "")
+            remember()
         }
     }
 

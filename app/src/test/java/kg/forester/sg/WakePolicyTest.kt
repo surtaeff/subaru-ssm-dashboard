@@ -36,9 +36,10 @@ class WakePolicyTest {
             assertTrue("head unit, $why", WakePolicy.shouldOpen(why, headUnit = true, interactive = false, charging = false, adapterNear = false))
         }
         for (why in listOf(Why.SLEEP_GAP, Why.SCREEN, Why.BOOT)) {
-            for (i in listOf(false, true)) for (c in listOf(false, true)) for (a in listOf(false, true)) {
-                assertEquals("phone, $why, screen $i, charging $c, adapter $a", i && c && a,
-                    WakePolicy.shouldOpen(why, headUnit = false, interactive = i, charging = c, adapterNear = a))
+            for (i in listOf(false, true)) for (c in listOf(false, true)) for (a in listOf(false, true)) for (k in listOf(false, true)) {
+                // the cable on USB stands for the charger (a generic unit's fake battery), never for the screen or the adapter
+                assertEquals("phone, $why, screen $i, charging $c, adapter $a, cable $k", i && a && (c || k),
+                    WakePolicy.shouldOpen(why, headUnit = false, interactive = i, charging = c, adapterNear = a, cableOnUsb = k))
             }
         }
         assertFalse("an unknown wake on a phone", WakePolicy.shouldOpen(Why.OTHER, false, true, true, true))
@@ -51,6 +52,22 @@ class WakePolicyTest {
         repeat(334) { assertFalse(WakePolicy.shouldOpen(WakePolicy.why("deep sleep ${300 + it} s"), false, false, false, false)) }
         // in the car: the screen on, the charger on with the ignition, the cable on USB
         assertTrue(WakePolicy.shouldOpen(WakePolicy.why("android.intent.action.USER_PRESENT"), false, true, true, true))
+    }
+
+    /**
+     * A generic head unit (no known service, no ACC broadcast) whose fake battery reports «unplugged»: up to 1.0-beta19
+     * it opened on every wake; by the charger alone it never would. Its KKL cable on USB is the car's sign instead. A
+     * tablet out of the car (F87H4RUJ: its CH340 only ever on the car's hub) has no cable and stays shut.
+     */
+    @Test fun aGenericUnitWithAFakeBatteryOpensByItsCable() {
+        assertTrue(WakePolicy.shouldOpen(WakePolicy.why("deep sleep 900 s"), headUnit = false, interactive = true, charging = false,
+            adapterNear = true, cableOnUsb = true))
+        assertTrue(WakePolicy.shouldOpen(Why.BOOT, false, true, false, true, true))
+        assertFalse("its screen still off", WakePolicy.shouldOpen(WakePolicy.why("deep sleep 900 s"), false, false, false, true, true))
+        assertFalse("the tablet at home", WakePolicy.shouldOpen(WakePolicy.why("deep sleep 300 s"), false, true, false, true, false))
+        val src = java.io.File("src/main/java/kg/forester/sg/service/WakeWatch.kt").readText()
+        assertTrue(src.contains("DeviceNow.serialOnUsb(ctx)"))
+        assertTrue(src.contains("WakePolicy.shouldOpen(WakePolicy.why(why), headUnit, interactive, charging, near, cable)"))
     }
 
     /**

@@ -26,16 +26,20 @@ object WakePolicy {
 
     /**
      * Open the app for [why]? [headUnit]: see [HeadUnitSign]; [interactive]: the screen is on; [charging]: on external
-     * power; [adapterNear]: a USB device attached, the link up or a wireless adapter picked.
+     * power; [adapterNear]: a USB device attached, the link up or a wireless adapter picked; [cableOnUsb]: a USB serial
+     * chip attached (the KKL cable: a phone or tablet out of the car has none). The cable counts as the car's power: a
+     * generic head unit (no known service, no ACC broadcast) whose fake battery says «unplugged» opened on every wake up
+     * to 1.0-beta19, and would never open by the charger alone.
      */
-    fun shouldOpen(why: Why, headUnit: Boolean, interactive: Boolean, charging: Boolean, adapterNear: Boolean): Boolean = when {
+    fun shouldOpen(why: Why, headUnit: Boolean, interactive: Boolean, charging: Boolean, adapterNear: Boolean,
+                   cableOnUsb: Boolean = false): Boolean = when {
         // as up to 1.0-beta19: the wake is the ignition
         headUnit -> true
         // an ACC broadcast makes the unit a head unit ([HeadUnitSign.accSeen]); a stray one on a phone is nothing
         why == Why.ACC -> interactive && charging
         why == Why.OTHER -> false
         // a phone or tablet: only the car's wake, never with the screen off
-        else -> interactive && charging && adapterNear
+        else -> interactive && adapterNear && (charging || cableOnUsb)
     }
 
     /** For the log: why a wake did not open the app. */
@@ -89,6 +93,16 @@ object DeviceNow {
 
     fun usbAttached(ctx: Context): Boolean =
         runCatching { (ctx.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager).deviceList.isNotEmpty() }.getOrDefault(false)
+
+    /**
+     * A USB serial chip attached (CH340, FTDI, CP210x, PL2303, CDC): the KKL cable, so the device is in the car. Not any
+     * USB device: a tablet's keyboard or card reader at home is none (F87H4RUJ had its CH340 and a card reader on the
+     * car's hub, and nothing out of the car).
+     */
+    fun serialOnUsb(ctx: Context): Boolean = runCatching {
+        com.hoho.android.usbserial.driver.UsbSerialProber.getDefaultProber()
+            .findAllDrivers(ctx.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager).isNotEmpty()
+    }.getOrDefault(false)
 
     fun adapterNear(ctx: Context): Boolean {
         val s = kg.forester.sg.data.Repo.settings

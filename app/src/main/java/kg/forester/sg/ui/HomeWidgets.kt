@@ -407,9 +407,10 @@ private fun NavMapOn(map: MapView, info: String, m: Modifier) {
         val p = progress
         val turnShown = when {
             dg != null && dg.maneuverDistance.isNotEmpty() -> DgisDashboard.kind(dg.maneuverIcon).let { k ->
-                Shown(dg.maneuverDistance, dg.maneuverDescription.ifEmpty { turnWords(k) }, if (k == null) hint?.icon else null, k)
+                Shown(kg.forester.sg.data.DistanceUnits.navText(dg.maneuverDistance), dg.maneuverDescription.ifEmpty { turnWords(k) }, if (k == null) hint?.icon else null, k)
             }
-            hint != null -> hint!!.let { n -> Shown(kg.forester.sg.data.DistanceUnits.navText(n.title), n.text, n.icon, null) }
+            // a navigator that sends no arrow picture: one from its words (see NavFace.kindOf)
+            hint != null -> hint!!.let { n -> Shown(kg.forester.sg.data.DistanceUnits.navText(n.title), n.text, n.icon, if (n.icon == null) kg.forester.sg.data.NavFace.kindOf(n.text) else null) }
             p?.next != null -> Shown(Routing.distanceText(p.toNextM), Routing.say(p.next) + p.next.road.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty(),
                 null, Routing.kind(p.next))
             else -> null
