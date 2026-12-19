@@ -140,7 +140,9 @@ object ThemeEditor {
         val named = t.copy(name = ThemeSpec.cleanName(t.name))
         val saved = if (session?.isNew != false) ThemeStore.saveNew(named) ?: return false
             else named.takeIf { ThemeStore.save(it) } ?: return false
-        ThemeStore.apply(saved)
+        // with «Днём и ночью» on it becomes the theme of the phase that is on (a light one at night: the day's), or the
+        // switch would put the pair's back within seconds
+        chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }
         ThemeDrafts.clear()
         session = null
         return true

@@ -84,7 +84,11 @@ object DayNight {
     private fun deg(r: Double) = r * 180.0 / PI
 
     /** What the driver set: the pair, on or off, and by itself or held at day or night. */
-    data class Config(val on: Boolean = false, val day: String = "light", val night: String = "graphite", val mode: Mode = Mode.AUTO) {
+    /** The pair's halves before the driver picks: Светлая by day, Графит at night. */
+    const val DEFAULT_DAY = "light"
+    const val DEFAULT_NIGHT = "graphite"
+
+    data class Config(val on: Boolean = false, val day: String = DEFAULT_DAY, val night: String = DEFAULT_NIGHT, val mode: Mode = Mode.AUTO) {
         fun format(): String = org.json.JSONObject().apply { put("on", on); put("d", day); put("n", night); put("m", mode.id) }.toString()
 
         /** The theme for [phase]. */

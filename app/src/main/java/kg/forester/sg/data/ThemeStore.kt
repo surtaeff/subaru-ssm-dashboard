@@ -77,6 +77,13 @@ object ThemeStore {
         val t = get(id) ?: return
         write(own().filter { it.id != id })
         if (Repo.settings.uiTheme == id) Repo.settings.uiTheme = t.base
+        // «Днём и ночью» named it: its base in its place, Графит at night where the base is light
+        DayNightPrefs.get().let { c ->
+            if (c.day == id || c.night == id) DayNightPrefs.set(c.copy(
+                day = if (c.day == id) t.base else c.day,
+                night = if (c.night != id) c.night else if (kg.forester.sg.ui.isDark(kg.forester.sg.ui.Palette.byId(t.base))) t.base else DayNight.DEFAULT_NIGHT,
+            ))
+        }
     }
 
     /** A copy under a new id and name «… (копия)», or null with no room. */

@@ -11,7 +11,7 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 4 | Day/night theme pair | done | dcd3721 |
 | 5 | LOW-tier snapshot preview | done | 6ebabaf |
 | 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | 60952f2 |
-| 8 | Theme sheet thumbnails via the preset renderer | not cheap: sketches kept, improved | (next) |
+| 8 | Theme sheet thumbnails via the preset renderer | not cheap: sketches kept, improved | 28774b3 |
 
 ## 7. Ids and the draft
 
@@ -85,7 +85,10 @@ the files.
   day's and isn't put on (hint says so).
 - Not done: «text at 92 % at night» and «no white fills > 20 % at night» (spec A2) — the night slot only offers dark
   themes, which covers the second. Debug: `--es dayNight auto|day|night|off`, `--es ownTheme '<ThemeSpec JSON>'`.
-- Tests: DayNightTest (11).
+- Saved in the editor with the pair on: it becomes the phase's theme (`chooseTheme`), else the switch would put the
+  pair's back within seconds. A deleted own theme named in the pair: its base takes its place (Графит at night when the
+  base is light).
+- Tests: DayNightTest (12).
 
 ## 6. One «Импорт» for presets and themes
 
