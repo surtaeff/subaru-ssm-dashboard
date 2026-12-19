@@ -84,14 +84,34 @@ class DefogLogTest {
         assertNull(t.feed(true))
     }
 
-    @Test fun theOptionDecidesWhetherTheLogRuns() {
-        assertTrue(DefogLog.logWanted(enabled = false, logEnabled = true, recording = false))
-        assertFalse(DefogLog.logWanted(enabled = false, logEnabled = false, recording = true))
-        // with the option on only the button counts, whatever «Писать лог» says
-        assertFalse(DefogLog.logWanted(enabled = true, logEnabled = true, recording = false, available = true))
-        assertTrue(DefogLog.logWanted(enabled = true, logEnabled = false, recording = true, available = true))
-        // an ECU without the switch (or an OBD link) logs as before: the option leaves nobody without a log
-        assertTrue(DefogLog.logWanted(enabled = true, logEnabled = true, recording = false, available = false))
-        assertFalse(DefogLog.logWanted(enabled = true, logEnabled = false, recording = false, available = false))
+    /**
+     * uxfix #19 changed this on purpose: the button used to replace the usual log (with the option on only the button
+     * counted); now the usual log follows «Писать лог» alone and the button writes a file of its own next to it.
+     */
+    @Test fun theButtonAddsAFileAndTheUsualLogGoesOn() {
+        assertEquals(DefogLog.Files(auto = true, defog = false), DefogLog.files(enabled = false, logEnabled = true, recording = false))
+        // the option off: no button file, whatever the trigger says
+        assertEquals(DefogLog.Files(auto = false, defog = false), DefogLog.files(enabled = false, logEnabled = false, recording = true, available = true))
+        // the option on: the usual log is not stopped while the button is off...
+        assertEquals(DefogLog.Files(auto = true, defog = false), DefogLog.files(enabled = true, logEnabled = true, recording = false, available = true))
+        // ...and both run while it is on
+        assertEquals(DefogLog.Files(auto = true, defog = true), DefogLog.files(enabled = true, logEnabled = true, recording = true, available = true))
+        assertEquals(DefogLog.Files(auto = false, defog = true), DefogLog.files(enabled = true, logEnabled = false, recording = true, available = true))
+        // an ECU without the switch (or an OBD link): the usual log as before, no button file
+        assertEquals(DefogLog.Files(auto = true, defog = false), DefogLog.files(enabled = true, logEnabled = true, recording = true, available = false))
+        assertEquals(DefogLog.Files(auto = false, defog = false), DefogLog.files(enabled = true, logEnabled = false, recording = false, available = false))
+    }
+
+    @Test fun theServiceWritesBothFiles() {
+        val svc = java.io.File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        assertTrue(svc.contains("logger = logFile(logger, running && want.auto, extras, \"\")"))
+        assertTrue(svc.contains("defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX)"))
+        // every disconnect closes both
+        assertEquals("only in closeLogs", 1, Regex("logger\\?\\.close\\(\\); logger = null").findAll(svc).count())
+        assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null }"))
+        // the button's file is guarded like the usual one: not deleted while written
+        assertTrue(java.io.File("src/main/java/kg/forester/sg/ui/LogViewer.kt").readText().contains("Repo.defogLogFile.collectAsState().value == file.name"))
+        assertTrue(svc.contains("Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)"))
+        assertEquals("_обогрев", DefogLog.FILE_SUFFIX)
     }
 }

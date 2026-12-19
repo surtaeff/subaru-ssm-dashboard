@@ -1232,6 +1232,8 @@ object Repo {
     val lpgVersion = MutableStateFlow(0)
     val dataVersion = MutableStateFlow(0L) // bump to make screens re-query the DB
     val logFile = MutableStateFlow<String?>(null)
+    /** The defogger button's own file while it is written (service.DefogLog, uxfix #19). */
+    val defogLogFile = MutableStateFlow<String?>(null)
 
     /** Last ~60 s of samples for the live charts. */
     val history = SampleLog<EcuSnapshot>(300)

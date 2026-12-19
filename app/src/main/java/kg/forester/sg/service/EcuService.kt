@@ -136,6 +136,19 @@ class EcuService : Service() {
     /** This connection's TCU let requests with 0x6A pass (see [pollTcu]): left out after a new init too. */
     private var tcuNoFwd = false
     private var logger: CsvLogger? = null
+    /** The defogger button's own file, next to [logger] (DefogLog, uxfix #19). */
+    private var defogLogger: CsvLogger? = null
+
+    private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null }
+
+    /** [l] for this sample: kept, begun anew when the columns changed, or closed when not [wanted]. */
+    private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
+        if (!wanted || extras == null) { l?.close(); return null }
+        if (l != null && l.extras == extras && l.columns.map { it.key } == LogColumns.enabled().map { it.key } &&
+            l.fullNames == Repo.settings.logFullNames) return l
+        l?.close()
+        return CsvLogger(this, extras, suffix).also(onNew)
+    }
     private var triedHostFix = false
     /** elapsedRealtime of the last successful USB claim: used to hint «перевоткните кабель» after the cable was just working. */
     @Volatile private var lastHadCableMs = 0L
@@ -263,7 +276,7 @@ class EcuService : Service() {
         }
         scope.launch {
             while (isActive) {
-                Housekeeping.run(this@EcuService, Repo.logFile.value)
+                Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)
                 LogUpload.retryKept(this@EcuService)
                 // a head unit keeps the screen alive for days: look for a new version from here too
                 runCatching { kg.forester.sg.data.Updater.checkDaily(this@EcuService) }
@@ -330,7 +343,7 @@ class EcuService : Service() {
         SsmTrace.log("service: destroyed", keep = true)
         wakeWatch.stop()
         scope.launch { tracker.shutdown() }
-        logger?.close()
+        closeLogs()
         scope.cancel()
         modules.stopAll()
         Motion.stop()
@@ -713,7 +726,7 @@ class EcuService : Service() {
                     .onFailure { SsmTrace.log("USB reset: $it") }
                 openDevice = null
                 SensorBoxLink.releaseEcu()
-                logger?.close(); logger = null
+                closeLogs()
             }
             val step = openStep
             if (step != null) waitUsbChange(usb, openFailures.pauseMs(step))
@@ -1067,7 +1080,7 @@ class EcuService : Service() {
         } finally {
             mt.reset()
             Repo.rrAvailable.value = emptyList(); Repo.rrPolled.value = emptyList(); Repo.rrValues.value = emptyMap()
-            logger?.close(); logger = null
+            closeLogs()
             runCatching { sock.close() }
         }
     }
@@ -1201,7 +1214,7 @@ class EcuService : Service() {
             EcuLink.client?.close()
             EcuLink.client = null
             elm.close()
-            logger?.close(); logger = null
+            closeLogs()
         }
     }
 
@@ -2032,7 +2045,7 @@ class EcuService : Service() {
             SsmTrace.polling = false
             if (callPaused) {
                 Repo.link.value = LinkState.NO_ECU
-                logger?.close(); logger = null
+                closeLogs()
                 return
             }
             if (capsSeen != Repo.capsVersion.value) {
@@ -2041,7 +2054,7 @@ class EcuService : Service() {
             }
             if (SensorBoxLink.ecuLease?.permitted == false) {
                 SsmTrace.log("the USB device went to the wideband: polling stopped")
-                logger?.close(); logger = null
+                closeLogs()
                 continue
             }
             SsmTrace.keepPollTail(12)
@@ -2057,7 +2070,7 @@ class EcuService : Service() {
             }
             Repo.link.value = LinkState.NO_ECU
             Repo.linkMessage.value = if (keyOff) "Зажигание выключено (по сигналу магнитолы): жду ЭБУ" else "Связь с ЭБУ потеряна"
-            logger?.close(); logger = null
+            closeLogs()
             // our requests stopped coming back off the line: not the ECU, the cable (its power or its USB side). Reopened,
             // with no K-line held low and no long gap for this ROM (NTKFT86J, WX55SX7S)
             if (cableQuiet && !keyOff) {
@@ -2220,19 +2233,20 @@ class EcuService : Service() {
         extras(snap, now, route.rules)
         // merged rows stay out of the log: old values with a new time. DynoStore keeps the fast samples
         if (merged) { /* the file goes on with the next full read */ }
-        // «Запись лога кнопкой обогрева»: then a press of the rear defogger starts the file and its release ends it (DefogLog)
-        else if (DefogLog.logWanted(Repo.settings.logByDefogger, Repo.settings.logEnabled) && (snap.rpm ?: 0) > 0 && !Repo.linkDemo.value) {
+        // the usual log by its switch, on a running engine; «Запись лога кнопкой обогрева»: a press of the rear
+        // defogger starts a file of its own next to it, the release ends it (DefogLog: it no longer replaces the usual one)
+        else {
+            val running = (snap.rpm ?: 0) > 0 && !Repo.linkDemo.value
+            val want = DefogLog.files(Repo.settings.logByDefogger, Repo.settings.logEnabled)
             // the ticked parameters are extra columns: a new file when the choice changes
             // the other AVCS sides, when asked for, are logged like a ticked parameter: no column of their own otherwise
-            val extras = LogColumns.extras(Repo.rrPolled.value, guard.roleIds(), Repo.internalWatch.value - guard.avcsIds(), Repo.settings.watchIds)
-            if (logger != null && (logger?.extras != extras || logger?.columns?.map { it.key } != LogColumns.enabled().map { it.key } ||
-                    logger?.fullNames != Repo.settings.logFullNames)) {
-                logger?.close(); logger = null
-            }
-            val l = logger ?: CsvLogger(this, extras).also { logger = it; Repo.logFile.value = it.file.name }
-            l.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
-        } else if (logger != null && ((snap.rpm ?: 0) == 0 || (Repo.settings.logByDefogger && DefogLog.state.value.available))) {
-            logger?.close(); logger = null
+            val extras = if (running && (want.auto || want.defog))
+                LogColumns.extras(Repo.rrPolled.value, guard.roleIds(), Repo.internalWatch.value - guard.avcsIds(), Repo.settings.watchIds)
+            else null
+            logger = logFile(logger, running && want.auto, extras, "") { Repo.logFile.value = it.file.name }
+            defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
+            logger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
+            defogLogger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
         }
         updateNotification()
     }
@@ -2608,7 +2622,7 @@ class EcuService : Service() {
             EcuLink.obd = null
             Repo.obdMode.value = false
             Repo.rrAvailable.value = emptyList(); Repo.rrPolled.value = emptyList(); Repo.rrValues.value = emptyMap()
-            logger?.close(); logger = null
+            closeLogs()
             runCatching { link.close() }
         }
     }
@@ -2713,7 +2727,7 @@ class EcuService : Service() {
             EcuLink.ssm1 = null
             Repo.ssm1.value = null
             Repo.rrAvailable.value = emptyList(); Repo.rrPolled.value = emptyList(); Repo.rrValues.value = emptyMap()
-            logger?.close(); logger = null
+            closeLogs()
             runCatching { client.stop() }
             runCatching { client.close() }
         }
@@ -3841,7 +3855,7 @@ class BootReceiver : BroadcastReceiver() {
  * first is ms from the start of the file, as in RomRaider logs (EcuEdit and the like choke on epoch ms); «epoch_ms»
  * last is the wall clock. The start, to the second, is the file name.
  */
-class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList()) {
+class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList(), suffix: String = "") {
     val file: File
     private val w: FileWriter
     private var lines = 0
@@ -3853,7 +3867,7 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList()) {
 
     init {
         val dir = File(ctx.getExternalFilesDir(null), "logs").apply { mkdirs() }
-        val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(t0)) + ".csv"
+        val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(t0)) + suffix + ".csv"
         file = File(dir, name)
         w = FileWriter(file)
         // a ticked parameter has its full RomRaider name either way: «P12 Engine Speed rpm»

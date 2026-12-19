@@ -70,8 +70,18 @@ object DefogLog {
      * Whether the CSV log is wanted now: with the option on only between a press and its release, else as «Писать лог»
      * says. An ECU without the switch (or another link) logs as before: the option must not leave the driver with no log.
      */
-    fun logWanted(enabled: Boolean, logEnabled: Boolean, recording: Boolean = state.value.recording, available: Boolean = state.value.available): Boolean =
-        if (enabled && available) recording else logEnabled
+    /** After the start's date in the name of the button's file: «2026-05-01_18-30-00_обогрев.csv». */
+    const val FILE_SUFFIX = "_обогрев"
+
+    /** Which files run: [auto], the usual log, and [defog], the button's file of its own. */
+    data class Files(val auto: Boolean, val defog: Boolean)
+
+    /**
+     * The button no longer replaces the usual log (uxfix #19): «Писать лог при работе двигателя» goes on by its own
+     * switch, and a press of the defogger writes a separate file next to it, from the press to the release.
+     */
+    fun files(enabled: Boolean, logEnabled: Boolean, recording: Boolean = state.value.recording, available: Boolean = state.value.available): Files =
+        Files(auto = logEnabled, defog = enabled && available && recording)
 
     /**
      * The edges of a switch read many times a second. The first reading is where it stands, no edge: a defogger left on
