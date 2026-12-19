@@ -406,7 +406,7 @@ fun BrandSettings() {
     val logo = s.logoMode
     val splash = s.splashMode
 
-    T("Логотип в шапке", 15.sp)
+    SettingTitle("Логотип в шапке")
     T("«Авто»: Subaru или логотип марки по VIN. Нет логотипа марки — её название крупными буквами", 11.sp, C.Sub)
     Spacer(Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

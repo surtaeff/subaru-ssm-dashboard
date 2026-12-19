@@ -182,6 +182,8 @@ fun presetsDebug(i: android.content.Intent) {
  */
 @Composable
 fun PresetsPage(start: String, onClose: () -> Unit) {
+    // a theme imported here opens «Конструктор темы» in place of the app: this window over it goes
+    androidx.compose.runtime.LaunchedEffect(ThemeEditor.session) { if (ThemeEditor.session != null) onClose() }
     PageWindow(onClose) {
         // the page's own sizes (24 sp names, 18 sp lines): read parked, nothing is made larger on top of them
         androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
@@ -269,7 +271,8 @@ private fun PageBody(start: String, onClose: () -> Unit) {
     var mirror by remember { mutableStateOf(Repo.settings.text("presetMirror") == "1") }
     var ownVersion by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf<BoardPreset?>(null) }
-    var importing by remember { mutableStateOf(false) }
+    // a preset's code handed on by the theme's import (openPresetImport): «Импорт» open with it
+    var importing by remember { mutableStateOf(presetImportAsked.value != null) }
     var sharing by remember { mutableStateOf<BoardPreset?>(null) }
     var acting by remember { mutableStateOf<Entry?>(null) }
     // whether the engine is the diesel: found off the main thread (the first time reads the ECUs' list), the last answer

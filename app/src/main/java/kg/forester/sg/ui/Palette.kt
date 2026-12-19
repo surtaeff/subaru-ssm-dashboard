@@ -147,6 +147,10 @@ data class Palette(
     val headerCompact: Boolean = false,
     /** The readings in the header (voltage, coolant, the chosen values). */
     val headerValues: Boolean = true,
+    /** No header on the screens with gauges (Главная, Мой экран, Динамика) beside a side menu: the clock goes to its top. */
+    val headerHidden: Boolean = false,
+    /** The side menu's width against the one its names need (an own theme's «Ширина меню»). */
+    val railScale: Float = 1f,
     /**
      * An own theme's colours (ui/ThemeBuild.kt) where the driver's hue is followed: that hue is lifted on a dark theme
      * until it reads as text on the theme's cards (4.5:1), its hue kept. The built-in looks were measured with every hue.

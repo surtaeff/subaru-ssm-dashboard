@@ -82,10 +82,19 @@ fun TripState.afterLinkLoss() = copy(instLh = 0.0, instKnown = false, instPer100
 /** The instantaneous consumption in l/h, null when there is none (the link was lost). */
 val TripState.lhNow: Double? get() = if (instKnown) instLh else null
 
-class Settings(ctx: Context) {
-    private val p: SharedPreferences = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class Settings private constructor(
+    private val p: SharedPreferences,
     /** A phone leaves the car with its owner: there the service should not start on its own. */
-    private val phone = kg.forester.sg.isPhone(ctx)
+    private val phone: Boolean,
+    ctx: Context?,
+) {
+    constructor(ctx: Context) : this(ctx.getSharedPreferences("settings", Context.MODE_PRIVATE), kg.forester.sg.isPhone(ctx), ctx)
+
+    companion object {
+        /** The unit tests' settings: [p] a map of their own, no Android behind it (behaviour, not the source's text). */
+        @androidx.annotation.VisibleForTesting
+        internal fun over(p: SharedPreferences, phone: Boolean = false): Settings = Settings(p, phone, null)
+    }
 
     init {
         // nothing stored yet: an install never used (read before anything below writes)
@@ -94,7 +103,7 @@ class Settings(ctx: Context) {
         if (!p.contains("currency") && p.contains("price")) p.edit().putString("currency", "KGS").apply()
         // a new install starts in «Графит», with «Авто по теме» behind the 3D car (the night scene in a dark theme); an
         // updated one, or one with a driver's settings restored into it, keeps its look and the classic scene (see ThemeDefaults)
-        val times = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime to it.lastUpdateTime } }.getOrNull()
+        val times = ctx?.let { c -> runCatching { c.packageManager.getPackageInfo(c.packageName, 0).let { it.firstInstallTime to it.lastUpdateTime } }.getOrNull() }
         ThemeDefaults.firstTheme(empty, times?.first ?: 0L, times?.second ?: 0L)?.let {
             p.edit().putString("uiTheme", it).putString("car3dScene", SceneStyle.initial(null, newInstall = true).id).apply()
         }

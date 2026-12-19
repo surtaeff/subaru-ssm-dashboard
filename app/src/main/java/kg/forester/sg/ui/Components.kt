@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -120,6 +121,12 @@ data class UiTheme(val main: Color, val deep: Color, val second: Color) {
     }
 }
 
+/** Text's brightness in the night half of the day/night pair (design-v2 A2). */
+const val NIGHT_TEXT = 0.92f
+
+/** [c] at [k] of its brightness, its alpha kept. */
+fun dimmed(c: Color, k: Float): Color = Color(c.red * k, c.green * k, c.blue * k, c.alpha)
+
 object C {
     /** Stored id of the theme ("violet", ..., "custom:RRGGBB"). */
     var themeId by mutableStateOf("violet")
@@ -151,6 +158,14 @@ object C {
         shown = palette.accentFor(chosen)
     }
 
+    /**
+     * The night half of «Тема днём и ночью» is on: text and the big values at [NIGHT_TEXT] of their brightness (design-v2
+     * A2; AAOS uses 96 %). Only on a dark theme, where the text is the light part.
+     */
+    var nightDim by mutableStateOf(false)
+
+    private fun night(c: Color): Color = if (nightDim && c.luminance() > 0.5f) dimmed(c, NIGHT_TEXT) else c
+
     /** The Low tier: no gradient and no glow. */
     var flat by mutableStateOf(false)
     /** A 7" screen: smaller panel corners where the theme has them. */
@@ -164,10 +179,10 @@ object C {
     /** The raised fill of an alert: [CardHi], unless that one is see-through in this theme. */
     val DialogHi: Color get() = if (palette.cardHi.alpha < 1f) palette.sheet else palette.cardHi
     val Border: Color get() = palette.border
-    val Text: Color get() = palette.text
+    val Text: Color get() = night(palette.text)
     val Sub: Color get() = palette.sub
     /** The big values. */
-    val Ink: Color get() = palette.ink
+    val Ink: Color get() = night(palette.ink)
     /** The base of faint lines and fills, with an alpha. */
     val Hair: Color get() = palette.hair
     /** A darker patch over a panel, for pills and bars: as asked on the dark themes, a quarter of it on a light one. */
@@ -967,7 +982,7 @@ fun RingGauge(
  * and the app goes back to looking for the car.
  */
 @Composable
-fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
+fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier, tiny: Boolean = false) {
     val on by kg.forester.sg.data.Repo.demoOn.collectAsState()
     if (!on) return
     var ask by remember { mutableStateOf(false) }
@@ -986,11 +1001,16 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // [tiny]: the menu's top where a theme hides the header, the plate and its cross alone
+        if (tiny) Spacer(Modifier.weight(1f))
         Icon(Lucide.MonitorPlay, null, tint = if (calm) C.Sub else C.Violet, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        T(if (short) "Демо" else "Демо: не ваша машина", LocalCar.current.secondary, C.Text, FontWeight.SemiBold, maxLines = 1)
-        Spacer(Modifier.width(6.dp))
+        if (!tiny) {
+            T(if (short) "Демо" else "Демо: не ваша машина", LocalCar.current.secondary, C.Text, FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+        }
         Icon(Lucide.X, "Выключить демо", tint = C.Sub, modifier = Modifier.size(14.dp))
+        if (tiny) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -999,7 +1019,7 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
  * allowed; in brackets the satellites used in the fix (seen ones while there is none yet). A tap tells why.
  */
 @Composable
-fun GpsIcon(size: Dp) {
+fun GpsIcon(size: Dp, modifier: Modifier = Modifier, compact: Boolean = false) {
     // each fix is a new object: this recomposes with what is shown of it, not with every fix
     val fixState = kg.forester.sg.data.Repo.gps.collectAsState()
     val sats by kg.forester.sg.data.Repo.gnssSats.collectAsState()
@@ -1014,14 +1034,16 @@ fun GpsIcon(size: Dp) {
     val used = if (sats.first > 0) sats.first else fixSats?.takeIf { fresh } ?: 0
     val tint = if (off) C.Sub else if (fresh) C.Green else C.Orange
     // a slot of its own width: «(9)» to «(10)» or «(12/24)» doesn't move the buttons beside it
+    // [compact]: the menu's top where a theme hides the header, the satellite alone in the room [modifier] gives (its colour
+    // says how it is, a tap tells the count)
     Row(
-        Modifier.width(size + (size.value * 0.7f * 0.62f * 8).dp).heightIn(min = LocalCar.current.tap).clip(RoundedCornerShape(10.dp))
-            .clickable { ask = true },
+        (if (compact) modifier else modifier.width(size + (size.value * 0.7f * 0.62f * 8).dp).heightIn(min = LocalCar.current.tap))
+            .clip(RoundedCornerShape(10.dp)).clickable { ask = true },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Icon(Lucide.Satellite, "Спутники GPS", tint = tint, modifier = Modifier.size(size))
-        if (!off) T(" (${if (fresh || sats.second == 0) used else "${used}/${sats.second}"})", (size.value * 0.7f).sp, tint, maxLines = 1)
+        if (!off && !compact) T(" (${if (fresh || sats.second == 0) used else "${used}/${sats.second}"})", (size.value * 0.7f).sp, tint, maxLines = 1)
     }
     if (ask) {
         CarAlertDialog(
@@ -1051,7 +1073,7 @@ fun GpsIcon(size: Dp) {
  * lets the adapter go for another diagnostic app (BTSSM…) and takes it back.
  */
 @Composable
-fun LinkIcon(size: Dp) {
+fun LinkIcon(size: Dp, modifier: Modifier = Modifier) {
     val link by kg.forester.sg.data.Repo.link.collectAsState()
     val found by kg.forester.sg.data.Repo.adapterFound.collectAsState()
     val released by kg.forester.sg.data.Repo.adapterReleased.collectAsState()
@@ -1075,7 +1097,7 @@ fun LinkIcon(size: Dp) {
     }
     IconTap(
         if (released) Lucide.Unplug else icon, "Связь с ЭБУ", { if (via != "demo") ask = true },
-        tint = if (released) C.Sub else if (via == "demo") C.Violet else if (ok) C.Green else C.Orange, iconSize = size,
+        modifier, tint = if (released) C.Sub else if (via == "demo") C.Violet else if (ok) C.Green else C.Orange, iconSize = size,
     )
     if (ask) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1236,14 +1258,26 @@ fun hintLine(text: String, max: Int = HINT_MAX): Pair<String, String?> {
  * What opens behind a hint's «i»: the whole text when it is longer than [HINT_MAX], and also when the one line [overflow]s
  * the room it has (the row fits about 40 characters at 10" and 24 at 7"), so no text is ever out of reach.
  */
-fun hintInfo(text: String, overflow: Boolean): String? = hintLine(text).second ?: text.trim().takeIf { overflow && it.isNotEmpty() }
+fun hintInfo(text: String, overflow: Boolean, max: Int = HINT_MAX): String? = hintLine(text, max).second ?: text.trim().takeIf { overflow && it.isNotEmpty() }
+
+/**
+ * The calm themes' settings list (design-v2 A3): up to two lines of description before the «i», [HINT_MAX_TWO]
+ * characters; the other themes keep their one line.
+ */
+const val HINT_MAX_TWO = 120
+
+/** How many lines a hint has here: two in the calm themes' lists, one elsewhere. */
+fun hintLines(calm: Boolean): Int = if (calm) 2 else 1
+
+/** The characters those lines take before the rest goes behind «i». */
+fun hintMax(calm: Boolean): Int = if (calm) HINT_MAX_TWO else HINT_MAX
 
 /** One line of hint that tells when it doesn't fit its room, for the «i». */
 @Composable
-private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = Modifier) {
+private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = Modifier, lines: Int = 1) {
     val sp = LocalCar.current.secondary.value.coerceAtLeast(11f)
     Text(
-        line, modifier = modifier, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        line, modifier = modifier, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         onTextLayout = { if (it.hasVisualOverflow) onOverflow() },
         style = TextStyle(fontSize = sp.sp, color = C.Sub),
     )
@@ -1258,18 +1292,24 @@ private fun HintLine(line: String, onOverflow: () -> Unit, modifier: Modifier = 
 @Composable
 fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, statusColor: Color = C.Sub, onChange: (Boolean) -> Unit) {
     val sub = kg.forester.sg.data.tr(sub)
-    val (line, _) = remember(sub) { hintLine(sub) }
-    var overflow by remember(sub) { mutableStateOf(false) }
-    val full = hintInfo(sub, overflow)
+    val calmHint = C.palette.calm
+    val (line, _) = remember(sub, calmHint) { hintLine(sub, hintMax(calmHint)) }
+    var overflow by remember(sub, calmHint) { mutableStateOf(false) }
+    val full = hintInfo(sub, overflow, hintMax(calmHint))
     var open by remember { mutableStateOf(false) }
+    // the calm themes' list (design-v2 A3): rows of 72 dp at least, the name in the body size, a hairline under each
+    val calm = C.palette.calm
+    val hair = Ui.hair()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = LocalMinTap.current).clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().heightIn(min = if (calm) maxOf(Ui.rowMin, LocalMinTap.current) else LocalMinTap.current)
+            .then(if (calm) Modifier.drawBehind { drawLine(hair, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f) } else Modifier)
+            .clip(RoundedCornerShape(10.dp))
             .tapClickable(role = androidx.compose.ui.semantics.Role.Switch, afterClick = true) { onChange(!on) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            T(title, 15.sp)
-            if (line.isNotEmpty()) HintLine(line, { overflow = true })
+            T(title, if (calm) SETTING_TITLE_CALM else 15.sp)
+            if (line.isNotEmpty()) HintLine(line, { overflow = true }, lines = hintLines(calmHint))
             if (!status.isNullOrEmpty()) T(status, LocalCar.current.secondary.value.coerceAtLeast(11f).sp, statusColor)
         }
         if (full != null) IconTap(Lucide.Info, "Подробнее", { open = true }, tint = C.Sub, iconSize = 20.dp)
@@ -1371,16 +1411,28 @@ fun Modifier.onLongPressBuzz(onLong: () -> Unit): Modifier {
 }
 
 
+/**
+ * The name of a setting over its hint and its choices. In the calm themes the body size (design-v2 A3: 20 sp on a 10"
+ * screen, the secondary size and 2 sp on a parked page), elsewhere as it was.
+ */
+@Composable
+fun SettingTitle(text: String, modifier: Modifier = Modifier) =
+    T(text, if (C.palette.calm) SETTING_TITLE_CALM else 15.sp, modifier = modifier)
+
+/** On a parked page ([parkedSp]) 16 sp comes out as the secondary size and 2: the body size of design-v2. */
+val SETTING_TITLE_CALM = 16.sp
+
 /** A hint under a setting: one line of [HINT_MAX] characters, the rest of it (and what doesn't fit the line) behind «i». */
 @Composable
 fun SettingHint(text: String, modifier: Modifier = Modifier) {
     val text = kg.forester.sg.data.tr(text)
-    val (line, _) = remember(text) { hintLine(text) }
-    var overflow by remember(text) { mutableStateOf(false) }
-    val full = hintInfo(text, overflow)
+    val calm = C.palette.calm
+    val (line, _) = remember(text, calm) { hintLine(text, hintMax(calm)) }
+    var overflow by remember(text, calm) { mutableStateOf(false) }
+    val full = hintInfo(text, overflow, hintMax(calm))
     var open by remember { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        HintLine(line, { overflow = true }, Modifier.weight(1f, fill = false))
+        HintLine(line, { overflow = true }, Modifier.weight(1f, fill = false), lines = hintLines(calm))
         if (full != null) IconTap(Lucide.Info, "Подробнее", { open = true }, iconSize = 18.dp, side = LocalMinTap.current)
     }
     if (open && full != null) CarAlertDialog(

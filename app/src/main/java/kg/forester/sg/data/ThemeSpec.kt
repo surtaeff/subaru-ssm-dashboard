@@ -48,13 +48,20 @@ data class ThemeSpec(
     /**
      * The side menu as the theme draws it. [labels]: the screens' names under the icons (off: a narrow rail of icons, the
      * boards get the width). [style]: as the base has it, a tonal pill behind the selected icon, or each item on a plate.
+     * [width]: as wide as the names need, narrower (the boards get the room) or wider (the names larger, easier to hit).
      */
-    data class RailSpec(val labels: Boolean = true, val style: RailStyle = RailStyle.BASE)
+    data class RailSpec(val labels: Boolean = true, val style: RailStyle = RailStyle.BASE, val width: RailWidth = RailWidth.BASE)
 
     enum class RailStyle(val id: String) { BASE(""), PILL("pill"), PLATES("plates"), FRAME("frame") }
 
-    /** The header: [compact] without the line under the car's name; [values] the readings in it. */
-    data class HeaderSpec(val compact: Boolean = false, val values: Boolean = true)
+    /** The rail's width against the one the names need: the factor the menu's width is multiplied by. */
+    enum class RailWidth(val id: String, val scale: Float) { BASE("", 1f), COMPACT("compact", 0.85f), WIDE("wide", 1.2f) }
+
+    /**
+     * The header: [compact] without the line under the car's name; [values] the readings in it; [hidden] not on the screens
+     * with gauges (Главная, Мой экран, Динамика), which get its height, the clock going to the top of the menu.
+     */
+    data class HeaderSpec(val compact: Boolean = false, val values: Boolean = true, val hidden: Boolean = false)
 
     /** The theme as text (JSON): what the settings keep and a code carries. Keys short, defaults left out. */
     fun format(): String = toJson().toString()
@@ -76,8 +83,11 @@ data class ThemeSpec(
         if (font.isNotEmpty()) put("f", font)
         if (rail != RailSpec()) put("rail", JSONObject().apply {
             put("lb", rail.labels); if (rail.style != RailStyle.BASE) put("st", rail.style.id)
+            if (rail.width != RailWidth.BASE) put("wd", rail.width.id)
         })
-        if (header != HeaderSpec()) put("hd", JSONObject().apply { put("cp", header.compact); put("vl", header.values) })
+        if (header != HeaderSpec()) put("hd", JSONObject().apply {
+            put("cp", header.compact); put("vl", header.values); if (header.hidden) put("hb", true)
+        })
         if (looks.isNotEmpty()) put("looks", JSONObject().apply { looks.forEach { (k, l) -> put(k, l.format()) } })
     }
 
@@ -106,7 +116,26 @@ data class ThemeSpec(
 
         fun isOwnId(id: String?): Boolean = id != null && ID.matches(id)
 
-        fun newId(now: Long = System.currentTimeMillis()): String = OWN_PREFIX + now.toString(36)
+        private val ID_LOCK = Any()
+        private var lastStamp = 0L
+        private val RANDOM = java.util.Random()
+        /** The random part of an id: 4 characters of base 36. */
+        private const val SUFFIX_RANGE = 36 * 36 * 36 * 36
+
+        /**
+         * A new theme's id: the time in ms, past the last one given in this run (two themes made in one millisecond, or a
+         * clock set back, don't share it), and 4 random characters, so a theme made on another unit at the same moment
+         * doesn't either. 13 or 14 characters after «t-».
+         */
+        fun newId(now: Long = System.currentTimeMillis(), random: java.util.Random = RANDOM): String {
+            val stamp = synchronized(ID_LOCK) { maxOf(now, lastStamp + 1).also { lastStamp = it } }
+            return OWN_PREFIX + stamp.toString(36) + random.nextInt(SUFFIX_RANGE).toString(36).padStart(4, '0')
+        }
+
+        /** A new id none of [taken] has. */
+        fun freshId(taken: Set<String>, now: Long = System.currentTimeMillis(), random: java.util.Random = RANDOM): String {
+            while (true) newId(now, random).let { if (it !in taken) return it }
+        }
 
         /** A name as the theme keeps it: one line, no control characters, [NAME_MAX] at most, never empty. */
         fun cleanName(s: String?): String {
@@ -130,9 +159,12 @@ data class ThemeSpec(
             fun int(k: String, def: Int, lo: Int, hi: Int): Int = if (o.has(k)) o.optInt(k, def).coerceIn(lo, hi) else def
             fun bool(k: String): Boolean? = if (o.has(k)) o.optBoolean(k) else null
             val rail = o.optJSONObject("rail")?.let { r ->
-                RailSpec(r.optBoolean("lb", true), RailStyle.entries.firstOrNull { it.id == r.optString("st", "") } ?: RailStyle.BASE)
+                RailSpec(
+                    r.optBoolean("lb", true), RailStyle.entries.firstOrNull { it.id == r.optString("st", "") } ?: RailStyle.BASE,
+                    RailWidth.entries.firstOrNull { it.id == r.optString("wd", "") } ?: RailWidth.BASE,
+                )
             } ?: RailSpec()
-            val header = o.optJSONObject("hd")?.let { HeaderSpec(it.optBoolean("cp", false), it.optBoolean("vl", true)) } ?: HeaderSpec()
+            val header = o.optJSONObject("hd")?.let { HeaderSpec(it.optBoolean("cp", false), it.optBoolean("vl", true), it.optBoolean("hb", false)) } ?: HeaderSpec()
             val looks = o.optJSONObject("looks")?.let { l ->
                 l.keys().asSequence().filter { it in LOOK_BOARDS }.associateWith { BoardLook.parse(l.optString(it)) }
             } ?: emptyMap()

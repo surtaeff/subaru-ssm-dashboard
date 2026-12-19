@@ -6549,6 +6549,44 @@ ATF крупно и её график	ATF large and its chart
 Режимы и мгновенный расход	Modes and instant fuel use
 Бак, поездки и график расхода	Tank, trips and a fuel chart
 Подогнан	Fitted
+
+// wip/d2-theme2
+Тема не сохранена	Theme not saved
+«{}» осталась в конструкторе: изменения не сохранены	“{}” was left in the theme editor: the changes are not saved
+Продолжить редактирование	Continue editing
+Отбросить	Discard
+«{}», не сохранена	“{}”, not saved
+Ширина меню	Menu width
+Компактная	Compact
+Широкая	Wide
+Скрыть на экранах с приборами	Hide on the gauge screens
+Главная, Мой экран и Динамика получают её высоту; часы и связь переходят в верх меню	Home, My screen and Dynamics get its height; the clock and the link move to the top of the menu
+С меню сверху или снизу шапка остаётся: часам негде встать	With the menu at the top or bottom the header stays: the clock has nowhere to go
+Тема днём и ночью	Day and night themes
+Днём светлая или любая, ночью тёмная: по ночному режиму магнитолы или по солнцу	A light or any theme by day, a dark one at night: by the head unit's night mode or by the sun
+Днём	By day
+Ночью	At night
+День	Day
+Всегда ночная тема, пока не вернёте «Авто»	The night theme always, until you pick “Auto” again
+Всегда дневная тема, пока не вернёте «Авто»	The day theme always, until you pick “Auto” again
+Тема сменится сама	The theme will change by itself
+Сейчас ночь: по ночному режиму магнитолы (фары, подсветка)	Night now: by the head unit's night mode (headlights, illumination)
+Сейчас день: по ночному режиму магнитолы (фары, подсветка)	Day now: by the head unit's night mode (headlights, illumination)
+Сейчас ночь: по солнцу	Night now: by the sun
+Сейчас день: по солнцу	Day now: by the sun
+Сейчас ночь: по солнцу, рассвет около {}	Night now: by the sun, sunrise about {}
+Сейчас день: по солнцу, закат около {}	Day now: by the sun, sunset about {}
+Сейчас ночь: по часовому поясу, место по GPS ещё не известно	Night now: by the time zone, no GPS position yet
+Сейчас день: по часовому поясу, место по GPS ещё не известно	Day now: by the time zone, no GPS position yet
+Тема ночью	Night theme
+Тема днём	Day theme
+Ночью только тёмные темы: светлая слепит и отражается в стекле	Only dark themes at night: a light one dazzles and reflects in the glass
+Светлая тема стала дневной: ночью остаётся тёмная	The light theme is now the day theme: the night one stays dark
+Включено «Днём и ночью»: выбранная тема станет ночной	“Day and night” is on: the theme you pick becomes the night theme
+Включено «Днём и ночью»: выбранная тема станет дневной	“Day and night” is on: the theme you pick becomes the day theme
+Это файл пресета экрана: откройте его в «Пресеты» → «Импорт» на нужном экране	This is a screen preset file: open it in “Presets” → “Import” on that screen
+Это код пресета экрана: откройте «Пресеты» → «Импорт» на нужном экране	This is a screen preset code: open “Presets” → “Import” on that screen
+Снимок, обновляется после изменения	A still, updated after each change
 // wip/addons
 Мультимедиа	Multimedia
 Оборудование	Hardware
@@ -6796,3 +6834,10 @@ Arduino меряет свои 5 В по внутреннему опорному 
 Давление наддува (абсолютное): заданное	Boost pressure (absolute): commanded
 Давление наддува (абсолютное): фактическое	Boost pressure (absolute): actual
 Пропуски зажигания: цилиндр {}	Misfires: cylinder {}
+
+// wip/d2-theme2 review
+По солнцу	By the sun
+По магнитоле	By the head unit
+Магнитола, подключённая к фарам, видит ночь всегда, когда горит ближний свет	A head unit wired to the headlights sees night whenever the dipped beam is on
+Магнитола ещё не меняла ночной режим при работе приложения: пока по солнцу	The head unit hasn't changed its night mode while the app was running: by the sun for now
+«{}» осталась в конструкторе: изменения не сохранены. Продолжить её или отбросить и открыть новую?	“{}” was left in the theme editor: the changes are not saved. Continue it, or discard it and open the new one?

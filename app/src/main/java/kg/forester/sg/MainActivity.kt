@@ -153,6 +153,9 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
     i.getStringExtra("uiTheme")?.let { Repo.settings.uiTheme = it }
     if (i.hasExtra("themeTab")) kg.forester.sg.ui.ThemeEditor.tab = i.getIntExtra("themeTab", 0)
     i.getStringExtra("themeEditor")?.let { kg.forester.sg.ui.ThemeEditor.previewScreen = it; kg.forester.sg.ui.ThemeEditor.openForCurrent() }
+    // … --es dayNight auto|day|night|off; … --es ownTheme '{"v":1,"id":"t-x","n":"…","b":"graphite","hd":{"cp":false,"vl":true,"hb":true}}' (saved, put on)
+    i.getStringExtra("dayNight")?.let { kg.forester.sg.ui.dayNightDebug(it) }
+    i.getStringExtra("ownTheme")?.let { j -> kg.forester.sg.data.ThemeSpec.parse(j)?.let { kg.forester.sg.data.ThemeStore.saveNew(it) }?.let { kg.forester.sg.data.ThemeStore.apply(it) } }
     // … --es presets myTiles: the presets page over that screen; --ez thumbsView true: its pictures drawn the old Androids' way
     kg.forester.sg.ui.presetsDebug(i)
 }
@@ -622,6 +625,15 @@ fun App() {
         if (mediaOn) owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { mini.run(ctx) }
     }
     val miniWhere by Repo.miniPlayer.collectAsState()
+    // a theme the app was closed under in «Конструктор темы»: offered back once, parked
+    kg.forester.sg.ui.ThemeDraftPrompt()
+    // another theme asked for while the unsaved one waits: continue it, let it go, or neither
+    kg.forester.sg.ui.ThemeOpenAsk()
+    // «Днём и ночью»: the pair switched by the unit's night mode or the sun
+    kg.forester.sg.ui.DayNightRunner()
+    // the theme sheet's pictures: the folder known, those of themes gone removed
+    val thumbsCtx = androidx.compose.ui.platform.LocalContext.current
+    remember { kg.forester.sg.ui.ThemeThumbs.init(thumbsCtx) }
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat).windowInsetsPadding(WindowInsets.displayCutout) // the background under the cutout, the content beside it
     ) {
@@ -702,8 +714,8 @@ fun App() {
             else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    TopBar(screen, logo = navPos == "right")
-                    Spacer(Modifier.height(10.dp))
+                    // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
                     if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = false, openMedia)
                     content(Modifier.weight(1f))
                     if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = true, openMedia)
@@ -739,8 +751,7 @@ internal fun AppPreview(screen: Screen) {
             else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    TopBar(screen, logo = navPos == "right")
-                    Spacer(Modifier.height(10.dp))
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
                     Box(Modifier.weight(1f)) { ScreenBody(screen) }
                     Spacer(Modifier.height(10.dp)); BottomBar()
                 }
@@ -749,6 +760,18 @@ internal fun AppPreview(screen: Screen) {
         }
     }
 }
+
+/**
+ * No header on [screen]: a theme's «скрыта на экранах с приборами» on Главная, Мой экран and Динамика, beside a side menu
+ * (its top takes the clock); with the menu above or below there is no place for the clock, and the header stays.
+ */
+internal fun headerHidden(screen: Screen, navPos: String) =
+    C.palette.headerHidden && lookBoard(screen) != null && navPos != "top" && navPos != "bottom"
+
+/** [headerHidden], and «Check Engine» off: while the units report codes the header is back, with its amber engine. */
+@Composable
+private fun rememberHeaderHidden(screen: Screen, navPos: String): Boolean =
+    headerHidden(screen, navPos) && !kg.forester.sg.ui.rememberCheckEngineShown()
 
 /** The board whose look ([kg.forester.sg.data.BoardLook]) [s] is drawn in; null for the screens of their own. */
 private fun lookBoard(s: Screen): String? = when (s) {
@@ -916,8 +939,12 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
         // the tap token stays whatever the height: 13 buttons fit no real screen, so the list scrolls under the pinned one
         val itemH = car.tap
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().height(headerHeight(car)), contentAlignment = Alignment.Center) {
-                if (C.palette.railLabels) kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
+            // the header hidden: the clock and the link here, as tall as they need
+            val noHeader = rememberHeaderHidden(current, navPos)
+            Box(Modifier.fillMaxWidth().then(if (noHeader) Modifier.heightIn(min = headerHeight(car)) else Modifier.height(headerHeight(car))),
+                contentAlignment = Alignment.Center) {
+                if (noHeader) RailTop(railWidth(car))
+                else if (C.palette.railLabels) kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
                 else kg.forester.sg.ui.BrandLogo(Modifier.size(width = 64.dp, height = 34.dp))
             }
             Spacer(Modifier.height(10.dp))
@@ -961,6 +988,8 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                         .background(Brush.verticalGradient(listOf(Color.Transparent, C.palette.railFoot))))
                 }
             }
+            // the header hidden: the theme and the way out at the foot, above «Настройки»
+            if (noHeader) RailFoot(railWidth(car))
             if (pinned != null) Column(Modifier.navBarFill()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 2.dp).height(1.dp).background(C.Border))
                 RailItem(pinned.icon, pinned.title, pinned == current, minHeight = itemH, onLong = openEditor, side = side) { onSelect(pinned) }
@@ -1026,8 +1055,15 @@ private fun NavBar(current: Screen, onSelect: (Screen) -> Unit) {
     }
 }
 
-/** The side rail: as wide as the longest screen's name («Приложения») in the secondary size. */
+/**
+ * The side rail: as wide as the longest screen's name needs ([railNatural]), times an own theme's «Ширина меню»; never
+ * narrower than a finger's tap.
+ */
 private fun railWidth(car: kg.forester.sg.ui.CarTokens) =
+    C.palette.railScale.let { k -> if (k == 1f) railNatural(car) else maxOf(railNatural(car) * k, car.tap + 4.dp) }
+
+/** The side rail: as wide as the longest screen's name («Приложения») in the secondary size. */
+private fun railNatural(car: kg.forester.sg.ui.CarTokens) =
     // a theme's narrow rail of icons alone: the tap's width, the boards get the rest
     if (!C.palette.railLabels) maxOf(80.dp, car.tap + 12.dp)
     // a slanted item's face is wider and its shape takes more of the room: the longest name must not reach the least size and go to «…»
@@ -1140,6 +1176,64 @@ private fun CalmRailItem(
         }
     }
 }
+
+/**
+ * The top of the menu where a theme hides the header on the screens with gauges: the clock; the link to the car and GPS
+ * (their colours say how they are, a tap tells more, as in the header); the demo plate with its cross. Two to a row where
+ * the rail is wide enough ([railPairs]), one under the other in a narrow one.
+ */
+@Composable
+private fun RailTop(width: androidx.compose.ui.unit.Dp) {
+    var now by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.US).format(Date())) }
+    LaunchedEffect(Unit) { while (true) { now = SimpleDateFormat("HH:mm", Locale.US).format(Date()); delay(5000) } }
+    val car = kg.forester.sg.ui.LocalCar.current
+    val demoOn by Repo.demoOn.collectAsState()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(6.dp))
+        T(now, car.label, weight = FontWeight.SemiBold, maxLines = 1)
+        RailPair(width,
+            { m -> LinkIcon(22.dp, m) },
+            { m -> kg.forester.sg.ui.GpsIcon(22.dp, m, compact = true) },
+        )
+        if (demoOn) kg.forester.sg.ui.DemoPill(short = true, Modifier.fillMaxWidth().height(RAIL_TOOL_H), tiny = true)
+    }
+}
+
+/** The foot of the menu where a theme hides the header: «Тема и цвет» and, unless the app is the unit's home, the exit. */
+@Composable
+private fun RailFoot(width: androidx.compose.ui.unit.Dp) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val homeApp = remember { kg.forester.sg.ui.isDefaultHome(ctx) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        if (homeApp) kg.forester.sg.ui.ThemeButton(22.dp, Modifier.fillMaxWidth().height(RAIL_TOOL_H))
+        else RailPair(width,
+            { m -> kg.forester.sg.ui.ThemeButton(22.dp, m) },
+            { m -> kg.forester.sg.ui.ExitButton(22.dp, m) },
+        )
+    }
+}
+
+/** Two of the menu's small buttons: side by side where the rail has the room for both, else one under the other. */
+@Composable
+private fun RailPair(
+    width: androidx.compose.ui.unit.Dp,
+    first: @Composable (Modifier) -> Unit,
+    second: @Composable (Modifier) -> Unit,
+) {
+    if (railPairs(width)) Row(Modifier.fillMaxWidth()) {
+        first(Modifier.weight(1f).height(RAIL_TOOL_H))
+        second(Modifier.weight(1f).height(RAIL_TOOL_H))
+    } else Column(Modifier.fillMaxWidth()) {
+        first(Modifier.fillMaxWidth().height(RAIL_TOOL_H))
+        second(Modifier.fillMaxWidth().height(RAIL_TOOL_H))
+    }
+}
+
+/** The height of the rail's small buttons (header hidden): 52 dp, 10 mm on a 10" unit; as wide as the rail or its half. */
+internal val RAIL_TOOL_H = 52.dp
+
+/** Two small buttons side by side need 52 dp each and the rail's edges. */
+internal fun railPairs(width: androidx.compose.ui.unit.Dp) = width >= RAIL_TOOL_H * 2 + 8.dp
 
 /** The calm menu's pill: Material's navigation indicator, 56 by 32. */
 private val CALM_PILL_W = 56.dp

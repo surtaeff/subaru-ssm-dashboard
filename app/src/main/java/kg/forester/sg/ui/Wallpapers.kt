@@ -179,6 +179,8 @@ object Wallpapers {
             for (b in LOOK_BOARDS) { append(s.text(BoardLook.key(b))); append(s.text("presetPrev.$b")) }
             // the driver's own themes keep their screens' pictures for when they are put on again
             append(s.text(kg.forester.sg.data.ThemeStore.KEY))
+            // and the theme being edited, kept for a start after the app was closed under it
+            append(s.text(kg.forester.sg.data.ThemeDrafts.KEY))
         }
         val inUse = BoardLooks.filesInUse()
         dir(ctx).listFiles()?.forEach { f -> if (f.name !in inUse && !refs.contains(f.name)) f.delete() }

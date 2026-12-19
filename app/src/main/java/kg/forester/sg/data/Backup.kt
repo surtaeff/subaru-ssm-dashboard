@@ -34,8 +34,11 @@ object Backup {
 
     /** A copy made before the add-ons has no addons file: the current one goes, and the next start migrates from the copy. */
     internal fun remigrate(restored: Set<String>): Boolean = "shared_prefs/${kg.forester.sg.addons.AddonStore.FILE}.xml" !in restored
-    /** Files under files/ (pictures); logs and caches are left out. «backgrounds»: the screens' and own themes' pictures. */
-    private val FILES = listOf("gauges", "plate.png", "defs", PICTURES)
+    /**
+     * Files under files/ (pictures); logs and caches are left out. «backgrounds»: the screens' and own themes' pictures;
+     * «theme-thumbs»: the own themes' pictures in the theme sheet (ThemeThumbs.DIR).
+     */
+    private val FILES = listOf("gauges", "plate.png", "defs", PICTURES, "theme-thumbs")
     private const val PICTURES = "backgrounds"
     /** The screens' pictures are the bulk of a copy: one bigger than this is left out (with a line in the log)… */
     const val PICTURE_MAX = 8L shl 20

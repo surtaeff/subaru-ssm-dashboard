@@ -97,7 +97,7 @@ fun VoiceSettings() {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T("Голосовой ассистент", 15.sp)
+                    SettingTitle("Голосовой ассистент")
                     T("Офлайн, слушает своё имя. Модель ~45 МБ скачается один раз", 11.sp, C.Sub)
                 }
                 Switch(on, { on = it; Voice.setEnabled(ctx, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))

@@ -453,7 +453,8 @@ class DisplayTest {
     @Test fun nothingElseGoesBySmallestWidthForAPhone() {
         val repo = java.io.File("src/main/java/kg/forester/sg/data/Repo.kt").readText()
         assertFalse(repo.contains("smallestScreenWidthDp"))
-        assertTrue(repo.contains("private val phone = kg.forester.sg.isPhone(ctx)"))
+        // the app's settings know the phone by isPhone (the tests' Settings.over is told it)
+        assertTrue(repo.contains("constructor(ctx: Context) : this(ctx.getSharedPreferences(\"settings\", Context.MODE_PRIVATE), kg.forester.sg.isPhone(ctx), ctx)"))
         val main = java.io.File("src/main/java/kg/forester/sg/MainActivity.kt").readText()
         assertTrue(main.contains("if (isPhone(this)) {"))
     }

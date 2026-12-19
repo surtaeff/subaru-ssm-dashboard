@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
@@ -59,15 +60,18 @@ import kg.forester.sg.data.ThemeStore
 
 /** Palette icon for the top bar: opens the [ThemeDialog]. */
 @Composable
-fun ThemeButton(size: Dp) {
+fun ThemeButton(size: Dp, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, tint = C.Sub, iconSize = size)
+    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, modifier, tint = C.Sub, iconSize = size)
     if (open) ThemeDialog { open = false }
 }
 
 @Composable
 fun ThemeDialog(onClose: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
+    // a preset's code given to the theme's import went on to the presets window: the sheet goes
+    val presetsOpen by presetsAsked.collectAsState()
+    LaunchedEffect(presetsOpen) { if (presetsOpen != null) onClose() }
     CarSheet(onClose, 620.dp, 600.dp, head = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Тема и цвет", Ui.title(LocalCar.current), weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -80,6 +84,8 @@ fun ThemeDialog(onClose: () -> Unit) {
         UiThemeChooser(onEditor = onClose)
         Spacer(Modifier.height(14.dp))
         AccentSection()
+        Spacer(Modifier.height(14.dp))
+        DayNightSection()
         Spacer(Modifier.height(14.dp))
         ScreenLooksSection()
     }
@@ -97,14 +103,19 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<ThemeSpec?>(null) }
     var full by remember { mutableStateOf(false) }
+    // a light theme picked at night with «Днём и ночью» on: it became the day's, the night stays dark
+    var dayOnly by remember { mutableStateOf(false) }
+    val pair by kg.forester.sg.data.DayNightPrefs.flow().collectAsState()
     androidx.compose.foundation.layout.BoxWithConstraints {
         // a name on one line under a picture large enough to tell the themes apart
         val perRow = (maxWidth / (LocalCar.current.secondary.asDp() * 6f + 16.dp)).toInt().coerceIn(2, Palette.all.size)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // a theme the app was closed under, first: what the driver was last doing here
+            ThemeDraftRow(onEditor)
             Palette.all.chunked(perRow).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { p ->
-                        ThemeCard(p.title, p.id == current.id, Modifier.weight(1f), { Repo.settings.uiTheme = p.id }) {
+                        ThemeCard(p.title, p.id == current.id, Modifier.weight(1f), { dayOnly = !chooseTheme(p.id, isDark(p)) { Repo.settings.uiTheme = p.id } }) {
                             ThemeThumbnail(p, Modifier.fillMaxSize())
                         }
                     }
@@ -112,6 +123,9 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            if (dayOnly) SettingHint("Светлая тема стала дневной: ночью остаётся тёмная")
+            else if (pair.on) SettingHint(if (DayNightLive.phase == kg.forester.sg.data.DayNight.Phase.NIGHT) "Включено «Днём и ночью»: выбранная тема станет ночной"
+                else "Включено «Днём и ночью»: выбранная тема станет дневной")
             Spacer(Modifier.height(8.dp))
             T("Мои темы", 15.sp, C.Sub)
             val cards: List<ThemeSpec?> = own + listOf(null)
@@ -131,7 +145,7 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
                             }
                         } else {
                             val p = remember(t) { ThemeBuild.build(t) }
-                            ThemeCard(t.name, t.id == current.id, Modifier.weight(1f), { ThemeStore.apply(t) },
+                            ThemeCard(t.name, t.id == current.id, Modifier.weight(1f), { dayOnly = !chooseTheme(t.id, isDark(p)) { ThemeStore.apply(t) } },
                                 onMore = { menuFor = if (menuFor == t.id) null else t.id }) {
                                 ThemeThumbnail(p, Modifier.fillMaxSize())
                             }
@@ -153,7 +167,7 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
 
 /** A look to tap: its small picture over its name; the one on outlined. [onMore]: an own theme's «⋯». */
 @Composable
-private fun ThemeCard(title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, onMore: (() -> Unit)? = null, picture: @Composable () -> Unit) {
+internal fun ThemeCard(title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, onMore: (() -> Unit)? = null, picture: @Composable () -> Unit) {
     val shape = RoundedCornerShape(Ui.rM)
     Column(
         modifier.clip(shape).background(if (on) C.Purple.copy(alpha = 0.22f) else C.DialogHi)
@@ -198,9 +212,29 @@ private fun OwnThemeActions(t: ThemeSpec, onEdit: () -> Unit, onShare: () -> Uni
     }
 }
 
-/** A tiny screen in [p]'s colours: its background, a rail, two cards with a number and a bar. */
+/**
+ * [p]'s picture in the sheet: the app as it looks in it ([ThemeThumbs]: a built-in theme's taken on the emulator, an own
+ * one's when it was saved), else the sketch.
+ */
 @Composable
-private fun ThemeThumbnail(p: Palette, modifier: Modifier) {
+internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val version = ThemeThumbs.version
+    // a built-in theme that follows the driver's hue: its violet picture in that hue (C.theme read for the change)
+    val tint = remember(p, C.theme) { ThemeThumbs.tint(p, C.chosen) }
+    // the cache looked up here (no file touched), the picture read off the main thread
+    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id, tint, version), p.id, version, tint) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id, tint, version) }
+    }
+    val img = shot
+    if (img != null) androidx.compose.foundation.Image(img, p.title, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+    else ThemeSketch(p, modifier)
+}
+
+/** A tiny screen in [p]'s colours: its background, a rail, two cards with a number and a bar; where there is no picture. */
+@Composable
+internal fun ThemeSketch(p: Palette, modifier: Modifier) {
     // read for the update when the hue changes; the picture shows the hue as this theme would show it
     val accent = C.theme.let { p.accentFor(C.chosen) }
     Canvas(modifier.themeBackdrop(p, flat = false)) {
@@ -233,12 +267,26 @@ private fun ThemeThumbnail(p: Palette, modifier: Modifier) {
             // the bar
             drawRoundRect(accent.main, Offset(x + cw * 0.14f, y + ch * 0.75f), Size(cw * 0.6f, ch * 0.07f), androidx.compose.ui.geometry.CornerRadius(ch * 0.03f))
         }
-        p.navBar?.let { drawRect(it, Offset.Zero, Size(w * 0.17f, h)) }
-        // the active item of the rail
-        drawRoundRect(p.activeFill.takeIf { p.solidSmall } ?: accent.deep.copy(alpha = 0.5f), Offset(w * 0.025f, h * 0.08f), Size(w * 0.13f, h * 0.2f), androidx.compose.ui.geometry.CornerRadius(h * 0.04f))
-        for (i in 1..3) drawCircle((p.navText ?: p.sub).copy(alpha = 0.7f), h * 0.03f, Offset(w * 0.09f, h * (0.18f + 0.24f * i)))
-        card(w * 0.19f, h * 0.08f, w * 0.37f, h * 0.84f)
-        card(w * 0.6f, h * 0.08f, w * 0.37f, h * 0.84f)
+        // the rail as the theme has it: narrower without names, as wide as its «Ширина меню»
+        val rail = w * 0.17f * (if (p.railLabels) 1f else 0.78f) * p.railScale
+        val mid = rail * 0.53f
+        p.navBar?.let { drawRect(it, Offset.Zero, Size(rail, h)) }
+        // the active item of the rail; on plates, the idle ones too
+        val item = Size(rail * 0.76f, h * 0.2f)
+        val corner = androidx.compose.ui.geometry.CornerRadius(h * 0.04f)
+        if (p.railPlates) for (i in 1..3) drawRoundRect(p.card, Offset(mid - item.width / 2, h * (0.08f + 0.24f * i)), item, corner)
+        drawRoundRect(p.activeFill.takeIf { p.solidSmall } ?: accent.deep.copy(alpha = 0.5f), Offset(mid - item.width / 2, h * 0.08f), item, corner)
+        for (i in 1..3) drawCircle((p.navText ?: p.sub).copy(alpha = 0.7f), h * 0.03f, Offset(mid, h * (0.18f + 0.24f * i)))
+        // the header, a line of the name and the clock over the cards; hidden on the gauge screens, the cards go up
+        val x0 = rail + w * 0.02f
+        val top = if (p.headerHidden) h * 0.08f else h * 0.22f
+        if (!p.headerHidden) {
+            drawRoundRect(p.ink.copy(alpha = 0.85f), Offset(x0, h * 0.08f), Size(w * 0.2f, h * 0.06f), androidx.compose.ui.geometry.CornerRadius(h * 0.03f))
+            drawRoundRect(p.sub.copy(alpha = 0.8f), Offset(w * 0.86f, h * 0.08f), Size(w * 0.11f, h * 0.06f), androidx.compose.ui.geometry.CornerRadius(h * 0.03f))
+        }
+        val cw = (w * 0.97f - x0 - w * 0.04f) / 2
+        card(x0, top, cw, h * 0.92f - top)
+        card(x0 + cw + w * 0.04f, top, cw, h * 0.92f - top)
     }
 }
 

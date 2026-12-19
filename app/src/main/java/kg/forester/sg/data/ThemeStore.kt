@@ -46,7 +46,7 @@ object ThemeStore {
         Repo.settings.setText(KEY, formatList(list))
     }
 
-    /** Saves [t] (a new one, or over the one with its id). False when there is no room for a new one. */
+    /** Saves [t] over the theme with its id (an edit of it), or as a new one. False when there is no room for a new one. */
     fun save(t: ThemeSpec): Boolean {
         val list = own()
         val i = list.indexOfFirst { it.id == t.id }
@@ -55,18 +55,45 @@ object ThemeStore {
         return true
     }
 
+    /**
+     * Saves [t] as a theme of its own (made, copied or taken from a code): never over another one, an id already taken
+     * gets a fresh one. What was saved, or null when there is no room.
+     */
+    fun saveNew(t: ThemeSpec): ThemeSpec? {
+        val list = added(own(), t) ?: return null
+        write(list)
+        return list.last()
+    }
+
+    /** [list] with [t] at its end under an id none of it has; null when [list] is full. */
+    fun added(list: List<ThemeSpec>, t: ThemeSpec): List<ThemeSpec>? {
+        if (list.size >= MAX_OWN) return null
+        val taken = list.mapTo(HashSet()) { it.id }
+        return list + if (t.id in taken) t.copy(id = ThemeSpec.freshId(taken)) else t
+    }
+
     /** Takes [id] away; when it was the theme on, the base it was made from goes on in its place. */
     fun delete(id: String) {
         val t = get(id) ?: return
         write(own().filter { it.id != id })
+        // its picture in the sheet goes with it
+        kg.forester.sg.ui.ThemeThumbs.forget(id)
         if (Repo.settings.uiTheme == id) Repo.settings.uiTheme = t.base
+        // «Днём и ночью» named it: its base in its place, Графит at night where the base is light
+        DayNightPrefs.get().let { c ->
+            if (c.day == id || c.night == id) DayNightPrefs.set(c.copy(
+                day = if (c.day == id) t.base else c.day,
+                night = if (c.night != id) c.night else if (kg.forester.sg.ui.isDark(kg.forester.sg.ui.Palette.byId(t.base))) t.base else DayNight.DEFAULT_NIGHT,
+            ))
+        }
     }
 
     /** A copy under a new id and name «… (копия)», or null with no room. */
     fun duplicate(id: String): ThemeSpec? {
         val t = get(id) ?: return null
-        val copy = t.copy(id = ThemeSpec.newId(), name = ThemeSpec.cleanName("${t.name} (копия)"))
-        return if (save(copy)) copy else null
+        return saveNew(t.copy(id = ThemeSpec.newId(), name = ThemeSpec.cleanName("${t.name} (копия)")))
+            // the copy looks the same: its picture too
+            ?.also { kg.forester.sg.ui.ThemeThumbs.copy(id, it.id) }
     }
 
     /**

@@ -126,7 +126,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             Spacer(Modifier.height(14.dp))
             CarKindSettings()
             Spacer(Modifier.height(14.dp))
-            T("Коробка", 15.sp)
+            SettingTitle("Коробка")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 gearboxes.forEach { (k, l) -> Chip(l, gearbox == k, { gearbox = k; s.gearbox = k }) }
@@ -161,7 +161,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             Spacer(Modifier.height(10.dp))
             // the CarBerry 4.2 list is made for one ROM: nobody else gets the choice
             if (!otherCar && init?.romId.equals(kg.forester.sg.ssm.RomRaider.CARBERRY_ROM, ignoreCase = true)) {
-                T("Профиль логгера SSM", 15.sp)
+                SettingTitle("Профиль логгера SSM")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("stock" to "Штатный", "carberry42" to "CarBerry 4.2").forEach { (key, label) ->
                         Chip(label, loggerProfile == key, { loggerProfile = key; s.loggerProfile = key })
@@ -213,7 +213,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 var listen by remember { mutableStateOf(s.canListen) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        T("Слушать CAN (OpenPort 2.0, экспериментально)", 15.sp)
+                        SettingTitle("Слушать CAN (OpenPort 2.0, экспериментально)")
                         SettingHint("Блоки сами рассылают по CAN обороты, скорость, температуры, передачу и круиз. Приложение берёт их без " +
                             "запросов: работает, даже когда диагностику занял ноутбук. Расшифровка по открытой базе comma.ai для " +
                             "машин примерно 2010–2018 года; на K-линии (SG и раньше) CAN нет. На некоторых машинах кадры " +
@@ -234,7 +234,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 var shared by remember { mutableStateOf(s.lineShared) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        T("На линии другой прибор (Blitz и т.п.)", 15.sp)
+                        SettingTitle("На линии другой прибор (Blitz и т.п.)")
                         SettingHint("Приложение ничего не шлёт на K-линию и показывает только то, что спрашивает этот прибор")
                     }
                     Switch(shared, { shared = it; s.lineShared = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
@@ -246,7 +246,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 var gentle by remember { mutableStateOf(s.gentleConnect) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        T("Бережное подключение (без проверок других протоколов)", 15.sp)
+                        SettingTitle("Бережное подключение (без проверок других протоколов)")
                         SettingHint("Когда машина уже отвечала по SSM, приложение не проверяет старый протокол SSM1 и адаптер ELM327 " +
                             "и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали " +
                             "диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите")
@@ -257,7 +257,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             // the pre-1999 cars: another protocol on other pins, a plain KKL does not reach them
             if (!otherCar && (adapter == "kkl" || adapter == "auto")) {
                 Spacer(Modifier.height(10.dp))
-                T("Subaru до 1999 года (SSM1)", 15.sp)
+                SettingTitle("Subaru до 1999 года (SSM1)")
                 SettingHint("Impreza GC/GF и Forester SF5 по 1998 год, ранние Legacy, SVX: старый протокол SSM1, приложение узнаёт его само. " +
                     "Он идёт по контактам 12 и 13 разъёма OBD сигналом 5 В, а линия K у таких машин не подключена, поэтому обычный " +
                     "KKL-кабель (и VAG KKL с переключателем) их не видит. Нужен USB-UART на FT232R или CH340 с уровнем 5 В: TX адаптера " +
@@ -283,7 +283,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             if (adapter != "canable" && !otherCar) { EcuDefsBlock(); Spacer(Modifier.height(14.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T("Демо-данные", 15.sp)
+                    SettingTitle("Демо-данные")
                     SettingHint("Показывает придуманную поездку без машины, чтобы посмотреть экраны. Поездки и расход не записываются.")
                 }
                 Switch(demo, { demo = it; s.demo = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
@@ -302,7 +302,7 @@ private fun OilCorrectionRow() {
     val s = Repo.settings
     var value by remember { mutableStateOf(s.oilCorrection) }
     Spacer(Modifier.height(14.dp))
-    T("Поправка оценки масла", 15.sp)
+    SettingTitle("Поправка оценки масла")
     SettingHint("Если оценка расходится с настоящим датчиком: сдвигает только оценку, в сторону показаний датчика")
     Spacer(Modifier.height(6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -323,7 +323,7 @@ internal fun ScreenSizeSettings() {
     val scale by Repo.uiScale.collectAsState()
     // a phone is held nearer and keeps one set of sizes
     if (!kg.forester.sg.isPhone(ctx)) { ScreenInchesChooser(); Spacer(Modifier.height(16.dp)) }
-    T("Масштаб интерфейса", 15.sp)
+    SettingTitle("Масштаб интерфейса")
     // a phone: from the whole layout on the screen up (MainActivity's ScaledDensity), text with it
     val phone = kg.forester.sg.isPhone(ctx)
     T(if (phone) "На телефоне «Авто» помещает весь экран магнитолы. Мелко: выберите больше, вырастут и шрифты. " +
@@ -337,7 +337,7 @@ internal fun ScreenSizeSettings() {
         }
     }
     Spacer(Modifier.height(16.dp))
-    T("Размер текста", 15.sp)
+    SettingTitle("Размер текста")
     SettingHint("Только текст, кнопки и приборы остаются как есть")
     val textPct by Repo.textScale.collectAsState()
     Spacer(Modifier.height(6.dp))
@@ -345,7 +345,7 @@ internal fun ScreenSizeSettings() {
         listOf(80, 90, 100, 110, 125, 150).forEach { v -> Chip("$v%", textPct == v, { s.textScale = v }) }
     }
     Spacer(Modifier.height(16.dp))
-    T("Мощность магнитолы", 15.sp)
+    SettingTitle("Мощность магнитолы")
     val tier by kg.forester.sg.data.DeviceTier.current.collectAsState()
     val found by kg.forester.sg.data.DeviceTier.found.collectAsState()
     var tierChoice by remember { mutableStateOf(s.tierChoice) }
@@ -370,7 +370,7 @@ internal fun ExchangeLogSettings() {
     var saved by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            T("Журнал обмена (для тестов)", 15.sp)
+            SettingTitle("Журнал обмена (для тестов)")
             SettingHint("Последние минуты обмена с адаптером приложение помнит всегда: если что-то не работает, нажмите " +
                 "«Отправить журнал» (Telegram, почта…) или сохраните его в Загрузки. Переключатель дополнительно " +
                 "пишет всё в файл ${SsmTrace.path ?: "logs/ssm_trace.txt"}.")
@@ -437,14 +437,14 @@ fun FirstRunSetup(onDone: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             SettingHint("Модель, год и мотор приложение узнает само у блока двигателя. Выберите только коробку и адаптер, потом это можно поменять в Настройках → «Машина и адаптер».")
             Spacer(Modifier.height(16.dp))
-            T("Коробка", 15.sp)
+            SettingTitle("Коробка")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 gearboxes.forEach { (k, l) -> Chip(l, gearbox == k, { gearbox = k }) }
             }
             Spacer(Modifier.height(14.dp))
             if (!kg.forester.sg.isPhone(androidx.compose.ui.platform.LocalContext.current)) { ScreenInchesChooser(); Spacer(Modifier.height(14.dp)) }
-            T("Адаптер", 15.sp)
+            SettingTitle("Адаптер")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 adapters.forEach { (k, l) -> Chip(l, adapter == k, { adapter = k }) }
@@ -472,7 +472,7 @@ fun FirstRunSetup(onDone: () -> Unit) {
 @Composable
 internal fun ScreenInchesChooser(onPicked: () -> Unit = {}) {
     val inches by Repo.screenInches.collectAsState()
-    T("Размер экрана", 15.sp)
+    SettingTitle("Размер экрана")
     SettingHint("Подбирает размер текста и кнопок под диагональ")
     Spacer(Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
