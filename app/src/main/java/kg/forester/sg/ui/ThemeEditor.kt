@@ -272,13 +272,13 @@ fun PageButton(text: String, icon: ImageVector?, kind: ButtonKind, modifier: Mod
     val shape = RoundedCornerShape(Ui.rS)
     val fg = when {
         !enabled -> C.Gray
-        kind == ButtonKind.FILLED -> C.OnAccent
+        kind == ButtonKind.FILLED -> onFill()
         else -> C.Text
     }
     Row(
         modifier.heightIn(min = maxOf(56.dp, LocalMinTap.current)).clip(shape)
             .then(when (kind) {
-                ButtonKind.FILLED -> if (enabled) Modifier.background(C.Accent) else Modifier.background(C.CardHi)
+                ButtonKind.FILLED -> if (enabled) Modifier.background(C.AccentFill) else Modifier.background(C.CardHi)
                 ButtonKind.TONAL -> Modifier.background(C.CardHi)
                 ButtonKind.GHOST -> Modifier
             })
@@ -293,6 +293,14 @@ fun PageButton(text: String, icon: ImageVector?, kind: ButtonKind, modifier: Mod
         }
         T(text, 18.sp, fg, FontWeight.Medium, maxLines = 1)
     }
+}
+
+/** The words on [C.AccentFill]: the theme's own colour for them where it reads (4.5:1), else white or near-black. */
+private fun onFill(): Color {
+    val fill = ThemeBuild.rgb(C.palette.accentFill?.last() ?: C.theme.fill)
+    val own = ThemeBuild.rgb(C.OnAccent)
+    if (ContrastFix.ratio(own, fill) >= ContrastFix.READ) return C.OnAccent
+    return if (ContrastFix.ratio(0xFFFFFF, fill) >= ContrastFix.ratio(0x111111, fill)) Color.White else Color(0xFF111111)
 }
 
 /**

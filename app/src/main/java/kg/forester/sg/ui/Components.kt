@@ -189,12 +189,17 @@ object C {
     /** Not for text: 3.82:1 on a panel. */
     val Gray: Color get() = palette.gray
     /**
-     * What is filled in the accent, with [OnAccent] on it: the theme's own fill, one solid colour in the calm themes, and
-     * elsewhere the gradient; in the themes that take the driver's hue it ends in a shade white reads on.
+     * What is filled in the accent (bars, buttons): the theme's own fill, one solid colour in the calm themes, and
+     * elsewhere the gradient to the accent's main shade, exactly as before beta20 (the drivers' bars look as they did).
      */
     val Accent: Brush get() = palette.accentFill?.let { Brush.horizontalGradient(it) }
         ?: if (palette.solidAccent) androidx.compose.ui.graphics.SolidColor(theme.fill)
-        else Brush.horizontalGradient(listOf(theme.second, if (palette.hueFollows) theme.fill else theme.main))
+        else Brush.horizontalGradient(listOf(theme.second, theme.main))
+    /**
+     * A new filled button with [OnAccent] words on it (the calm pages, the theme editor): the theme's own fill, else the
+     * accent's fill shade, which white reads on (4.5:1) in every theme.
+     */
+    val AccentFill: Brush get() = palette.accentFill?.let { Brush.horizontalGradient(it) } ?: androidx.compose.ui.graphics.SolidColor(theme.fill)
     /** A selected item's fill: [tint], or the solid one of the themes that have it. */
     fun activeFill(tint: Color): Color = palette.activeFill ?: tint
     /** What is written and drawn on a selected item. */
