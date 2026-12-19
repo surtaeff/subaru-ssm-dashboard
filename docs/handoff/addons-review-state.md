@@ -8,7 +8,8 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
 - [x] Read: rules, spec, addons-state.md, addons/*, packs/*, service changes, UI hooks, AddonsScreen, screenshots.
 - [x] Fixes for CONFIRMED 1–8 and two PLAUSIBLE committed (a5cd338…400ffbb, see «Fixes»); targeted tests green
       (95 in the add-on/pack/i18n/settings classes)
-- [ ] Emulator: update simulation (int APK → this APK), screenshots
+- [x] Emulator (3 sessions, settings backed up and put back exactly): update simulation int APK → this APK,
+      screenshots `shots-v2/addons/21…28-review-*.png`
 - [ ] Full `:app:testDebugUnitTest :app:assembleDebug`
 
 ## Findings so far
@@ -75,5 +76,22 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
 | P1 `a0fcc76` | Migration save `commit()` (writeNow), later saves stay `apply()` | AddonStore/Addons/AddonController | AddonMigrationTest.theFirstSaveIsDurableTheOthersNeedNotBe |
 | P2 `400ffbb` | Download cut off past the catalog's size; oversize part deleted | PackInstaller | PackInstallerTest.aBiggerFileIsCutOffAtTheCatalogsSize |
 
-en.tsv: block `// wip/addons review` appended at the end (all new strings).
+| 9 `84f05aa` | Emulator follow-up: leads up to 3 lines (a grid card holds ~27 chars a line at 1280×720), pack line title/error wrap («Сервер отказал, по…»), load chips wrap, «Свой набор» on its own line | AddonsScreen, AddonHooks | AddonRegistryTest (maxLines = 3); screenshots 21–24 |
+| — `a3d68fc` | CardFilterTest: the SensorBox warning's new wording (behaviour changed in a5cd338) | test only | — |
+
+en.tsv: block `// wip/addons review` appended at the end (all new strings). The old SensorBox warning's line stays
+(append-only rule).
+
+## Emulator results
+
+- **Update int (pre-addons, 8657144) → wip/addons** with an existing user's settings (f_video=false, body SH,
+  setupDone): no profile step, «Включено 12 из 13 · Свой набор», «Видео» off (kept), everything else on; addons.xml
+  `kind=existing`, `profilePending=false` (screenshot 28; it predates 84f05aa, so its lead is still cut).
+- **The packs release is not live**: every body download answers 4xx («Сервер отказал, попробуйте позже», screenshots
+  26–27). Not a code bug, but a release blocker: if the APK ships before `tools/packs/verify_release.py` passes, every
+  owner of a body other than SG5 sees the stand-in SG5 (now with the reason and «Повторить» on «Главная»).
+- «Включить всё» and «Вернуть как было» in sight without scrolling at 1280×720 and 1024×600 (21, 22); leads whole
+  (23); Медиа's edge in the accent, chips wrapped (24); details sheet has the full text (25).
+- Monkey launched right after `install -r` returns -5 (the package is still being swapped): the first «after update»
+  shots show the launcher; the app was opened by `am start` a few seconds later. Harmless, noted for the next run.
 
