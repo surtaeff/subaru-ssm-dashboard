@@ -1,5 +1,15 @@
 package kg.forester.sg.addons
 
+import android.content.Context
+import android.content.SharedPreferences
+import android.hardware.usb.UsbManager
+import com.hoho.android.usbserial.driver.UsbSerialDriver
+import com.hoho.android.usbserial.driver.UsbSerialPort
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
 /**
  * What the SensorBox link says last when its session ends because «SensorBox» was switched off in «Дополнениях».
  *
@@ -9,8 +19,131 @@ package kg.forester.sg.addons
  * box does not go to its failsafe after it. Switched on again, the relay engine sets the outputs up anew and arms the
  * heartbeat with `H 3000` (a new session). Any other end (the cable out, the service stopped, the app frozen) keeps
  * the failsafe: that is what it is for.
+ *
+ * The app killed between the switch and those two lines (a crash, the unit's memory killer) left the box in its lost
+ * states with nobody to talk to it. So the switch-off is written down first ([KEY], with commit), the lines clear it,
+ * and the next start with the add-on still off looks for the box once ([afterCrash]): a device with a remembered box's
+ * ids that answers «I SENSORBOX» is told both lines. Nothing else is written to any device.
  */
 object BoxRelease {
     /** [known]: the session talked to the box; [addonOn]: «SensorBox» is on now. */
     fun lines(known: Boolean, addonOn: Boolean): List<String> = if (known && !addonOn) listOf("X", "H 0") else emptyList()
+
+    const val KEY = "boxReleasePending"
+    /** How long the start looks for the box: the ECU loop may hold the same chip a while first. */
+    const val WINDOW_MS = 90_000L
+
+    @Volatile private var prefs: SharedPreferences? = null
+    @Volatile private var wasOn: Boolean? = null
+    @Volatile private var log: (String) -> Unit = {}
+
+    /** Pure: what a change of the add-on does to the note. True: write it, false: clear it, null: leave it. */
+    fun noteOnChange(wasOn: Boolean?, on: Boolean): Boolean? = when {
+        on -> false // the next session sets the box up anew
+        wasOn == true -> true
+        else -> null
+    }
+
+    /** Pure: this start looks for the box to release it. */
+    fun seekAtStart(pending: Boolean, addonOn: Boolean): Boolean = pending && !addonOn
+
+    /** Pure: the devices worth asking: a remembered box's ids, permission given. */
+    fun worthAsking(ids: List<String>, remembered: List<String>, permitted: List<Boolean>): List<Int> =
+        ids.indices.filter { permitted[it] && kg.forester.sg.service.BoxFirst.remembered(remembered, ids[it]) }
+
+    /** From [Addons.init]: [on] is «SensorBox» as the state was loaded. */
+    fun init(ctx: Context, on: Boolean, log: (String) -> Unit) {
+        prefs = ctx.applicationContext.getSharedPreferences(AddonStore.FILE, Context.MODE_PRIVATE)
+        this.log = log
+        wasOn = on
+    }
+
+    /** From the add-ons' listener, before the box loop is stopped: the crash this is for may come next. */
+    fun changed(on: Boolean) {
+        val p = prefs
+        val note = noteOnChange(wasOn, on)
+        wasOn = on
+        if (p == null || note == null) return
+        if (note) runCatching { p.edit().putBoolean(KEY, true).commit() }
+        else if (p.getBoolean(KEY, false)) p.edit().putBoolean(KEY, false).apply()
+    }
+
+    fun pending(): Boolean = prefs?.getBoolean(KEY, false) == true
+
+    /** The box heard both lines. */
+    fun sent() {
+        prefs?.takeIf { it.getBoolean(KEY, false) }?.edit()?.putBoolean(KEY, false)?.apply()
+    }
+
+    /** At the service's start: with «SensorBox» off and a switch-off the box never heard, find the box and tell it. */
+    fun afterCrash(scope: CoroutineScope, usb: UsbManager) {
+        if (!seekAtStart(pending(), Addons.isOn(AddonCatalog.SENSORBOX))) return
+        log("SensorBox: switched off without the box being told; looking for it")
+        scope.launch(Dispatchers.IO) {
+            val until = System.currentTimeMillis() + WINDOW_MS
+            while (System.currentTimeMillis() < until && pending() && !Addons.isOn(AddonCatalog.SENSORBOX)) {
+                if (runCatching { tryOnce(usb) }.getOrDefault(false)) {
+                    sent()
+                    log("SensorBox: released (X, H 0) after an interrupted switch-off")
+                    return@launch
+                }
+                delay(5000)
+            }
+            if (pending()) log("SensorBox: not found to release; again at the next start")
+        }
+    }
+
+    private suspend fun tryOnce(usb: UsbManager): Boolean {
+        val remembered = runCatching { kg.forester.sg.data.Repo.settings.boxUsbIds }.getOrDefault("").split(',').filter { it.isNotEmpty() }
+        if (remembered.isEmpty()) return false
+        val drivers = runCatching { kg.forester.sg.service.SensorBoxLink.drivers(usb) }.getOrDefault(emptyList())
+        val ids = drivers.map { kg.forester.sg.service.BoxFirst.id(it.device.vendorId, it.device.productId, kg.forester.sg.service.UsbDeviceRegistry.serial(it.device)) }
+        val ask = worthAsking(ids, remembered, drivers.map { usb.hasPermission(it.device) })
+        for (i in ask) if (release(usb, drivers[i])) return true
+        return false
+    }
+
+    /** Open, ask «?», and only to an «I SENSORBOX» answer say the two lines. */
+    private suspend fun release(usb: UsbManager, d: UsbSerialDriver): Boolean {
+        val reg = kg.forester.sg.service.UsbDeviceRegistry
+        if (!reg.available(d.device, reg.BOX)) return false
+        val lease = reg.claim(d.device, reg.BOX) ?: return false
+        try {
+            val conn = usb.openDevice(d.device) ?: return false
+            val port = d.ports[0]
+            try {
+                port.open(conn)
+                port.setParameters(115200, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+                if (!kg.forester.sg.service.ScreenLink.isScreen(d.device.vendorId)) {
+                    runCatching { port.dtr = true } // as the link does: a 32U4 waits for DTR, a Nano restarts on it
+                    delay(2200)
+                } else delay(300)
+                val buf = ByteArray(4096)
+                val line = StringBuilder()
+                val end = System.currentTimeMillis() + 4000
+                var askedAt = 0L
+                while (System.currentTimeMillis() < end && lease.permitted) {
+                    if (System.currentTimeMillis() - askedAt > 1500) { port.write("?\r\n".toByteArray(), 300); askedAt = System.currentTimeMillis() }
+                    val n = runCatching { port.read(buf, 200) }.getOrDefault(-1)
+                    if (n < 0) return false
+                    for (k in 0 until n) {
+                        val c = (buf[k].toInt() and 0xFF).toChar()
+                        if (c == '\n' || c == '\r') {
+                            if (kg.forester.sg.data.SensorBox.parseInfo(line.toString().trim(), "") != null) {
+                                lines(known = true, addonOn = false).forEach { port.write("$it\n".toByteArray(Charsets.ISO_8859_1), 300) }
+                                return true
+                            }
+                            line.clear()
+                        } else if (line.length < 400) line.append(c)
+                    }
+                }
+                return false
+            } finally {
+                runCatching { port.close() }
+                runCatching { conn.close() }
+            }
+        } finally {
+            lease.close()
+        }
+    }
 }
