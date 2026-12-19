@@ -189,12 +189,18 @@ object C {
     /** Not for text: 3.82:1 on a panel. */
     val Gray: Color get() = palette.gray
     /**
-     * What is filled in the accent (bars, buttons): the theme's own fill, one solid colour in the calm themes, and
-     * elsewhere the gradient to the accent's main shade, exactly as before beta20 (the drivers' bars look as they did).
+     * What is drawn in the accent (a reading's bar, a progress, a line): the theme's own fill; in the solid themes the accent
+     * itself, one colour (Графит's bars are its lavender, design v2); elsewhere the gradient to the accent's main shade,
+     * exactly as before beta20 (the drivers' bars look as they did). A button with words on it takes [AccentButton].
      */
     val Accent: Brush get() = palette.accentFill?.let { Brush.horizontalGradient(it) }
-        ?: if (palette.solidAccent) androidx.compose.ui.graphics.SolidColor(theme.fill)
+        ?: if (palette.solidAccent) androidx.compose.ui.graphics.SolidColor(theme.main)
         else Brush.horizontalGradient(listOf(theme.second, theme.main))
+    /**
+     * A filled button with [OnAccent] words on it: in the solid themes the accent's fill shade, which white reads on; in
+     * the others the same as [Accent], as before beta20.
+     */
+    val AccentButton: Brush get() = if (palette.solidAccent && palette.accentFill == null) androidx.compose.ui.graphics.SolidColor(theme.fill) else Accent
     /**
      * A new filled button with [OnAccent] words on it (the calm pages, the theme editor): the theme's own fill, else the
      * accent's fill shade, which white reads on (4.5:1) in every theme.
@@ -1132,7 +1138,7 @@ fun ActionButton(text: String, enabled: Boolean, danger: Boolean = false, onClic
         Modifier.fillMaxWidth().heightIn(min = LocalMinTap.current).clip(RoundedCornerShape(10.dp))
             .background(
                 if (!enabled) androidx.compose.ui.graphics.SolidColor(C.idleFill(C.Border))
-                else if (danger) androidx.compose.ui.graphics.SolidColor(if (C.palette.dangerText != null) C.Red else C.Red.copy(alpha = 0.8f)) else C.Accent
+                else if (danger) androidx.compose.ui.graphics.SolidColor(if (C.palette.dangerText != null) C.Red else C.Red.copy(alpha = 0.8f)) else C.AccentButton
             )
             .tapClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 14.dp),
