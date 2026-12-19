@@ -108,7 +108,8 @@ object NavText {
      * Whole words: «eta» inside a street's name (Metairie Rd, Beta St) made the manoeuvre an arrival line. «Arrive at» is
      * no arrival word: «Arrive at Main St» is the finish, «Arrive at 18:54» has its clock ([NavFace.CLOCK]).
      */
-    private val ETA_WORDS = Regex("(?<![\\p{L}])(?:прибытие|прибудете|в пути|осталось|arrival|eta)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+    private val ETA_WORDS = Regex("(?<![\\p{L}])(?:" + listOf("прибытие", "прибудете", "в пути", "осталось", "arrival", "eta").joinToString("|") +
+        ")(?![\\p{L}])", RegexOption.IGNORE_CASE)
 
     private fun distanceOnly(seg: String): Boolean = DISTANCE_ONLY.matches(seg.trim())
 
