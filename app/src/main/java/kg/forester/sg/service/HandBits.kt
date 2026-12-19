@@ -158,10 +158,14 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
         val junk = MutableStateFlow<Set<Pair<Int, Int>>>(emptySet())
         val junkBits: StateFlow<Set<Pair<Int, Int>>> get() = junk
 
-        /** Base addresses where a raw 0 is out of range: timing, MAP, atmosphere, battery, boost, A/F, knock, AVCS, λ, throttle motor. */
+        /**
+         * Base addresses where a raw 0 is out of range: timing, MAP, atmosphere, battery, boost, A/F, knock, AVCS,
+         * throttle motor. Not the A/F sensor's λ: it reads 0 while the sensor isn't heated (key on, engine off), and
+         * decode gives no λ for a 0 anyway; ten of them at a key-on connection left a real sensor out all drive.
+         */
         val ZERO_BAD = setOf(
             EcuParams.TIMING, EcuParams.MAP, EcuParams.ATM, EcuParams.BATTERY, EcuParams.BOOST, EcuParams.AF_CORR,
-            EcuParams.AF_LEARN, EcuParams.KNOCK, EcuParams.AVCS, EcuParams.AF_SENSOR, EcuParams.THROTTLE_MOTOR,
+            EcuParams.AF_LEARN, EcuParams.KNOCK, EcuParams.AVCS, EcuParams.THROTTLE_MOTOR,
         )
 
         /** A RomRaider value whose raw 0 lies far outside its gauge (an A/F correction: −100 % on a ±20 % gauge). */

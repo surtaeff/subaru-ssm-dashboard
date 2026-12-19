@@ -1,5 +1,8 @@
 package kg.forester.sg
 
+import kg.forester.sg.service.HandBits
+import kg.forester.sg.ssm.EcuInit
+import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Obd2
 import kg.forester.sg.ssm.ObdLink
 import kg.forester.sg.ssm.ObdMapScale
@@ -158,5 +161,30 @@ class Sensors2ReviewTest {
         car.data[0x11] = b(204) // 80 % absolute, floored
         obd.poll(400)
         assertEquals(100f, obd.poll(600)!!.openingPct!!, 0.1f)
+    }
+
+    // ---- S-05: a cold A/F sensor's 0 at key-on is no junk
+
+    @Test fun anAfSensorReadingZeroBeforeItWarmsUpIsNotLeftOut() {
+        fun caps(vararg bits: Pair<Int, Int>) = ByteArray(48).also { c ->
+            bits.forEach { (byte, bit) -> c[byte - 8] = (c[byte - 8].toInt() or (1 shl bit)).toByte() }
+        }
+        val own = arrayOf(8 to 6, 8 to 0, 9 to 4)
+        val raw = EcuInit("A41009", "2F04207006", caps(*own))
+        val applied = EcuInit("A41009", "2F04207006", caps(*own, 15 to 5)) // A/F sensor 1, bit 15.5 by hand
+        val h = HandBits { }
+        val list = intArrayOf(EcuParams.COOLANT, EcuParams.RPM_H, EcuParams.RPM_L, EcuParams.AF_SENSOR)
+        h.setup(raw, applied, list, emptyList(), emptyList())
+        // key on, engine off: the sensor not heated yet reads 0 (decode gives no λ for it anyway)
+        repeat(12) { i -> h.see(intArrayOf(EcuParams.AF_SENSOR), b(0), i * 300L) }
+        // started and warm: a real λ 1.00
+        h.see(intArrayOf(EcuParams.AF_SENSOR), b(0x80), 10_000L)
+        assertFalse(h.hides(EcuParams.AF_SENSOR))
+        assertEquals(1f, EcuParams.decode(intArrayOf(EcuParams.AF_SENSOR), b(0x80), 0, h.skipping(emptySet())).lambda!!, 0.001f)
+        // a junk byte of 0xFF is still told
+        val j = HandBits { }
+        j.setup(raw, applied, list, emptyList(), emptyList())
+        repeat(10) { i -> j.see(intArrayOf(EcuParams.AF_SENSOR), b(0xFF), i * 300L) }
+        assertEquals(HandBits.State.JUNK, j.state(15 to 5))
     }
 }
