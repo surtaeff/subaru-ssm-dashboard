@@ -25,6 +25,11 @@ class MediaListener : android.service.notification.NotificationListenerService()
     override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification) {
         NavGuidance.removed(sbn)
     }
+
+    // access taken back while a route runs: the turn on the dashboard goes, it would stay frozen otherwise
+    override fun onListenerDisconnected() {
+        NavGuidance.disconnected()
+    }
 }
 
 /** What another player's media session shows: track, cover, position, play state. */

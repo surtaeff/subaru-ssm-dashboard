@@ -124,6 +124,16 @@ object NavGuidance {
         if (sbn.key == key) clear()
     }
 
+    /**
+     * The listener lost its notification access (the driver took it back in the Android settings mid-route, or the
+     * system unbound it): no removal comes for the guidance notification any more, and its last turn stayed on the
+     * dashboard for good. After any read still queued, so that one can't bring it back.
+     */
+    fun disconnected() = onWorker(::forget)
+
+    /** The hint and the notification it came from, forgotten (see [disconnected]). */
+    internal fun forget() = clear()
+
     private fun clear() {
         key = null
         hint.value = null
