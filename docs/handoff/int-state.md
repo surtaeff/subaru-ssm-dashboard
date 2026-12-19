@@ -475,3 +475,32 @@ Base 8657144 (int after round 2). Order still to come: d2-theme2, logs2 (after i
 - Debug APK: 1337 entries, 119.3 MB compressed (file 168 204 860 bytes, incremental packaging).
 
 ## Status (round 6): DONE — sensors2 merged, green. Next: d2-theme2, logs2, addons2.
+
+# Round 7 (wip/logs2)
+
+Base 24a88f4. Order still to come: d2-theme2, addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 20 | wip/logs2@9e5bfbd | 0c0c031 | EcuService (1 hunk) | full run below |
+
+## Conflict / checks
+- EcuService, the dyno short list: sensors2's `dynoSkip` (HandBits' junk-only skip) kept, with logs2's
+  `modeScore.at(…)` moved after it (null for a side job's reads, the dyno's short list, CodeWatch's plain hold).
+- Auto-merged, checked by hand: StreamPlan (atConnection / streamAgain / afterSilent / tcuBeforeStart / tcuInStream),
+  CodeWatch's hold, MuteSeen, `silentCountInDrive`. A held or refused stream falls to the plain branch, which still
+  goes through SlowRound (`later` out of the extras, `answered/lost`) and `decodeEcu(…, skip)` (HandBits); the stream
+  path decodes with the same `skip`. No StreamPlan decision reads values outside those two branches.
+- Speech: logs2's `SpeechMemory.unloads(…)` inside the integration's `trim(critical)`; addons' `unloadNow()` and
+  `naturalVoices()` kept; MemoryTrim calls `trim(critical = VOICE_EVEN_LINKED)`.
+- SceneNav (d2-scene) uses `NavFace.etaOf`; NavGuidance keeps the integration's `disconnected()`.
+- i18n_allowlist: both sides; scan.py stats 3681 pending chars.
+
+## Build / test status (round 7)
+- FINAL (0c0c031): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (4m43s) — 268
+  classes, 2461 tests, 0 failures, 0 errors, 0 skipped (all fresh). Logs2Fixes 13, Logs2Review* 11, StreamReplay 8,
+  NavText 9, MemoryTrim 4, SlowRound 9, HandBits 10, NavAccess 2, I18nCoverage 4.
+- Debug APK: 1337 entries, 119.3 MB compressed.
+
+## Status (round 7): DONE — logs2 merged, green. Next: d2-theme2, addons2.
