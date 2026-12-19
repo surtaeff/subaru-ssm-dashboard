@@ -835,15 +835,33 @@ class Settings(ctx: Context) {
         get() = p.getString("logoImage", "")!!
         set(v) { p.edit().putString("logoImage", v).apply(); Repo.carVersion.value++ }
     /**
-     * «Экран загрузки»: "carpulse" (the app's own picture, the default for whoever never picked one), "route" (the neon road picture, stays for whoever picked it), "subaru" (the Subaru picture of
-     * earlier versions), "car" (the car's logo), "custom" (own picture, [splashImage]), "name".
+     * «Экран загрузки»: "random" (a picture of [splashPool] each start, the default for whoever never picked one: it
+     * was "carpulse" until 1.0-beta20), "carpulse" (the app's own picture, stays for whoever picked it), "route" (the
+     * neon road picture), "subaru" (the Subaru picture of earlier versions), "car" (the car's logo), "custom" (own
+     * picture, [splashImage]), "name".
      */
     var splashMode: String
-        get() = p.getString("splashMode", "carpulse")!!
+        get() = p.getString("splashMode", "random")!!
         set(v) { p.edit().putString("splashMode", v).apply(); Repo.carVersion.value++ }
     var splashImage: String
         get() = p.getString("splashImage", "")!!
         set(v) { p.edit().putString("splashImage", v).apply(); Repo.carVersion.value++ }
+    /** The pictures «Случайная» picks from, a comma list of ui/SplashArt ids; "" = all of them. */
+    var splashPool: String
+        get() = p.getString("splashPool", "")!!
+        set(v) { p.edit().putString("splashPool", v).apply(); Repo.carVersion.value++ }
+    /** The picture the last start showed: the next one is another. */
+    var splashLast: String
+        get() = p.getString("splashLast", "")!!
+        set(v) { p.edit().putString("splashLast", v).apply() }
+    /** «Сцена» behind the 3D car: "classic", "night", "auto" (see data/SceneMath.kt SceneStyle); unset until first read. */
+    var car3dScene: String
+        get() = p.getString("car3dScene", null) ?: SceneStyle.initial(null, setupDone).id.also { p.edit().putString("car3dScene", it).apply() }
+        set(v) { p.edit().putString("car3dScene", v).apply(); SceneSettings.style.value = SceneStyle.of(v) }
+    /** «Навигация в виджете»: "auto", "button", "never" (see data/NavFace.kt). */
+    var navFace: String
+        get() = p.getString("navFace", "auto")!!
+        set(v) { p.edit().putString("navFace", v).apply(); SceneSettings.navFace.value = NavFace.Mode.of(v) }
 
     /** The ROM ID of the last ECU: another one = another car (its own boost, MAF and load scales). */
     var lastRomId: String

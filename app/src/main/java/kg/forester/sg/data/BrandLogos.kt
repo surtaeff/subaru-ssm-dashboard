@@ -92,7 +92,9 @@ object BrandLogos {
         val s = Repo.settings
         val old = if (which == "splash") s.splashImage else s.logoImage
         if (old.isNotEmpty()) File(dir(ctx), old).delete()
-        if (which == "splash") { s.splashImage = name; s.splashMode = "custom" } else { s.logoImage = name; s.logoMode = "custom" }
+        // in «Случайная» the picture joins the pool and the mode stays
+        if (which == "splash" && s.splashMode == "random") { s.splashImage = name; s.splashPool = kg.forester.sg.ui.SplashArt.withOwn(s.splashPool) }
+        else if (which == "splash") { s.splashImage = name; s.splashMode = "custom" } else { s.logoImage = name; s.logoMode = "custom" }
         version.value++
     }
 

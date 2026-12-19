@@ -6267,3 +6267,37 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 Этот ряд бедный: ищите на его стороне подсос воздуха, засорённую форсунку или подсос в выпуске перед его датчиком A/F	This bank runs lean: look on its side for an air leak, a clogged injector or an exhaust leak before its A/F sensor
 Этот ряд богатый: проверьте форсунки этой стороны (подтекают) и её датчик A/F	This bank runs rich: check the injectors on this side (leaking) and its A/F sensor
 Пропуски зажигания в цилиндре {}: {} за минуту по счётчику ЭБУ, в остальных почти нет. Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку	Misfires in cylinder {}: {} in a minute by the ECU's counter, almost none in the others. Check that cylinder's spark plug and coil (swap them with a neighbour's and see whether the misfires follow), then its injector
+// wip/d2-scene
+Двигатель не прогрет	Engine not warmed up
+Сцена за машиной	Scene behind the car
+Авто по теме	Auto by theme
+Машина сзади под светящимся горизонтом, пол из точек, на скорости — лучи, горят фонари. Цвета из темы	The car from behind under a glowing horizon, a dotted floor, light streaks at speed, tail-lights on. Colours from the theme
+Дорога и сетка, как раньше; машину можно крутить пальцем на стоянке	The road and the grid as before; when parked the car turns with a finger
+Ночная в тёмных темах, классика в светлых	Night in dark themes, classic in light ones
+Навигация в виджете	Navigation in the widget
+Сама, когда ведёт навигатор	By itself while a navigator guides
+Только кнопкой	Only by the button
+Никогда	Never
+Пока навигатор ведёт, вместо машины — карта с манёвром, расстоянием и временем прибытия. С 2ГИС это его карта с маршрутом. Живую карту Яндекс Навигатора встроить нельзя: Android не даёт обычным приложениям показывать чужие окна (так умеет только прошивка магнитолы). Для Яндекса — наша карта и его подсказки, а кнопка «Открыть рядом» ставит сам навигатор рядом с приборами.	While a navigator guides, the car gives way to a map with the manoeuvre, the distance and the arrival time. With 2GIS it is its own map with the route. Yandex Navigator's live map cannot be embedded: Android doesn't let ordinary apps show another app's window (only a head unit's firmware can). For Yandex it is our map with its hints, and «Open beside» puts the navigator itself next to the gauges.
+Случайная	Random
+Стандартная	Standard
+Каждый запуск — другая картинка из отмеченных. Снимите галочку, чтобы картинка не показывалась	Every start a different picture from the ticked ones. Untick a picture to stop showing it
+Другая своя картинка	Another own picture
++ своя	+ own
+фут	ft
+Яндекс Навигатор	Yandex Navigator
+Яндекс Карты	Yandex Maps
+2ГИС	2GIS
+Google Карты	Google Maps
+Прогород	Progorod
+Маршрута нет: нажмите на карту или откройте навигатор	No route: tap the map or open a navigator
+Открыть рядом	Open beside
+Разрешите доступ к уведомлениям, чтобы видеть подсказки навигатора	Allow notification access to see the navigator's hints
+Сакура и Forester	Sakura and Forester
+Неоновая Фудзи	Neon Fuji
+Киберпанк-сакура	Cyberpunk sakura
+Алые луны	Scarlet moons
+Постер у Фудзи	Poster at Fuji
+Коснитесь, чтобы пропустить	Tap to skip
+Загружаю 3D-модель…	Loading the 3D model…
+Подключаюсь к ЭБУ…	Connecting to the ECU…

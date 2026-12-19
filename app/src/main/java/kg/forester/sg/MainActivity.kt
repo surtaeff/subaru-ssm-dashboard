@@ -118,7 +118,7 @@ enum class Screen(val title: String, val icon: ImageVector) {
 
 /** The extras [MainActivity] takes only in a debug build (see its testExtras). */
 internal val TEST_EXTRAS = listOf("demo", "linkdemo", "skipSetup", "obdEcu", "uiTheme", "miniPlayer", "distanceUnit", "textScale", "vin",
-    "alert", "voiceText", "orbDemo", "navHint")
+    "alert", "voiceText", "orbDemo", "navHint", "splashStay")
 
 /** [flags]: ApplicationInfo.flags. The test extras count only in a build marked debuggable. */
 internal fun debugExtrasAllowed(flags: Int): Boolean = flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -241,6 +241,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Android 12+: its own splash hands over to the start-up picture, not to a black frame (at most 400 ms more)
+        if (kg.forester.sg.ui.splashComesFirst(this)) { kg.forester.sg.ui.splashPrefetch(this); kg.forester.sg.ui.SplashHold.hold(findViewById(android.R.id.content)) }
     }
 
     private var lastCfg: android.content.res.Configuration? = null
@@ -289,6 +291,8 @@ class MainActivity : ComponentActivity() {
         // adb: … --ez linkdemo true: a made-up Link G4X on a CANable (what a sports-ECU car would see)
         if (i.hasExtra("linkdemo")) Repo.linkDemo.value = i.getBooleanExtra("linkdemo", false)
         if (i.getBooleanExtra("skipSetup", false)) Repo.settings.setupDone = true
+        // for screenshots: … --ez splashStay true keeps the start-up picture until a tap (its own flag check as well)
+        kg.forester.sg.ui.SplashHold.stay = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && i.getBooleanExtra("splashStay", false)
         testVin(i)
         testAlert(i)
         voiceTest(i)
@@ -323,10 +327,13 @@ class MainActivity : ComponentActivity() {
     private fun voiceTest(i: android.content.Intent?) {
         i?.getStringExtra("voiceText")?.let { kg.forester.sg.service.Voice.runText(this, it) }
         i?.getStringExtra("orbDemo")?.let { kg.forester.sg.service.Voice.rehearse(this, it) }
-        // adb: … --es navHint "300 м|Поверните направо на Киевскую": a navigator's turn hint («Приборка с картой»); "" clears it
-        i?.getStringExtra("navHint")?.let { h ->
+        // adb: … --es navHint "300 м|Поверните направо на Киевскую": a navigator's turn hint («Приборка с картой»); "" clears it;
+        // a third and a fourth part: the arrival line and the navigator's package ("…|4,2 км · 12 мин · 18:54|ru.yandex.yandexnavi").
+        // Debug builds only: the activity is exported, and in a release any app could put a made-up turn on the dashboard
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) i?.getStringExtra("navHint")?.let { h ->
+            val f = h.split('|')
             kg.forester.sg.service.NavGuidance.hint.value = if (h.isEmpty()) null
-            else kg.forester.sg.service.NavHint("adb", h.substringBefore('|'), h.substringAfter('|', ""), "", null)
+            else kg.forester.sg.service.NavHint(f.getOrElse(3) { "adb" }, f[0], f.getOrElse(1) { "" }, f.getOrElse(2) { "" }, null)
         }
     }
 

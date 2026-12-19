@@ -62,3 +62,18 @@ CarPulse: журнал обмена
 похож
 // Column names a log CSV may have for its time (data/CsvRead.kt): compared, never shown.
 дата
+// wip/d2-scene: words a navigator's hint is searched for, to draw its arrow (data/NavFace.kt kindOf): compared, never shown.
+лев
+прав
+развернитесь
+кругов
+по кругу
+финиш
+прибыли
+вы на месте
+резко
+плавно налево
+плавно направо
+поверн
+// data/NavFace.kt: the distance units a navigator's hint is parsed for (a regex), never shown.
+(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])
