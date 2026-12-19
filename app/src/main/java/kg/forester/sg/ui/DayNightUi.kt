@@ -105,7 +105,7 @@ private fun dayNightTick(engine: DayNight.Engine, cfg: DayNight.Config, systemNi
 }
 
 /** Puts the theme [id] on as the sheet does; one that is gone (an own theme deleted) is passed by. */
-private fun putOn(id: String) {
+internal fun putOn(id: String) {
     if (Repo.settings.uiTheme == id) return
     if (ThemeSpec.isOwnId(id)) ThemeStore.get(id)?.let(ThemeStore::apply)
     else if (Palette.all.any { it.id == id }) Repo.settings.uiTheme = id
@@ -117,12 +117,10 @@ private fun putOn(id: String) {
  */
 fun chooseTheme(id: String, dark: Boolean, apply: () -> Unit): Boolean {
     val c = DayNightPrefs.get()
-    if (!c.on) { apply(); return true }
-    val phase = DayNightLive.phase ?: DayNight.Phase.DAY
-    if (phase == DayNight.Phase.NIGHT && !dark) { DayNightPrefs.set(c.copy(day = id)); return false }
-    DayNightPrefs.set(if (phase == DayNight.Phase.NIGHT) c.copy(night = id) else c.copy(day = id))
-    apply()
-    return true
+    val (next, now) = c.chosen(id, dark, DayNightLive.phase ?: DayNight.Phase.DAY)
+    if (next != c) DayNightPrefs.set(next)
+    if (now) apply()
+    return now
 }
 
 /** The first pair: the theme on for its phase, Светлая or Графит for the other. */

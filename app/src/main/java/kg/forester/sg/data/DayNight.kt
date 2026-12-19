@@ -109,6 +109,18 @@ object DayNight {
         /** The theme for [phase]. */
         fun themeFor(phase: Phase): String = if (phase == Phase.NIGHT) night else day
 
+        /**
+         * [id] picked in the sheet or saved in the editor while it is [phase]: the pair after it, and whether it goes on now.
+         * On, it becomes the phase's theme; a light one at night becomes the day's and doesn't go on. A light theme is never
+         * the night's: one that was (an own theme edited into a light one) gives the night to Графит.
+         */
+        fun chosen(id: String, dark: Boolean, phase: Phase): Pair<Config, Boolean> {
+            val c = if (!dark && night == id) copy(night = DEFAULT_NIGHT) else this
+            if (!on) return c to true
+            if (phase == Phase.NIGHT && !dark) return c.copy(day = id) to false
+            return (if (phase == Phase.NIGHT) c.copy(night = id) else c.copy(day = id)) to true
+        }
+
         companion object {
             fun parse(s: String?): Config {
                 if (s.isNullOrBlank()) return Config()

@@ -143,7 +143,13 @@ object ThemeEditor {
             else named.takeIf { ThemeStore.save(it) } ?: return null
         // with «Днём и ночью» on it becomes the theme of the phase that is on (a light one at night: the day's), or the
         // switch would put the pair's back within seconds
-        chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }
+        if (!chooseTheme(saved.id, isDark(ThemeBuild.build(saved))) { ThemeStore.apply(saved) }) {
+            // a light one saved at night went to the day: the screens and the look the night has, not the editor's draft
+            // (the switch only puts a theme on when another is on, and the setting never changed)
+            session?.beforeLooks?.forEach { (b, l) -> BoardLooks.set(b, l) }
+            putOn(kg.forester.sg.data.DayNightPrefs.get().night)
+            C.applyPalette(Repo.settings.uiTheme)
+        }
         ThemeDrafts.clear()
         session = null
         return saved
