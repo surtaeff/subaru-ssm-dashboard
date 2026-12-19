@@ -166,14 +166,17 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
             // no turbo (or not known yet): no boost card, a missing card is less wrong than 0.00 бар (Repo.carTurbo, per connection)
             val turbo by Repo.carTurbo.collectAsState()
             val lambda = kg.forester.sg.data.Mixture.lambda
-            val metrics = remember(boostScale, cols, turbo, lambda) {
+            // a manual gearbox or another make has no ATF to read: no «ATF —» card (uxfix #17)
+            Repo.carVersion.collectAsState().value
+            val atf = compactShowsAtf(Repo.settings.gearbox, kg.forester.sg.data.CarKind.other.collectAsState().value)
+            val metrics = remember(boostScale, cols, turbo, lambda, atf) {
                 val e = { live.value }
                 listOfNotNull(
                     Metric("Наддув", { fmtF(e().boostBar, 2) }, { "бар" }, { e().boostBar?.let { it / boostScale } }).takeIf { turbo },
                     Metric("Расход", { trip.value.let { ts -> ts.instPer100?.let { fmt(kg.forester.sg.data.DistanceUnits.consumption(it)) } ?: fmt(ts.lhNow) } }, { if (trip.value.instPer100 != null) kg.forester.sg.data.DistanceUnits.consumptionUnit else "л/ч" }, { null }, widestUnit = kg.forester.sg.data.DistanceUnits.consumptionUnit),
                     Metric("Запас хода", { fmt(kg.forester.sg.data.DistanceUnits.distance(trip.value.rangeKm), 0) }, { kg.forester.sg.data.DistanceUnits.distanceUnit }, { null }, { Warn.of("range").hits(trip.value.rangeKm?.toFloat()) }, widest = "888"),
                     Metric("ОЖ", { e().coolantC?.toString() ?: "—" }, { "°C" }, { e().coolantC?.let { (it - 40) / 70f } }, { Warn.of("coolant").hits(e().coolantC?.toFloat()) }),
-                    Metric("ATF", { tcu.value?.atfC?.toString() ?: "—" }, { "°C" }, { tcu.value?.atfC?.let { it / 130f } }, { Warn.of("atf").hits(tcu.value?.atfC?.toFloat()) }),
+                    Metric("ATF", { tcu.value?.atfC?.toString() ?: "—" }, { "°C" }, { tcu.value?.atfC?.let { it / 130f } }, { Warn.of("atf").hits(tcu.value?.atfC?.toFloat()) }).takeIf { atf },
                     Metric("Напряжение", { fmtF(e().batteryV, 1) }, { "В" }, { e().batteryV?.let { (it - 10f) / 5f } }, { Warn.of("battery").hits(e().batteryV) }),
                     // AFR or λ as chosen (Mixture); the bar's place is the same either way
                     Metric(kg.forester.sg.data.Mixture.label("AFR"), { kg.forester.sg.data.Mixture.text(e().afr) }, { "" }, { e().afr?.let { (it - 10f) / 10f } }),
@@ -235,3 +238,6 @@ private fun LaunchButton(icon: ImageVector, label: String, modifier: Modifier, h
         FitText(label, LocalCar.current.secondary, Modifier.fillMaxWidth().weight(1f), C.Text, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
+
+/** The compact screen's «ATF» card: only with an automatic on a Subaru, whose transmission unit is read (uxfix #17). */
+internal fun compactShowsAtf(gearbox: String, otherCar: Boolean): Boolean = gearbox != "mt" && !otherCar

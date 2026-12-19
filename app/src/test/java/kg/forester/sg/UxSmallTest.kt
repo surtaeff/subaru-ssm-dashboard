@@ -47,4 +47,12 @@ class UxSmallTest {
         val box = car.substring(car.lastIndexOf("Row(", i), i)
         assertTrue(box.contains("C.Violet.copy(alpha = 0.10f)") && box.contains("Icon(Lucide.Info"))
     }
+
+    /** #17: the compact screen's «ATF» only with an automatic on a Subaru. */
+    @Test fun compactAtfOnlyWithAnAutomaticSubaru() {
+        assertTrue(kg.forester.sg.ui.compactShowsAtf("at", false))
+        assertTrue(!kg.forester.sg.ui.compactShowsAtf("mt", false))
+        assertTrue(!kg.forester.sg.ui.compactShowsAtf("at", true))
+        assertTrue(src("CompactScreen.kt").contains("Warn.of(\"atf\").hits(tcu.value?.atfC?.toFloat()) }).takeIf { atf },"))
+    }
 }
