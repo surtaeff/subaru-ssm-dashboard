@@ -445,3 +445,33 @@ Order still to come (coordinator): sensors2 → d2-theme2, logs2, addons2.
   168 204 860 bytes is the incremental packaging's (see round 4).
 
 ## Status (round 5): DONE — wip/3d merged, green. Next: sensors2.
+
+# Round 6 (wip/sensors2)
+
+Base 8657144 (int after round 2). Order still to come: d2-theme2, logs2 (after its review), addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 19 | wip/sensors2@1b76f91 | af87d85 | en.tsv | full run below |
+
+## Conflicts / checks
+- en.tsv → both (`// wip/sensors2` block last); tsv_resolve 0 duplicates; scan.py stats 3681 pending chars (unchanged).
+- EcuService (auto): HandBits (`decodeEcu`, `skipping`/`skippingJunk`, `withoutHandJunk`), LockWatch, Ssm1Values,
+  `carNotFromRom`, the OBD PID 0B scale memo sit beside addons' ModuleHost and the integration's SlowRound
+  (`later`, `slowRound.answered/lost`) untouched. EngineGuard drops hand-set-bit misfire roles before `slowRoles()`
+  sees them, so the slow round never asks for an address the ECU lacks.
+- Repo: `obdMapScales` beside the d2-theme/addons settings; no pref key read twice. Backup copies the whole
+  "settings" prefs file, so it is in a copy.
+- LogColumns: misfire_c1…c6 after every other column, only as many as the guard reads (LogHeaderBeta19Test below).
+- EcuCapsUi/SensorBoxUi: d2-theme has not restyled these files in int (SensorBoxUi: 3 lines since round 2); the new
+  BoxVccTrim panel uses the file's own pattern (C.CardHi/C.Border, 12 dp, Chip, SettingHint). For d2-theme2.
+- AlertKinds: no new id missing (tyre$wheel/leak$wheel are the old templated ones).
+
+## Build / test status (round 6)
+- FINAL (af87d85): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (6m43s, the
+  queue shared) — 259 classes, 2407 tests, 0 failures, 0 errors, 0 skipped (all fresh). LogHeaderBeta19Test 3,
+  Sensors2ReviewTest 9, HandBitsTest 10, ObdRound2Test 19, SlowRoundTest 9, AlertMuteTest 11, I18nCoverageTest 4.
+- Debug APK: 1337 entries, 119.3 MB compressed (file 168 204 860 bytes, incremental packaging).
+
+## Status (round 6): DONE — sensors2 merged, green. Next: d2-theme2, logs2, addons2.
