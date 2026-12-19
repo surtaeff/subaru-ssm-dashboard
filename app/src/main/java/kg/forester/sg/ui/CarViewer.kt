@@ -43,6 +43,7 @@ import kotlin.math.roundToInt
  * meta.json may set driveFrame (straight rear view), carX (car centre in that frame) and the exhaust spot.
  */
 val CarModels3d = listOf(
+    "SF" to "Forester SF 1997–2002",
     "SG" to "Forester SG5",
     "SGNA" to "Forester SG5 (атмо)",
     "SH" to "Forester SH",
@@ -50,10 +51,13 @@ val CarModels3d = listOf(
     "SK" to "Forester SK 2020",
     "GRC" to "WRX STI GRC",
     "BM" to "Legacy 2.5GT tS (BM9)",
+    "BP" to "Legacy BP / Outback 2003–2009 (из фото, бета)",
+    "BH" to "Legacy BH / Lancaster 1998–2003 (из фото, бета)",
     "VA" to "WRX STI 2018 (VA)",
     "GG" to "Impreza WRX Wagon (GG)",
     "GD" to "Impreza WRX STI (GD)",
     "GV" to "Impreza WRX STI (GV)",
+    "GH" to "Impreza GH 2007–2011 (из фото, бета)",
     "22B" to "Impreza 22B STi",
     "GC" to "Impreza Coupe WRX Type R (GC)",
     CAR3D_UNKNOWN to "Porsche 992 GT3 R",

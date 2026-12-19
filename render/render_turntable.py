@@ -13,6 +13,7 @@ Body paint gets an "eggplant chameleon" shader: hue shifts with viewing angle
 Frames are rendered with a transparent background; the app draws its own backdrop.
 """
 import argparse
+import json
 import math
 import os
 import sys
@@ -58,6 +59,14 @@ elif ext == ".fbx":
     bpy.ops.import_scene.fbx(filepath=args.model)
 elif ext == ".obj":
     bpy.ops.wm.obj_import(filepath=args.model)
+elif ext in (".usdz", ".usd", ".usdc", ".usda"):
+    bpy.ops.wm.usd_import(filepath=args.model)
+elif ext == ".blend":  # the bodies made by render/gen3d/clean_generated.py (vertex colours, materials as built)
+    with bpy.data.libraries.load(args.model) as (src, dst):
+        dst.objects = list(src.objects)
+    for o in dst.objects:
+        if o is not None and o.type == "MESH":
+            bpy.context.scene.collection.objects.link(o)
 else:
     raise SystemExit("unsupported model format " + ext)
 
@@ -1108,10 +1117,184 @@ def fix_shna_model():
     drop_faces(lambda o, c, m: m == "Chrome_02" and c.x > 5.85 and 1.53 < c.y < 1.78 and 0.92 < c.z < 0.977)
 
 
-FIXES = {"sk": fix_sk_model, "grc": fix_grc_model, "bm": fix_bm_model, "va": fix_va_model, "gg": fix_gg_model,
+GEN_BODIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen3d", "bodies.json")
+
+
+def fix_gen_model():
+    """A body generated from photos (render/gen3d: Modly + TripoSG, then clean_generated.py): already in metres,
+    front at -Y, wheels on z = 0; paint is "GenPaint". Plates go on the bumpers at the heights bodies.json gives,
+    the tailpipes where it says."""
+    cfg = json.load(open(GEN_BODIES))[args.fix]
+    FIX_PAINT[args.fix] = ["GenPaint"]
+    normalise(None)
+    r = cfg.get("render", {})
+
+    def gen_plate(name, z, side, width):
+        # a generated plate recess can be an open hole into the body: then the plate goes in the plane of the
+        # recess rim (the surface just left and right of it), not on whatever the ray meets inside
+        loc, nrm, hit = surface_point(0.0, z, side)
+        rim = [surface_point(sx * (width / 2 + 0.05), z, side)[0] for sx in (-1, 1)]
+        rim = [abs(p.y) for p in rim if p is not None]
+        if rim and (loc is None or hit != "GenBody" or abs(loc.y) < min(rim) - 0.04):
+            print("PLATE_RIM", name, "hit", hit, "rim |y|", [round(v, 3) for v in rim])
+            add_plate(name, Vector((0.0, side * (min(rim) - 0.01), z)), Vector((0, side, 0)), width, 0.006)
+        else:
+            plate_on_surface(name, z, side, width=width)
+
+    if r.get("plate_front_z"):
+        gen_plate("PlateFront", r["plate_front_z"], -1, r.get("plate_w", 0.52))
+    if r.get("plate_rear_z"):
+        gen_plate("PlateRear", r["plate_rear_z"], 1, r.get("plate_w", 0.52))
+    add_exhausts([Vector(p) for p in r.get("exhausts", [])])
+
+
+def apply_world_transforms():
+    """Bake every mesh's world matrix into its data and drop the empties (USD/Collada imports hang the
+    meshes under rotated, scaled empties; their bound boxes are then loose and normalise() misplaces the car)."""
+    bpy.context.view_layer.update()
+    for o in scene_meshes():
+        mw = o.matrix_world.copy()
+        if o.data.users > 1:
+            o.data = o.data.copy()
+        o.parent = None
+        o.data.transform(mw)
+        o.matrix_world = Matrix.Identity(4)
+    for o in [o for o in bpy.context.scene.objects if o.type != "MESH"]:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+def split_by_texture(mat_name, classify, new_mats):
+    """Re-assign the faces of material mat_name by the colour of its base-colour texture under each face
+    (centre and corners pulled 30 % in, majority vote): classify(rgb 0..1 sRGB) -> key of new_mats or None
+    (keep). For models that paint body, trim and lamps on one atlas."""
+    import numpy as np
+    src = bpy.data.materials[mat_name]
+    tex = next(n for n in src.node_tree.nodes if n.type == "TEX_IMAGE" and "base" in n.image.name.lower())
+    img = tex.image
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, img.channels)[:, :, :3]
+    counts = {}
+    for o in scene_meshes():
+        names = [sl.material.name if sl.material else "" for sl in o.material_slots]
+        if mat_name not in names:
+            continue
+        idx = names.index(mat_name)
+        me = o.data
+        uv = np.zeros(len(me.loops) * 2, np.float32)
+        me.uv_layers.active.data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        slot_of = {}
+        for k, m in new_mats.items():
+            if m.name not in names:
+                me.materials.append(m)
+                names.append(m.name)
+            slot_of[k] = names.index(m.name)
+        for p in me.polygons:
+            if p.material_index != idx:
+                continue
+            u = uv[p.loop_start:p.loop_start + p.loop_total]
+            c = u.mean(0)
+            pts = np.vstack([c[None], 0.7 * u + 0.3 * c])
+            xs = (np.mod(pts[:, 0], 1.0) * (w - 1)).round().astype(int)
+            ys = (np.mod(pts[:, 1], 1.0) * (h - 1)).round().astype(int)
+            votes = {}
+            for rgb in px[ys, xs]:
+                key = classify(rgb)
+                votes[key] = votes.get(key, 0) + 1
+            key = max(votes, key=votes.get)
+            counts[key] = counts.get(key, 0) + 1
+            if key is not None:
+                p.material_index = slot_of[key]
+    print("SPLIT", mat_name, counts)
+
+
+def grow_into(mat_name, from_name, min_shared=2, rounds=3):
+    """Faces of material from_name that share at least min_shared edges with faces of mat_name join it (the
+    slivers a texture split leaves along a panel edge, where the atlas is shaded dark)."""
+    import bmesh
+    n = 0
+    for o in scene_meshes():
+        names = [sl.material.name if sl.material else "" for sl in o.material_slots]
+        if mat_name not in names or from_name not in names:
+            continue
+        to_i, from_i = names.index(mat_name), names.index(from_name)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        for _ in range(rounds):
+            flip = [f for f in bm.faces if f.material_index == from_i and
+                    sum(1 for e in f.edges if any(g is not f and g.material_index == to_i for g in e.link_faces)) >= min_shared]
+            for f in flip:
+                f.material_index = to_i
+            n += len(flip)
+            if not flip:
+                break
+        bm.to_mesh(o.data)
+        bm.free()
+    print("GROWN", mat_name, n)
+
+
+def fix_sfm_model():
+    """goldenblack4's 'Subaru Forester 1997' (SF, modelled in Blender, CC BY 4.0; the Sketchfab USDZ): front at
+    -Y, about 10 % oversize (length 4.90 m: scaled to the real 4.45, which puts wheelbase and track right).
+    Four materials: one atlas ("Paint") carries the paint, the two-tone lower body, black trim and the lamps,
+    so the paint is split off by the texture colour (the green); glass and cabin as on the others."""
+    FIX_PAINT["sfm"] = ["SFPaint"]
+    apply_world_transforms()
+    normalise(4.45)
+    apply_world_transforms()
+    paint = new_material("SFPaint", (0.1, 0.25, 0.18), rough=0.35)
+
+    def classify(rgb):
+        r, g, b = (float(v) for v in rgb)
+        if g > 0.07 and g - r > 0.02 and g >= b - 0.03:
+            return "paint"  # the green, its darker shades (baked shading at panel edges) too
+        if min(r, g, b) > 0.75:
+            return "white"  # the model's own plates (and white lamp patches: kept below)
+        return None
+    orig_plate = new_material("SFPlateOrig", (0.8, 0.8, 0.8))
+    split_by_texture("Paint", classify, {"paint": paint, "white": orig_plate})
+    grow_into(paint.name, "Paint", min_shared=2, rounds=3)
+    replace_materials(["Windows"], tinted_glass())
+    darken_cabin(["Interior"])
+    # the model's own plates are blank JDM-size patches (0.34 x 0.20 m) on the bumpers: they become a dark
+    # recess and our plate goes on their centre; other white patches (lamps) keep their texture
+    recess = new_material("SFPlateRecess", (0.025, 0.025, 0.028), rough=0.6)
+    centres = {}
+    for o in scene_meshes():
+        mats = [sl.material.name if sl.material else "" for sl in o.material_slots]
+        if "SFPlateOrig" not in mats:
+            continue
+        if recess.name not in mats:
+            o.data.materials.append(recess)
+            mats.append(recess.name)
+        k_orig, k_rec, k_paint = mats.index("SFPlateOrig"), mats.index(recess.name), mats.index("Paint")
+        for p in o.data.polygons:
+            if p.material_index != k_orig:
+                continue
+            c = face_centre(o.matrix_world, o.data.vertices, p)
+            if abs(c.y) > 1.9 and abs(c.x) < 0.35:
+                p.material_index = k_rec
+                centres.setdefault(1 if c.y > 0 else -1, []).append(c)
+            else:
+                p.material_index = k_paint
+    for side, name in ((-1, "PlateFront"), (1, "PlateRear")):
+        cs = centres.get(side, [])
+        z = (min(c.z for c in cs) + max(c.z for c in cs)) / 2 if cs else SFM["plate_z"]
+        print("SFM_PLATE", name, len(cs), round(z, 3))
+        plate_on_surface(name, z, side, width=SFM["plate_w"], lift=0.008)
+    add_exhausts([Vector(p) for p in SFM["exhausts"]])
+    if os.environ.get("SAVE_FIX"):  # debugging: the scene as fixed
+        bpy.ops.wm.save_as_mainfile(filepath=os.environ["SAVE_FIX"])
+
+
+SFM = {"plate_z": 0.48, "plate_w": 0.48, "exhausts": [(0.41, 2.215, 0.28)]}  # the model's one tailpipe (+x: the car's left, front at -y)
+
+FIXES = {"sfm": fix_sfm_model, "sk": fix_sk_model, "grc": fix_grc_model, "bm": fix_bm_model, "va": fix_va_model, "gg": fix_gg_model,
          "gv": fix_gv_model, "22b": fix_22b_model, "gc": fix_gc_model, "gd": fix_gd_model, "shna": fix_shna_model,
          "sg": fix_sg_model, "sgna": fix_sgna_model, "gt3r": fix_gt3r_model}
 
+if os.path.exists(GEN_BODIES) and args.fix in json.load(open(GEN_BODIES)):
+    FIXES[args.fix] = fix_gen_model
 if args.fix == 'sh':
     fix_sh_model()
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]

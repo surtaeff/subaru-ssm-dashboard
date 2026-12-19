@@ -37,6 +37,23 @@
    "tree": "0a4593086ed88802944db34c399e04939d0a926a7cc6a45ea76fbc4219f4f37c"
   },
   {
+   "id": "car_bh",
+   "group": "body",
+   "addon": "car3d",
+   "title": "Кузов Legacy BH / Lancaster 1998–2003 (из фото, бета)",
+   "file": "car_bh-a0755826df2e.zip",
+   "format": "zip",
+   "strip": 0,
+   "size": 2394967,
+   "unpacked": 2372721,
+   "files": 218,
+   "sha256": "a0755826df2e6e54ad937e02ec69ac32916d735c529bc9f1c757a7da4e317f94",
+   "dir": "packs/car_bh",
+   "asset": "car_bh",
+   "probe": "meta.json",
+   "tree": "2c3f042d552fcc01964c541abc517a96a4e6ea95267e9a944eb562359e239216"
+  },
+  {
    "id": "car_bm",
    "group": "body",
    "addon": "car3d",
@@ -52,6 +69,23 @@
    "asset": "car_bm",
    "probe": "meta.json",
    "tree": "b22c5407cf57875dd8f67688c9d097482af103f77a64ac1f583e3ac840aa4a50"
+  },
+  {
+   "id": "car_bp",
+   "group": "body",
+   "addon": "car3d",
+   "title": "Кузов Legacy BP / Outback 2003–2009 (из фото, бета)",
+   "file": "car_bp-a35e71a79aee.zip",
+   "format": "zip",
+   "strip": 0,
+   "size": 2604832,
+   "unpacked": 2582586,
+   "files": 218,
+   "sha256": "a35e71a79aeebdf5a1d51049a890a3f042071d0e253134177fad6857752dbdae",
+   "dir": "packs/car_bp",
+   "asset": "car_bp",
+   "probe": "meta.json",
+   "tree": "405bd575242501fec37f09c8e82560671989635e1a29a0953cb4ec890f2609bd"
   },
   {
    "id": "car_gc",
@@ -105,6 +139,23 @@
    "tree": "d276282195bd19d75c3e41e6f0d92213efcf65e8840901b096e488de4e518fa2"
   },
   {
+   "id": "car_gh",
+   "group": "body",
+   "addon": "car3d",
+   "title": "Кузов Impreza GH 2007–2011 (из фото, бета)",
+   "file": "car_gh-b2b5cc9a2d47.zip",
+   "format": "zip",
+   "strip": 0,
+   "size": 2425993,
+   "unpacked": 2403747,
+   "files": 218,
+   "sha256": "b2b5cc9a2d47297919ba9568af72ad43d67345df5b3d8993c362ff4f1f40b5c7",
+   "dir": "packs/car_gh",
+   "asset": "car_gh",
+   "probe": "meta.json",
+   "tree": "42eb11349723d60a075547e18696bee67d461066cfc2e158bcf40df866fde540"
+  },
+  {
    "id": "car_grc",
    "group": "body",
    "addon": "car3d",
@@ -137,6 +188,23 @@
    "asset": "car_gv",
    "probe": "meta.json",
    "tree": "f58c752cf22cfbfb6905a3753fe58ee712cee1052f9ddd7d03dadd33e6253368"
+  },
+  {
+   "id": "car_sf",
+   "group": "body",
+   "addon": "car3d",
+   "title": "Кузов Forester SF 1997–2002",
+   "file": "car_sf-d0c5526bc854.zip",
+   "format": "zip",
+   "strip": 0,
+   "size": 2490387,
+   "unpacked": 2468141,
+   "files": 218,
+   "sha256": "d0c5526bc854617d7e093c958945b5c3e6acaa804a690861738a6092e5dff1e4",
+   "dir": "packs/car_sf",
+   "asset": "car_sf",
+   "probe": "meta.json",
+   "tree": "87ee59b08a1efba49c2aed4f5ee446356d472f8e4e9ae4fad8b79c4283a8ea59"
   },
   {
    "id": "car_sgna",
