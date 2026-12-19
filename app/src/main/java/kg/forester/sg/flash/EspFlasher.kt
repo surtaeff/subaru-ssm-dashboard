@@ -59,7 +59,9 @@ object EspFlasher {
         var done: String? = null
         val before = UsbScreen.online.value.keys
         try {
-            val img = custom ?: ctx.assets.open(model.asset).use { it.readBytes() }
+            // the board's image is a pack: only the downloaded copy whose SHA-256 is the catalog's goes on
+            val img = custom ?: kg.forester.sg.packs.UsbFirmware.verified(ctx, model)
+                ?: throw IllegalStateException("Прошивка для этой платы не скачана или повреждена: скачайте её выше и прошейте снова")
             checkImage(img)?.let { throw IllegalStateException(it) }
             progress(0.01f, "Ищу экран на USB")
             val d = target(usb, screenId)

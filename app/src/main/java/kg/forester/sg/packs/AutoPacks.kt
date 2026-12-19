@@ -48,12 +48,17 @@ object AutoPacks {
         }
     }
 
-    /** What the screen needs now: the body of the car shown. */
+    /** The firmware of the colour screens set up (a board chosen): small, and then flashing needs no internet. Pure. */
+    fun firmwareFor(models: Collection<String>): List<String> =
+        models.mapNotNull { kg.forester.sg.data.ScreenModel.of(it) }.distinct().flatMap { UsbFirmware.packIds(it) }
+
+    /** What the screen needs now: the body of the car shown; the firmware of the colour screens chosen. */
     fun neededNow(): List<String> {
-        if (!Addons.isOn(AddonCatalog.CAR3D)) return emptyList()
+        val fw = if (Addons.isOn(AddonCatalog.USB_SCREEN)) firmwareFor(kg.forester.sg.data.UsbScreen.screens.value.values.map { it.model }) else emptyList()
+        if (!Addons.isOn(AddonCatalog.CAR3D)) return fw
         val s = Repo.settings
         val shown = kg.forester.sg.ui.car3dShown(Repo.car3d.value, s.car3dCustom, kg.forester.sg.data.CarKind.other.value, Repo.demoOn.value)
-        return listOfNotNull(bodyPack(shown))
+        return listOfNotNull(bodyPack(shown)) + fw
     }
 
     private fun check(ctx: Context) = neededNow().forEach { want(ctx, it) }
@@ -69,7 +74,9 @@ object AutoPacks {
             if (!first) delay(FIRST_DELAY_MS)
             prefs.edit().putInt("packsAt", version).apply()
             // and again whenever the add-ons or the car change
-            combine(Addons.state, Repo.car3d, kg.forester.sg.data.CarKind.other) { a, c, o -> Triple(a.on, c, o) }.distinctUntilChanged().collect { check(app) }
+            combine(Addons.state, Repo.car3d, kg.forester.sg.data.CarKind.other, kg.forester.sg.data.UsbScreen.screens) { a, c, o, sc ->
+                listOf(a.on, c, o, sc.values.map { it.model }.toSet())
+            }.distinctUntilChanged().collect { check(app) }
         }
         // the network back: a quiet second try. Given back with the service's scope: a callback per service start was
         // never let go, and Android allows an app 100 of them in all (Speech's own among them)

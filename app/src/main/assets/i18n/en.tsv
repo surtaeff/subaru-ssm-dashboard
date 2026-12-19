@@ -6742,3 +6742,41 @@ Bluetooth-датчики давления и температуры в шина�
 Учёт газа и бензина: расход и запас газа, заправки по видам топлива	Gas and petrol accounting: gas consumption and range, refills by fuel
 Загружается: {} %	Downloading: {} %
 Скачается, когда будет сеть	Downloads when there is a network
+// wip/addons2
+Скачиваю: {} %	Downloading: {} %
+Проверяю файл…	Checking the file…
+Скачана и проверена (SHA-256): прошивается без интернета	Downloaded and checked (SHA-256): flashing needs no internet
+Файл повреждён, прошивать его нельзя: скачайте заново	The file is damaged and must not be flashed: download it again
+Скачать заново	Download again
+Нужна один раз: дальше прошивается без интернета	Needed once: after that, flashing needs no internet
+Прошивки этой платы	Firmware for this board
+Прошивка этой платы	Firmware for this board
+Прошивки этой платы · {} КБ	Firmware for this board · {} KB
+Прошивка этой платы · {} КБ	Firmware for this board · {} KB
+Сначала скачайте прошивку	Download the firmware first
+Один раз для новой платы и после обновлений приложения. Прошивку приложение скачает само и проверит, компьютер не нужен.	Once for a new board and after app updates. The app downloads and checks the firmware itself, no computer needed.
+Эта плата прошивается с компьютера: сохраните файл .bin, подключите порт USB TO UART, в esptool: write-flash 0 файл.bin. Прошивка здесь в двух версиях: для чипа ревизии 3.00 и новее и для более старых. Ревизию покажет esptool при подключении.	This board is flashed from a computer: save the .bin, connect the USB TO UART port, then in esptool: write-flash 0 file.bin. There are two versions: for chip revision 3.00 and newer, and for older ones. esptool shows the revision when it connects.
+Прошивка для этой платы не скачана или повреждена: скачайте её выше и прошейте снова	The firmware for this board is not downloaded or is damaged: download it above and flash again
+Скачать: прошивка 0,5 МБ	Download: firmware 0.5 MB
+Прошивка: LilyGO T-Display-S3 AMOLED 1,64"	Firmware: LilyGO T-Display-S3 AMOLED 1,64"
+Прошивка: LilyGO T-Display-S3 AMOLED 1,91"	Firmware: LilyGO T-Display-S3 AMOLED 1,91"
+Прошивка: LilyGO T4-S3 AMOLED 2,41"	Firmware: LilyGO T4-S3 AMOLED 2,41"
+Прошивка: LilyGO T-Display-S3 1,9" (IPS)	Firmware: LilyGO T-Display-S3 1,9" (IPS)
+Прошивка: Waveshare ESP32-S3 AMOLED 1,43" круглая	Firmware: Waveshare ESP32-S3 AMOLED 1,43" round
+Прошивка: Waveshare ESP32-S3 AMOLED 1,64"	Firmware: Waveshare ESP32-S3 AMOLED 1,64"
+Прошивка: Waveshare ESP32-S3 AMOLED 1,75" круглая	Firmware: Waveshare ESP32-S3 AMOLED 1,75" round
+Прошивка: Waveshare ESP32-S3 AMOLED 1,8"	Firmware: Waveshare ESP32-S3 AMOLED 1,8"
+Прошивка: Waveshare ESP32-S3 AMOLED 2,41"	Firmware: Waveshare ESP32-S3 AMOLED 2,41"
+Прошивка: Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Firmware: Waveshare ESP32-S3 LCD 1,28" round (IPS)
+Прошивка: Waveshare ESP32-P4 LCD 10.1", чип до ревизии 3	Firmware: Waveshare ESP32-P4 LCD 10.1", chip before revision 3
+Прошивка: Waveshare ESP32-P4 LCD 10.1"	Firmware: Waveshare ESP32-P4 LCD 10.1"
+Прошивка: Waveshare ESP32-P4 LCD 7B, чип до ревизии 3	Firmware: Waveshare ESP32-P4 LCD 7B, chip before revision 3
+Прошивка: Waveshare ESP32-P4 LCD 7B	Firmware: Waveshare ESP32-P4 LCD 7B
+Прошивка: Waveshare ESP32-S3 LCD 4.3"	Firmware: Waveshare ESP32-S3 LCD 4.3"
+Прошивка: Waveshare ESP32-S3 LCD 5" 800×480	Firmware: Waveshare ESP32-S3 LCD 5" 800×480
+Прошивка: Waveshare ESP32-S3 LCD 7"	Firmware: Waveshare ESP32-S3 LCD 7"
+Модель распознавания речи (русский)	Speech recognition model (Russian)
+Модель распознавания речи (английский)	Speech recognition model (English)
+Модель распознавания речи (русский) · {} МБ	Speech recognition model (Russian) · {} MB
+Модель распознавания речи (английский) · {} МБ	Speech recognition model (English) · {} MB
+Не удалось скачать: пакета нет в каталоге	Download failed: the pack is not in the catalog

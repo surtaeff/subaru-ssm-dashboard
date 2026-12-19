@@ -34,6 +34,10 @@ object PackManager {
     private val stopped = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile private var busy = 0
     var log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace.log(it, keep = true) }
+    /** Debug builds only (adb --es packsBase http://127.0.0.1:8765/): every pack from there, for the emulator's tests. */
+    @Volatile var testBase: String? = null
+
+    fun urls(ctx: Context, p: PackInfo): List<String> = testBase?.let { listOf(it + p.file) } ?: catalog(ctx).urls(p)
 
     fun catalog(ctx: Context): PackCatalog = catalog ?: synchronized(this) {
         catalog ?: runCatching { PackCatalog.parse(ctx.assets.open(PackCatalog.ASSET).bufferedReader().use { it.readText() }) }
@@ -73,7 +77,7 @@ object PackManager {
                     busy++
                     try {
                         log("pack $id: fetching ${p.size} B" + if (byUser) " (by user)" else " (auto)")
-                        installer(app).install(p, catalog(app).urls(p), { id in stopped }) { done, total ->
+                        installer(app).install(p, urls(app, p), { id in stopped }) { done, total ->
                             _jobs.update { it + (id to PackJob(id, done, if (total > 0) total else p.size)) }
                         }
                         _jobs.update { it - id }
@@ -89,6 +93,38 @@ object PackManager {
                 }
                 synchronized(running) { running.remove(id) }
                 onDone(ok)
+            }
+        }
+    }
+
+    /**
+     * Fetch [id] now and wait for it, in the caller's coroutine but in the same queue as [install] (so never twice at
+     * once): the voice assistant's speech model, which a start in progress waits for. Nothing is fetched when the pack
+     * is there in any version, an older app's own copy included. [cancelled]: the caller gave up (the assistant was
+     * switched off, the language changed). Throws [PackInstaller.Failed] with the driver's words and the cause.
+     */
+    suspend fun await(ctx: Context, id: String, cancelled: () -> Boolean = { false }, progress: (Long, Long) -> Unit = { _, _ -> }) {
+        val app = ctx.applicationContext
+        val p = catalog(app)[id] ?: throw PackInstaller.Failed("Не удалось скачать: пакета нет в каталоге")
+        queue.withLock {
+            if (installer(app).state(p) != PackInstaller.State.MISSING) return
+            busy++
+            stopped -= id
+            _jobs.update { it + (id to PackJob(id, 0, p.size)) }
+            try {
+                log("pack $id: fetching ${p.size} B (waited for)")
+                installer(app).install(p, urls(app, p), { cancelled() || id in stopped }) { done, total ->
+                    _jobs.update { it + (id to PackJob(id, done, if (total > 0) total else p.size)) }
+                    progress(done, if (total > 0) total else p.size)
+                }
+                _jobs.update { it - id }
+                PackFs.version.value++
+            } catch (e: Exception) {
+                log("pack $id: failed: $e")
+                _jobs.update { it + (id to PackJob(id, 0, p.size, kg.forester.sg.data.Failure.text(e), running = false)) }
+                throw e
+            } finally {
+                busy--
             }
         }
     }

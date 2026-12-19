@@ -118,7 +118,7 @@ enum class Screen(val title: String, val icon: ImageVector) {
 
 /** The extras [MainActivity] takes only in a debug build (see its testExtras). */
 internal val TEST_EXTRAS = listOf("demo", "linkdemo", "skipSetup", "obdEcu", "uiTheme", "miniPlayer", "distanceUnit", "textScale", "vin",
-    "alert", "voiceText", "orbDemo", "navHint", "splashStay", "settingsTab")
+    "alert", "voiceText", "orbDemo", "navHint", "splashStay", "settingsTab", "packsBase")
 
 /** [flags]: ApplicationInfo.flags. The test extras count only in a build marked debuggable. */
 internal fun debugExtrasAllowed(flags: Int): Boolean = flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -301,6 +301,8 @@ class MainActivity : ComponentActivity() {
         if (i.getBooleanExtra("skipSetup", false)) { Repo.settings.setupDone = true; kg.forester.sg.addons.Addons.controller.skipSetup() }
         // adb: --es settingsTab addons (a settings tab opened, for the screenshots)
         i.getStringExtra("settingsTab")?.let { kg.forester.sg.ui.AddonsNav.tab.value = it }
+        // adb: --es packsBase http://127.0.0.1:8765/ (with adb reverse): the packs from a local server, not the release
+        i.getStringExtra("packsBase")?.let { kg.forester.sg.packs.PackManager.testBase = it.ifBlank { null } }
         // for screenshots: … --ez splashStay true keeps the start-up picture until a tap (its own flag check as well)
         kg.forester.sg.ui.SplashHold.stay = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 && i.getBooleanExtra("splashStay", false)
         testVin(i)
