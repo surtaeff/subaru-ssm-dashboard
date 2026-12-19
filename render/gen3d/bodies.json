@@ -76,26 +76,99 @@
     },
     "photos": [
       {
-        "file": "photos/sf/front_rgba.png",
-        "role": "front"
-      },
-      {
         "file": "photos/sf/rear_rgba.png",
         "role": "rear"
+      },
+      {
+        "file": "photos/sf/front_rgba.png",
+        "role": "front"
       }
     ],
     "belt": 0.6,
     "render": {
-      "plate_front_z": 0.45,
-      "plate_rear_z": 0.47,
+      "plate_front_z": 0.47,
+      "plate_rear_z": 0.49,
       "exhausts": [
         [
           -0.35,
-          2.2,
+          2.15,
           0.27
         ]
       ]
-    }
+    },
+    "_note": "generated from the REAR photo: photos[0] is the generator input",
+    "smooth_top_iter": 30,
+    "flatten": [
+      {
+        "y0": -0.4,
+        "y1": 1.6,
+        "xmax": 0.38,
+        "zmin": 1.42,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "y0": -2.15,
+        "y1": -1.08,
+        "xmax": 0.62,
+        "zmin": 0.72,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_side": [
+      {
+        "y0": -0.7,
+        "y1": 1.6,
+        "z0": 1.07,
+        "z1": 1.4,
+        "deg": [
+          3,
+          2
+        ],
+        "xmin": 0.55
+      }
+    ],
+    "flatten_end": [
+      {
+        "side": 1,
+        "xmax": 0.5,
+        "z0": 1.08,
+        "z1": 1.44,
+        "deg": [
+          4,
+          2
+        ],
+        "max_move": 0.15
+      },
+      {
+        "side": -1,
+        "xmax": 0.7,
+        "z0": 0.56,
+        "z1": 0.92,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.6,
+        "z1": 1.04,
+        "deg": [
+          4,
+          2
+        ]
+      }
+    ],
+    "lamp_rough": 0.2,
+    "lamp_metal": 0.6,
+    "glass_alpha": 0.85
   },
   "ghb": {
     "name": "Impreza GH hatchback 2007-2011 (from the rear photo)",
@@ -209,30 +282,105 @@
       "diameter": 0.632,
       "width": 0.205,
       "rim_in": 16,
-      "spokes": 6
+      "spokes": 10
     },
     "photos": [
       {
-        "file": "photos/bp/front_rgba.png",
-        "role": "front"
-      },
-      {
         "file": "photos/bp/rear_rgba.png",
         "role": "rear"
+      },
+      {
+        "file": "photos/bp/front_rgba.png",
+        "role": "front"
       }
     ],
     "belt": 0.62,
     "render": {
-      "plate_front_z": 0.48,
-      "plate_rear_z": 0.62,
+      "plate_front_z": 0.44,
+      "plate_rear_z": 0.79,
       "exhausts": [
         [
-          -0.4,
+          -0.42,
           2.3,
-          0.28
+          0.29
+        ],
+        [
+          0.42,
+          2.3,
+          0.29
         ]
       ]
-    }
+    },
+    "_note": "generated from the REAR photo: photos[0] is the generator input",
+    "smooth_top_iter": 30,
+    "flatten": [
+      {
+        "y0": -0.3,
+        "y1": 1.95,
+        "xmax": 0.42,
+        "zmin": 1.33,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "y0": -2.15,
+        "y1": -1.35,
+        "xmax": 0.66,
+        "zmin": 0.62,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_side": [
+      {
+        "y0": -0.55,
+        "y1": 1.7,
+        "z0": 1.04,
+        "z1": 1.32,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_end": [
+      {
+        "side": -1,
+        "xmax": 0.74,
+        "z0": 0.24,
+        "z1": 0.77,
+        "deg": [
+          4,
+          3
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.78,
+        "z1": 1.08,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.38,
+        "z1": 0.72,
+        "deg": [
+          4,
+          2
+        ]
+      }
+    ],
+    "lamp_rough": 0.2,
+    "lamp_metal": 0.6
   },
   "bh": {
     "name": "Legacy Lancaster / Outback BH 1998-2003",
@@ -613,7 +761,7 @@
     ],
     "belt": 0.62,
     "render": {
-      "plate_front_z": 0.47,
+      "plate_front_z": 0.44,
       "plate_rear_z": 0.79,
       "exhausts": [
         [
@@ -678,11 +826,21 @@
       {
         "side": 1,
         "xmax": 0.74,
-        "z0": 0.4,
+        "z0": 0.78,
         "z1": 1.08,
         "deg": [
           4,
-          3
+          2
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.38,
+        "z1": 0.72,
+        "deg": [
+          4,
+          2
         ]
       }
     ],
@@ -832,17 +990,89 @@
     ],
     "belt": 0.6,
     "render": {
-      "plate_front_z": 0.45,
-      "plate_rear_z": 0.47,
+      "plate_front_z": 0.47,
+      "plate_rear_z": 0.49,
       "exhausts": [
         [
           -0.35,
-          2.2,
+          2.15,
           0.27
         ]
       ]
     },
-    "_note": "generated from the REAR photo: photos[0] is the generator input"
+    "_note": "generated from the REAR photo: photos[0] is the generator input",
+    "smooth_top_iter": 30,
+    "flatten": [
+      {
+        "y0": -0.4,
+        "y1": 1.6,
+        "xmax": 0.38,
+        "zmin": 1.42,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "y0": -2.15,
+        "y1": -1.08,
+        "xmax": 0.62,
+        "zmin": 0.72,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_side": [
+      {
+        "y0": -0.7,
+        "y1": 1.6,
+        "z0": 1.07,
+        "z1": 1.4,
+        "deg": [
+          3,
+          2
+        ],
+        "xmin": 0.55
+      }
+    ],
+    "flatten_end": [
+      {
+        "side": 1,
+        "xmax": 0.5,
+        "z0": 1.08,
+        "z1": 1.44,
+        "deg": [
+          4,
+          2
+        ],
+        "max_move": 0.15
+      },
+      {
+        "side": -1,
+        "xmax": 0.7,
+        "z0": 0.56,
+        "z1": 0.92,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.6,
+        "z1": 1.04,
+        "deg": [
+          4,
+          2
+        ]
+      }
+    ],
+    "lamp_rough": 0.2,
+    "lamp_metal": 0.6,
+    "glass_alpha": 0.85
   },
   "ger": {
     "name": "Impreza GE sedan 2007-2011",
@@ -883,5 +1113,83 @@
       ]
     },
     "_note": "generated from the REAR photo: photos[0] is the generator input"
+  },
+  "bp_front": {
+    "name": "Legacy BP wagon 2003-2009",
+    "dims": {
+      "length": 4.68,
+      "width": 1.73,
+      "height": 1.47,
+      "wheelbase": 2.67,
+      "track": 1.495,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 6
+    },
+    "photos": [
+      {
+        "file": "photos/bp/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/bp/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.62,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "sf_front": {
+    "name": "Forester SF 1997-2002",
+    "dims": {
+      "length": 4.45,
+      "width": 1.735,
+      "height": 1.58,
+      "wheelbase": 2.525,
+      "track": 1.465,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.664,
+      "width": 0.215,
+      "rim_in": 16,
+      "spokes": 5
+    },
+    "photos": [
+      {
+        "file": "photos/sf/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/sf/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.45,
+      "plate_rear_z": 0.47,
+      "exhausts": [
+        [
+          -0.35,
+          2.2,
+          0.27
+        ]
+      ]
+    }
   }
 }

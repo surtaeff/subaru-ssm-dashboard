@@ -72,8 +72,12 @@ Pipeline as it stands (all in `render/gen3d/`):
   CAD-like Sketchfab bodies (front lamps are flat patches, rear is plain). Mapping: Impreza/WRX 2008–2011 non-STI → GH
   (`car3dFor`), list entry "Impreza GH (2007–2011)", test `theBodiesMadeFromPhotosHaveTheirYears`.
   Final render: `render/gen3d/render_gen.sh <work> gh` (~35 min while the GPU is shared).
-- GE — REJECTED: TripoSG made a hatchback out of the sedan photo (`review/ge/`). GH stands in for the GE years.
-- SF — first try generic SUV (front-heavy photo); not retried yet.
+- GE — REJECTED both ways: from the front photo a hatchback, from the rear photo (`ger`) a fastback with a roof
+  wing (`review/ge/`). TripoSG does not keep a sedan's boot (BL went the same way). GH stands in for the GE years.
+- Pipeline additions (BP/SF): `tyre_ring_clean` (drops skin in a ring just outside our wheel wells, below the
+  axle), `flatten_end` (nose/tail fascia, only pulls lumps in: `max_move`), `flatten_side.xmin` (ignore the cabin
+  seen through open windows), `lamp_rough`/`lamp_metal`, `glass_alpha`; `render_turntable.py` puts a plate on the
+  rim plane when the generated plate recess is an open hole (`PLATE_RIM`).
 - Pipeline additions (after GH): stray parts outside the body box are dropped (BP had a spare wheel next to the
   car → roll −15° and a squashed width); `dims.front_overhang` warps the length so the axles land at the real
   overhangs (close front-3/4 photos stretch the nose: BH 1.25/0.72 m → 0.95/1.16); the generator's own tyre is
@@ -89,10 +93,19 @@ Pipeline as it stands (all in `render/gen3d/`):
   opaque glass, simple wheels). Mapping: Legacy/Outback/Lancaster ≤2003 (and USDM 2004) → BH.
 - SJ — REJECTED both ways: from the front photo a blobby crossover, from the rear photo a wedge with the roof
   rising to the tail; neither reads as the boxy SJ.
-- BR — from the rear photo (`brr`) the wagon silhouette is right, the nose is soft; outlines `regions/brr.json`
-  (black Outback cladding incl. arch flares, chrome grille + tailgate strip). In review.
-- BP — the front-photo mesh came out a sloping hatch even after the stray-wheel fix; the rear-photo one (`bpr`)
-  is being cleaned. GE — a rear-photo try (`ger`) generated. SF — rear-photo try (`sfr`) queued.
+- BR — REJECTED: from the rear photo (`brr`) the wagon is a people carrier (windscreen base ahead of the front axle,
+  short bonnet; `review/br/REJECTED_preview_from_rear_photo.jpg`), from the front photo a generic crossover. The BM
+  stands in (same generation). Outlines `regions/brr.json` kept (Outback cladding incl. arch flares).
+- BP — SHIPPED to `packs-src/car_bp/` (2.8 MB; meta driveFrame 43, twin exhausts). Generated from the REAR photo
+  (seed 42; `bodies.json` "bp" = the rear variant, "bp_front" the rejected sloping-hatch try). Outlines
+  `regions/bp.json`: side glass + black B/C pillars, windscreen, back window, grille + chrome bar, swept headlights,
+  lower intake, fog lamps, big tail lamps, chrome strip, roof rails. Nose/tail fascia pulled onto fitted surfaces
+  (`flatten_end`), tyre-ring clean (crescents of the generator's own tyres). Stills `review/bp/` (packed frames, vs
+  BM + generated BH/GH, clay, outlines, inputs). Honest: a recognisable BP Legacy wagon, on a par with GH/BH; the
+  front is plainer than the real one (headlights are flat patches). Mapping: Legacy/Outback/Liberty 2003–2009
+  (USDM 2005–2009) → BP; the BL sedan of those years gets the wagon.
+- BL — REJECTED: only a front photo on Commons under CC0/PD; the mesh is a fastback, not the B4 sedan
+  (`review/bl/`). BP stands in.
 - First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
   BP spare-wheel problem (rerun pending), BH long nose + crescent shells, BR generic crossover with a cartoon
   grille, SJ blobby crossover (not boxy like an SJ), BL sedan came out a fastback. The BH REAR photo (near side
