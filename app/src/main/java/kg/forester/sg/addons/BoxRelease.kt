@@ -44,12 +44,31 @@ object BoxRelease {
         else -> null
     }
 
-    /** Pure: this start looks for the box to release it. */
-    fun seekAtStart(pending: Boolean, addonOn: Boolean): Boolean = pending && !addonOn
+    /** Starts that look for the box before the note is let go: a box taken out for good must not cost every start 90 s. */
+    const val MAX_STARTS = 5
+    const val STARTS_KEY = "boxReleaseStarts"
 
-    /** Pure: the devices worth asking: a remembered box's ids, permission given. */
-    fun worthAsking(ids: List<String>, remembered: List<String>, permitted: List<Boolean>): List<Int> =
-        ids.indices.filter { permitted[it] && kg.forester.sg.service.BoxFirst.remembered(remembered, ids[it]) }
+    /** Pure: this start looks for the box to release it; [starts]: the starts that looked already without finding it. */
+    fun seekAtStart(pending: Boolean, addonOn: Boolean, starts: Int = 0): Boolean = pending && !addonOn && starts < MAX_STARTS
+
+    /**
+     * Pure: what to write to a device that said [line]: the two lines only to the box's own answer, and only while the
+     * note is still there and the add-on still off (switched on meanwhile, its loop sets the box up anew).
+     */
+    fun answer(line: String, pending: Boolean, addonOn: Boolean): List<String> =
+        if (kg.forester.sg.data.SensorBox.parseInfo(line.trim(), "") != null && seekAtStart(pending, addonOn)) lines(known = true, addonOn = false)
+        else emptyList()
+
+    /**
+     * Pure: the devices worth asking: a remembered box's ids, permission given, and not [excluded] (an ECU adapter, a
+     * cable an ECU answered on in this run, a colour screen: by VID:PID alone a CH340 KKL looks like a CH340 box).
+     */
+    fun worthAsking(ids: List<String>, remembered: List<String>, permitted: List<Boolean>, excluded: List<Boolean> = ids.map { false }): List<Int> =
+        ids.indices.filter { permitted[it] && !excluded[it] && kg.forester.sg.service.BoxFirst.remembered(remembered, ids[it]) }
+
+    /** Says [lines] through [write]; true only when every one went out (then the note may go). */
+    fun say(lines: List<String>, write: (String) -> Unit): Boolean =
+        lines.isNotEmpty() && lines.map { l -> runCatching { write(l) }.isSuccess }.all { it }
 
     /** From [Addons.init]: [on] is «SensorBox» as the state was loaded. */
     fun init(ctx: Context, on: Boolean, log: (String) -> Unit) {
@@ -64,7 +83,7 @@ object BoxRelease {
         val note = noteOnChange(wasOn, on)
         wasOn = on
         if (p == null || note == null) return
-        if (note) runCatching { p.edit().putBoolean(KEY, true).commit() }
+        if (note) runCatching { p.edit().putInt(STARTS_KEY, 0).putBoolean(KEY, true).commit() }
         else if (p.getBoolean(KEY, false)) p.edit().putBoolean(KEY, false).apply()
     }
 
@@ -77,7 +96,14 @@ object BoxRelease {
 
     /** At the service's start: with «SensorBox» off and a switch-off the box never heard, find the box and tell it. */
     fun afterCrash(scope: CoroutineScope, usb: UsbManager) {
-        if (!seekAtStart(pending(), Addons.isOn(AddonCatalog.SENSORBOX))) return
+        val starts = prefs?.getInt(STARTS_KEY, 0) ?: 0
+        if (pending() && !Addons.isOn(AddonCatalog.SENSORBOX) && starts >= MAX_STARTS) {
+            log("SensorBox: not found in $starts starts after an interrupted switch-off; no longer looked for")
+            prefs?.edit()?.putBoolean(KEY, false)?.apply()
+            return
+        }
+        if (!seekAtStart(pending(), Addons.isOn(AddonCatalog.SENSORBOX), starts)) return
+        prefs?.edit()?.putInt(STARTS_KEY, starts + 1)?.apply()
         log("SensorBox: switched off without the box being told; looking for it")
         scope.launch(Dispatchers.IO) {
             val until = System.currentTimeMillis() + WINDOW_MS
@@ -98,7 +124,12 @@ object BoxRelease {
         if (remembered.isEmpty()) return false
         val drivers = runCatching { kg.forester.sg.service.SensorBoxLink.drivers(usb) }.getOrDefault(emptyList())
         val ids = drivers.map { kg.forester.sg.service.BoxFirst.id(it.device.vendorId, it.device.productId, kg.forester.sg.service.UsbDeviceRegistry.serial(it.device)) }
-        val ask = worthAsking(ids, remembered, drivers.map { usb.hasPermission(it.device) })
+        val ecu = kg.forester.sg.service.SensorBoxLink.ecuAnsweredOn()
+        val screens = kg.forester.sg.service.ScreenLink.knownScreens
+        val excluded = drivers.map { d ->
+            d.device.deviceName in ecu || d.device.deviceName in screens || kg.forester.sg.service.UsbDeviceRegistry.isEcuAdapter(d.device)
+        }
+        val ask = worthAsking(ids, remembered, drivers.map { usb.hasPermission(it.device) }, excluded)
         for (i in ask) if (release(usb, drivers[i])) return true
         return false
     }
@@ -130,8 +161,9 @@ object BoxRelease {
                         val c = (buf[k].toInt() and 0xFF).toChar()
                         if (c == '\n' || c == '\r') {
                             if (kg.forester.sg.data.SensorBox.parseInfo(line.toString().trim(), "") != null) {
-                                lines(known = true, addonOn = false).forEach { port.write("$it\n".toByteArray(Charsets.ISO_8859_1), 300) }
-                                return true
+                                // the add-on and the note looked at again now, seconds after the search began
+                                val out = answer(line.toString(), pending(), Addons.isOn(AddonCatalog.SENSORBOX))
+                                return say(out) { port.write("$it\n".toByteArray(Charsets.ISO_8859_1), 300) }
                             }
                             line.clear()
                         } else if (line.length < 400) line.append(c)
