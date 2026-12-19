@@ -618,8 +618,11 @@ private fun ObdDiagView(d: DtcRepo.ObdDiag) {
     }
 }
 
-/** The chip on «АКПП» that leads to the adaptations' reset on «Ошибки» → «АКПП» (uxfix #18). */
-internal const val TCU_RESET_LINK = "Сброс адаптаций"
+/**
+ * The line under «Селектор» on «АКПП» that leads to the adaptations' reset on «Ошибки» → «АКПП» (uxfix #18), named as
+ * the section there, «Адаптации АКПП» («Сброс адаптаций» lost its last letters in a third of the screen).
+ */
+internal const val TCU_RESET_LINK = "Адаптации"
 
 /** «Ошибки» opened on the transmission's side, asked for from another screen (uxfix #18). */
 internal object DtcRequest {
