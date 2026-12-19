@@ -703,12 +703,23 @@ object PresetStore {
         val lookNext = if (looks) extras[LOOK_EXTRA]?.let { lookFor(it, lookNow) } else null
         // a preset that changes only the look (the same cards) is something to go back from as well
         val lookChanges = lookNext != null && lookNext != lookNow
+        // the sensor cards the preset fills: what they showed, and which ECU parameters were read, come back with «Вернуть»
+        val slots = extras.keys.filter { isSlot(it) }
+        val sensors = slots.associateWith { h.extra(it) } + (if (slots.isNotEmpty()) mapOf(WATCH to h.extra(WATCH)) else emptyMap())
         if ((shapeNow != PresetLayout.shape(board, layout) || lookChanges) && (prev(h, key) == null || shapeNow !in presetShapes)) {
             val x = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
-                (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap()) +
-                // the sensor cards the preset fills: what they showed comes back with «Вернуть»
-                extras.keys.filter { isSlot(it) }.associateWith { h.extra(it) }
+                (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap()) + sensors
             h.setPref(prevKey(key), JSONObject().put("l", now).put("x", JSONObject(x)).toString())
+        } else if (sensors.isNotEmpty()) {
+            // the driver's own screen is kept from before an earlier preset that left the sensors alone: theirs, as they
+            // are now, go with it
+            val o = h.pref(prevKey(key)).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (o != null) {
+                val x = o.optJSONObject("x") ?: JSONObject().also { o.put("x", it) }
+                var added = false
+                sensors.forEach { (k, v) -> if (!x.has(k)) { x.put(k, v); added = true } }
+                if (added) h.setPref(prevKey(key), o.toString())
+            }
         }
         h.setLayout(key, layout)
         extras.forEach { (k, v) -> if ((key == HomeLayout.board.key && k in HOME_EXTRAS) || isSlot(k)) h.setExtra(k, v) }
@@ -717,6 +728,12 @@ object PresetStore {
 
     /** «slot1»…«slot6»: what the «Датчик N» cards show («rr:P165», a parameter of the car's ECU; "" the N-th of «Датчики»). */
     fun isSlot(k: String) = k.length == 5 && k.startsWith("slot") && k[4] in '1'..'6'
+
+    /**
+     * The extra with the ECU parameters that are read (ticked on «Датчики»), comma-separated: a «rr:» slot ticks its
+     * parameter, and «Вернуть» puts the set back as it was.
+     */
+    const val WATCH = "watch"
 
 
     /**
@@ -733,6 +750,8 @@ object PresetStore {
         val (l, x) = prev(h, key) ?: return false
         h.setLayout(key, l)
         x.forEach { (k, v) -> if (k in HOME_EXTRAS || isSlot(k)) h.setExtra(k, v) }
+        // after the slots (putting one back ticks its parameter): the parameters read, exactly as they were
+        x[WATCH]?.let { h.setExtra(WATCH, it) }
         // a snapshot from before looks has none: the look stays as it is
         if (key in LOOK_BOARDS) x[LOOK_EXTRA]?.let { h.setPref(BoardLook.key(key), it) }
         h.setPref(prevKey(key), "")
@@ -748,6 +767,7 @@ object RepoPresetHost : PresetHost {
         "clusterSize" -> Repo.settings.clusterSize.toString()
         "tachStyle" -> Repo.settings.tachStyle
         "speedoStyle" -> Repo.settings.speedoStyle
+        PresetStore.WATCH -> Repo.settings.text("watch")
         else -> if (PresetStore.isSlot(name)) Repo.settings.slot(name[4] - '0') else ""
     }
     override fun setExtra(name: String, v: String) {
@@ -755,6 +775,7 @@ object RepoPresetHost : PresetHost {
             "clusterSize" -> v.toIntOrNull()?.let { Repo.settings.clusterSize = it.coerceIn(0, 3) }
             "tachStyle" -> if (v.isNotEmpty()) Repo.settings.tachStyle = v
             "speedoStyle" -> if (v.isNotEmpty()) Repo.settings.speedoStyle = v
+            PresetStore.WATCH -> Repo.settings.watchIds = v.split(',').filter { it.isNotBlank() }.toSet()
             else -> if (PresetStore.isSlot(name)) {
                 Repo.settings.setSlot(name[4] - '0', v)
                 // a parameter of the ECU is read only when it is ticked: as if ticked on «Датчики»
