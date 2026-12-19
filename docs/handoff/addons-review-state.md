@@ -10,7 +10,8 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
       (95 in the add-on/pack/i18n/settings classes)
 - [x] Emulator (3 sessions, settings backed up and put back exactly): update simulation int APK → this APK,
       screenshots `shots-v2/addons/21…28-review-*.png`
-- [ ] Full `:app:testDebugUnitTest :app:assembleDebug`
+- [x] Full `:app:testDebugUnitTest :app:assembleDebug` at 84f05aa: BUILD SUCCESSFUL, 1994 tests, 0 failures (baseline
+      1982; +12 new). Debug APK 112.7 MiB.
 
 ## Findings so far
 
@@ -46,6 +47,8 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
   it with the add-on off). Needs a probe of the box with the add-on off; not done.
 - Notification listener rebind after a kill between enable and `requestRebind`: NMS rebinds on PACKAGE_CHANGED on
   stock Android; FYT firmware unverified (spec 18.2).
+- An unzip that fails after the sha passed (e.g. ENOSPC mid-unpack) deletes the verified part, so the retry downloads
+  it again. No data loss, the room check before the download makes it unlikely; left as is.
 
 ### REFUTED
 
