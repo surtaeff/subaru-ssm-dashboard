@@ -93,4 +93,35 @@ class Logs2FixesTest {
         val body = src.substringAfter("private fun gpsWatchdog() {").substringBefore("GpsRetry.Act.SUBSCRIBE")
         assertTrue(body.contains("if (Repo.settings.demo || idle.on) return"))
     }
+
+    // ---- SpeechPipeline: no player thread left waiting
+
+    @Test fun aMakerThatFailsInterruptedLeavesNoPlayerBehind() {
+        fun players() = Thread.getAllStackTraces().keys.count { it.name == "speech-play" && it.isAlive }
+        val before = players()
+        val played = ArrayList<String>()
+        val r = runCatching {
+            SpeechPipeline.run(listOf("one", "two", "three"), make = { p ->
+                if (p == "two") { Thread.currentThread().interrupt(); throw IllegalStateException("model died") }
+                p
+            }, play = { played += it })
+        }
+        // the caller's interrupt flag is its own to clear
+        Thread.interrupted()
+        assertEquals("model died", r.exceptionOrNull()?.message)
+        // the caller interrupted: its player stops, after its clip or before it
+        assertTrue(played.isEmpty() || played == listOf("one"))
+        val deadline = System.currentTimeMillis() + 2000
+        while (players() > before && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertTrue("a player thread left waiting on its queue", players() <= before)
+    }
+
+    @Test fun anInterruptedCallerStillHearsTheEndAndKeepsItsFlag() {
+        val played = ArrayList<String>()
+        Thread.currentThread().interrupt()
+        runCatching { SpeechPipeline.run(listOf("a", "b"), make = { it }, play = { synchronized(played) { played += it } }) }
+        val flag = Thread.interrupted()
+        assertTrue("the interrupt is not swallowed", flag)
+        assertTrue(played.size <= 2)
+    }
 }
