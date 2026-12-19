@@ -6241,3 +6241,5 @@ HUD-сетка	HUD grid
 K-линия в порядке, но ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ({}). Зажигание включено?	The K-line is fine, but the ECU answers neither SSM (Subaru) nor standard OBD-II ({}). Ignition on?
 K-линия в порядке, но ЭБУ молчит ({}). Зажигание включено? На Subaru #+ без K-линии выберите адаптер CAN или ELM327	The K-line is fine, but the ECU is silent ({}). Ignition on? On a #+ Subaru without a K-line pick a CAN or ELM327 adapter
 Голос для предупреждений ещё не скачан (сервер с голосами недоступен), а в магнитоле нет русского голоса. Пока предупреждения звучат сигналом; голос скачается сам, когда сервер станет доступен	The voice for the warnings isn't downloaded yet (the voice server can't be reached), and the head unit has no Russian voice. Until then the warnings beep; the voice downloads by itself once the server is reachable
+Голос не скачан	Voice not downloaded
+Голос для предупреждений не скачался, а в магнитоле нет русского: пока они звучат сигналом	The voice for the warnings didn't download and the head unit has no Russian one: until then they beep
