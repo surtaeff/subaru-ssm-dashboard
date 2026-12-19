@@ -35,6 +35,10 @@ EchoGoneTest cases fail (5 run, 2 failed); the other fixes' tests use API added 
 6. MusicOnStart: after 120 s without a VALIDATED network the online source was never started, but beta19 always sent the
    play. This loses Яндекс Музыка's saved tracks with no network, and music on a network Android never marks checked.
    The spec only asked to delay. Fix: `NetStep.sends`, GIVE_UP sends. Test: MusicNetTest.afterTheWaitThePlayGoesAllTheSame.
+7. (750bd08, coordinator follow-up) The network wait itself: 120 s of silence at every start for offline Яндекс Музыка users
+   (beta19: 5 s) is worse than a slow network's failed start. NET_GIVE_UP_MS 120 s → 30 s, then the play goes anyway
+   (in 4 s steps: at 5 + 32 s at most). The 45 s GIVE_UP_MS watch still counts from the play, after the wait. Test:
+   MusicNetTest.afterTheWaitThePlayGoesAllTheSame (30 s asserted).
 
 ## Plausible (documented, not changed)
 - CodeWatch, fragile ROM: the first look is at t=0, before the 8 s FIRST_MS «start-up checks over». A code the ECU shows
@@ -59,8 +63,8 @@ EchoGoneTest cases fail (5 run, 2 failed); the other fixes' tests use API added 
 - slowWarning: WARN without a system voice is a beep and then the model (as the spec says).
 - SpeechPipeline: `q.put` in the maker could throw if the caller's thread is interrupted while the queue is full. The
   daemon player would then wait on take() forever, one leaked thread per such phrase. Edge case.
-- MusicOnStart: an online source still waits up to 120 s for a checked network before the play (the spec). With no
-  network, beta19 played saved tracks at 5 s.
+- MusicOnStart: an online source still waits up to ~30 s for a checked network before the play (was 120 s, item 7).
+  With no network, beta19 played saved tracks at 5 s.
 
 ## Refuted
 - Test-extras gate: no in-app or legitimate release producer of those extras. The notification and WakeWatch intents
