@@ -14,6 +14,13 @@ one), finds the lamp pixels and writes
 Lamp pixels: inside the silhouette, outside the paint, reddish (R well above G and B), split left/right around carX.
 A wide band of red joining both sides is a light bar. Models where nothing is found get no "tail" and no glow is drawn.
 
+It also writes where the car stands, for the road under it (ui/CarScene.kt):
+
+    "ground": [x0, x1, y]    the car's width where it meets the road and the row it stands on, 0..1 of the frame
+
+(the lowest opaque row of the silhouette; the widest opaque span within the bottom fifth of the car's height: the tyres,
+or the body over them where a diffuser hangs lower, GT3R).
+
 No Python packages needed: the frames are decoded with `dwebp -pam` (libwebp, as cwebp for the splash art).
 --overlay writes a PNG per model with the boxes drawn, for a manual check.
 """
@@ -171,6 +178,22 @@ def find(folder):
     return meta, found, (w, h, px)
 
 
+def ground(img):
+    """Where the car meets the road in the rear frame: [left, right, row], 0..1 of the frame (None for an empty frame)."""
+    w, h, px = img
+    rows = [y for y in range(h) if any(px[(y * w + x) * 4 + 3] > 128 for x in range(0, w, 2))]
+    if not rows:
+        return None
+    top, bottom = rows[0], rows[-1]
+    band = max(2, int((bottom - top) * 0.20))
+    x0, x1 = w, 0
+    for y in range(bottom - band, bottom + 1):
+        for x in range(w):
+            if px[(y * w + x) * 4 + 3] > 128:
+                x0, x1 = min(x0, x), max(x1, x)
+    return [round(x0 / w, 4), round((x1 + 1) / w, 4), round((bottom + 1) / h, 4)]
+
+
 def overlay(path, img, found):
     w, h, px = img
     out = bytearray(px)
@@ -219,10 +242,14 @@ def main():
             print("%-8s reviewed %s" % (name, json.dumps(found)))
         if found is None:
             continue
+        found = dict(found)
+        if img:
+            found["ground"] = ground(img)
+            print("%-8s ground   %s" % (name, json.dumps(found["ground"])))
         if over and img:
             overlay(os.path.join(over, name + ".png"), img, found)
         if write:
-            for k in ("tail", "bar"):
+            for k in ("tail", "bar", "wheels", "ground"):
                 meta.pop(k, None)
             meta.update(found)
             with open(os.path.join(folder, "meta.json"), "w") as f:
