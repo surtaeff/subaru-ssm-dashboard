@@ -26,6 +26,11 @@ object MemoryTrim {
         MAP_POOL,
         /** The tiles a map has drawn: read from the disk cache again when it is seen. */
         MAP_TILES,
+        /**
+         * The tiles a map has drawn but those on screen now and around them (osmdroid's protected areas): the window is
+         * seen, and emptying the whole cache blanked the visible map until its tiles came off the disk again.
+         */
+        MAP_TILES_UNSEEN,
         /** The screens' background pictures held in memory (Wallpapers). */
         PICTURES,
         /** The voice model, when no phrase is on its way (see SpeechMemory). */
@@ -36,26 +41,53 @@ object MemoryTrim {
 
     /**
      * What goes at [level]: nothing below RUNNING_LOW (the activity calls no trim there); the pools, the pictures and an
-     * unused voice from it on; the tiles drawn when the window is not seen or Android is about to kill; the voice even
-     * with the ECU connected only then ([critical]).
+     * unused voice from it on; the tiles drawn when the window is not seen, all but the visible ones when it is and
+     * Android is about to kill (RUNNING_CRITICAL); the voice even with the ECU connected only then ([critical]).
      */
     fun plan(level: Int): Set<Part> {
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return emptySet()
         val p = mutableSetOf(Part.MAP_POOL, Part.PICTURES, Part.VOICE)
-        if (critical(level) || hidden(level)) p += Part.MAP_TILES
+        if (hidden(level)) p += Part.MAP_TILES else if (critical(level)) p += Part.MAP_TILES_UNSEEN
         if (critical(level)) p += Part.VOICE_EVEN_LINKED
         return p
+    }
+
+    /** What a map's tile memory loses: nothing, all but what is on screen, or all of it. */
+    enum class Tiles { KEEP, ALL_BUT_SHOWN, ALL }
+
+    /** For a map [shown] on screen now, by the plan [p]: a map not shown (another screen's, its window hidden) loses all. */
+    fun tiles(p: Set<Part>, shown: Boolean): Tiles = when {
+        Part.MAP_TILES in p -> Tiles.ALL
+        Part.MAP_TILES_UNSEEN in p -> if (shown) Tiles.ALL_BUT_SHOWN else Tiles.ALL
+        else -> Tiles.KEEP
     }
 
     /** Off the main thread: the pools and caches that are only copies of what the disk or the code can make again. */
     fun trim(level: Int) {
         val p = plan(level)
         if (Part.MAP_POOL in p) runCatching { org.osmdroid.tileprovider.BitmapPool.getInstance().clearBitmapPool() }
-        if (Part.MAP_TILES in p) {
+        if (Part.MAP_TILES in p || Part.MAP_TILES_UNSEEN in p) {
             val live = synchronized(maps) { maps.toList() }
-            live.forEach { m -> runCatching { m.post { runCatching { m.tileProvider.clearTileCache() } } } }
+            // on the map's own thread, where osmdroid draws and collects its cache
+            live.forEach { m -> runCatching { m.post { runCatching {
+                when (tiles(p, m.isShown)) {
+                    Tiles.ALL -> m.tileProvider.clearTileCache()
+                    Tiles.ALL_BUT_SHOWN -> allButShown(m.tileProvider.tileCache)
+                    Tiles.KEEP -> Unit
+                }
+            } } } }
         }
         if (Part.PICTURES in p) runCatching { Wallpapers.trim() }
         if (Part.VOICE in p) kg.forester.sg.service.Speech.trim(critical = Part.VOICE_EVEN_LINKED in p)
+    }
+
+    /**
+     * osmdroid's collection «with stressed memory»: every cached tile goes but the protected ones (the screen's area, its
+     * border and the next zoom levels, MapTileProviderBasic's computers). Back to normal after it: MapTileProviderBasic
+     * sets it off and nothing else turns it on.
+     */
+    private fun allButShown(c: org.osmdroid.tileprovider.MapTileCache) {
+        c.setStressedMemory(true)
+        try { c.garbageCollection() } finally { c.setStressedMemory(false) }
     }
 }
