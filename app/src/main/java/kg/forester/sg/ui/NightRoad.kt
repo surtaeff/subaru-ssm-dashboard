@@ -98,8 +98,10 @@ fun NightRoadCard(live: State<kg.forester.sg.ssm.EcuSnapshot>, trip: State<TripS
 private fun NightRoadScene(l: RoadLayout, live: State<kg.forester.sg.ssm.EcuSnapshot>, trip: State<TripState>) {
     val density = LocalDensity.current
     val tier by DeviceTier.current.collectAsState()
+    // a preset's picture makes its own: the screen's stays the one kept
+    val preview = LocalFrozen.current != null
     val art by produceState(RoadArt.ready(l, density.density, tier), l, density.density, tier) {
-        value = RoadArt.ready(l, density.density, tier) ?: withContext(Dispatchers.Default) { RoadArt.make(l, density.density, density.fontScale, tier) }
+        value = RoadArt.ready(l, density.density, tier) ?: withContext(Dispatchers.Default) { RoadArt.make(l, density.density, density.fontScale, tier, keep = !preview) }
     }
     val reading = remember(live) { derivedStateOf { (live.value.speedKmh?.toFloat() ?: 0f).coerceIn(0f, RoadScene.TOP_KMH) } }
     val speed = rememberSmooth(reading, RoadScene.TOP_KMH, shownHz = SceneHz) { live.value.speedKmh != null }
@@ -276,7 +278,8 @@ private class RoadArt(val key: String, val backdrop: ImageBitmap, val car: Image
 
         fun ready(l: RoadLayout, d: Float, tier: Tier): RoadArt? = last?.takeIf { it.key == keyOf(l, d, tier) }
 
-        fun make(l: RoadLayout, d: Float, fontScale: Float, tier: Tier): RoadArt {
+        /** [keep] false (a preset's picture): made, not kept in place of the screen's. */
+        fun make(l: RoadLayout, d: Float, fontScale: Float, tier: Tier, keep: Boolean = true): RoadArt {
             ready(l, d, tier)?.let { return it }
             val density = Density(d, fontScale)
             val w = (l.w * d).toInt().coerceAtLeast(1)
@@ -302,7 +305,7 @@ private class RoadArt(val key: String, val backdrop: ImageBitmap, val car: Image
                 carX = l.cx * d - cw / 2 - pad
                 carY = l.carGround * d - ch - pad
             }
-            return RoadArt(keyOf(l, d, tier), backdrop, carBmp, carX, carY).also { last = it }
+            return RoadArt(keyOf(l, d, tier), backdrop, carBmp, carX, carY).also { if (keep) last = it }
         }
     }
 }

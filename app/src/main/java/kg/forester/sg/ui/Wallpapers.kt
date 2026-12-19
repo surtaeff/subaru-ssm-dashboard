@@ -182,8 +182,11 @@ object Wallpapers {
 
     fun cached(key: String): ImageBitmap? = shown.get(key)
 
-    /** [look]'s background made for [w]×[h] pixels: slow, off the main thread only. Null for none or a picture that's gone. */
-    fun render(ctx: Context, look: BoardLook, w: Int, h: Int, flat: Boolean, density: Float, key: String): ImageBitmap? {
+    /**
+     * [look]'s background made for [w]×[h] pixels: slow, off the main thread only. Null for none or a picture that's gone.
+     * [keep] false (a preset's picture): not kept among the three, which are the screens'.
+     */
+    fun render(ctx: Context, look: BoardLook, w: Int, h: Int, flat: Boolean, density: Float, key: String, keep: Boolean = true): ImageBitmap? {
         if (w <= 0 || h <= 0) return null
         val scale = if (flat) 0.5f else 1f
         val tw = (w * scale).toInt().coerceAtLeast(1)
@@ -202,7 +205,7 @@ object Wallpapers {
             else -> return null
         }
         val out = if (!flat && look.blur > 0) soften(base, look.blur) else base
-        return out.asImageBitmap().also { shown.put(key, it) }
+        return out.asImageBitmap().also { if (keep) shown.put(key, it) }
     }
 
     /**
@@ -261,12 +264,14 @@ fun ScreenWallpaper(board: String?, modifier: Modifier) {
     val ctx = LocalContext.current
     val flat = C.flat
     val density = androidx.compose.ui.platform.LocalDensity.current.density
+    // a preset's picture at its own size: the screens' backgrounds stay in the cache
+    val preview = LocalFrozen.current != null
     var box by remember { mutableStateOf(IntSize.Zero) }
     val key = Wallpapers.key(look, box.width, box.height, flat)
     val image by produceState(Wallpapers.cached(key), key) {
         if (box.width <= 0 || box.height <= 0) return@produceState
         value = Wallpapers.cached(key) ?: withContext(Dispatchers.Default) {
-            runCatching { Wallpapers.render(ctx, look, box.width, box.height, flat, density, key) }.getOrNull()
+            runCatching { Wallpapers.render(ctx, look, box.width, box.height, flat, density, key, keep = !preview) }.getOrNull()
         }
     }
     val p = C.palette
