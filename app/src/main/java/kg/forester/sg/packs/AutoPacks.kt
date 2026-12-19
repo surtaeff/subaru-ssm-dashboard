@@ -71,13 +71,16 @@ object AutoPacks {
             // and again whenever the add-ons or the car change
             combine(Addons.state, Repo.car3d, kg.forester.sg.data.CarKind.other) { a, c, o -> Triple(a.on, c, o) }.distinctUntilChanged().collect { check(app) }
         }
-        // the network back: a quiet second try
+        // the network back: a quiet second try. Given back with the service's scope: a callback per service start was
+        // never let go, and Android allows an app 100 of them in all (Speech's own among them)
         runCatching {
             val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
             val req = android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
-            cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) { scope.launch { delay(3000); check(app) } }
-            })
+            }
+            cm.registerNetworkCallback(req, cb)
+            scope.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { runCatching { cm.unregisterNetworkCallback(cb) } }
         }
     }
 }

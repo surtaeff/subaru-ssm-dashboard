@@ -78,4 +78,11 @@ class AutoPacksTest {
         val std = reg.profile(kg.forester.sg.addons.AddonProfile.STANDARD)
         assertEquals(1, AddonLoad.of(reg.all.filter { it.id in std }.sumOf { it.weight }))
     }
+
+    /** One network callback per service start, given back with the service: the app may hold 100 in all. */
+    @Test fun theNetworkCallbackIsGivenBack() {
+        val src = java.io.File("src/main/java/kg/forester/sg/packs/AutoPacks.kt").readText()
+        assertEquals(1, Regex("""registerNetworkCallback\(""").findAll(src).count { !src.substring(maxOf(0, it.range.first - 2), it.range.first).endsWith("un") })
+        assertTrue(src.contains("invokeOnCompletion { runCatching { cm.unregisterNetworkCallback(cb) } }"))
+    }
 }
