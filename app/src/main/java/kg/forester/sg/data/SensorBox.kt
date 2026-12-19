@@ -607,12 +607,20 @@ object SensorBox {
         val bar = Derived.bar(v, unit)
         // an absolute sensor (a GM/Bosch MAP on the exhaust, a unit marked «абс»): the rules and cards count over the
         // atmosphere, as the ECU's boost; 250 kPa at 1 bar of boost read as a ratio of 2.5 instead of 1.5
-        if (absoluteRole(role, unit)) bar - (Repo.live.value.atmKpa?.takeIf { it in 50f..110f } ?: 101.3f) / 100f else bar
+        if (absoluteRole(role, unit, v)) bar - (Repo.live.value.atmKpa?.takeIf { it in 50f..110f } ?: 101.3f) / 100f else bar
     }
 
-    /** [role] comes from an absolute pressure sensor: a MAP preset on the box, or a unit marked absolute. */
-    fun absoluteRole(role: String, unit: String): Boolean =
-        Derived.isAbsolute(unit) || ((enabled.value || Repo.demoOn.value) && slots.value.any { it.role == role && it.preset.startsWith("map_") })
+    /**
+     * [role] comes from an absolute pressure sensor: a unit marked absolute, or a MAP preset on the box with the
+     * preset's own formula whose reading is the [value] taken (not a CAN channel's of the same role). A formula
+     * changed by hand is the owner's: beta19 took nothing off, and «0 В» set to −100 for boost on a GM sensor read
+     * a whole bar low once the atmosphere came off a second time. Such an owner marks the unit «абс» if it is absolute.
+     */
+    fun absoluteRole(role: String, unit: String, value: Float? = null): Boolean =
+        Derived.isAbsolute(unit) || ((enabled.value || Repo.demoOn.value) && slots.value.any { s ->
+            s.role == role && s.preset.startsWith("map_") && s.a == s.p.a && s.b == s.p.b &&
+                (value == null || readings.value[s.input]?.value == value)
+        })
 
     /** [role]'s value and the unit it is in, from the first source that has it (see [role]). */
     fun roleWithUnit(role: String): Pair<Float, String>? {

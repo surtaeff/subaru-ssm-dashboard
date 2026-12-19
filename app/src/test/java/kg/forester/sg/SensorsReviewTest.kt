@@ -1,5 +1,8 @@
 package kg.forester.sg
 
+import kg.forester.sg.data.BoxPresets
+import kg.forester.sg.data.BoxReading
+import kg.forester.sg.data.BoxSlot
 import kg.forester.sg.data.SensorBox
 import kg.forester.sg.service.Alerts
 import kg.forester.sg.service.Analyzer
@@ -9,9 +12,11 @@ import kg.forester.sg.service.RuleInput
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.TcuSnapshot
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /** Cases found in the review of wip/sensors (docs/handoff/sensors-review-state.md): each failed before its fix. */
 class SensorsReviewTest {
@@ -92,5 +97,31 @@ class SensorsReviewTest {
         r.feed(40) { RuleInput(idle(it), box = BoxInput(fuelBar = 1.6f)) }
         assertTrue(r.ids().contains("fuelDp"))
         assertTrue(r.text("fuelDp").contains("ниже"))
+    }
+
+    // ---- an absolute sensor's atmosphere taken off once
+
+    private fun mapSlot(role: String, a: Float? = null, b: Float? = null): BoxSlot {
+        BoxPresets.loadText(File("../hardware/sensorbox/sensors-catalog.json").readText())
+        val s = BoxSlot.of("A0", BoxPresets.of("map_gm3")!!).copy(role = role)
+        return s.copy(a = a ?: s.a, b = b ?: s.b)
+    }
+
+    @Test fun aMapPresetAsItComesIsAbsolute() {
+        val s = mapSlot("emap")
+        SensorBox.enabled.value = true
+        SensorBox.slots.value = listOf(s)
+        SensorBox.readings.value = mapOf("A0" to BoxReading(250f, null, ""))
+        // 250 kPa absolute at the default 101.3 kPa of atmosphere: 1.49 bar over it
+        assertEquals(1.487f, SensorBox.roleBar("emap")!!, 0.01f)
+    }
+
+    @Test fun aMapPresetSetUpByHandToReadOverTheAtmosphereIsNotTakenDownTwice() {
+        // beta19 had no subtraction: an owner who wanted boost from a GM 3 bar set «0 В» to −100 by hand
+        val s = mapSlot("emap", a = 1.1f - 101.3f)
+        SensorBox.enabled.value = true
+        SensorBox.slots.value = listOf(s)
+        SensorBox.readings.value = mapOf("A0" to BoxReading(150f, null, ""))
+        assertEquals(1.5f, SensorBox.roleBar("emap")!!, 0.01f)
     }
 }
