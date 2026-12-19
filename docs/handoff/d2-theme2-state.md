@@ -149,3 +149,51 @@ the files.
 
 - Full `:app:testDebugUnitTest :app:assembleDebug` at e3f187e: green, 2258 tests.
 - Final full run at 7b9e554 (all items + the import fixes): green, 2259 tests, 0 failures; debug APK built.
+
+## Follow-up (a)–(e), after the review
+
+| # | Item | State | Commit |
+|---|------|-------|--------|
+| a | Header hidden: theme, demo (×), GPS, exit reachable from the rail | done | 15eca42 |
+| b | Real theme sheet pictures (built-in assets, own themes at save) | done | b96710c |
+| c | Night text at 92 % (night half of the pair) | done | 1d4ed1f |
+| d | Theme import given a preset code opens the presets window's import | done | 9388664 |
+| e | Two lines of hint before «i» in the calm lists | done | 8ee7f8d |
+| — | Merge beta20-int 8151ccc | done | 05926d2 |
+
+**a.** `RailTop` (header hidden): clock; link + GPS (`GpsIcon(compact)`, the satellite alone, its colour says the state,
+a tap tells the count); the demo plate as icon + × (`DemoPill(tiny)`, the same «Выключить демо?» question). `RailFoot`
+above «Настройки»: «Тема и цвет» and the exit (left out where the app is the unit's home, as in the header). 52 dp tall,
+two to a row where the rail has 2×52 dp + edges (`railPairs`), else one under the other — compact (68 dp, icons only)
+included. The list between scrolls as before. Check Engine still brings the header back.
+
+**b.** `ui/ThemeThumbs.kt`. Built-in: `tools/theme-thumbs.sh` puts each theme on the debug build in the emulator
+(a fresh settings set past the first-start questions; the driver's set put back byte for byte), the home screen with demo
+data at 1280×720 → 320×180 webp, `assets/theme-thumbs/<id>.webp`, 6–14 KB. Own: the editor's preview is recorded into a
+graphics layer on every unit; at «Сохранить» `PreviewGrab.shot()` switches the preview to the home screen if needed, waits
+for it to settle and reads it, then the theme is saved and the picture written off the main thread to
+`files/theme-thumbs/<id>.webp` (in backups beside «backgrounds»; copied with «Дублировать»; removed with the theme and, at
+start, for themes no longer there). `ThemeThumbnail` draws the picture, else `ThemeSketch`. `ThemeEditor.save` returns the
+saved theme (null when full). Tests: ThemeThumbsTest (every built-in has its webp ≤ 40 KB; wiring).
+
+**c.** `C.nightDim` set by `DayNightRunner` while the pair is on and its phase is night; `C.Text` and `C.Ink` at
+`NIGHT_TEXT` (0.92) of their brightness where they are light. The spec ties it to night, so only the pair's night.
+Tests: NightTextTest.
+
+**d.** `ThemeImportDialog`: a whole preset code (`presetCodeWhole`) or a preset file goes on. From the theme sheet:
+`openPresetImport` — the board from the code (home when unknown), the screen opened, `presetsAsked` + `presetImportAsked`;
+`PresetsPage` opens with «Импорт» and `ImportDialog` takes the code (picture too) once; the theme sheet closes. Opened from
+the presets window, it goes back to that window's import (`onPreset`). A damaged preset code stays and says what it is.
+Tests: SharedImportTest.
+
+**e.** Calm themes: `hintLines` 2, `hintMax` 120 characters before «i» (SwitchRow, SettingHint); other themes one line.
+Checked at 1280×720 and 1024×600 (shots 83–86). Tests: SettingsCalmRowsTest.
+
+**Merge.** beta20-int 8151ccc merged: Backup.kt conflict (add-ons prefs/remigrate from int + the theme-thumbs folder),
+en.tsv (both blocks kept, no duplicate keys).
+
+**Build.** Full `:app:testDebugUnitTest :app:assembleDebug` after the merge: green, 2512 tests, 0 failures. (A first try
+stopped on «no space left on device» — the disk had 2.2 GB free; it passed on the retry.)
+
+**Emulator.** The emulator was not running after the usage-limit pause; started the AVD carpulse_hu on port 5554 under the
+emu.sh lock and left it running.
