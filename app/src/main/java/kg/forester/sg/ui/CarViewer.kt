@@ -60,12 +60,16 @@ val CarModels3d = listOf(
 
 /** True when the model has white-body frames, so it can take any colour (incl. white and silver). */
 fun car3dAnyColour(ctx: Context, id: String): Boolean =
-    car3dDir(ctx, id)?.let { d -> ctx.assets.list(d)?.any { it.startsWith("white_") } } ?: false
+    car3dDir(ctx, id)?.let { d -> kg.forester.sg.packs.PackFs.list(ctx, d)?.any { it.startsWith("white_") } } ?: false
 
-/** Asset folder of a 3D model: "car" for the SG5, "car_<id>" for the others (car_sh, car_sk, car_22b, ...). */
+/**
+ * Folder of a 3D model: "car" for the SG5, "car_<id>" for the others (car_sh, car_sk, car_22b, ...); a body that comes
+ * as a pack is its downloaded folder (PackFs), null while it isn't there (the SG5 stands in, AutoPacks fetches it).
+ */
 fun car3dDir(ctx: Context, id: String): String? {
     val dir = if (id == "SG" || CarModels3d.none { it.first == id }) "car" else "car_" + id.lowercase()
-    return dir.takeIf { (ctx.assets.list(it)?.any { f -> f.startsWith("car_") } ?: false) }
+    val at = kg.forester.sg.packs.PackFs.locate(ctx, dir) ?: return null
+    return at.takeIf { (kg.forester.sg.packs.PackFs.list(ctx, it)?.any { f -> f.startsWith("car_") } ?: false) }
 }
 
 /**
@@ -96,14 +100,15 @@ private object CarFrames {
     /** Bumped when the app comes back after giving its full-size frames up: they are decoded again. */
     val returned = kotlinx.coroutines.flow.MutableStateFlow(0)
 
-    /** The source if it is the one in memory: the screen shows it at once. */
-    fun ready(model: String, paint: String): FrameSource? = ready?.takeIf { it.first == "$model|${car3dPaintId(model, paint)}" }?.second
+    /** The source if it is the one in memory: the screen shows it at once. A pack arriving makes it read again. */
+    fun ready(model: String, paint: String): FrameSource? =
+        ready?.takeIf { it.first == "$model|${car3dPaintId(model, paint)}|${kg.forester.sg.packs.PackFs.version.value}" }?.second
 
     /** Reads the model's lists and JSON the first time: off the main thread. */
     @Synchronized
     fun source(ctx: Context, model: String, paint: String): FrameSource {
         val shown = car3dPaintId(model, paint)
-        val k = "$model|$shown"
+        val k = "$model|$shown|${kg.forester.sg.packs.PackFs.version.value}"
         src?.takeIf { key == k }?.let { return it }
         src?.close()
         return FrameSource(ctx.applicationContext, car3dDir(ctx, model) ?: "car", carPaint(shown)).also {
@@ -135,10 +140,10 @@ private val carTintWriter = java.util.concurrent.ThreadPoolExecutor(
 
 /** Pre-rendered 360° turntable frames in assets/car/car_NNN.webp. */
 private class FrameSource(private val ctx: Context, private val dir: String, private val paint: CarPaint) {
-    val count: Int = ctx.assets.list(dir)?.count { it.startsWith("car_") } ?: 0
+    val count: Int = kg.forester.sg.packs.PackFs.list(ctx, dir)?.count { it.startsWith("car_") } ?: 0
 
     private val meta = runCatching {
-        org.json.JSONObject(ctx.assets.open("$dir/meta.json").bufferedReader().readText())
+        org.json.JSONObject(kg.forester.sg.packs.PackFs.open(ctx, "$dir/meta.json").bufferedReader().use { it.readText() })
     }.getOrNull()
     /** Straight rear view used while driving, and where things are in it (SG5 values by default). */
     val driveFrame = meta?.optInt("driveFrame", 43) ?: 43
@@ -193,7 +198,7 @@ private class FrameSource(private val ctx: Context, private val dir: String, pri
 
     fun dropOtherPaints() = disk.retain(diskKey)
 
-    private val hasWhite = ctx.assets.list(dir)?.any { it.startsWith("white_") } ?: false
+    private val hasWhite = kg.forester.sg.packs.PackFs.list(ctx, dir)?.any { it.startsWith("white_") } ?: false
 
     /** The frames are repainted here, slow enough to keep the result on disk; the others are plain asset decodes. */
     private val painted = paint.id != "chameleon" && (hasWhite || (!paint.needsWhite && (paint.hue != null || paint.grey != 0f)))
@@ -210,7 +215,7 @@ private class FrameSource(private val ctx: Context, private val dir: String, pri
             disk.delete(diskKey, onDisk) // a broken file: paint it again
         }
         val opts = BitmapFactory.Options().apply { if (half) inSampleSize = 2 }
-        fun load(name: String) = ctx.assets.open("$dir/%s_%03d.webp".format(name, i)).use { BitmapFactory.decodeStream(it, null, opts) }
+        fun load(name: String) = kg.forester.sg.packs.PackFs.open(ctx, "$dir/%s_%03d.webp".format(name, i)).use { BitmapFactory.decodeStream(it, null, opts) }
         val b = runCatching {
             when {
                 paint.id == "chameleon" -> load("car")
@@ -227,7 +232,7 @@ private class FrameSource(private val ctx: Context, private val dir: String, pri
 
     /** Per-frame plate corners (front/rear), normalised 0..1, TL TR BR BL. */
     val plates: List<Map<String, FloatArray>> = runCatching {
-        val arr = org.json.JSONArray(ctx.assets.open("$dir/plates.json").bufferedReader().readText())
+        val arr = org.json.JSONArray(kg.forester.sg.packs.PackFs.open(ctx, "$dir/plates.json").bufferedReader().use { it.readText() })
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             o.keys().asSequence().associateWith { k ->
@@ -341,7 +346,8 @@ fun CarViewer(
     val model = car3dNow()
     val paintId by kg.forester.sg.data.Repo.carPaint.collectAsState()
     // the model's lists and JSON are read off the main thread; until then the room is there, empty
-    val src by androidx.compose.runtime.produceState(CarFrames.ready(model, paintId), model, paintId) {
+    val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
+    val src by androidx.compose.runtime.produceState(CarFrames.ready(model, paintId), model, paintId, packs) {
         value = CarFrames.ready(model, paintId) ?: withContext(Dispatchers.IO) { CarFrames.source(ctx, model, paintId) }
     }
     val source = src
