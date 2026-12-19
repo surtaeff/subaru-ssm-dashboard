@@ -199,6 +199,15 @@ class EngineGuard {
             pick("ac", "S26")?.let { "ac" to it },
             // the gear the ECU works out (some ROMs): the spool point and gear slip by gear on a manual
             pick("gearEcu", "E25", "E59")?.let { "gearEcu" to it },
+            // the misfire counters per cylinder (Roughness Monitor, capability byte 55: about 2005+ ROMs): 4 bytes more
+            // per poll on a four (6 on the H6), where the ROM lists them
+            *MISFIRE_IDS.withIndex().map { (i, id) -> pick("mf${i + 1}", id)?.let { "mf${i + 1}" to it } }.toTypedArray(),
+            // an H6's second bank A/F correction (one A/F sensor a bank): one byte more per poll, six cylinders only
+            pick("afCorr2", "P5")?.takeIf { FuelCalc.cylinders == 6 }?.let { "afCorr2" to it },
+            // the MAF sensor's own voltage: its 5 V ceiling on a tuned turbo car; one byte more per poll, a turbo only
+            pick("mafV", "P18")?.takeIf { Repo.carTurbo.value }?.let { "mafV" to it },
+            // a diesel's injection quantity (EE20): its fuel count; 2 bytes more per poll, a diesel only
+            pick("injQty", "P156")?.takeIf { kg.forester.sg.ssm.Fuel.diesel }?.let { "injQty" to it },
             // Knock Sum per cylinder (SH, 20X ROMs): 16 bytes more per poll, so only when asked for in «Откаты и наддув»
             *(1..4).map { n -> pick("ks$n", "E${164 + n}")?.takeIf { knock && Repo.settings.knockSums }?.let { "ks$n" to it } }.toTypedArray(),
             // the real camshaft angles (EJ20X, addresses from Zombie47): the standard AVCS parameter stops at 0°
@@ -266,7 +275,7 @@ class EngineGuard {
         // range is a wrong address or formula and leaves the ECU's value
         val afr = v("afr")?.takeIf { it in 6f..25f }
             // a wideband on the SensorBox stands in for the ECU's own only where it has none (or sends a constant 14.7)
-            ?: kg.forester.sg.data.SensorBox.role("afr")?.takeIf { (e.lambda == null || RulesHost.noWideband.value) && it in 6f..25f }
+            ?: kg.forester.sg.data.SensorBox.roleHeld("afr", e.timeMs, 2000L)?.takeIf { (e.lambda == null || RulesHost.noWideband.value) && it in 6f..25f }
         val map = abs ?: e.mapKpa
         // the fine trims, where the ROM gives them and they agree with the standard bytes (a wrong address never moves one)
         val afCorr = fineTrim(v("afCorrHi") ?: rr["E81"]?.toFloat(), e.afCorrPct, 3f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afCorrHi"]))
@@ -287,12 +296,36 @@ class EngineGuard {
             lambda = afr?.let { it / 14.7f } ?: e.lambda,
             afCorrPct = afCorr,
             afLearnPct = afLearn,
+            injQtyMm3 = v("injQty")?.takeIf { it in 0f..150f } ?: e.injQtyMm3,
+            altDutyPct = alive(deadAlt, e.altDutyPct, e, "alternator duty"),
+            wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty"),
+            pedalPct = alive(deadPedal, e.pedalPct, e, "accelerator pedal"),
         )
         return if (out == e) e else out
     }
 
+    /** The misfire counters as read, 1st cylinder first; null where this ROM has none (or not the 1st and 2nd). */
+    private fun misfireCounts(v: (String) -> Float?): List<Int?>? {
+        // no more than the engine has: an EJ's ROM listing «cylinder 5» gives no fifth cylinder
+        val n = minOf(MISFIRE_IDS.indices.count { roles["mf${it + 1}"] != null }, FuelCalc.cylinders)
+        if (n < 2) return null
+        return (1..n).map { i -> v("mf$i")?.takeIf { it in 0f..255f }?.toInt() }
+    }
+
     /** The manifold pressure last seen with the engine stopped, kPa: the atmosphere where the ECU's barometer is missing. */
     private var stillMapKpa: Float? = null
+
+    /** Values some ECUs answer for and never fill (see [kg.forester.sg.ssm.DeadValue]): «—», not a constant 0. */
+    private val deadAlt = kg.forester.sg.ssm.DeadValue()
+    private val deadWgdc = kg.forester.sg.ssm.DeadValue()
+    private val deadPedal = kg.forester.sg.ssm.DeadValue()
+
+    private fun alive(d: kg.forester.sg.ssm.DeadValue, v: Float?, e: EcuSnapshot, name: String): Float? {
+        val was = d.dead
+        val out = d.feed(v, e.rpm, e.timeMs)
+        if (d.dead != was) kg.forester.sg.ssm.SsmTrace.log(if (d.dead) "$name: the same %.1f for 5 min from idle to 2500 rpm, shown as «—»".format(v) else "$name: moves again")
+        return out
+    }
 
     /** Since when the standard MAP byte sits at its top (0 = it doesn't). */
     private var mapTopMs = 0L
@@ -377,6 +410,7 @@ class EngineGuard {
         iamStart = null; iamLogged = false; coldStartMs = 0L; movingMsSinceCold = 0L; warmupMin = null
         thermostatWarned = false; engineOnSince = 0L; lastMs = 0L; romIdSeen = null
         warmLatch.reset(); wasRunning = false
+        deadAlt.reset(); deadWgdc.reset(); deadPedal.reset()
         analyzer?.reset()
     }
 
@@ -558,7 +592,8 @@ class EngineGuard {
                 ac = v("ac")?.let { it >= 0.5f }, knockSums = (1..4).map { v("ks$it") ?: return@map null }.takeIf { l -> l.all { it != null } }?.filterNotNull(),
                 ecuGear = v("gearEcu")?.toInt(), automatic = s.gearbox != "mt", displacementL = ctx?.let { RulesHost.displacement(it) },
                 profile = ctx?.let { RulesHost.profile(it) } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC,
-                tripPer100 = Repo.trip.value.trip?.takeIf { it.distanceKm >= 20.0 }?.let { (it.fuelL * 100 / it.distanceKm).toFloat() }))
+                tripPer100 = Repo.trip.value.trip?.takeIf { it.distanceKm >= 20.0 }?.let { (it.fuelL * 100 / it.distanceKm).toFloat() },
+                misfires = misfireCounts { v(it) }, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2")))
         }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
 
         // --- maintenance reminder once a day when driving off
@@ -774,6 +809,9 @@ class EngineGuard {
 
         /** A standard advance angle (raw − 50) out of this is a byte the ECU doesn't fill, not a cam. */
         val AVCS_SANE = -20f..70f
+
+        /** RomRaider's «Roughness Monitor Cylinder #1…#6». */
+        val MISFIRE_IDS = listOf("P63", "P64", "P69", "P70", "P151", "P152")
 
         /** Left and right this many degrees apart for 15 s (in the steady states of [camSteady]): a fault, not a lag. */
         const val CAM_SKEW_DEG = 12f

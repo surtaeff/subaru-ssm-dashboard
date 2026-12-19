@@ -22,7 +22,17 @@ data class TcuSnapshot(
     /** Engine vs turbine speed, % (needs the engine rpm, filled in by the service). */
     val slipPct: Float? = null,
     val lock: LockState = LockState.UNKNOWN,
-)
+) {
+    /**
+     * The selector in P or N (true), in a driving range (false), or not known (null). The factory idle figures are
+     * for N/P: in D the converter loads the engine (a 4EAT EJ20T idled at 46–47 kPa in D, 31–32 in P/N on an EZ30).
+     */
+    val parkOrNeutral: Boolean? get() = when (range) {
+        null -> null
+        "P/N", "P", "N" -> true
+        else -> false
+    }
+}
 
 /**
  * Torque converter lock-up: what the TCU commands (duty) checked against what happens (slip). [SLIPPING] = the
@@ -88,7 +98,7 @@ object TcuParams {
     /** [init] tells which switch bits of a shared byte are real; without it only the FWD bit is read, as before. */
     fun decode(addrs: IntArray, raw: ByteArray, now: Long, init: EcuInit? = null): TcuSnapshot {
         val v = HashMap<Int, Int>()
-        addrs.forEachIndexed { i, a -> v[a] = raw[i].toInt() and 0xFF }
+        addrs.forEachIndexed { i, a -> if (i < raw.size) v[a] = raw[i].toInt() and 0xFF }
         val atf = v[ATF_NEW]?.let { it - 50 } ?: v[ATF_OLD]?.let { ATF_TABLE[it] }
         val gear = v[GEAR]?.let { it + 1 }
         val manual = v[FWD]?.takeIf { manualSwitch(init) }?.let { it shr 7 and 1 == 1 }

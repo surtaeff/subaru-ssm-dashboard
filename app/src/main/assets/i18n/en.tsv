@@ -6227,3 +6227,22 @@ HUD-сетка	HUD grid
 фон «{}»	«{}» background
 Бережное подключение (без проверок других протоколов)	Gentle connection (no checks of other protocols)
 Когда машина уже отвечала по SSM, приложение не проверяет старый протокол SSM1 и адаптер ELM327 и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите	Once the car has answered over SSM, the app doesn't check the old SSM1 protocol or an ELM327 adapter and doesn't cycle the cable's DTR/RTS levels. With some KKL cables (VAG 409.1) those checks put ABS and DCCD into diagnostic mode and lit the Check Engine light. Moving the cable to another car? Turn this off
+// wip/sensors
+Желательно: резистор # кОм от {} на GND. Тогда при обрыве сигнального провода вход покажет «обрыв», а не случайное правдоподобное значение	Recommended: a # kΩ resistor from {} to GND. Then a broken signal wire shows as «open», not as a random plausible value
+Резистор {}: одной ногой в {}, другой в {} платы (# В, не # В: пин ESP32-S3 рассчитан только на # В)	Resistor {}: one leg in {}, the other in the board's {} (# V, not # V: an ESP32-S3 pin takes # V only)
+контроллер не готов или ошибка	controller not ready or in error
+Напряжение вне рабочего окна контроллера: он прогревается, сообщает ошибку или провод сигнала отошёл. Значение не используется	Voltage outside the controller's working window: it is warming up, reporting an error, or the signal wire came loose. The value is not used
+Счётчик пропусков ЭБУ растёт в одном или нескольких цилиндрах	The ECU's misfire counter rises in one or more cylinders
+ДМРВ на пределе шкалы	MAF sensor at the top of its scale
+Датчик расхода воздуха упёрся в 5 В под нагрузкой	The mass airflow sensor hit 5 V under load
+Пропуски зажигания в цилиндре {}: {} за минуту по счётчику ЭБУ, в остальных нет. Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку	Misfires in cylinder {}: {} in a minute by the ECU's counter, none in the others. Check that cylinder's spark plug and coil (swap them with a neighbour's and see whether the misfires follow), then its injector
+Пропуски зажигания сразу в нескольких цилиндрах ({}). Общая причина: бедная смесь (подсос воздуха, давление топлива), плохой бензин, свечи с большим пробегом	Misfires in several cylinders at once ({}). A shared cause: a lean mixture (an air leak, fuel pressure), bad fuel, worn spark plugs
+Датчик расхода воздуха упёрся в предел шкалы ({} В): воздуха проходит больше, чем он может измерить, и ЭБУ льёт топливо по заниженному расходу. Нужен датчик в большем корпусе и перенастройка, иначе смесь бедная на полной нагрузке	The mass airflow sensor is at the top of its scale ({} V): more air flows than it can measure, and the ECU meters fuel for too little air. It needs a sensor in a larger housing and a retune, otherwise the mixture runs lean at full load
+Угол зажигания (сырое значение, не градусы)	Ignition timing (raw value, not degrees)
+Коррекция смеси (адрес не подтверждён)	A/F correction (address not confirmed)
+абс	abs
+первом (цилиндры 1-3-5)	first (cylinders 1-3-5)
+втором (цилиндры 2-4-6)	second (cylinders 2-4-6)
+Ряды мотора расходятся по смеси: в {} ряду ЭБУ добавляет {} %, в другом {} %. Ищите подсос воздуха или форсунку на этой стороне	The engine's banks disagree on the mixture: in the {} bank the ECU adds {} %, in the other {} %. Look for an air leak or an injector on that side
+Ряды H6 расходятся по смеси	H6 banks disagree on the mixture
+Одна сторона шестицилиндрового мотора корректируется иначе другой	One side of the six-cylinder engine is corrected differently from the other

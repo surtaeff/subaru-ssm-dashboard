@@ -355,6 +355,11 @@ class DiagRulesTest {
     @Test fun fuelPressureAgainstTheManifold() {
         val high = Run()
         warmUp(high)
+        // «above the norm» needs the rail seen following the manifold first (a returnless system's fixed rail reads high
+        // over the manifold too, see FuelRegulatorTest): a minute of cruise and coasting, the rail 3.9 bar over it
+        var k = 0
+        high.feed(60) { t -> val map = if (k++ % 20 < 10) 85f else 30f
+            RuleInput(cruise(t).copy(mapKpa = map), box = BoxInput(fuelBar = 3.9f + (map - 95f) / 100f, pumpV = 11.4f)) }
         // gauge −0.6 bar: 3.3 bar on the rail is 3.9 over the manifold
         high.feed(40) { RuleInput(idle(it), box = BoxInput(fuelBar = 3.3f, pumpV = 11.4f)) }
         assertTrue(high.ids().contains("fuelDp"))

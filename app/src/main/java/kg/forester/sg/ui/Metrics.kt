@@ -165,7 +165,8 @@ object Metrics {
         Indicator("wgdc", "Wastegate", "Wastegate", Lucide.Tornado, "%", "%.0f", 0f, 100f, "Наддув") { it.e.wastegatePct },
         // transmission
         Indicator("atf", "Темп. ATF", "ATF", Lucide.ThermometerSun, "°C", "%.0f", 0f, 130f, "АКПП", warnAbove = Warn.of("atf").above) { it.t?.atfC?.toFloat() },
-        Indicator("gear", "Передача", "Передача", Lucide.Cog, "", "%.0f", 0f, 4f, "АКПП") { it.t?.gear?.toFloat() },
+        Indicator("gear", "Передача", "Передача", Lucide.Cog, "", "%.0f", 0f, 4f, "АКПП",
+            maxNow = { kg.forester.sg.service.Gears.topSeen.toFloat() }) { it.t?.gear?.also { g -> kg.forester.sg.service.Gears.sawGear(g) }?.toFloat() },
         Indicator("lockupPct", "Блокировка ГДТ", "Lock-up", Lucide.Lock, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.lockUpPct },
         Indicator("slip", "Проскальзывание ГДТ", "Проскальз.", Lucide.Percent, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.slipPct },
         Indicator("transfer", "Муфта полного привода", "AWD", Lucide.Waypoints, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.transferPct },
