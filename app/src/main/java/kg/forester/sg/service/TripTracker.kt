@@ -633,18 +633,6 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     }
 
     /** The gas side for the screens: the count's level and range, the burn now while on gas, what the switch waits for. */
-    private fun lpgNow(lh: Double, speed: Double, now: Long, t: Trip?, past: List<Trip>, petrolPer100: Double): LpgNow {
-        val k = s.lpgK
-        val rules = s.lpgRules
-        val left = LpgCalc.left(s.lpgAtRefillL, s.lpgUsedSinceRefillL, pendingGas)
-        val measured = LpgCalc.measuredPer100(t, past)
-        val per100 = LpgCalc.per100(t, past, k, petrolPer100)
-        val onGas = lpg.mode == FuelMode.GAS
-        return LpgNow(
-            mode = lpg.mode, override = rules.override, methane = s.lpgMethane, leftL = left,
-            usableL = LpgCalc.usable(s.lpgTankL, s.lpgFillPct), rangeKm = left?.let { it / per100 * 100 }, avgPer100 = measured,
-            instLh = if (onGas) lh * k else 0.0, instPer100 = if (onGas && speed >= 20) lh * k / speed * 100 else null,
-            wait = lpg.waiting(now, rules), empty = left != null && left <= 0.0, switchC = rules.switchC,
-        )
-    }
+    private fun lpgNow(lh: Double, speed: Double, now: Long, t: Trip?, past: List<Trip>, petrolPer100: Double): LpgNow =
+        lpgNowOf(lpg, now, LpgCfg.of(s), LpgCalc.left(s.lpgAtRefillL, s.lpgUsedSinceRefillL, pendingGas), lh, speed, t, past, petrolPer100)
 }
