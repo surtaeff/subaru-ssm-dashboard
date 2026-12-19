@@ -79,6 +79,19 @@ Pipeline as it stands (all in `render/gen3d/`):
   overhangs (close front-3/4 photos stretch the nose: BH 1.25/0.72 m → 0.95/1.16); the generator's own tyre is
   found by a ground-tangent circle fit on the tread and cut out with its own cylinder (it left crescent shells
   around our wheels); the boolean uses self-intersection mode (overlapping cutters made box artefacts on BL).
+- BH — PASSED the gate (from the REAR photo, seed 42; `bodies.json` "bh" = that variant, "bh_front" = the
+  rejected first try). Outlines `regions/bh.json` (two-tone Lancaster cladding `clad`, windscreen, roof rails
+  via a `top` outline, garnish + wrap-round tail lamps, fog lamps). Roof/bonnet pulled onto fitted surfaces
+  (`flatten`), side glass too (`flatten_side`). Review: `cpwt-3d-work/review/bh/`. Mapping: Legacy/Outback/
+  Lancaster ≤2003 (and USDM 2004) → BH, list "Legacy BH / Lancaster (1998–2003)". Final render → packs-src/car_bh
+  (if `packs-src/car_bh/` is missing, rerun `PY=<pillow python> render/gen3d/render_gen.sh <work> bh`; a render
+  stalled once while TripoSG held the GPU — don't run both).
+- SJ — REJECTED both ways: from the front photo a blobby crossover, from the rear photo a wedge with the roof
+  rising to the tail; neither reads as the boxy SJ.
+- BR — from the rear photo (`brr`) the wagon silhouette is right, the nose is soft; outlines `regions/brr.json`
+  (black Outback cladding incl. arch flares, chrome grille + tailgate strip). In review.
+- BP — the front-photo mesh came out a sloping hatch even after the stray-wheel fix; the rear-photo one (`bpr`)
+  is being cleaned. GE — a rear-photo try (`ger`) generated. SF — rear-photo try (`sfr`) queued.
 - First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
   BP spare-wheel problem (rerun pending), BH long nose + crescent shells, BR generic crossover with a cartoon
   grille, SJ blobby crossover (not boxy like an SJ), BL sedan came out a fastback. The BH REAR photo (near side

@@ -163,7 +163,8 @@
       "width": 1.74,
       "height": 1.47,
       "wheelbase": 2.62,
-      "track": 1.495
+      "track": 1.495,
+      "front_overhang": 0.92
     },
     "tyre": {
       "diameter": 0.632,
@@ -638,7 +639,7 @@
       "diameter": 0.702,
       "width": 0.225,
       "rim_in": 17,
-      "spokes": 5
+      "spokes": 10
     },
     "photos": [
       {
@@ -652,17 +653,52 @@
     ],
     "belt": 0.6,
     "render": {
-      "plate_front_z": 0.48,
-      "plate_rear_z": 0.62,
+      "plate_front_z": 0.5,
+      "plate_rear_z": 0.88,
       "exhausts": [
         [
-          -0.4,
-          2.3,
-          0.28
+          -0.45,
+          2.32,
+          0.25
         ]
       ]
     },
-    "_note": "generated from the REAR photo: photos[0] is the generator input"
+    "_note": "generated from the REAR photo: photos[0] is the generator input",
+    "smooth_top_iter": 30,
+    "flatten": [
+      {
+        "y0": -0.45,
+        "y1": 1.9,
+        "xmax": 0.41,
+        "zmin": 1.45,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "y0": -2.2,
+        "y1": -1.5,
+        "xmax": 0.66,
+        "zmin": 0.78,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_side": [
+      {
+        "y0": -0.8,
+        "y1": 1.58,
+        "z0": 1.12,
+        "z1": 1.43,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ]
   },
   "sjr": {
     "name": "Forester SJ 2012-2018",
@@ -699,6 +735,86 @@
           -0.4,
           2.3,
           0.28
+        ]
+      ]
+    },
+    "_note": "generated from the REAR photo: photos[0] is the generator input"
+  },
+  "sfr": {
+    "name": "Forester SF 1997-2002",
+    "dims": {
+      "length": 4.45,
+      "width": 1.735,
+      "height": 1.58,
+      "wheelbase": 2.525,
+      "track": 1.465,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.664,
+      "width": 0.215,
+      "rim_in": 16,
+      "spokes": 5
+    },
+    "photos": [
+      {
+        "file": "photos/sf/rear_rgba.png",
+        "role": "rear"
+      },
+      {
+        "file": "photos/sf/front_rgba.png",
+        "role": "front"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.45,
+      "plate_rear_z": 0.47,
+      "exhausts": [
+        [
+          -0.35,
+          2.2,
+          0.27
+        ]
+      ]
+    },
+    "_note": "generated from the REAR photo: photos[0] is the generator input"
+  },
+  "ger": {
+    "name": "Impreza GE sedan 2007-2011",
+    "dims": {
+      "length": 4.58,
+      "width": 1.74,
+      "height": 1.47,
+      "wheelbase": 2.62,
+      "track": 1.495,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 10
+    },
+    "photos": [
+      {
+        "file": "photos/ge/rear_rgba.png",
+        "role": "rear"
+      },
+      {
+        "file": "photos/ge/front_rgba.png",
+        "role": "front"
+      }
+    ],
+    "belt": 0.64,
+    "render": {
+      "plate_front_z": 0.5,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.35,
+          2.27,
+          0.27
         ]
       ]
     },
