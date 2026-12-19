@@ -166,12 +166,14 @@ object Wallpapers {
         }
     }
 
-    /** Removes the pictures nothing refers to any more: no screen, no own preset and no «вернуть как было» of one. */
+    /** Removes the pictures nothing refers to any more: no screen, no own preset or theme and no «вернуть как было» of one. */
     fun prune(ctx: Context) {
         val s = Repo.settings
         val refs = buildString {
             append(s.text("userPresets"))
             for (b in LOOK_BOARDS) { append(s.text(BoardLook.key(b))); append(s.text("presetPrev.$b")) }
+            // the driver's own themes keep their screens' pictures for when they are put on again
+            append(s.text(kg.forester.sg.data.ThemeStore.KEY))
         }
         val inUse = BoardLooks.filesInUse()
         dir(ctx).listFiles()?.forEach { f -> if (f.name !in inUse && !refs.contains(f.name)) f.delete() }
