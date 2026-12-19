@@ -303,6 +303,17 @@ fun DtcScreen() {
     var status by remember { mutableStateOf("Нажмите «Прочитать ошибки»") }
     var busy by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // the demo as it was when «Сбросить ошибки» was pressed: a demo that ends under the dialog sends nothing to the car
+    // that just came on line (wip/uxfix review)
+    var clearInDemo by remember { mutableStateOf(false) }
+    // the demo's made-up codes must not stay on the screen as the car's, nor the car's in the demo
+    val demoNow by Repo.demoOn.collectAsState()
+    var codesOfDemo by remember { mutableStateOf(demoNow) }
+    if (codesOfDemo != demoNow) {
+        codesOfDemo = demoNow
+        hits = null
+        status = "Нажмите «Прочитать ошибки»"
+    }
     var diag by remember { mutableStateOf<DtcRepo.ObdDiag?>(null) }
     var tests by remember { mutableStateOf<List<kg.forester.sg.ssm.ObdPids.TestResult>?>(null) }
     var testsStatus by remember { mutableStateOf("") }
@@ -414,7 +425,7 @@ fun DtcScreen() {
             Spacer(Modifier.height(10.dp))
             // a Link's codes are cleared in PCLink: the Subaru clear command means nothing to it
             // the old units' clear is a write into their memory: not done here until it is checked on a car
-            ActionButton("Сбросить ошибки", !busy && !kg.forester.sg.data.CanEcu.active && ssm1 == null, danger = true) { confirmClear = true }
+            ActionButton("Сбросить ошибки", !busy && !kg.forester.sg.data.CanEcu.active && ssm1 == null, danger = true) { clearInDemo = Repo.demoOn.value; confirmClear = true }
             if (ssm1 != null) {
                 Spacer(Modifier.height(6.dp))
                 T("У старых ЭБУ (SSM1) сброс отсюда пока не делается. Обычно коды стирают, отключив минусовую клемму АКБ " +
@@ -522,9 +533,10 @@ fun DtcScreen() {
                 TextButton({
                     confirmClear = false
                     // the demo forgets its own codes: nothing is sent to a car (uxfix #24)
-                    if (Repo.demoOn.value) {
-                        DtcDemo.clear(unitTcu); hits = null; status = DtcDemo.CLEARED
-                        return@TextButton
+                    when (DtcDemo.clearAction(clearInDemo, Repo.demoOn.value)) {
+                        DtcDemo.Clear.DEMO -> { DtcDemo.clear(unitTcu); hits = null; status = DtcDemo.CLEARED; return@TextButton }
+                        DtcDemo.Clear.NONE -> { hits = null; status = DtcDemo.ENDED; return@TextButton }
+                        DtcDemo.Clear.CAR -> Unit
                     }
                     busy = true; status = "Сброс…"
                     scope.launch {
@@ -647,6 +659,19 @@ internal object DtcRequest {
  */
 internal object DtcDemo {
     const val CLEARED = "Демо: коды стёрты, в машину ничего не отправлялось. Прочитайте ошибки снова"
+    const val ENDED = "Демо закончилось, пока был открыт вопрос: в машину ничего не отправлено. Прочитайте ошибки снова"
+
+    enum class Clear { DEMO, NONE, CAR }
+
+    /**
+     * What «Сбросить» does, by the demo when «Сбросить ошибки» was pressed ([atPress]) and now: the car is cleared only
+     * when neither was the demo (wip/uxfix review).
+     */
+    fun clearAction(atPress: Boolean, now: Boolean): Clear = when {
+        now -> Clear.DEMO
+        atPress -> Clear.NONE
+        else -> Clear.CAR
+    }
 
     private val ENGINE = listOf(
         DtcHit(DtcDef("P0171", "SYSTEM TOO LEAN", 0xA0, 0xC0, 6, "Слишком бедная смесь"), current = true, memorized = false),
