@@ -157,7 +157,6 @@ class MemoryRuleStore : RuleStore {
     override fun iamBefore(timeMs: Long) = iamLog.lastOrNull { it.first < timeMs }?.second
 }
 
-/** Where a finding goes: [Alerts] in the app, a list in the tests. */
 /**
  * The warm-idle manifold pressure above which `idleMap` speaks: 43 kPa over the factory 24–41, and 48 for an automatic
  * whose selector isn't known (no transmission data): in D it idles at 45–47 kPa on a healthy engine.
@@ -167,6 +166,10 @@ fun idleMapLimit(automatic: Boolean, parkOrNeutral: Boolean?): Float = if (autom
 /** How many times the usual idle air (0.00167 g/s per rpm and litre, an EJ20's) reads as too much: more room for a six. */
 fun idleMafHigh(litres: Float): Float = if (litres >= 2.9f) 1.8f else 1.7f
 
+/** How long the selector last read stands for a sample without the transmission's (fast poll reads it 3.3 s apart). */
+const val PN_HOLD_MS = 10_000L
+
+/** Where a finding goes: [Alerts] in the app, a list in the tests. */
 fun interface RuleSink {
     fun raise(id: String, text: String, level: Alerts.Level, cooldownMs: Long)
 }
@@ -343,6 +346,7 @@ class Analyzer(
         gearSense = GearSense.fromJson(store.gears); spool = SpoolTrend.fromJson(store.spool); allKnock = KnockMap.fromJson(store.knockMap)
         boostNorm = kg.forester.sg.data.BoostNorm.parse(store.boostNorm)
         lastPull = null; mapPull = null; diagDirty = true
+        pnSeen = null
     }
     private fun say(id: String, text: String, level: Alerts.Level, cooldownMs: Long) = sink.raise(id, text, level, cooldownMs)
 
@@ -429,7 +433,12 @@ class Analyzer(
         val hotIdle = warm && c != null && c >= warmC && idleMs >= 20_000L
         // the factory idle figures (manifold pressure, air, the IdleRef table) are for N/P: an automatic standing in D
         // loads the converter, MAP 46–47 kPa instead of 31–37 and 15 % more air (logs of a 4EAT EJ20T, 5EAT EZ30, A41009)
-        val pn = x.parkOrNeutral ?: x.t?.parkOrNeutral
+        // the selector as last read for up to [PN_HOLD_MS]: with fast poll the transmission comes every 3 s and more,
+        // and the guard hands it on only while 2.5 s old, so every few samples had none. In P/N the limit then flipped
+        // 43 → 48 kPa and back, and the 30 s hold of «idleMap» never ran out
+        val pnNow = x.parkOrNeutral ?: x.t?.parkOrNeutral
+        if (pnNow != null) { pnSeen = pnNow; pnSeenMs = now }
+        val pn = pnNow ?: pnSeen?.takeIf { now - pnSeenMs in 0L..PN_HOLD_MS }
         val factoryIdle = hotIdle && (!x.automatic || pn != false)
         val cruiseMs = cruiseHold.ms(speed >= 40 && abs(accel) < 1f && thr != null && thr in 5f..40f, now)
         val cruise = warm && cruiseMs >= 10_000L
@@ -468,6 +477,10 @@ class Analyzer(
         e.afLearnPct?.let { if (warm && it != 0f && now - learnSavedMs > 60_000L) { learnSavedMs = now; store.lastAfLearn = it } }
         if (diagDirty && now - diagSentMs >= 1000L) publish(now)
     }
+
+    /** The selector last read ([TcuSnapshot.parkOrNeutral]) and when: held [PN_HOLD_MS] between the transmission's reads. */
+    private var pnSeen: Boolean? = null
+    private var pnSeenMs = Long.MIN_VALUE
 
     private val bankHold = Hold()
 
