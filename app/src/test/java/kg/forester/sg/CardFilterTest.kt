@@ -58,7 +58,9 @@ class CardFilterTest {
 
     @Test fun sensorBoxWarnsAboutItsOutputs() {
         val i = DisableImpact.of(reg, setOf("sensorbox"), emptyList(), emptySet(), { it }, { it })
-        assertTrue(i.lines().last().startsWith("Выходы платы перейдут"))
+        // was «Выходы платы перейдут в своё аварийное состояние»: since a5cd338 the session switches them off and
+        // disarms the failsafe when the add-on goes off (a fan's «если связи нет: включить» ran it for good)
+        assertTrue(i.lines().last().startsWith("Выходы платы выключатся"))
         assertTrue(i.screens.isEmpty() && i.widgets.isEmpty())
     }
 
