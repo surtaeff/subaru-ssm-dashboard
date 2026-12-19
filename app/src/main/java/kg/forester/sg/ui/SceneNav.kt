@@ -94,7 +94,8 @@ internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, speedShown: Boole
                 val k = DgisDashboard.kind(dg.maneuverIcon)
                 Shown(DistanceUnits.navText(it), dg.maneuverDescription.ifEmpty { turnWords(k) }, if (k == null) n?.icon else null, k)
             },
-            NavFace.eta(listOf(dg.total, dg.remaining, dg.arrival).joinToString(" · ")), NavFace.appName(DgisDashboard.PKG), DgisDashboard.PKG,
+            // each field as what it is: 2GIS's «1:05» left is no arrival time (see NavFace.etaOf)
+            NavFace.etaOf(dg.total, dg.remaining, dg.arrival), NavFace.appName(DgisDashboard.PKG), DgisDashboard.PKG,
         )
         n != null -> FaceRoute(
             // the navigator's own arrow picture; with none, one from its words

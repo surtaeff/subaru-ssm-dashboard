@@ -63,15 +63,15 @@ object NavFace {
     }
 
     /** The spaces navigators put between a number and its unit or between thousands: plain, no-break, narrow no-break, thin. */
-    private const val SP = "[\\s\\u00A0\\u202F\\u2009]"
+    internal const val SP = "[\\s\\u00A0\\u202F\\u2009]"
     /** «1 245» (thousands apart, as Yandex writes a long trip), «4,2» / «1.5», «1,245» (English thousands): see [number]. */
-    private const val NUM = "(?<![\\d:.,])((?:\\d{1,3}(?:[ \\u00A0\\u202F\\u2009]\\d{3})+(?:,\\d+)?)|\\d+(?:[.,]\\d+)?)"
-    private const val UNIT = "(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])"
-    private val DIST = Regex("$NUM$SP*$UNIT", RegexOption.IGNORE_CASE)
-    private val HOURS = Regex("(\\d+)$SP*(ч|час|часа|часов|h|hr|hrs|hour|hours)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
-    private val MINUTES = Regex("(\\d+)$SP*(мин|минут|минуты|min|mins|minute|minutes)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
+    internal const val NUM = "(?<![\\d:.,])((?:\\d{1,3}(?:[ \\u00A0\\u202F\\u2009]\\d{3})+(?:,\\d+)?)|\\d+(?:[.,]\\d+)?)"
+    internal const val UNIT = "(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])"
+    internal val DIST = Regex("$NUM$SP*$UNIT", RegexOption.IGNORE_CASE)
+    internal val HOURS = Regex("(\\d+)$SP*(ч|час|часа|часов|h|hr|hrs|hour|hours)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
+    internal val MINUTES = Regex("(\\d+)$SP*(мин|минут|минуты|min|mins|minute|minutes)(?![a-zа-яё])", RegexOption.IGNORE_CASE)
     /** «18:54», «9.05»; not «10.25 km», a distance with two decimals. */
-    private val CLOCK = Regex("(?<!\\d)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?!\\d)(?!$SP*$UNIT)", RegexOption.IGNORE_CASE)
+    internal val CLOCK = Regex("(?<!\\d)([01]?\\d|2[0-3])[:.]([0-5]\\d)(?!\\d)(?!$SP*$UNIT)", RegexOption.IGNORE_CASE)
     private val ENGLISH_THOUSANDS = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?")
 
     /** A number as written: the spaces between its thousands dropped; «1,245» (English thousands) or «4,2» (a decimal comma). */
@@ -107,27 +107,51 @@ object NavFace {
 
     /**
      * A manoeuvre's kind from its words, for a navigator that sends no arrow picture (or one we can't read): the ids of
-     * ClusterNav's turnIcon. Null when the words say nothing of a direction.
+     * ClusterNav's turnIcon. Null when the words say nothing of a direction. The side is read before the street
+     * («Резко направо на Левобережную» is a right turn), and a street named after a ring road is no roundabout.
      */
     fun kindOf(text: String): String? {
         val t = text.lowercase()
+        val head = HEAD_END.find(t)?.let { t.substring(0, it.range.first) } ?: t
         fun has(vararg w: String) = w.any { it in t }
-        val left = has("лев", "left")
-        val right = has("прав", "right")
+        fun headHas(vararg w: String) = w.any { it in head }
+        val left = headHas("лев", "left")
+        val right = headHas("прав", "right")
+        // «Плавный поворот налево», «Держитесь правой полосы», «Возьмите левее»
+        val soft = headHas("плавн", "держитесь", "возьмите", "keep", "slight", "bear")
         return when {
-            has("разворот", "развернитесь", "u-turn", "make a u") -> if (right && !left) "uturn_right" else "uturn_left"
-            has("кругов", "по кругу", "roundabout", "rotary") -> "round"
-            has("финиш", "прибыли", "вы на месте", "destination", "arrive") -> "finish"
-            has("резко", "sharp") && left -> "sharp_left"
-            has("резко", "sharp") && right -> "sharp_right"
-            has("левее", "плавно налево", "keep left", "slight left", "bear left") -> "slight_left"
-            has("правее", "плавно направо", "keep right", "slight right", "bear right") -> "slight_right"
-            has("налево", "turn left") || (left && !right && has("поверн", "turn")) -> "left"
-            has("направо", "turn right") || (right && !left && has("поверн", "turn")) -> "right"
-            has("прямо", "straight", "continue") -> "straight"
+            headHas("разворот", "развернитесь", "u-turn", "make a u") -> if (right && !left) "uturn_right" else "uturn_left"
+            headHas("кругов", "по кругу", "кольц", "roundabout", "rotary") || RING.containsMatchIn(t) -> "round"
+            has("финиш", "прибыли", "вы на месте", "приехали", "конец маршрута", "пункт назначения", "destination", "arrive") -> "finish"
+            headHas("резко", "sharp") && left -> "sharp_left"
+            headHas("резко", "sharp") && right -> "sharp_right"
+            headHas("левее", "keep left", "slight left", "bear left") || (left && !right && soft) -> "slight_left"
+            headHas("правее", "keep right", "slight right", "bear right") || (right && !left && soft) -> "slight_right"
+            headHas("налево", "turn left") || (left && !right && headHas("поверн", "turn")) -> "left"
+            headHas("направо", "turn right") || (right && !left && headHas("поверн", "turn")) -> "right"
+            headHas("прямо", "straight", "continue") -> "straight"
             else -> null
         }
     }
+
+    /** Where a manoeuvre's words end and its street begins: « на », « onto », « on », « в сторону », a comma. */
+    /** «Въезд на кольцо», «Съезд с кольца»: not «на Кольцевую», a street. */
+    private val RING = Regex("(?:на|с) кольц[оеа](?![а-яё])")
+
+    private val HEAD_END = Regex("\\s(?:на|onto|on|в сторону|toward|towards)\\s|,")
+
+    /**
+     * 2GIS's dashboard fields read each as what it is: [total] a distance, [remaining] a duration («18 мин»,
+     * «1 ч 35 мин», or «1:05», an hour and five minutes there and no clock), [arrival] the clock. Joined into one line
+     * for [eta], «1:05» would be read as the arrival.
+     */
+    fun etaOf(total: String, remaining: String, arrival: String): Eta {
+        val r = remaining.trim()
+        val minutes = eta(r).leftMin ?: DURATION_CLOCK.matchEntire(r)?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+        return Eta(eta(total).leftM, minutes, eta(arrival).arrival)
+    }
+
+    private val DURATION_CLOCK = Regex("(\\d{1,2}):([0-5]\\d)")
 
     /** The route's progress 0..1 from what was left when guidance began ([startM]) and what is left now. */
     fun progress(startM: Double?, leftM: Double?): Float? {
