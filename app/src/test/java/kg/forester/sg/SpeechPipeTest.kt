@@ -89,6 +89,34 @@ class SpeechPipeTest {
         assertTrue(made.toString(), made.size < 4)
     }
 
+    /**
+     * The audio focus (the music ducked, or paused at «максимум») comes with the sound, as in 1.0-beta19: taken before the
+     * first part was made, the music went quiet for its making (seconds at RTF 1.1) with nothing said. Given back once.
+     */
+    @Test fun theFocusComesWhenTheFirstPartIsReadyAndGoesOnce() {
+        for (parts in listOf(listOf("один"), listOf("один", "два", "три"))) {
+            val ev = Collections.synchronizedList(ArrayList<String>())
+            SpeechPipeline.run(parts, make = { ev += "make $it"; Thread.sleep(20); it }, play = { ev += "play $it" },
+                take = { ev += "take"; 7 }, give = { ev += "give $it" })
+            assertEquals(ev.toString(), 1, ev.count { it == "take" })
+            assertTrue(ev.toString(), ev.indexOf("take") > ev.indexOf("make один") && ev.indexOf("take") < ev.indexOf("play один"))
+            assertEquals(ev.toString(), listOf("give 7"), ev.filter { it.startsWith("give") })
+            assertEquals(ev.toString(), "give 7", ev.last())
+        }
+    }
+
+    @Test fun aModelThatDiesFirstTakesNoFocusOneThatDiesLaterGivesItBack() {
+        val ev = Collections.synchronizedList(ArrayList<String>())
+        runCatching { SpeechPipeline.run(listOf("a", "b"), make = { error("model died") }, play = { }, take = { ev += "take"; 1 }, give = { ev += "give" }) }
+        assertTrue(ev.toString(), ev.isEmpty())
+        val r = runCatching {
+            SpeechPipeline.run(listOf("a", "b", "c"), make = { if (it == "b") error("model died") else it }, play = { ev += "play $it" },
+                take = { ev += "take"; 1 }, give = { ev += "give" })
+        }
+        assertTrue(r.isFailure)
+        assertEquals(listOf("take", "play a", "give"), ev)
+    }
+
     @Test fun onePartIsMadeAndPlayedRightHere() {
         val thread = Thread.currentThread()
         var playedOn: Thread? = null

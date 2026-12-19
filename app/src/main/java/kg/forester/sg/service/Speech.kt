@@ -439,23 +439,24 @@ object Speech {
             var madeMs = 0L
             var soundMs = 0L
             var first = -1L
-            val turn = beginTurn()
-            try {
-                SpeechPipeline.run(parts, make = { part ->
-                    val m0 = now()
-                    val audio = if (v.engine == Engine.SUPERTONIC)
-                        t.generateWithConfig(part, GenerationConfig(sid = v.sid, speed = 1.05f, numSteps = 5, extra = mapOf("lang" to "ru")))
-                    else t.generate(text = part, sid = 0, speed = 1.0f)
-                    val made = now() - m0
-                    val sound = audio.samples.size * 1000L / audio.sampleRate.coerceAtLeast(1)
-                    rtf.add(v.id, made, sound)
-                    madeMs += made; soundMs += sound
-                    audio
-                }, play = { audio ->
-                    if (first < 0) { first = now() - t0; awaitSystemVoice() }
-                    playClip(audio.samples, audio.sampleRate)
-                })
-            } finally { endTurn(turn) }
+            // the music steps back when the first part is ready to play, not while it is being made (see SpeechPipeline)
+            SpeechPipeline.run(parts, make = { part ->
+                val m0 = now()
+                val audio = if (v.engine == Engine.SUPERTONIC)
+                    t.generateWithConfig(part, GenerationConfig(sid = v.sid, speed = 1.05f, numSteps = 5, extra = mapOf("lang" to "ru")))
+                else t.generate(text = part, sid = 0, speed = 1.0f)
+                val made = now() - m0
+                val sound = audio.samples.size * 1000L / audio.sampleRate.coerceAtLeast(1)
+                rtf.add(v.id, made, sound)
+                madeMs += made; soundMs += sound
+                audio
+            }, play = { audio ->
+                playClip(audio.samples, audio.sampleRate)
+            }, take = {
+                first = now() - t0
+                awaitSystemVoice()
+                beginTurn()
+            }, give = ::endTurn)
             SsmTrace.log("speech: ${p.spoken.length} chars in ${parts.size} part(s), made in $madeMs ms for $soundMs ms of sound, " +
                 "the first heard after $first ms")
         }.onFailure {

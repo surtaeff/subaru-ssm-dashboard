@@ -130,4 +130,20 @@ object SpeechPipeline {
         }
         failed.get()?.let { throw it }
     }
+
+    /**
+     * As [run], with [take] (the audio focus: the music ducked or paused) just before the first part plays and [give]
+     * once after the last one, or after a failure. Never while the first part is still being made: up to 1.0-beta19 the
+     * focus came with the sound only, and taken before the making it held the music quiet for seconds with nothing said
+     * (RTF 1.1 on the Unisoc units). Nothing played, nothing taken.
+     */
+    fun <C : Any, H : Any> run(parts: List<String>, make: (String) -> C?, play: (C) -> Unit, take: () -> H, give: (H) -> Unit) {
+        val held = java.util.concurrent.atomic.AtomicReference<H?>(null)
+        try {
+            run(parts, make) { c -> if (held.get() == null) held.set(take()); play(c) }
+        } finally {
+            // the player has been joined: what it took is seen here
+            held.get()?.let(give)
+        }
+    }
 }
