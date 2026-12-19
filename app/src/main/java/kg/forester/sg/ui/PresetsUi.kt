@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -246,20 +248,25 @@ fun PresetHint(edit: BoardEdit, rowWeight: (TileCfg) -> Float, names: CardNames,
 fun PresetUndoBar(board: String) {
     if (LocalFrozen.current != null) return
     var area by remember { mutableStateOf(IntSize.Zero) }
+    // from the board's foot to the window's: the app's bottom strip, where the try-on bar sits instead of on the last cards
+    var below by remember { mutableStateOf(0) }
     val density = LocalDensity.current
     // the board's area: a zero-size mark here, the size of what it is laid out in
     Layout({}, Modifier.onPlaced { c ->
-        val s = c.parentLayoutCoordinates?.size ?: return@onPlaced
+        val parent = c.parentLayoutCoordinates ?: return@onPlaced
+        val s = parent.size
         if (s != area && s.width > 0 && s.height > 0) {
             area = s
             with(density) { Thumbs.areas[board] = DpSize(s.width.toDp(), s.height.toDp()) }
         }
+        val under = (parent.findRootCoordinates().size.height - (parent.positionInRoot().y + s.height)).toInt().coerceAtLeast(0)
+        if (under != below) below = under
     }) { _, _ -> layout(0, 0) {} }
     val asked by presetsAsked.collectAsState()
     if (asked == board) PresetsPage(board) { presetsAsked.value = null }
     val trial by TryOnUi.session.collectAsState()
     trial?.takeIf { it.board == board }?.let { s ->
-        TryOnHost(s, area)
+        TryOnHost(s, area, below)
         return
     }
     val last by lastApplied.collectAsState()
@@ -324,11 +331,12 @@ internal object TryOnUi {
 
 /**
  * The try-on over [s]'s board: a layer over the board's area (a swipe takes the next preset, a tap does nothing, so no
- * card goes into editing under the trial) and the bar at its foot. Back, leaving the screen and the app going to the
+ * card goes into editing under the trial) and the bar under it, over the app's bottom strip ([below] px from the board's
+ * foot to the window's), so the last row of cards stays readable. Back, leaving the screen and the app going to the
  * background all put the screen back as it was.
  */
 @Composable
-private fun TryOnHost(s: TrySession, area: IntSize) {
+private fun TryOnHost(s: TrySession, area: IntSize, below: Int = 0) {
     androidx.activity.compose.BackHandler { TryOnUi.cancel() }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -353,28 +361,35 @@ private fun TryOnHost(s: TrySession, area: IntSize) {
     }
     Popup(popupPositionProvider = over, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
         CompositionLocalProvider(LocalDensity provides density, LocalCar provides car) {
-            Parked {
-                val w = with(density) { area.width.toDp() }
-                val h = with(density) { area.height.toDp() }
-                Box(Modifier.size(w, h)) {
-                    var dragged by remember { mutableStateOf(0f) }
-                    Box(
-                        Modifier.fillMaxSize()
-                            .pointerInput(Unit) { detectTapGestures { } }
-                            .pointerInput(Unit) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { dragged = 0f },
-                                    onDragEnd = {
-                                        val step = 64.dp.toPx()
-                                        if (dragged <= -step) TryOnUi.step(1) else if (dragged >= step) TryOnUi.step(-1)
-                                        dragged = 0f
-                                    },
-                                ) { change, d -> change.consume(); dragged += d }
+            var dragged by remember { mutableStateOf(0f) }
+            Box(
+                Modifier.size(with(density) { area.width.toDp() }, with(density) { area.height.toDp() })
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = {
+                                val step = 64.dp.toPx()
+                                if (dragged <= -step) TryOnUi.step(1) else if (dragged >= step) TryOnUi.step(-1)
+                                dragged = 0f
                             },
-                    )
-                    TryOnBar(s, Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp))
-                }
-            }
+                        ) { change, d -> change.consume(); dragged += d }
+                    },
+            )
+        }
+    }
+    // the bar in a window of its own, its size: over the app's bottom strip when there is one (the rest of the strip
+    // stays to be touched), else at the board's foot
+    val gap = with(density) { (if (below > 40.dp.roundToPx()) 4.dp else 14.dp).roundToPx() }
+    val barAt = remember(area, below, gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+                IntOffset(anchorBounds.left + (area.width - popupContentSize.width) / 2, anchorBounds.top + area.height + below - popupContentSize.height - gap)
+        }
+    }
+    Popup(popupPositionProvider = barAt, properties = PopupProperties(focusable = false, clippingEnabled = false)) {
+        CompositionLocalProvider(LocalDensity provides density, LocalCar provides car) {
+            Parked { TryOnBar(s, Modifier) }
         }
     }
 }
