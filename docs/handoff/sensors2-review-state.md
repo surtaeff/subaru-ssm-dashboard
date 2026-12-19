@@ -18,14 +18,19 @@ Asked for and done: **0B verdict persisted per car**.
 - `ObdMapScale.restore` and `Obd2.restoreMapScale` apply the stored verdict from the first poll. The connection's own engine-off evidence still overrides it, and an overridden verdict is saved again.
 - Commit: 11aa8c9, test `theScaleSettledBeforeIsTakenAtOnceAndStillChecked`.
 
+## PLAUSIBLE, fixed at the owner's request (round 2)
+
+| # | Finding | Fix | Commit |
+|---|---|---|---|
+| P1 | S-07 LockWatch: the steady-speed gate compared whole km/h over 0.5–1 s. One 1 km/h tick of a steady 90.5 read 1.5–2 km/h/s and restarted the 3 s count, so a real slip on a road with speed jitter could go unreported. | The speed change is measured against the newest engine sample at least 2 s old (a sliding 5 s window). A tick is then 0.5 km/h/s; a real 3 km/h/s still counts as not steady. LockWatchTest's runs are 1 s longer (the count starts 2 s in), and its read-apart case steps 2 s. | 9a5cb74 |
+| P2 | O-09 OBDb ranges: a value more than 5 % past min…max became «—», where OBDb's own decoder holds it at the bound. Where `max` is a gauge's range (8500 rpm on «max 8000») valid readings were lost. With a min and no max, a signed value under the min also became «—» (it passed before). | With no max, nothing is held, as before. Past the range a value is held at the bound, except a unit's all-ones «not available» (for a signed value, the sign bit alone) more than 5 % past it. ObdRound2Test's cases are unchanged. | a8a6e79 |
+| P3 | HandBits read the RomRaider list once per connection. A parameter behind a hand-set bit that appeared later (logger profile, definitions or own addresses edited while connected) was never checked. Separately, the dyno's short list used the decode's skip set, which hides a value while it is checked. A throttle behind a hand-set bit therefore left the dyno without its short list for the first reads. | The watch's refresh passes the new list to `HandBits.extend`, which keeps what was already found. The dyno uses `skippingJunk`, which leaves out only values found junk; a value still being checked is read on and hidden. | 762ba07 |
+
 ## PLAUSIBLE (documented, not changed)
 
-- **S-07 LockWatch:** the steady-speed gate compares integer km/h over 0.5–1 s, so a single 1 km/h tick reads 1.5–2 km/h/s. That resets the 3 s hold, so a real slip on a road with speed jitter may be told late or not at all (a missed WARN; Analyzer's `lockSlipF` remains). Fix idea: take the reference ≥2 s old. Not done because it would change LockWatchTest's timing.
 - **Fixed-rail norm (fuelDp):**
   - The norm is the median of the run's first 300 steady samples, so a pump already weak at the start of the run is never told.
   - A variable-pressure returnless system (other makes, rail 2.7–4 bar by load) could get «выше обычного» INFO, or a WARN if it classifies FIXED. Subaru's fixed systems are fine.
-- **O-09 OBDb ranges:** a value past min…max by more than 5 % now reads as no reading. OBDb's own decoder clamps it to the bound instead. Where a signal set's `max` is a display range rather than a physical one (e.g., an rpm set to 8000 on a car that revs to 8400), a valid reading turns into «—». With min given and max absent, a negative value is now null (it used to pass through). Low risk; checked by code only.
-- **HandBits:** `setup` reads `ecuAvail` once per connection. Parameters that become available later (logger profile or definitions changed while connected) are never probed, so a hand-set junk value among them shows. While probing, a hidden base RPM, speed or throttle could keep DynoPoll's short list off for those first ~10 reads.
 - **C-04:** an `F8 xx yy` head is taken as an id when its three bytes repeat. The `streamed` guard covers a data byte of F8, but not a streamed address whose high byte is F8 (not used by this client today). How F8 units answer is unverified.
 - **MT by ROM:** only the last word of the id base's name is used. 104 of 651 names say nothing, so those cars rely on the setting.
 
@@ -45,5 +50,6 @@ Asked for and done: **0B verdict persisted per car**.
 
 ## Tests / build
 
-- Targeted after the fixes: Sensors2ReviewTest 6, ObdRound2Test 19, HandBitsTest 10, ObdDiagTest 16, ObdMapFuelTest 9, ObdMultiUnitTest 7, I18n 27: all green.
-- Full `:app:testDebugUnitTest :app:assembleDebug` via gbuild.sh on 5384a05 (2026-12-19): BUILD SUCCESSFUL, 206 classes, 2088 tests (2082 before + 6 review), 0 failures, 0 errors; debug APK built.
+- Targeted after round 1: Sensors2ReviewTest 6, ObdRound2Test 19, HandBitsTest 10, ObdDiagTest 16, ObdMapFuelTest 9, ObdMultiUnitTest 7, I18n 27: all green. Full run on 5384a05: 2088 tests, 0 failures.
+- Targeted after round 2: Sensors2ReviewTest 9, LockWatchTest 7, HandBitsTest 10, ObdRound2Test 19, ObdDiagTest 16, LogicTest 5, DynoTest 37: all green.
+- Full `:app:testDebugUnitTest :app:assembleDebug` via gbuild.sh on 762ba07 (2026-12-19): BUILD SUCCESSFUL, 206 classes, 2091 tests (2082 before + 9 review), 0 failures, 0 errors; debug APK built.
