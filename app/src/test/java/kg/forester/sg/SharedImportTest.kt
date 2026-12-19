@@ -52,8 +52,10 @@ class SharedImportTest {
     @Test fun thePresetsWindowHandsThemesOn() {
         val ui = File("src/main/java/kg/forester/sg/ui/PresetsUi.kt").readText()
         val dialog = ui.substringAfter("internal fun ImportDialog(").substringBefore("CarDialog(")
-        assertTrue(dialog.contains("SharedImport.kind(text) == kg.forester.sg.data.SharedImport.Kind.THEME"))
+        assertTrue(dialog.contains("SharedImport.kind(text) != kg.forester.sg.data.SharedImport.Kind.THEME"))
         assertTrue(dialog.contains("ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onClose = onClose)"))
+        // a whole code goes at once, one still being typed waits for a pause
+        assertTrue(dialog.contains("ThemeCode.decode(text) !is kg.forester.sg.data.ThemeCode.Decoded.Ok) kotlinx.coroutines.delay(THEME_HANDOVER_MS)"))
         // the page goes when the editor opens over the app
         val page = File("src/main/java/kg/forester/sg/ui/PresetsPage.kt").readText()
         assertTrue(page.substringAfter("fun PresetsPage(").substringBefore("PageWindow(").contains("if (ThemeEditor.session != null) onClose()"))

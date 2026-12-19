@@ -575,6 +575,9 @@ internal fun ShareDialog(p: BoardPreset, onClose: () -> Unit) {
     }
 }
 
+/** A theme's code typed into the presets window: the theme's window takes it once the typing pauses this long. */
+internal const val THEME_HANDOVER_MS = 800L
+
 /**
  * A preset from a code: pasted, from the clipboard or from a file; checked and shown (its real picture) before
  * anything changes.
@@ -593,8 +596,16 @@ internal fun ImportDialog(
     var fileNote by remember { mutableStateOf("") }
     // the background picture that came in the file: kept as one of this unit's when the preset goes on or is saved
     var picture by remember { mutableStateOf<ByteArray?>(null) }
-    // a theme's code or .cptheme read here goes to the theme's own import, its picture with it (the file put back together)
-    if (kg.forester.sg.data.SharedImport.kind(text) == kg.forester.sg.data.SharedImport.Kind.THEME) {
+    // a theme's code or .cptheme read here goes to the theme's own import, its picture with it (the file put back together):
+    // a whole code or a file at once, a code still being typed once the typing pauses (the window changes under the keys)
+    var toTheme by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(text) {
+        toTheme = false
+        if (kg.forester.sg.data.SharedImport.kind(text) != kg.forester.sg.data.SharedImport.Kind.THEME) return@LaunchedEffect
+        if (kg.forester.sg.data.ThemeCode.decode(text) !is kg.forester.sg.data.ThemeCode.Decoded.Ok) kotlinx.coroutines.delay(THEME_HANDOVER_MS)
+        toTheme = true
+    }
+    if (toTheme) {
         ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onClose = onClose)
         return
     }

@@ -103,7 +103,9 @@ the files.
 - Found on the emulator: typed into the presets field, the code turns into a theme's at «CPT1:» and the theme's window
   took over with the cursor at 0, so the rest landed before «CPT1:». `ThemeImportDialog` now starts with the cursor after
   the text and, when handed an unfinished code (not a whole code, not a file), focuses its field so the typing goes on.
-- Tests: SharedImportTest (5: codes, files by content, a theme file through the presets window whole, wiring, hand-over).
+  Two characters typed while the windows changed were still lost, so the presets window now hands a whole code (or a
+  file) over at once and an unfinished one only after the typing pauses (`THEME_HANDOVER_MS` 800 ms).
+- Tests: SharedImportTest (5: codes, files by content, a theme file through the presets window whole, wiring with the pause, hand-over).
 
 ## 5. LOW tier: the editor's preview as a still
 
