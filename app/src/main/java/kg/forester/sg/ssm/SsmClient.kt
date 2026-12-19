@@ -143,6 +143,8 @@ abstract class KLineTransport : SsmTransport {
     protected fun onBytes(data: ByteArray) {
         synchronized(lock) {
             lastRxMs = System.currentTimeMillis()
+            // the cable hears the line, whatever these bytes are (see echoGone)
+            if (data.isNotEmpty()) unheard = 0
             // while the ECU streams nobody waits in [exchange]: the answers would only pile up
             if (streamSink == null) {
                 inbox.write(data); inboxMs = lastRxMs
@@ -305,15 +307,21 @@ abstract class KLineTransport : SsmTransport {
     @Volatile private var unechoed = 0
     /** Our own request has come back off the line on this connection at least once: the cable does echo. */
     @Volatile private var echoSeen = false
+    /**
+     * Our requests to the engine unit sent since any byte at all last came off the line. Not [unechoed]: DMHB8RKL's CH340
+     * lost our request's bytes and gave the ECU's answer whole (48 times in its logs), a cable that hears the line.
+     */
+    @Volatile private var unheard = 0
 
     /** The last request to the engine unit came back off the line (the line is live), and the ECU let it pass. */
     fun echoedLately(): Boolean = echoSeen && unechoed == 0 && ecuEchoes >= 1
 
     /**
-     * A cable that echoed has stopped: [NO_ECHO_REQUESTS] requests running came back with nothing at all. Not the ECU:
-     * the cable's power (the socket's pin 16) or its USB side. The caller reopens it instead of resetting the K-line.
+     * A cable that echoed has stopped: [NO_ECHO_REQUESTS] requests running came back with nothing at all, not even a
+     * garbled byte or the ECU's answer. Not the ECU: the cable's power (the socket's pin 16) or its USB side. The caller
+     * reopens it instead of resetting the K-line.
      */
-    fun echoGone(): Boolean = echoSeen && unechoed >= NO_ECHO_REQUESTS
+    fun echoGone(): Boolean = echoSeen && unheard >= NO_ECHO_REQUESTS
 
     /**
      * A plain cable answers as fast as the line carries it: a read the unit has answered before gets a timeout for its
@@ -409,7 +417,7 @@ abstract class KLineTransport : SsmTransport {
     private fun send(packet: ByteArray) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
-            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) unechoed++
+            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) { unechoed++; unheard++ }
             sent.addLast(packet to now)
             while (sent.size > SENT_KEPT) sent.removeFirst()
             rememberOwn(packet, now)

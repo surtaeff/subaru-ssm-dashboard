@@ -21,9 +21,12 @@ class EchoGoneTest {
         override val quickAnswers get() = true
         @Volatile var echo = echoes
         @Volatile var answers = true
+        /** Bytes the line gives back instead of anything whole (a collision, a garble), when set. */
+        @Volatile var junk: ByteArray? = null
 
         override fun writeRaw(packet: ByteArray) {
             if (echo) onBytes(packet)
+            junk?.let { onBytes(it) }
             if (!answers) return
             val body = packet.copyOfRange(4, packet.size - 1)
             if (body[0] != 0xA8.toByte()) return
@@ -68,6 +71,39 @@ class EchoGoneTest {
         assertNull(c.read(intArrayOf(0x08)))
         assertFalse(line.echoGone())
         assertTrue(line.ecuMute(later))
+    }
+
+    /**
+     * DMHB8RKL's CH340 (NWD): our request's bytes lost, the ECU's answer whole («timeout, got 13 bytes: 80 F0 10 08 E8 …»,
+     * 48 times in its logs). The cable hears the line; two such requests and a timeout are no cable gone quiet, or each
+     * one costs a reopen of the cable.
+     */
+    @Test fun theEcuAnsweringWithOurEchoLostIsNoCableGone() {
+        val line = Cable()
+        val c = SsmClient(line)
+        assertNotNull(c.read(intArrayOf(0x08)))
+        line.echo = false
+        repeat(2) { line.exchange(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0, 0, 0, 0x08)) }
+        assertFalse("the ECU's answers came through this cable", line.echoGone())
+        // then one request with nothing at all back: still not two in a row
+        line.answers = false
+        assertNull(line.exchange(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0, 0, 0, 0x08)))
+        assertFalse(line.echoGone())
+        // and a second one: now it is
+        assertNull(line.exchange(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0, 0, 0, 0x08)))
+        assertTrue(line.echoGone())
+    }
+
+    /** Garbled bytes on the line (a stop colliding with a stream frame) are not «nothing back». */
+    @Test fun anythingHeardIsNoCableGone() {
+        val line = Cable()
+        val c = SsmClient(line)
+        assertNotNull(c.read(intArrayOf(0x08)))
+        line.echo = false
+        line.answers = false
+        line.junk = byteArrayOf(0x55, 0x13, 0x7E)
+        repeat(3) { line.exchange(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0, 0, 0, 0x08)) }
+        assertFalse(line.echoGone())
     }
 
     @Test fun aCableThatNeverEchoedIsNeverGone() {
