@@ -43,6 +43,8 @@ fun car3dFor(car: String): String? {
     val e = EngineId.fromCar(car)
     val u = car.uppercase()
     val year = u.split(' ').mapNotNull { it.toIntOrNull() }.firstOrNull { it in 1990..2030 }
+    // of the bodies generated from photos («из фото, бета») only the BH is chosen here (no modelled BH exists);
+    // GH, BP and SF are only ever picked by hand, a car of their years gets the nearest modelled body
     return when {
         "FORESTER" in u -> when {
             (year ?: 2005) <= 2007 -> if (e.turbo) "SG" else "SGNA"
@@ -51,8 +53,6 @@ fun car3dFor(car: String): String? {
         }
         "IMPREZA" in u || "WRX" in u -> when {
             (year ?: 2005) <= 2007 -> if ("STI" in u) "GD" else "GG"
-            // GH hatch / GE sedan generation (the hatch, the commoner WRX of those years, stands for both)
-            (year ?: 2010) <= 2011 && "STI" !in u -> "GH"
             (year ?: 2010) <= 2014 -> "GV"
             else -> "VA"
         }

@@ -14,6 +14,9 @@ import java.io.File
 
 /** Which 3D car the home screen shows, and the stand-in for a car nobody can name. */
 class Car3dChoiceTest {
+    /** The bodies generated from photos (render/gen3d), shipped as packs-src/car_<id>. */
+    private val generatedIds = listOf("GH", "BH", "BP", "SF")
+
     private fun shown(stored: String = "SG", custom: Boolean = false, other: Boolean = false, demo: Boolean = false) =
         car3dShown(stored, custom, other, demo)
 
@@ -68,21 +71,52 @@ class Car3dChoiceTest {
         assertEquals("BM", car3dFromEcu(CAR3D_UNKNOWN, false, "USDM Legacy GT 2005 MT"))
     }
 
-    @Test fun theBodiesMadeFromPhotosHaveTheirYears() {
-        assertEquals("GH", car3dFromEcu("SG", false, "USDM Impreza WRX 2009 MT"))
-        assertEquals("GH", car3dFromEcu("GV", false, "EDM Impreza 2.0R 2008 AT"))
-        assertEquals("GG", car3dFromEcu("SG", false, "ADM Impreza WRX 2007 MT"))
-        // STI of those years stays the GV (no GR body), later Imprezas too
-        assertEquals("GV", car3dFromEcu("SG", false, "USDM Impreza STi 2009 MT"))
-        assertEquals("GV", car3dFromEcu("SG", false, "EDM Impreza 2.0i 2012 CVT"))
-        assertTrue(CarModels3d.any { it.first == "GH" })
-        // Legacy BH wagon / Lancaster: up to 2003 (USDM 2004 too), the BM after that
+    @Test fun theBhMadeFromPhotosIsTheDefaultForItsYears() {
+        // no modelled BH exists, so the generated one is shown for the BH years: up to 2003 (USDM 2004 too)
         assertEquals("BH", car3dFromEcu("SG", false, "JDM Legacy Lancaster 2001 AT"))
         assertEquals("BH", car3dFromEcu("BM", false, "USDM Outback 2004 AT"))
         assertEquals("BH", car3dFromEcu("SG", false, "EDM Legacy 2.0 1999 MT"))
+        assertEquals("BH", car3dFromEcu("SG", false, "JDM Legacy 2.0GT 2003 AT"))
         assertEquals("BM", car3dFromEcu("SG", false, "JDM Legacy 2.0GT 2004 AT"))
-        assertEquals("BM", car3dFromEcu("SG", false, "USDM Legacy GT 2005 MT"))
-        assertTrue(CarModels3d.any { it.first == "BH" })
+        assertEquals("BM", car3dFromEcu("BH", false, "USDM Legacy GT 2005 MT"))
+        assertEquals("BM", car3dFromEcu("SG", false, "USDM Legacy GT 2010 MT"))
+    }
+
+    @Test fun theOtherBodiesMadeFromPhotosAreOnlyPickedByHand() {
+        // a car of their years keeps the nearest modelled body, as in beta19
+        assertEquals("GV", car3dFromEcu("SG", false, "USDM Impreza WRX 2009 MT"))
+        assertEquals("GG", car3dFromEcu("SG", false, "ADM Impreza WRX 2007 MT"))
+        assertEquals("BM", car3dFromEcu("SG", false, "EDM Outback 3.0R 2008 AT"))
+        assertTrue(car3dFromEcu("SH", false, "USDM Forester 2.5L 2001 AT") in setOf("SG", "SGNA"))
+        val optIn = listOf("GH", "BP", "SF")
+        for (car in listOf("USDM Impreza WRX 2009 MT", "EDM Impreza 2.0R 2008 AT", "JDM Legacy 2.0GT 2006 AT",
+                "EDM Outback 3.0R 2008 AT", "EDM Forester 2.0 S-turbo 1999 MT", "USDM Forester 2.5L 2002 AT")) {
+            assertFalse(car, car3dFromEcu("SG", false, car) in optIn)
+        }
+        for (id in optIn) {
+            // picked by hand it stays; with «Автоматически» back the ECU's own choice returns
+            assertEquals(id, car3dFromEcu(id, true, "USDM Legacy GT 2005 MT"))
+            assertEquals(id, "BM", car3dFromEcu(id, false, "USDM Legacy GT 2005 MT"))
+        }
+        // all four are listed, and marked as made from photos in «Машина на экране»
+        for (id in generatedIds) assertTrue(id, CarModels3d.first { it.first == id }.second.endsWith("(из фото, бета)"))
+        assertEquals("only the generated ones are marked", generatedIds.size, CarModels3d.count { "из фото" in it.second })
+    }
+
+    @Test fun theBodiesMadeFromPhotosArePacks() {
+        // GH/BH/BP/SF frames live in packs-src (content packs, tools/packs/build_packs.py), not in the APK's assets;
+        // build_packs.py wants each one in CarModels3d and its full set of frames
+        val bundled = listOf("src/main/assets", "app/src/main/assets").map(::File).first { it.isDirectory }.list()!!.toSet()
+        val packs = listOf("../packs-src", "packs-src").map(::File).first { it.isDirectory }
+        for (id in generatedIds) {
+            val dir = "car_" + id.lowercase()
+            assertTrue(id, CarModels3d.any { it.first == id })
+            assertFalse(id, dir in bundled)
+            val names = File(packs, dir).list()!!.toSet()
+            for (kind in listOf("car", "white", "mask")) assertEquals(id + " " + kind, 72, names.count { it.startsWith(kind + "_") && it.endsWith(".webp") })
+            assertTrue(id, "plates.json" in names && "meta.json" in names)
+            assertTrue(id, File(packs, "$dir/meta.json").readText().contains("\"driveFrame\""))
+        }
     }
 
     @Test fun anInstallOnAKnownCarIsNotChanged() {
