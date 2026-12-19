@@ -36,6 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -223,7 +226,8 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
             Row(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 // the preview as wide as its half, as tall as the screen's proportion; it, the switcher and the hint together, centred
                 if (wide) Column(Modifier.weight(0.55f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                    PreviewFrame(ThemeEditor.previewScreen, Modifier.weight(1f, fill = false).fillMaxWidth().aspectRatio(screenRatio()), { comparing = it }, preview)
+                    PreviewFrame(ThemeEditor.previewScreen, Modifier.weight(1f, fill = false).fillMaxWidth().aspectRatio(screenRatio()), { comparing = it },
+                        snapshot = Triple(palette, draft.looks, comparing), preview = preview)
                     Spacer(Modifier.height(12.dp))
                     Segmented(PREVIEW_SCREENS.map { it.second }, PREVIEW_SCREENS.indexOfFirst { it.first == ThemeEditor.previewScreen }) {
                         ThemeEditor.previewScreen = PREVIEW_SCREENS[it].first
@@ -232,7 +236,7 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(10.dp).clip(CircleShape).background(C.Green))
                         Spacer(Modifier.width(8.dp))
-                        T(if (Repo.demoOn.collectAsState().value) "Демо-данные" else "Живые данные", 15.sp, maxLines = 1)
+                        T(if (C.flat) "Снимок, обновляется после изменения" else if (Repo.demoOn.collectAsState().value) "Демо-данные" else "Живые данные", 15.sp, maxLines = 1)
                         Spacer(Modifier.width(12.dp))
                         Icon(Lucide.Eye, null, tint = C.Sub, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -372,7 +376,7 @@ fun Segmented(items: List<String>, selected: Int, modifier: Modifier = Modifier,
  * proportion. No tap reaches it; a press shows the look as it was ([onCompare]) until the finger lets go.
  */
 @Composable
-private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean) -> Unit, preview: @Composable (String) -> Unit) {
+private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean) -> Unit, snapshot: Any, preview: @Composable (String) -> Unit) {
     val density = LocalDensity.current
     val root = LocalView.current.rootView
     val wDp = (root.width / density.density).coerceAtLeast(900f)
@@ -382,7 +386,9 @@ private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean
         val shape = RoundedCornerShape(Ui.rM)
         Box(Modifier.size((wDp * s).dp, (hDp * s).dp).clip(shape).border(1.dp, Ui.hair(onSheet = true), shape)) {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density.density * s, density.fontScale)) {
-                Box(Modifier.fillMaxSize()) { preview(screen) }
+                // a weak unit (design-v2 B5): a still of the preview, not a second live screen
+                if (C.flat) SnapshotBox(snapshot to screen) { preview(screen) }
+                else Box(Modifier.fillMaxSize()) { preview(screen) }
             }
             Box(Modifier.matchParentSize().pointerInput(Unit) {
                 awaitEachGesture {
@@ -398,6 +404,33 @@ private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean
         }
     }
 }
+
+/**
+ * The preview as a still (design-v2 B5): composed live while the draft changes, read into a picture [SNAPSHOT_MS] after
+ * the last change ([key]) and the live one let go, so a weak unit lays out nothing more for every sample of the car. Where
+ * a layer reads back empty (some old Androids, see Thumbs) it stays live, as on the other units.
+ */
+@Composable
+private fun SnapshotBox(key: Any, content: @Composable () -> Unit) {
+    val layer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+    var shot by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var live by remember { mutableStateOf(true) }
+    LaunchedEffect(key) {
+        live = true
+        kotlinx.coroutines.delay(SNAPSHOT_MS)
+        // the cards and charts settle in the first frames, as for the presets' pictures
+        repeat(4) { androidx.compose.runtime.withFrameNanos { } }
+        val img = runCatching { layer.toImageBitmap() }.getOrNull() ?: return@LaunchedEffect
+        val kind = runCatching { Thumbs.blank(img.asAndroidBitmap()) }.getOrDefault(kg.forester.sg.data.ThumbBlank.Kind.PICTURE)
+        if (kind != kg.forester.sg.data.ThumbBlank.Kind.CLEAR) { shot = img; live = false }
+    }
+    val still = shot
+    if (live || still == null) Box(Modifier.fillMaxSize().drawWithContent { layer.record { this@drawWithContent.drawContent() }; drawLayer(layer) }) { content() }
+    else androidx.compose.foundation.Image(still, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+}
+
+/** After the last change, the still preview is taken this much later (design-v2 B5). */
+private const val SNAPSHOT_MS = 250L
 
 /** The app's width over its height, as it is laid out on this screen. */
 @Composable

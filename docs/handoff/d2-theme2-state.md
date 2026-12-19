@@ -9,8 +9,8 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 3 | Rail width option | done | eb2a60c (2+3) |
 | 1 | Settings rows 72 dp / 20 sp | done | 9bed39a |
 | 4 | Day/night theme pair | done | dcd3721 |
-| 5 | LOW-tier snapshot preview | todo | |
-| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | (next) |
+| 5 | LOW-tier snapshot preview | done | (next) |
+| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | 60952f2 |
 | 8 | Theme sheet thumbnails via the preset renderer | todo | |
 
 ## 7. Ids and the draft
@@ -98,3 +98,13 @@ the files.
 - `ThemeImportDialog(initial)`: reads a whole file (with picture) or a code; given a preset's code or file it says where it
   goes («Пресеты» → «Импорт» on that screen) instead of «нет кода темы».
 - Tests: SharedImportTest (4: codes, files by content, a theme file through the presets window whole, wiring).
+
+## 5. LOW tier: the editor's preview as a still
+
+- `SnapshotBox(key)` in ThemeEditor.kt, used by `PreviewFrame` when `C.flat` (LOW tier): the preview is composed live
+  and recorded into a GraphicsLayer while the draft changes; `SNAPSHOT_MS` = 250 ms after the last change (key = the
+  palette, the draft's looks, the compare press, the screen) plus 4 frames it is read into an ImageBitmap and the live
+  composition is let go — no more recomposition with each ECU sample. A layer that reads back empty (`Thumbs.blank`,
+  some old Androids) keeps it live. The line under the preview says «Снимок, обновляется после изменения».
+- During a slider drag the preview is live (the key changes every frame), as before; the saving is while idle.
+- Tests: ThemeSnapshotTest (2, source wiring; the capture itself is Android).
