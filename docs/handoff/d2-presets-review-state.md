@@ -23,11 +23,12 @@ after 5c98270. Nothing pushed; versionCode/versionName, README, changelog, lates
    Fix: `ThumbMemory` (access-ordered, byte-bounded, the keys in sight never evicted), `ThumbQueue.plan(…, have)` re-admits
    a visible card whose picture is gone (from disk), `finished(k, ok=false)` keeps failures from retrying on every scroll,
    ThumbFrame shows the sketch when `img == null`. Tests: `ThumbMemoryTest` (LRU-alone repro + 8 more).
-2. **Pictures retained for the life of the process** (code). `Thumbs.mem` (16 MB / 6 MB LOW) and `PreviewCar.kept` were
-   never released; on Android 6–7 bitmaps are Java heap. Fix: `Thumbs.release()` in the page's onDispose. Note: the ~21 MB
-   PSS still held after closing the page on API 34 is the same in both builds (see meminfo): it is not this cache (layer
-   pictures are hardware bitmaps, not counted on the emulator: Graphics 0). The cache's share is measured with pictures
-   read back off the disk (software bitmaps) — see "disk" below.
+2. **Pictures retained for the life of the process** (measured). `Thumbs.mem` (16 MB / 6 MB LOW) and `PreviewCar.kept`
+   were never released; on Android 6–7 bitmaps are Java heap. Fix: `Thumbs.release()` in the page's onDispose.
+   With pictures read back off the disk (software bitmaps), closing the page + GC leaves HEAD +22.5 MB PSS (Native
+   +20.5 MB) over "before", the fixed build +7.8 MB (Native +5.7 MB): ~14.6 MB given back (table "disk" below). When the
+   pictures are fresh layer captures (hardware bitmaps, which the emulator doesn't count: Graphics 0) both builds look the
+   same in meminfo (table "first opening").
 3. **False "fallback capturer" on API 34** (reproduced twice, same 3 keys). 64-sample `isBlank` judged a plain board blank →
    `viewCapturer = true` for the process, and the view capture was also judged blank → «Кокпит», «Неон», «Лёд» never get a
    picture (log: `thumbs: fallback capturer`, 3× `blank from the view`; `50-review-head-three-presets-never-drawn` vs
@@ -81,6 +82,18 @@ Full `:app:testDebugUnitTest` at 4fd82f0: 1928 tests, 0 failures, 0 skipped (bas
 `:app:assembleDebug` OK. No other branch's tests touched.
 
 ## meminfo (`dumpsys meminfo kg.forester.sg`, emulator-5554 API 34, «Мой экран» presets, 31 cards)
+
+### disk: the page opened in a fresh process, pictures read off the disk (`s4`, same script on both builds)
+Run first to fill the disk (HEAD 34 pictures, fixed 37: HEAD's 3 failed). Then force-stop and a fresh start; open, scroll the
+whole list down and up; close; GC (SIGUSR1) twice 10 s apart. KB, TOTAL PSS / Java Heap / Native Heap.
+
+| step | HEAD 5c98270 | fixed 4fd82f0 |
+|---|---|---|
+| before | 108 998 / 12 796 / 20 892 | 109 128 / 12 792 / 20 920 |
+| page open, scrolled | 150 176 / 21 596 / 51 580 | 162 568 / 24 856 / 60 736 |
+| closed + GC | **131 452** / 13 220 / **41 372** | **116 908** / 13 240 / **26 632** |
+
+### first opening: empty thumbs cache, every picture drawn
 Same script on both builds (`s3`): fresh process, thumbs cache empty; open 60 s; scroll the whole list down and up; each
 category tapped and scrolled; close; GC by SIGUSR1 before the closed readings. KB, TOTAL PSS / Java Heap / Native Heap.
 
@@ -97,5 +110,15 @@ presets, and its LRU dropped pictures without reloading them. Each capture also 
 ARGB copy for the blank check and the WebP encoding. These are freed after the page closes. Thirty seconds after closing, both builds are back to the same figure, 21 MB above
 "before". That 21 MB is not the picture cache.
 
-## Screenshots
-`carpulse-handoff/shots-v2/d2-presets/40-review-*.png` (filled at the end)
+## Screenshots (`carpulse-handoff/shots-v2/d2-presets/`, API 34 1280×720)
+- `40-review-head-mine-12s`, `41-review-head-mine-100s-empty-frames`: HEAD, visible pictures lost while the rest are drawn
+- `42-review-head-tryon-bar-covers-cards`: HEAD try-on bar over «Напряжение»/«Темп. ATF»
+- `43-review-head-free-editing`, `44-review-head-free-editing-after-presets`: HEAD, Home free-layout editor broken by the page
+- `45-review-fix-mine-122s`: fixed, pictures kept at 122 s
+- `46-review-fix-drag-on-card-scrolls`: a drag starting on a card scrolls (no try-on)
+- `47-review-fix-free-editing-after-presets`: fixed, editor intact after the page
+- `48-review-fix-tryon-bar-over-strip`, `49-review-fix-tryon-back`: bar over the bottom strip; Back puts the board back
+- `50-review-head-three-presets-never-drawn`, `51-review-fix-same-place-drawn`: false fallback (HEAD) vs fixed
+
+Emulator sessions: settings backed up before each and put back byte for byte after (checked by `cmp`), thumbs cache cleared,
+`/data/local/tmp` cleaned. The device is left with the fixed debug build installed.
