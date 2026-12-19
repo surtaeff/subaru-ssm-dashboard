@@ -142,9 +142,12 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 }
                 SettingHint("MP-T: большинство 4EAT (Forester SG, Impreza). VTD: 5EAT турбо Legacy/Outback и др.")
             }
-            // what the car looks like on the screens has moved to the design tab; here a way to it
-            Spacer(Modifier.height(16.dp))
-            Chip("3D-модель, цвет и номер: Внешний вид", false, onOpenLook, Lucide.Car)
+            // what the car looks like on the screens has moved to the design tab; here a way to it, while the 3D car is
+            // on (off, «Машина на экране» is not there to go to)
+            if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.CAR3D)) {
+                Spacer(Modifier.height(16.dp))
+                Chip("3D-модель, цвет и номер: Внешний вид", false, onOpenLook, Lucide.Car)
+            }
             Spacer(Modifier.height(14.dp))
             if (!otherCar) OilCorrectionRow()
             SettingsSection("Топливо")
