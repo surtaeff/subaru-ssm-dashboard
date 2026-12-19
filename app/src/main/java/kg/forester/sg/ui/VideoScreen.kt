@@ -412,7 +412,7 @@ private fun TitlePage(key: String, onBack: () -> Unit, onOpen: (String) -> Unit)
 @Composable
 private fun PlayButton(text: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = LocalCar.current.tap).clip(RoundedCornerShape(12.dp)).background(C.Accent)
+        Modifier.fillMaxWidth().heightIn(min = LocalCar.current.tap).clip(RoundedCornerShape(12.dp)).background(C.AccentButton)
             .tapClickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {

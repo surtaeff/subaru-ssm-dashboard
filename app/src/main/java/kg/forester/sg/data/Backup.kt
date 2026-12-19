@@ -31,8 +31,13 @@ object Backup {
     private const val KEEP = 7
     /** Prefs files worth keeping; "gauge_images" only holds a pending gallery request. */
     private val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice")
-    /** Files under files/ (pictures); logs and caches are left out. */
-    private val FILES = listOf("gauges", "plate.png", "defs")
+    /** Files under files/ (pictures); logs and caches are left out. «backgrounds»: the screens' and own themes' pictures. */
+    private val FILES = listOf("gauges", "plate.png", "defs", PICTURES)
+    private const val PICTURES = "backgrounds"
+    /** The screens' pictures are the bulk of a copy: one bigger than this is left out (with a line in the log)… */
+    const val PICTURE_MAX = 8L shl 20
+    /** …and all of them together stop here, the newest first. */
+    const val PICTURES_MAX = 48L shl 20
 
     private fun dataDir(ctx: Context) = File(ctx.applicationInfo.dataDir)
 
@@ -65,7 +70,11 @@ object Backup {
             PREFS.forEach { put(File(dataDir(ctx), "shared_prefs/$it.xml"), "shared_prefs/$it.xml") }
             FILES.forEach { name ->
                 val f = File(ctx.filesDir, name)
-                if (f.isDirectory) f.listFiles()?.forEach { put(it, "files/$name/${it.name}") } else put(f, "files/$name")
+                if (f.isDirectory) {
+                    val left = ArrayList<File>()
+                    inCopy(name, f.listFiles()?.toList().orEmpty(), left).forEach { put(it, "files/$name/${it.name}") }
+                    left.forEach { android.util.Log.w("Backup", "left out of the copy (too big): files/$name/${it.name}, ${it.length()} B") }
+                } else put(f, "files/$name")
             }
         }
     }
@@ -98,13 +107,33 @@ object Backup {
         listOf(db, File(db.path + "-wal"), File(db.path + "-shm"), File(db.path + "-journal")).forEach { it.delete() }
         File(tmp, "databases/$DB").copyTo(db, overwrite = true)
         File(tmp, "shared_prefs").listFiles()?.forEach { it.copyTo(File(dataDir(ctx), "shared_prefs/${it.name}"), overwrite = true) }
-        File(tmp, "files").listFiles()?.forEach { it.copyRecursively(File(ctx.filesDir, it.name), overwrite = true) }
+        restoreFiles(File(tmp, "files"), ctx.filesDir)
         tmp.deleteRecursively()
         val restart = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         ctx.startActivity(restart)
         Runtime.getRuntime().exit(0)
         return null
+    }
+
+    /** What of the files of the folder files/[folder] goes into a copy; what is left out is added to [left]. */
+    internal fun inCopy(folder: String, files: List<File>, left: MutableList<File>? = null): List<File> {
+        if (folder != PICTURES) return files
+        var total = 0L
+        return files.filter { it.isFile }.sortedByDescending { it.lastModified() }.filter { f ->
+            val n = f.length()
+            val ok = n <= PICTURE_MAX && total + n <= PICTURES_MAX
+            if (ok) total += n else left?.add(f)
+            ok
+        }
+    }
+
+    /**
+     * The backup's files/ over the app's [filesDir]: what it holds is written, nothing else is touched — a copy made before
+     * the pictures were in backups (no files/backgrounds) leaves the pictures on the unit as they are.
+     */
+    internal fun restoreFiles(from: File, filesDir: File) {
+        from.listFiles()?.forEach { it.copyRecursively(File(filesDir, it.name), overwrite = true) }
     }
 
     fun suggestedName() = "carpulse-" + SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date()) + ".zip"

@@ -98,8 +98,9 @@ class PaletteTest {
     @Test fun neonIsTheDefaultAndAnUnknownIdFallsBackToIt() {
         assertSame(Palette.NEON, Palette.byId(null))
         assertSame(Palette.NEON, Palette.byId("what"))
-        assertEquals(listOf("neon", "light", "studio", "midnight", "nightrace", "mint", "noir", "lagoon", "showroom", "pursuit", "canyon", "rally", "wanted"), Palette.all.map { it.id })
-        assertEquals(listOf("Неон", "Светлая", "Студия", "Полночь", "Ночная гонка", "Мята", "Нуар", "Лагуна", "Шоурум", "Погоня", "Каньон", "Ралли", "Розыск"), Palette.all.map { it.title })
+        // beta20: «Графит» first in the chooser (the new installs' look, see ThemeDefaults); an unknown id is still Неон
+        assertEquals(listOf("graphite", "neon", "light", "studio", "midnight", "nightrace", "mint", "noir", "lagoon", "showroom", "pursuit", "canyon", "rally", "wanted"), Palette.all.map { it.id })
+        assertEquals(listOf("Графит", "Неон", "Светлая", "Студия", "Полночь", "Ночная гонка", "Мята", "Нуар", "Лагуна", "Шоурум", "Погоня", "Каньон", "Ралли", "Розыск"), Palette.all.map { it.title })
     }
 
     @Test fun textReadsInEveryTheme() {
@@ -261,7 +262,8 @@ class PaletteTest {
     @Test fun theChooserIsInBothPlacesAndNeonIsTheDefault() {
         assertTrue(text("LogSettingsScreens.kt").contains("UiThemeChooser()"))
         val picker = text("ThemePicker.kt")
-        assertTrue(picker.substring(picker.indexOf("fun ThemeDialog"), picker.indexOf("fun UiThemeChooser")).contains("UiThemeChooser()"))
+        // d2-theme: the sheet hands the chooser its close («Создать тему» opens the full-screen editor and the sheet goes)
+        assertTrue(picker.substring(picker.indexOf("fun ThemeDialog"), picker.indexOf("fun UiThemeChooser")).contains("UiThemeChooser(onEditor = onClose)"))
         val repo = File("src/main/java/kg/forester/sg/data/Repo.kt").readText()
         assertTrue(repo.contains("p.getString(\"uiTheme\", kg.forester.sg.ui.Palette.NEON.id)"))
         assertTrue("applied at the start", repo.contains("C.applyPalette(settings.uiTheme)"))
@@ -278,8 +280,9 @@ class PaletteTest {
     private val newOnes = listOf(Palette.MINT, Palette.NOIR, Palette.LAGOON, Palette.SHOWROOM)
 
     @Test fun thirteenThemesInTheChooserAndInEnglish() {
-        assertEquals(13, Palette.all.size)
-        assertEquals(13, Palette.all.map { it.id }.toSet().size)
+        // fourteen since beta20 added «Графит»
+        assertEquals(14, Palette.all.size)
+        assertEquals(14, Palette.all.map { it.id }.toSet().size)
         assertEquals(listOf("Мята", "Нуар", "Лагуна", "Шоурум"), newOnes.map { it.title })
         val en = java.io.File("src/main/assets/i18n/en.tsv").readLines().associate { it.substringBefore('\t') to it.substringAfter('\t') }
         assertEquals(listOf("Mint", "Noir", "Lagoon", "Showroom"), newOnes.map { en[it.title] })

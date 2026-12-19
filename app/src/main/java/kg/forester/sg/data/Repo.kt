@@ -88,8 +88,13 @@ class Settings(ctx: Context) {
     private val phone = kg.forester.sg.isPhone(ctx)
 
     init {
+        // nothing stored yet: an install never used (read before anything below writes)
+        val empty = p.all.isEmpty()
         // installs from before the currency setting priced fuel in KGS: keep that for them
         if (!p.contains("currency") && p.contains("price")) p.edit().putString("currency", "KGS").apply()
+        // a new install starts in «Графит»; an updated one, or one with a driver's settings restored into it, keeps its look (see ThemeDefaults)
+        val times = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime to it.lastUpdateTime } }.getOrNull()
+        ThemeDefaults.firstTheme(empty, times?.first ?: 0L, times?.second ?: 0L)?.let { p.edit().putString("uiTheme", it).apply() }
     }
 
     var tankL: Double

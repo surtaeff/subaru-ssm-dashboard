@@ -270,7 +270,7 @@ private fun ModeSwitch(modes: List<Triple<String, String, ImageVector>>, mode: S
             val sel = id == mode
             Row(
                 Modifier.fillMaxHeight().clip(RoundedCornerShape(22.dp))
-                    .background(if (sel) C.Accent else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
+                    .background(if (sel) C.AccentButton else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)))
                     .clickable { onPick(id) }.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -578,7 +578,7 @@ internal fun SeekBar(posMs: Long, durMs: Long, onSeek: ((Long) -> Unit)?) {
 internal fun Control(icon: ImageVector, size: Dp, primary: Boolean = false, active: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         Modifier.size(size).clip(CircleShape)
-            .background(if (primary) C.Accent else Brush.verticalGradient(listOf(C.Hair.copy(alpha = 0.07f), C.Hair.copy(alpha = 0.04f))))
+            .background(if (primary) C.AccentButton else Brush.verticalGradient(listOf(C.Hair.copy(alpha = 0.07f), C.Hair.copy(alpha = 0.04f))))
             .then(if (active) Modifier.border(1.5.dp, C.Violet, CircleShape) else Modifier)
             .combinedClickable(onLongClick = onLong, onClick = onClick),
         contentAlignment = Alignment.Center,

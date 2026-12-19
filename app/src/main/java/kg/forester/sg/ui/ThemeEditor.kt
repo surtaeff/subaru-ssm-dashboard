@@ -1,0 +1,393 @@
+package kg.forester.sg.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Eye
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Redo2
+import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Share2
+import com.composables.icons.lucide.Undo2
+import com.composables.icons.lucide.X
+import kg.forester.sg.data.BoardLook
+import kg.forester.sg.data.BoardLooks
+import kg.forester.sg.data.ContrastFix
+import kg.forester.sg.data.EditHistory
+import kg.forester.sg.data.LOOK_BOARDS
+import kg.forester.sg.data.Repo
+import kg.forester.sg.data.tr
+import kg.forester.sg.data.ThemeSpec
+import kg.forester.sg.data.ThemeStore
+
+/**
+ * «Конструктор темы» (specs/design-v2.md B3): a page over the whole app. On the left the app itself, laid out as on this
+ * screen and scaled down, with live data, in the draft; on the right what can be changed, in five tabs. Everything shows at
+ * once; nothing is kept until «Сохранить». Undo and redo, «Сбросить» back to the base, a press on the preview shows the look
+ * as it was. Editing is for a parked car: moving, the controls rest and the preview stays.
+ */
+object ThemeEditor {
+    /** What is being edited: the theme as it started, and what was on before (put back on leaving without saving). */
+    class Session(val start: ThemeSpec, val isNew: Boolean, val before: String, val beforeLooks: Map<String, BoardLook>)
+
+    var session by mutableStateOf<Session?>(null)
+        private set
+
+    /** The screen shown in the preview, kept between openings. */
+    var previewScreen by mutableStateOf("Home")
+
+    /** The tab on the right, kept between openings. */
+    var tab by mutableStateOf(0)
+
+    /** Opens the editor on [spec]; [isNew] for a theme not saved yet. The screens' looks it has none for are taken as they are now. */
+    fun open(spec: ThemeSpec, isNew: Boolean) {
+        val now = LOOK_BOARDS.associateWith { BoardLooks.get(it) }
+        val start = spec.copy(looks = LOOK_BOARDS.associateWith { spec.looks[it] ?: now.getValue(it) })
+        session = Session(start, isNew, Repo.settings.uiTheme, now)
+    }
+
+    /** The editor from elsewhere: on the own theme that is on, or a new theme from the look that is on. */
+    fun openForCurrent() {
+        val p = C.palette
+        val own = ThemeStore.get(p.id)
+        if (own != null) open(own, isNew = false) else open(ThemeBuild.startFrom(p, tr("Моя тема")), isNew = true)
+    }
+
+    /** Leaves without saving: the look and the screens' looks as they were. */
+    fun cancel() {
+        val s = session ?: return
+        s.beforeLooks.forEach { (b, l) -> BoardLooks.set(b, l) }
+        C.applyPalette(s.before)
+        session = null
+    }
+
+    /** Saves and puts [t] on; false when there is no room for another theme. */
+    fun save(t: ThemeSpec): Boolean {
+        val named = t.copy(name = ThemeSpec.cleanName(t.name))
+        if (!ThemeStore.save(named)) return false
+        ThemeStore.apply(named)
+        session = null
+        return true
+    }
+
+    /** Above this the car is moving: the controls rest. */
+    const val MOVING_KMH = 5
+}
+
+/** The screens the preview can show: the three with looks, and Настройки for lists, switches and dialogs. */
+private val PREVIEW_SCREENS = listOf("Home" to "Главная", "Mine" to "Мой экран", "Drive" to "Динамика", "Settings" to "Настройки")
+
+private val TABS = listOf("Цвета", "Карточки", "Меню", "Фон", "Текст")
+
+/** The editor in place of the app's screens; [preview] draws the app as it is laid out, with a screen's name. */
+@Composable
+fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
+    val session = ThemeEditor.session ?: return
+    val history = remember(session) { EditHistory(session.start) }
+    var draft by remember(session) { mutableStateOf(session.start) }
+    // the name is typed, not tried: it stays out of undo
+    var name by remember(session) { mutableStateOf(session.start.name) }
+    fun push(t: ThemeSpec) { history.push(t); draft = history.current }
+    fun replace(t: ThemeSpec) { history.replace(t); draft = t }
+    fun named() = draft.copy(name = ThemeSpec.cleanName(name))
+
+    val fixes = remember(draft) { ArrayList<ContrastFix.Fix>() }
+    val palette = remember(draft) { fixes.clear(); ThemeBuild.build(draft, fixes) }
+    var comparing by remember { mutableStateOf(false) }
+    val before = remember(session) { ThemeBuild.palette(session.before) }
+    // the draft is the look of everything while the editor is open, the editor's own panels included
+    LaunchedEffect(palette, comparing) { C.applyPalette(if (comparing) before else palette) }
+    // the screens' looks apart: a card style or a background changes no colour, so the palette alone would miss it
+    LaunchedEffect(draft.looks, comparing) {
+        val looks = if (comparing) session.beforeLooks else draft.looks
+        looks.forEach { (b, l) -> if (BoardLooks.get(b) != l) BoardLooks.set(b, l, persist = false) }
+    }
+    // a picture picked in «Фон» lands on its screen by the usual way: taken into the draft from there
+    val live by BoardLooks.flow().collectAsState()
+    var pictureFor by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(live) {
+        if (comparing) return@LaunchedEffect
+        val got = LOOK_BOARDS.firstOrNull { b -> live[b]?.file != null && live[b]?.file != draft.looks[b]?.file } ?: return@LaunchedEffect
+        val look = live.getValue(got)
+        // picked for all the screens at once: the others take the same picture
+        val boards = (pictureFor.ifEmpty { listOf(got) } + got).distinct()
+        push(draft.copy(looks = draft.looks + boards.associateWith { b -> (draft.looks[b] ?: BoardLook()).copy(bg = look.bg, fill = look.fill) }))
+    }
+
+    // the samples are read apart from the page: one recomposes nothing here unless the car starts or stops
+    val sample = Repo.live.collectAsState()
+    // the demo's drive is made up: the car stands
+    val demo by Repo.demoOn.collectAsState()
+    val moving by remember { derivedStateOf { !demo && (sample.value.speedKmh ?: 0) > ThemeEditor.MOVING_KMH } }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var share by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
+    val dirty = draft != session.start || name != session.start.name || session.isNew
+    androidx.activity.compose.BackHandler { if (dirty) confirmLeave = true else ThemeEditor.cancel() }
+
+    Parked {
+        Column(Modifier.fillMaxSize().background(C.Bg)) {
+            EditorBar(
+                moving,
+                name, { name = it.take(ThemeSpec.NAME_MAX) },
+                history.canUndo, { history.undo(); draft = history.current },
+                history.canRedo, { history.redo(); draft = history.current },
+                onReset = { push(ThemeSpec(draft.id, draft.name, draft.base, looks = session.start.looks)) },
+                onShare = { share = true },
+                onSave = { if (!ThemeEditor.save(named())) full = true },
+                onClose = { if (dirty) confirmLeave = true else ThemeEditor.cancel() },
+            )
+            Row(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // the preview as wide as its half, as tall as the screen's proportion; it, the switcher and the hint together, centred
+                if (wide) Column(Modifier.weight(0.55f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    PreviewFrame(ThemeEditor.previewScreen, Modifier.weight(1f, fill = false).fillMaxWidth().aspectRatio(screenRatio()), { comparing = it }, preview)
+                    Spacer(Modifier.height(12.dp))
+                    Segmented(PREVIEW_SCREENS.map { it.second }, PREVIEW_SCREENS.indexOfFirst { it.first == ThemeEditor.previewScreen }) {
+                        ThemeEditor.previewScreen = PREVIEW_SCREENS[it].first
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(C.Green))
+                        Spacer(Modifier.width(8.dp))
+                        T(if (Repo.demoOn.collectAsState().value) "Демо-данные" else "Живые данные", 15.sp, maxLines = 1)
+                        Spacer(Modifier.width(12.dp))
+                        Icon(Lucide.Eye, null, tint = C.Sub, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        T("Удерживайте превью — покажу, как было", 15.sp, C.Sub, maxLines = 1)
+                    }
+                }
+                Box(Modifier.weight(if (wide) 0.45f else 1f).fillMaxHeight().clip(RoundedCornerShape(Ui.rL)).background(C.Sheet)
+                    .border(1.dp, Ui.hair(onSheet = true), RoundedCornerShape(Ui.rL))) {
+                    EditorPanel(draft, palette, fixes, ::push, ::replace, { pictureFor = it })
+                    if (moving) Box(Modifier.matchParentSize().background(C.Veil).pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown(requireUnconsumed = false).consume() }
+                    }, contentAlignment = Alignment.Center) {
+                        T("Редактор доступен на стоянке", 20.sp, C.Text, FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+    if (confirmLeave) ConfirmDialog(
+        "Выйти без сохранения?", "Изменения темы пропадут, вернётся прежний вид", "Выйти",
+        onConfirm = { ThemeEditor.cancel() }, onDismiss = { confirmLeave = false },
+    )
+    if (full) ConfirmDialog(
+        "Мест для тем нет", "Сохранено уже ${ThemeStore.MAX_OWN} тем. Удалите ненужную в окне «Тема и цвет»", "Понятно",
+        onConfirm = {}, onDismiss = { full = false }, danger = false,
+    )
+    if (share) ThemeShareDialog(named()) { share = false }
+}
+
+/** The page's top bar: close, the name, undo and redo, reset, share, save; [moving], only the close works. */
+@Composable
+private fun EditorBar(
+    moving: Boolean,
+    name: String, onName: (String) -> Unit,
+    canUndo: Boolean, onUndo: () -> Unit, canRedo: Boolean, onRedo: () -> Unit,
+    onReset: () -> Unit, onShare: () -> Unit, onSave: () -> Unit, onClose: () -> Unit,
+) {
+    val car = LocalCar.current
+    Row(Modifier.fillMaxWidth().height(Ui.pageBar).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconTap(Lucide.X, "Закрыть", onClose, tint = C.Text, iconSize = 26.dp)
+        Spacer(Modifier.width(4.dp))
+        T("Тема", Ui.title(car), weight = FontWeight.SemiBold, maxLines = 1)
+        Spacer(Modifier.width(16.dp))
+        Row(
+            Modifier.widthIn(min = 200.dp, max = 320.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(Ui.rS)).background(C.CardHi)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                name, onName, singleLine = true, enabled = !moving,
+                textStyle = TextStyle(color = C.Text, fontSize = Ui.body(car)),
+                cursorBrush = SolidColor(C.Violet),
+                modifier = Modifier.weight(1f, fill = false).widthIn(min = 120.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Icon(Lucide.Pencil, null, tint = C.Sub, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        IconTap(Lucide.Undo2, "Отменить", onUndo, tint = C.Text, enabled = canUndo && !moving)
+        IconTap(Lucide.Redo2, "Вернуть", onRedo, tint = C.Text, enabled = canRedo && !moving)
+        Spacer(Modifier.width(4.dp))
+        PageButton("Сбросить", Lucide.RotateCcw, ButtonKind.GHOST, enabled = !moving, onClick = onReset)
+        Spacer(Modifier.width(8.dp))
+        PageButton("Поделиться", Lucide.Share2, ButtonKind.TONAL, enabled = !moving, onClick = onShare)
+        Spacer(Modifier.width(8.dp))
+        PageButton("Сохранить", Lucide.Check, ButtonKind.FILLED, enabled = !moving, onClick = onSave)
+    }
+}
+
+enum class ButtonKind { FILLED, TONAL, GHOST }
+
+/**
+ * The buttons of the calm pages: one filled per surface (the accent's fill, with its text on it), tonal for the second
+ * choice, ghost for the third. 56 dp tall at least, the tap token where it is larger.
+ */
+@Composable
+fun PageButton(text: String, icon: ImageVector?, kind: ButtonKind, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Ui.rS)
+    val fg = when {
+        !enabled -> C.Gray
+        kind == ButtonKind.FILLED -> onFill()
+        else -> C.Text
+    }
+    Row(
+        modifier.heightIn(min = maxOf(56.dp, LocalMinTap.current)).clip(shape)
+            .then(when (kind) {
+                ButtonKind.FILLED -> if (enabled) Modifier.background(C.AccentFill) else Modifier.background(C.CardHi)
+                ButtonKind.TONAL -> Modifier.background(C.CardHi)
+                ButtonKind.GHOST -> Modifier
+            })
+            .tapClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        T(text, 18.sp, fg, FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** The words on [C.AccentFill]: the theme's own colour for them where it reads (4.5:1), else white or near-black. */
+private fun onFill(): Color {
+    val fill = ThemeBuild.rgb(C.palette.accentFill?.last() ?: C.theme.fill)
+    val own = ThemeBuild.rgb(C.OnAccent)
+    if (ContrastFix.ratio(own, fill) >= ContrastFix.READ) return C.OnAccent
+    return if (ContrastFix.ratio(0xFFFFFF, fill) >= ContrastFix.ratio(0x111111, fill)) Color.White else Color(0xFF111111)
+}
+
+/**
+ * A row of choices as one control, the chosen one raised in the surface's tone: for a few that exclude each other and
+ * are all seen at once (screens, tabs).
+ */
+@Composable
+fun Segmented(items: List<String>, selected: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    val shape = RoundedCornerShape(Ui.rM)
+    Row(modifier.clip(shape).background(C.Card).border(1.dp, Ui.hair(), shape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEachIndexed { i, t ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = maxOf(52.dp, LocalMinTap.current - 8.dp)).clip(RoundedCornerShape(Ui.rS + 2.dp))
+                    .background(if (on) C.CardHi else Color.Transparent)
+                    .tapClickable { onPick(i) }.padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                FitText(t, 17.sp, color = if (on) C.Text else C.Sub, weight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+}
+
+/**
+ * The app as on this screen, scaled into the frame: the same layout in a smaller density, so every size keeps its
+ * proportion. No tap reaches it; a press shows the look as it was ([onCompare]) until the finger lets go.
+ */
+@Composable
+private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean) -> Unit, preview: @Composable (String) -> Unit) {
+    val density = LocalDensity.current
+    val root = LocalView.current.rootView
+    val wDp = (root.width / density.density).coerceAtLeast(900f)
+    val hDp = (root.height / density.density).coerceAtLeast(500f)
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val s = minOf(maxWidth.value / wDp, maxHeight.value / hDp)
+        val shape = RoundedCornerShape(Ui.rM)
+        Box(Modifier.size((wDp * s).dp, (hDp * s).dp).clip(shape).border(1.dp, Ui.hair(onSheet = true), shape)) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density.density * s, density.fontScale)) {
+                Box(Modifier.fillMaxSize()) { preview(screen) }
+            }
+            Box(Modifier.matchParentSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).consume()
+                    onCompare(true)
+                    do {
+                        val e = awaitPointerEvent()
+                        e.changes.forEach { it.consume() }
+                    } while (e.changes.any { it.pressed })
+                    onCompare(false)
+                }
+            })
+        }
+    }
+}
+
+/** The app's width over its height, as it is laid out on this screen. */
+@Composable
+private fun screenRatio(): Float {
+    val root = LocalView.current.rootView
+    return if (root.width <= 0 || root.height <= 0) 16f / 9f else (root.width.toFloat() / root.height).coerceIn(1.2f, 3.6f)
+}
+
+/** The right half: the tabs and the one shown. */
+@Composable
+private fun EditorPanel(
+    draft: ThemeSpec, palette: Palette, fixes: List<ContrastFix.Fix>,
+    push: (ThemeSpec) -> Unit, replace: (ThemeSpec) -> Unit, pictureFor: (List<String>) -> Unit,
+) {
+    val tab = ThemeEditor.tab
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Segmented(TABS, tab, Modifier.fillMaxWidth()) { ThemeEditor.tab = it }
+        Spacer(Modifier.height(14.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().cueScroll()) {
+            when (tab) {
+                0 -> ColoursTab(draft, palette, fixes, push)
+                1 -> CardsTab(draft, push)
+                2 -> MenuTab(draft, push)
+                3 -> BackgroundTab(draft, push, replace, pictureFor)
+                else -> TextTab(draft, push)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}

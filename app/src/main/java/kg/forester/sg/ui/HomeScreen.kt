@@ -352,7 +352,12 @@ private fun BarCard(
         LookCard(look, info.substringAfter('.'), icon, title, value, min, max, unit, format, modifier, info, rule, extra, empty)
         return
     }
-    val color: Brush = if (warn) Brush.horizontalGradient(listOf(C.Orange, C.Red)) else C.Accent
+    // the calm themes (design v2): one warning colour, no orange-to-red; the trip's extremes in colour only when they were
+    // over the line, so a coloured number always means something
+    val calm = C.palette.calm
+    val color: Brush = if (warn) (if (calm) androidx.compose.ui.graphics.SolidColor(C.Warn) else Brush.horizontalGradient(listOf(C.Orange, C.Red))) else C.Accent
+    fun hiColor(v: Float) = if (!calm) MaxMarkColor else if (rule.hits(v)) C.Warn else C.Sub
+    fun loColor(v: Float) = if (!calm) MinMarkColor else if (rule.hits(v)) C.Warn else C.Sub
     // the widest number of the scale sets the font size, so «99 → 100» does not make the number jump in size
     val widest = remember(format, min, max) { listOf(format.format(min), format.format(max)).maxBy { it.length } }
     val text by rememberDigits { value.value?.let { format.format(it) } ?: empty }
@@ -395,8 +400,8 @@ private fun BarCard(
                     Column(Modifier.weight(1f).padding(bottom = 4.dp), horizontalAlignment = Alignment.End) {
                         if (extra != null) FitText(extra, car.secondary, Modifier.fillMaxWidth(), C.Sub)
                         if (range != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MinMaxLine(Lucide.ArrowUp, format.format(range.second), MaxMarkColor, rangeSp)
-                            MinMaxLine(Lucide.ArrowDown, format.format(range.first), MinMarkColor, rangeSp)
+                            MinMaxLine(Lucide.ArrowUp, format.format(range.second), hiColor(range.second), rangeSp)
+                            MinMaxLine(Lucide.ArrowDown, format.format(range.first), loColor(range.first), rangeSp)
                         }
                         Spacer(Modifier.height(gap))
                         RangeBar(frac, range?.let(::barRange), color, Modifier.fillMaxWidth(), barH, marks)
@@ -422,8 +427,8 @@ private fun BarCard(
                         Modifier.graphicsLayer { alpha = ((sp - 7f) / 2f).coerceIn(0f, 1f) },
                         horizontalAlignment = Alignment.End,
                     ) {
-                        MinMaxLine(Lucide.ArrowUp, format.format(range.second), MaxMarkColor, sp)
-                        MinMaxLine(Lucide.ArrowDown, format.format(range.first), MinMarkColor, sp)
+                        MinMaxLine(Lucide.ArrowUp, format.format(range.second), hiColor(range.second), sp)
+                        MinMaxLine(Lucide.ArrowDown, format.format(range.first), loColor(range.first), sp)
                     }
                 }
             }
