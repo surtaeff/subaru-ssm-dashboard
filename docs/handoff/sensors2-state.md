@@ -23,10 +23,12 @@ Base: beta20-int 8657144 (wip/sensors + the review's fixes + wip/logs + the misf
 | O-09 OBDb ranges | DONE | `Obdb.decode`: null bounds before the range; past min…max by more than 5 % of the range = no reading, just past held at the bound (OBDb's own decoder clamps always); no floor of 0 without a min when the value can go negative (signed, add < 0); blsb kept as OBDb's reference decoder counts bytes (the sets are checked against it) | ObdRound2Test 3, ObdDiagTest unchanged |
 | Misfire CSV columns | DONE | `GuardState.misfires`; LogColumns group «Пропуски зажигания», misfire_c1…c6 after every other column, offered only for the cylinders whose counters the guard reads on this connection (none on OBD, SSM1, ROMs without them: beta19's header unchanged); a ticked P63… is no twin of its column | ObdRound2Test 4, LogHeaderBeta19Test unchanged |
 ## Build / tests
-- Full `:app:testDebugUnitTest :app:assembleDebug` on 2ba5f29: 2081 tests, 0 failures, APK built. Re-run after the LockWatch fast-round fix: see below.
+- Full `:app:testDebugUnitTest :app:assembleDebug` on f0911be (2026-12-19): 2082 tests, 0 failures, 0 errors; debug APK built.
 - New test classes: HandBitsTest 10, Ssm1FixesTest 6, LockWatchTest 7, FixedRailTest 4, ReviewItemsTest 4, PumpDutyTest 4, VccTrimTest 5, ObdRound2Test 19.
 - Existing tests: none weakened or removed. LogHeaderBeta19Test, ObdDiagTest, LogicTest pass unchanged.
 - en.tsv: block `// wip/sensors2` at the end; `scan.py pending` is empty for every file touched here; no duplicate keys.
 
 ## Open / for a human
-- Nothing was run on a device yet.
+- Nothing was run on a device or the emulator: no screenshots of the two new UI bits (the Vcc trim block in a VOLT input's settings, the junk line in the capability bits' dialog).
+- UNVERIFIED in the field: how SSM1 F8 units answer; the ROM-name MT detection (few logged ROMs are in the id base); P47 pump-duty thresholds; LockWatch thresholds; the Vcc trim on real AVR boxes; the fixed-rail norm on returnless cars; the 4F/0B rule (needs an OBD car that has 4F, ideally a GM 1.4/1.5T, started from key-on engine-off).
+- The 0B scale is decided per connection; a session that starts with the engine already running stays on the standard scale. Persisting the verdict per VIN would need a settings field (not done).
