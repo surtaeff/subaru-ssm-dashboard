@@ -6,16 +6,25 @@ package kg.forester.sg.data
  * exhaust. Pure arithmetic, null whenever an input is missing or the number would mean nothing; the cards
  * ([kg.forester.sg.ui.Metrics]) and the analyzer's rules read them.
  *
- * The pressure sensors on these boxes are gauge ones (0 = atmosphere), as the ECU's boost is.
+ * The pressure sensors on these boxes are gauge ones (0 = atmosphere), as the ECU's boost is; an absolute one (a MAP
+ * sensor, a unit marked «абс») comes to them through [SensorBox.roleBar], the atmosphere taken off.
  */
 object Derived {
-    /** A pressure in bar, whatever unit its sensor or CAN channel was set up in (bar when the unit says nothing). */
-    fun bar(v: Float, unit: String): Float = when (unit.lowercase().trim()) {
+    /**
+     * A pressure in bar, whatever unit its sensor or CAN channel was set up in (bar when the unit says nothing). An
+     * «абс»/«abs» mark is left out here: [isAbsolute] tells it, [SensorBox.roleBar] takes the atmosphere off.
+     */
+    fun bar(v: Float, unit: String): Float = when (unit.lowercase().replace(ABS_MARK, "").trim()) {
         "кпа", "kpa" -> v / 100f
-        "psi" -> v * 0.0689476f
+        "psi", "psia" -> v * 0.0689476f
         "мпа", "mpa" -> v * 10f
         else -> v
     }
+
+    private val ABS_MARK = Regex("[(\\[]?(абс|abs)\\.?[)\\]]?|(?<=psi)a$")
+
+    /** A unit that says it is absolute (over vacuum, not over the atmosphere): «бар абс», «kPa abs», «psia». */
+    fun isAbsolute(unit: String): Boolean = unit.lowercase().trim().let { "абс" in it || "abs" in it || it == "psia" }
 
     /**
      * Fuel pressure over the manifold, bar: rail (gauge) − (MAP − atmosphere). The stock manifold-referenced (1:1)

@@ -64,6 +64,24 @@ INI_MB = {
 # the ini's ROM ids that FreeSSM already covers with its own (fuller) data: FreeSSM wins
 INI_SKIP_PREFIX = {"7225"}
 
+# switch bytes, not values: FreeSSM 72 34 has its switch blocks at 0x1343-0x1345 (0x1344: radiator fan, fuel pump,
+# knock signal), and the ini's own notes say so of 744014's «BoostSolenoidDutyCycle» there ("probably not correct
+# address", 744011: "this is the switches address"). It was shown as wastegate % and filled the snapshot's.
+INI_SWITCH_BYTES = {0x1343, 0x1344, 0x1345}
+
+# values whose address the ini itself doubts: kept on «Датчики» under a key of their own, out of the common snapshot
+# (7440xx: "AFCorrection never changes, must be a different address?" - a constant trim would fool the mixture rules)
+INI_UNCONFIRMED = {("AFCorrection", 0x1055): "MB_ALPHAU"}
+
+# blocks the app adds: the same byte under a key the snapshot doesn't take (SsmP1Defs.baseKey takes two parts)
+EXTRA_MBS = {
+    # an advance at an address FreeSSM reads as non-linear (MB_ADVS_NONLINEAR, no formula): the raw byte, not degrees
+    "MB_ADVSRAW": {"en": "Ignition advance (raw byte, non-linear)", "unit": "", "f": "*1", "p": 0},
+}
+
+# decimals the steps need: 0.25 deg (-128/4), 0.02 kg/h (-128/50)
+PRECISION = {"MB_RTRD": 2, "MB_COADJ": 2}
+
 
 def hexint(s):
     return int(s.strip(), 16)
@@ -147,7 +165,7 @@ def freessm(path):
     return mbs, dtcs, roms
 
 
-def ini(path, mbs):
+def ini(path, mbs, nonlinear=frozenset()):
     roms = []
     sec = None
     vals = {}
@@ -168,8 +186,14 @@ def ini(path, mbs):
                 continue
             if vals.get(k + "Mode", "1").strip() in ("0", "-1"):
                 continue
+            addr = int(a, 16)
+            if addr in INI_SWITCH_BYTES:
+                continue
+            key = INI_UNCONFIRMED.get((k, addr), key)
+            if k == "IgnitionAdvance" and addr in nonlinear:
+                key = "MB_ADVSRAW"
             if key in mbs:
-                mb[key] = int(a, 16)
+                mb[key] = addr
         if not mb:
             return
         b1, b2 = int(rid[0:2], 16), int(rid[2:4], 16)
@@ -203,7 +227,13 @@ def main():
     ap.add_argument("--ini", required=True)
     a = ap.parse_args()
     mbs, dtcs, roms = freessm(a.freessm)
-    extra = ini(a.ini, mbs)
+    mbs.update(EXTRA_MBS)
+    mbs["MB_ALPHAU"] = dict(mbs["MB_ALPHA_R"], en="A/F correction (address not confirmed)")
+    for k, p in PRECISION.items():
+        if k in mbs:
+            mbs[k] = dict(mbs[k], p=p)
+    nonlinear = {r["mb"]["MB_ADVS_NONLINEAR"] for r in roms if "MB_ADVS_NONLINEAR" in r["mb"]}
+    extra = ini(a.ini, mbs, nonlinear)
     # a ROM range FreeSSM has stays FreeSSM's
     def covered(r):
         return any(f["b1"] == r["b1"] and f["b2"] == r["b2"] and not (r["to"] < f["from"] or r["from"] > f["to"]) for f in roms)

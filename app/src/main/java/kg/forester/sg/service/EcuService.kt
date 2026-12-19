@@ -2162,7 +2162,9 @@ class EcuService : Service() {
         val known = kg.forester.sg.ssm.EcuIds.car(this, romId)
         // the gear guess picks its gearbox table by the car, the fuel count without a MAF its cylinders by the engine
         Gears.car = known
-        FuelCalc.cylinders = (known?.let { kg.forester.sg.ssm.EngineId.fromCar(it) } ?: kg.forester.sg.ssm.EngineId.fromRomId(romId))?.cylinders ?: 4
+        val engine = known?.let { kg.forester.sg.ssm.EngineId.fromCar(it) } ?: kg.forester.sg.ssm.EngineId.fromRomId(romId)
+        FuelCalc.cylinders = engine?.cylinders ?: 4
+        kg.forester.sg.ssm.Fuel.diesel = engine?.diesel == true
         // a sports ECU has no ROM to tell the car by, and says nothing against the model it has
         if (romId != "LINK") kg.forester.sg.ui.car3dFromEcu(s.car3d, s.car3dCustom, known).let { if (it != s.car3d) s.car3d = it }
         if (known == null) return
@@ -2824,7 +2826,7 @@ class EcuService : Service() {
     private suspend fun chooseBaseAddresses(
         client: SsmClient, init: EcuInit, works: suspend (IntArray) -> Boolean,
     ): IntArray? {
-        val full = EcuParams.pollAddresses
+        val full = EcuParams.basePoll(init)
         if (works(full)) return full
         val caps = EcuParams.supported(init)
         SsmTrace.log("full list failed, capability list: ${caps.joinToString(" ") { "%02X".format(it) }}")

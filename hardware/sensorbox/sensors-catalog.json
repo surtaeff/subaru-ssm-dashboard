@@ -2458,6 +2458,8 @@
   "max": 18,
   "a": 7.3125,
   "b": 2.375,
+  "uMin": 0.5,
+  "uMax": 4.5,
   "warnAbove": null,
   "warnBelow": null,
   "wires": [

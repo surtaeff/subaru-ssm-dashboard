@@ -36,13 +36,32 @@ object Gears {
      * ([EcuService]); picks the table when nothing is learned yet.
      */
     @Volatile var car: String? = null
+        set(v) { if (v != field) topSeen = 4; field = v }
+
+    /** The highest gear the gearbox unit has reported on this car (5 on a 5EAT): the gear gauge's top, 4 at least. */
+    @Volatile var topSeen = 4
+        private set
+
+    fun sawGear(g: Int?) { if (g != null && g in 5..6 && g > topSeen) topSeen = g }
+
+    /**
+     * A car whose automatic is the five-speed (5EAT): the H6 3.0R/3.6R and the Tribeca, the Legacy/Outback turbo GT
+     * from 2003. Its ratios differ from the 4EAT's, so the 4EAT table read its 5th as «4»; it waits for the gearbox
+     * unit's own gear instead (no 5EAT table: its final drives vary by model and aren't checked against a manual).
+     */
+    fun fiveSpeedAuto(car: String?): Boolean {
+        val u = car?.uppercase() ?: return false
+        val year = kg.forester.sg.ssm.EngineId.yearOf(u)
+        return "3.0R" in u || "3.6" in u || "TRIBECA" in u || " B9" in u ||
+            (("LEGACY" in u || "OUTBACK" in u) && (" GT" in u || "2.0GT" in u || "SPEC.B" in u || " H6" in u) && (year ?: 0) >= 2003)
+    }
 
     /**
      * The tables to try for this car: by the car's name when the ECU says it, else every one of the kind. A 6MT STI
      * has none (its 3.9 final drive and six close ratios overlap the 5MT ones): it waits for its own learned ratios.
      */
     fun boxes(automatic: Boolean, car: String?): List<Box> {
-        if (automatic) return listOf(EAT4)
+        if (automatic) return if (fiveSpeedAuto(car)) emptyList() else listOf(EAT4)
         val u = car?.uppercase() ?: return listOf(MT5, MT5_WRX)
         return when {
             "STI" in u -> emptyList()

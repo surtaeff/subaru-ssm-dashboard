@@ -84,6 +84,17 @@ data class RuleInput(
      * null = by the coolant alone, under [Warmup.warmC].
      */
     val cold: Boolean? = null,
+    /**
+     * The selector in P or N (true), in a driving range (false), not known (null): the transmission's range byte
+     * ([TcuSnapshot.parkOrNeutral]) when the guard has one. The factory idle figures are for N/P.
+     */
+    val parkOrNeutral: Boolean? = null,
+    /** The ECU's misfire counters by cylinder, 1st first (see [MisfireWatch]); null where the ROM has none. */
+    val misfires: List<Int?>? = null,
+    /** The MAF sensor's own voltage (SSM P18), V: 5 V is the top of its scale. */
+    val mafV: Float? = null,
+    /** An H6's second bank A/F correction, % (SSM P5): the standard one ([EcuSnapshot.afCorrPct]) is bank 1. */
+    val afCorr2Pct: Float? = null,
 )
 
 /** SensorBox readings by role: fuel rail and oil pressure in bar (over the atmosphere), air before and after the intercooler, the pump's volts. */
@@ -145,6 +156,18 @@ class MemoryRuleStore : RuleStore {
     override fun lastRefillMs() = refillMs
     override fun iamBefore(timeMs: Long) = iamLog.lastOrNull { it.first < timeMs }?.second
 }
+
+/**
+ * The warm-idle manifold pressure above which `idleMap` speaks: 43 kPa over the factory 24–41, and 48 for an automatic
+ * whose selector isn't known (no transmission data): in D it idles at 45–47 kPa on a healthy engine.
+ */
+fun idleMapLimit(automatic: Boolean, parkOrNeutral: Boolean?): Float = if (automatic && parkOrNeutral == null) 48f else 43f
+
+/** How many times the usual idle air (0.00167 g/s per rpm and litre, an EJ20's) reads as too much: more room for a six. */
+fun idleMafHigh(litres: Float): Float = if (litres >= 2.9f) 1.8f else 1.7f
+
+/** How long the selector last read stands for a sample without the transmission's (fast poll reads it 3.3 s apart). */
+const val PN_HOLD_MS = 10_000L
 
 /** Where a finding goes: [Alerts] in the app, a list in the tests. */
 fun interface RuleSink {
@@ -290,6 +313,10 @@ class Analyzer(
     private var icSum = 0.0; private var icN = 0
     // SensorBox fuel pressure, cooling trend in traffic
     private val fuelDp = ArrayDeque<Pair<Long, Float>>()
+    /** The car's fuel regulator as the samples tell it: the «over the manifold» norm is a referenced regulator's. */
+    private val regulator = FuelRegulator()
+    private val railSteady = Hold()
+    private var railGauge: Float? = null
     private val trafficEct = ArrayDeque<Pair<Long, Int>>()
     private var diagDirty = false
     private var diagSentMs = 0L
@@ -321,6 +348,8 @@ class Analyzer(
         gearSense = GearSense.fromJson(store.gears); spool = SpoolTrend.fromJson(store.spool); allKnock = KnockMap.fromJson(store.knockMap)
         boostNorm = kg.forester.sg.data.BoostNorm.parse(store.boostNorm)
         lastPull = null; mapPull = null; diagDirty = true
+        // another car or the demo (EngineGuard.reset): its regulator isn't this one's
+        regulator.reset(); railGauge = null; pnSeen = null
     }
     private fun say(id: String, text: String, level: Alerts.Level, cooldownMs: Long) = sink.raise(id, text, level, cooldownMs)
 
@@ -405,6 +434,15 @@ class Analyzer(
         val idleNow = running && speed == 0 && (thr ?: 0f) < 3f && rpm < 1200
         val idleMs = idleHold.ms(idleNow, now)
         val hotIdle = warm && c != null && c >= warmC && idleMs >= 20_000L
+        // the factory idle figures (manifold pressure, air, the IdleRef table) are for N/P: an automatic standing in D
+        // loads the converter, MAP 46–47 kPa instead of 31–37 and 15 % more air (logs of a 4EAT EJ20T, 5EAT EZ30, A41009)
+        // the selector as last read for up to [PN_HOLD_MS]: with fast poll the transmission comes every 3 s and more,
+        // and the guard hands it on only while 2.5 s old, so every few samples had none. In P/N the limit then flipped
+        // 43 → 48 kPa and back, and the 30 s hold of «idleMap» never ran out
+        val pnNow = x.parkOrNeutral ?: x.t?.parkOrNeutral
+        if (pnNow != null) { pnSeen = pnNow; pnSeenMs = now }
+        val pn = pnNow ?: pnSeen?.takeIf { now - pnSeenMs in 0L..PN_HOLD_MS }
+        val factoryIdle = hotIdle && (!x.automatic || pn != false)
         val cruiseMs = cruiseHold.ms(speed >= 40 && abs(accel) < 1f && thr != null && thr in 5f..40f, now)
         val cruise = warm && cruiseMs >= 10_000L
         val wot = (thr ?: 0f) >= 90f
@@ -418,18 +456,21 @@ class Analyzer(
             if (on("knock")) { knockMap(x, now, rpm, load, decel); knockSums(x) }
             if (on("mixture")) {
                 mixture(e, now, dt, warm, closedLoop, hotIdle, cruise, speed, thr)
+                banks(x, now, closedLoop)
                 sensorAndReset(x, now, dt, warm, runMs, speed, thr, closedLoop, cruise, rpm)
             }
-            air(e, now, hotIdle, x.displacementL, rpm)
+            air(e, now, factoryIdle, x.displacementL, rpm, idleMapLimit(x.automatic, pn), x.ac == true)
             if (x.turbo && on("boost")) boost(x, now, rpm, thr, gauge, wot, c, gearNow)
             intake(x, now, gearNow, wotMs, speed)
-            if (on("idle")) idle(e, now, hotIdle, rpm)
+            if (on("idle")) idle(e, now, hotIdle, rpm, factoryIdle)
             if (on("cooling") && c != null) cooling(x, now, c, speed, runMs)
             if (on("warmup")) cold(x, rpm, load, gauge, warmC)
             boxRules(x, now, rpm, gauge, warm, idleNow && idleMs >= 10_000L, runMs)
+            misfires(x, now, c, runMs)
+            mafTop(x, now, load)
             if (on("atf")) slip(x, now, gearNow, rpm, speed, wotMs)
         }
-        if (hotIdle) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
+        if (factoryIdle) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
         x.t?.let { t ->
             if (on("atf")) atf(t, now, speed, rpm, running)
             if (on("awd")) tyres(t, now, dt, speed, thr)
@@ -438,6 +479,68 @@ class Analyzer(
         // the A/F learning of a warm engine, kept for spotting the next ECU reset (it comes back exactly 0)
         e.afLearnPct?.let { if (warm && it != 0f && now - learnSavedMs > 60_000L) { learnSavedMs = now; store.lastAfLearn = it } }
         if (diagDirty && now - diagSentMs >= 1000L) publish(now)
+    }
+
+    /** The selector last read ([TcuSnapshot.parkOrNeutral]) and when: held [PN_HOLD_MS] between the transmission's reads. */
+    private var pnSeen: Boolean? = null
+    private var pnSeenMs = Long.MIN_VALUE
+
+    private val bankHold = Hold()
+
+    /**
+     * An H6's two banks apart: one side corrects 10 % more than the other for a minute in a warm closed loop. A leak or
+     * an injector on that side (each bank has its own A/F sensor); the mean of both looked normal.
+     */
+    private fun banks(x: RuleInput, now: Long, closedLoop: Boolean) {
+        val a = x.e.afCorrPct
+        val b = x.afCorr2Pct
+        val split = closedLoop && a != null && b != null && b in -40f..40f && kotlin.math.abs(a - b) > 10f
+        if (bankHold.ms(split, now) >= 60_000L) {
+            // the bank off its mark is the one corrected more, either way: +12 and −2 is the first lean, +2 and −12 the
+            // second rich (named the first, the higher number, and sent to look for a leak on the healthy side)
+            val first = abs(a!!) >= abs(b!!)
+            val (off, other) = if (first) a to b else b to a
+            val side = if (first) "первом (цилиндры 1-3-5)" else "втором (цилиндры 2-4-6)"
+            fun pct(v: Float) = "%+.0f".format(java.util.Locale("ru"), v)
+            val cause = if (off > 0f) "Этот ряд бедный: ищите на его стороне подсос воздуха, засорённую форсунку или подсос в выпуске перед его датчиком A/F"
+                else "Этот ряд богатый: проверьте форсунки этой стороны (подтекают) и её датчик A/F"
+            say("bankSplit", "Ряды мотора расходятся по смеси: в ${side} ряду ЭБУ корректирует ${pct(off)} %, в другом ${pct(other)} %. $cause",
+                Alerts.Level.WARN, 6 * 3600_000L)
+        }
+    }
+
+    private val misfireWatch = MisfireWatch()
+    private val mafTopHold = Hold()
+
+    /**
+     * Misfires by the ECU's own counters: one cylinder alone, or several at once. Not below 40 °C nor in the first half
+     * minute (a cold start misfires and the counters may start over), nor with the counters not read.
+     */
+    private fun misfires(x: RuleInput, now: Long, c: Int?, runMs: Long) {
+        val counts = x.misfires
+        if (counts == null || c == null || c < 40 || runMs < 30_000L) { misfireWatch.reset(); return }
+        val r = misfireWatch.feed(counts, now)
+        when (r.verdict) {
+            MisfireWatch.Verdict.ONE -> say("misfire",
+                "Пропуски зажигания в цилиндре ${r.cylinder}: ${r.counts[r.cylinder - 1]} за минуту по счётчику ЭБУ, в остальных почти нет. " +
+                    "Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку",
+                Alerts.Level.WARN, 30 * 60_000L)
+            MisfireWatch.Verdict.SEVERAL -> say("misfire",
+                "Пропуски зажигания сразу в нескольких цилиндрах (${r.counts.withIndex().filter { it.value >= MisfireWatch.SEVERAL }.joinToString(", ") { "${it.index + 1}-м" }}). " +
+                    "Общая причина: бедная смесь (подсос воздуха, давление топлива), плохой бензин, свечи с большим пробегом",
+                Alerts.Level.INFO, 30 * 60_000L)
+            MisfireWatch.Verdict.NONE -> {}
+        }
+    }
+
+    /** The MAF at the top of its 5 V scale under load: the air past it isn't measured, and the fuel follows the reading. */
+    private fun mafTop(x: RuleInput, now: Long, load: Float?) {
+        val v = x.mafV
+        if (mafTopHold.ms(v != null && v >= 4.95f && (load ?: 0f) > 1.5f, now) >= 500L) {
+            say("mafMax", "Датчик расхода воздуха упёрся в предел шкалы (${"%.2f".format(java.util.Locale("ru"), v)} В): воздуха проходит больше, " +
+                "чем он может измерить, и ЭБУ льёт топливо по заниженному расходу. Нужен датчик в большем корпусе и перенастройка, иначе смесь бедная на полной нагрузке",
+                Alerts.Level.WARN, 30 * 60_000L)
+        }
     }
 
     private fun newDrive(e: EcuSnapshot, now: Long) {
@@ -826,15 +929,21 @@ class Analyzer(
 
     // ---------------------------------------------------------------- air and sensors (A01, A02, A06, A07)
 
-    private fun air(e: EcuSnapshot, now: Long, hotIdle: Boolean, litres: Float?, rpm: Int) {
+    /**
+     * [hotIdle]: a warm idle in N/P (or a manual, or an automatic whose selector isn't known); [mapLimit] from
+     * [idleMapLimit]; [ac]: the A/C compressor on, which adds air of its own.
+     */
+    private fun air(e: EcuSnapshot, now: Long, hotIdle: Boolean, litres: Float?, rpm: Int, mapLimit: Float, ac: Boolean) {
         // air at warm idle against the revs and the size: about 3 g/s at 900 rpm on a 2.0 (0.00167 g/s per rpm and
         // litre); a lot more at 700–750 is a MAF, its pipe or its scaling reading high, a lot less a leak after it
         val maf = e.mafGs
         if (on("idle") && !sport && litres != null && maf != null && rpm > 500) {
             val usual = 0.00167f * rpm * litres
             val k = maf / usual
-            if (idleMafHold.ms(hotIdle && (k >= 1.7f || k <= 0.65f), now) >= 60_000L) {
-                if (k >= 1.7f) say("idleMaf", "На холостых мотор берёт много воздуха для этих оборотов: %.1f г/с на %d об/мин, для %.1f л обычно около %.1f. ".format(maf, rpm, litres, usual) +
+            // the constant is an EJ20's: a healthy EZ30 sits at 1.3 in P/N (4.6 g/s at 710 rpm), so a six gets more room
+            val high = idleMafHigh(litres)
+            if (idleMafHold.ms(hotIdle && !ac && (k >= high || k <= 0.65f), now) >= 60_000L) {
+                if (k >= high) say("idleMaf", "На холостых мотор берёт много воздуха для этих оборотов: %.1f г/с на %d об/мин, для %.1f л обычно около %.1f. ".format(maf, rpm, litres, usual) +
                     (if (mods.intake) "С другим корпусом датчика на впуске (отмечен в доработках) так и бывает: перекалибруйте ДМРВ в прошивке. Кондиционер и обогревы тоже добавляют"
                     else "Если смесь при этом в норме, датчик расхода воздуха завышает: проверьте его, трубку и калибровку в прошивке. Кондиционер и обогревы тоже добавляют"),
                     Alerts.Level.INFO, 6 * 3600_000L)
@@ -852,7 +961,7 @@ class Analyzer(
         val map = e.mapKpa
         // absolute: a healthy engine idles at about the same manifold pressure at any altitude (the factory 24–41 kPa)
         // the factory 24–41 kPa: a tuned engine on a sports ECU (cams, its own idle) is no fault above it
-        if (on("idle") && !sport && map != null && mapHold.ms(hotIdle && map > 43f, now) >= 30_000L) {
+        if (on("idle") && !sport && map != null && mapHold.ms(hotIdle && map > mapLimit, now) >= 30_000L) {
             say("idleMap", "На холостых во впуске слабое разрежение (%.0f кПа). Так бывает при большом подсосе воздуха, низкой компрессии или сбитых фазах".format(map),
                 Alerts.Level.WARN, 6 * 3600_000L)
         }
@@ -1064,7 +1173,8 @@ class Analyzer(
 
     // ---------------------------------------------------------------- idle (I01, I02, V01) and the idle sample
 
-    private fun idle(e: EcuSnapshot, now: Long, hotIdle: Boolean, rpm: Int) {
+    /** [factoryIdle]: [hotIdle] in N/P, see [process]; the AVCS is judged there only, the converter's load may move it in D. */
+    private fun idle(e: EcuSnapshot, now: Long, hotIdle: Boolean, rpm: Int, factoryIdle: Boolean = hotIdle) {
         if (idleHighHold.ms(hotIdle && !sport && (e.batteryV ?: 0f) > 12.8f && rpm > 1050, now) >= 60_000L) {
             say("idleHigh", "Прогретый мотор держит повышенные обороты на холостых ($rpm). Обычно это подсос воздуха или грязный дроссель и клапан холостого хода",
                 Alerts.Level.INFO, 6 * 3600_000L)
@@ -1098,7 +1208,7 @@ class Analyzer(
             }
         } else idleRpm.clear()
         val avcs = e.avcsDeg
-        if (avcs != null && avcsHold.ms(hotIdle && abs(avcs) > 5f, now) >= 10_000L) {
+        if (avcs != null && avcsHold.ms(factoryIdle && abs(avcs) > 5f, now) >= 10_000L) {
             say("avcsIdle", "Фазорегулятор распредвала не возвращается в исходное положение на холостых (%.0f°). Проверьте уровень и состояние масла, сетки клапанов AVCS".format(avcs),
                 Alerts.Level.WARN, 6 * 3600_000L)
         }
@@ -1266,6 +1376,13 @@ class Analyzer(
         val fuel = b.fuelBar
         // the rail over the manifold on vacuum (idle, cruise), the last 20 s
         val dp = Derived.fuelDiffBar(fuel, gauge)
+        // steady samples only: the box's rail and the ECU's manifold are read apart, at a tip-in the rail may be the idle one
+        if (fuel != null && gauge != null && warm) {
+            val still = railGauge?.let { abs(gauge - it) <= 3f } == true
+            railGauge = gauge
+            if (railSteady.ms(still, now) >= 500L) regulator.feed(gauge / 100f, fuel)
+        } else railGauge = null
+        val reg = regulator.kind
         if (dp != null && warm && (gauge ?: 0f) < -20f) {
             fuelDp.addLast(now to dp)
             while (fuelDp.isNotEmpty() && now - fuelDp.first().first > 20_000L) fuelDp.removeFirst()
@@ -1274,12 +1391,14 @@ class Analyzer(
         val mean = if (full) fuelDp.map { it.second }.average().toFloat() else 3f
         val pump = b.pumpV?.takeIf { it < 12f }?.let { " На насос приходит всего %.1f В: проверьте его проводку и реле".format(it) } ?: ""
         // the regulator keeps ~3 bar over the manifold (2.5–3.5): above, the return can't drain (a big pump on a stock
-        // regulator, a pinched return line); below, the pump, the filter or the regulator
-        if (dpHighHold.ms(full && mean > 3.5f, now) >= 10_000L) {
+        // regulator, a pinched return line); below, the pump, the filter or the regulator. «Above» only once the rail is
+        // seen to follow the manifold: a returnless system's fixed ~3 bar reads 3.6 over the manifold at idle. A fixed
+        // regulator has no «over the manifold» norm at all
+        if (dpHighHold.ms(full && reg == FuelRegulator.Kind.REFERENCED && mean > 3.5f, now) >= 10_000L) {
             say("fuelDp", "Давление топлива выше нормы: %.1f бар над коллектором вместо около 3. Регулятор не справляется или пережата обратка, ".format(mean) +
                 "так бывает с производительным насосом на штатном регуляторе.$pump", Alerts.Level.WARN, 6 * 3600_000L)
         }
-        if (dpLowHold.ms(full && mean < 2.5f, now) >= 10_000L) {
+        if (dpLowHold.ms(full && reg != FuelRegulator.Kind.FIXED && mean < 2.5f, now) >= 10_000L) {
             say("fuelDp", "Давление топлива ниже нормы: %.1f бар над коллектором вместо около 3. Проверьте бензонасос, топливный фильтр и регулятор, ".format(mean) +
                 "под нагрузкой смесь может обеднеть.$pump", Alerts.Level.WARN, 6 * 3600_000L)
         }
@@ -1350,7 +1469,8 @@ class Analyzer(
         // the factory lock-up slip criterion (P0741 logic): commanded on, yet engine and turbine apart
         val tr = t.turbineRpm
         // steady speed only: the turbine speed comes a TCU poll (up to a second) later than the engine's
-        val slip = t.lockUpPct != null && t.lockUpPct >= 90f && g != null && g in 3..4 && (a ?: 0) >= 50 && tr != null &&
+        // 3rd to 5th: a 5EAT spends most of its lock-up time in 5th
+        val slip = t.lockUpPct != null && t.lockUpPct >= 90f && g != null && g in 3..5 && (a ?: 0) >= 50 && tr != null &&
             abs(accel) < 1.5f && rpm - tr > 40 + speed / 2
         if (lockHold.ms(slip, now) >= 10_000L) {
             say("lockSlipF", "Блокировка гидротрансформатора проскальзывает: мотор крутится на ${rpm - (tr ?: rpm)} об/мин быстрее турбины. " +

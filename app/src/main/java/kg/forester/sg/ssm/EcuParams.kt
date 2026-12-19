@@ -38,8 +38,11 @@ data class EcuSnapshot(
     val fuelRateLh: Float? = null,
     /** Calculated engine load, percent (OBD-II PID 04). */
     val engineLoadPct: Float? = null,
+    /** A diesel's final injection quantity, mm³ a stroke (SSM P156 on the EE20): its fuel count. */
+    val injQtyMm3: Float? = null,
 ) {
-    val afr: Float? get() = lambda?.let { it * 14.7f }
+    /** The AFR of [lambda] (λ × 14.7, a diesel's × 14.5: [Fuel.displayStoich]). */
+    val afr: Float? get() = lambda?.let { it * Fuel.displayStoich }
 
     /** Gauge pressure = manifold absolute − atmospheric, kPa (negative = vacuum). */
     val gaugeKpa: Float?
@@ -140,6 +143,13 @@ object EcuParams {
      */
     fun unsupported(init: EcuInit, addrs: IntArray): Set<Int> = addrs.filter { !reported(init, it) }.toSet()
 
+    /**
+     * The base list to poll: [pollAddresses] but what the init clearly marks as not supported. Those were read every
+     * round and thrown away (4 bytes each at 4800 baud: an A41009's 0x24 0x30 0x0D 0xFA cost a fifth of its round),
+     * because the full list as a whole got an answer.
+     */
+    fun basePoll(init: EcuInit): IntArray = pollAddresses.filter { reported(init, it) }.toIntArray()
+
     /** The poll addresses this ECU reports as supported in its init answer. */
     fun supported(init: EcuInit): IntArray =
         pollAddresses.filter { a -> capability[a]?.let { (i, bit) -> init.supports(i + 8, bit) } ?: false }.toIntArray()
@@ -173,7 +183,9 @@ object EcuParams {
             wastegatePct = g(WGDC)?.let { it * 100f / 255f },
             pedalPct = g(PEDAL)?.let { it * 100f / 255f },
             mapKpa = g(MAP)?.toFloat(),
-            avcsDeg = g(AVCS)?.let { (it - 50).toFloat() },
+            // the same window as the sides' (EngineGuard.AVCS_SANE): raw 0 read as −50° and raw 255 as 205° where the
+            // byte is junk (Z259PJUQ, MGHQMW3K)
+            avcsDeg = g(AVCS)?.let { (it - 50).toFloat() }?.takeIf { it in -20f..70f },
             altDutyPct = g(ALT_DUTY)?.toFloat(),
             throttleMotorPct = g(THROTTLE_MOTOR)?.let { (it - 128) * 100f / 128f },
             fuelSensorV = g(FUEL_LEVEL_V)?.let { it / 50f },
