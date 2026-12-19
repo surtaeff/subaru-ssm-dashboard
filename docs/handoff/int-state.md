@@ -216,3 +216,55 @@ there) and re-run build_packs.py; FrameSource treats missing fields as «no lamp
 - Nothing run on a device; the Android 12 splash hand-over (values-v31/themes.xml + SplashHold, ≤400 ms) and the
   night scene's lamps need a look on a real unit.
 - addons merge: keep `tail`/`bar` in the moved meta.json files (see top of this section).
+
+# Round 3 (part 2: wip/d2-theme)
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 12 | wip/d2-theme@d850d14 | c785ead | en.tsv, MainActivity (TopBar) | OK (1m41s) |
+| 13 | scene × theme: one new-install rule | c462058 | — | full run below |
+
+## Conflict resolutions / checks
+- en.tsv: both tails kept (tsv_resolve.py: 0 duplicate keys, 0 differing values).
+- MainActivity TopBar: wip/logs' `val linkNote = noLinkText(noLink, recovering)` («нет связи» / «связь
+  восстанавливается…») and d2-theme's compact header (no line under the car's name) →
+  `if (linkNote != null || !C.palette.headerCompact) FitText(linkNote ?: sub, …, if (linkNote != null) C.Orange else C.Sub, …)`.
+  A compact header still shows both link states (not only the lost link, as d2-theme's side had it before logs).
+- Auto-merged by git, checked by hand (separate places): Repo (theme keys vs the scene's/logs'/sensors' keys: no pref
+  key read by two properties), Components (logs' Mono clock in rememberNoLink vs the theme's C accessors), HomeScreen
+  (scene's CarSceneTile vs the theme's BarCard), MediaScreen (logs' BtAudio off the main thread vs theme tokens),
+  Wallpapers (logs' trim() of the memory cache vs the theme's prune keeping own themes' pictures; the scene's own
+  splash pictures live in filesDir/brands, not in backgrounds/, so prune never sees them).
+- Scene colours follow the theme: CarViewer's night backdrop is SceneColours(C.Violet, C.Purple, C.theme.second),
+  state-backed (a theme change or the editor's live draft rebuilds the drawWithCache); the nav face's accent is
+  C.Violet / C.OnAccent; «Авто по теме» decides dark by `C.palette.hair == Color.White`, the same test Palette and
+  ThemeBuild use (an own theme sets hair = White when its background is dark). The fixed colours left are the night
+  backdrop's blacks and the nav face's dark glass (dark by design in every theme).
+- i18n scan.py stats: 3717 pending chars (beta19's); no new Alerts.raise ids.
+
+## Fix: the scene's «Авто по теме» default and «Графит»'s fresh-install rule (scene × theme)
+- Before: d2-theme gives «Графит» to a new install only (settings completely empty at the first start, installed
+  not updated: ThemeDefaults.firstTheme). d2-scene gave «Авто по теме» when `setupDone` was false at the FIRST READ
+  of the setting — that read comes when the 3D car is first drawn, i.e. after the setup, so a new install got the
+  classic scene under «Графит», and an update whose setup was never finished got the night one under its «Неон».
+- Now one rule: Settings init writes `car3dScene = "auto"` in the same branch that writes «Графит»; unset reads as
+  «Классика» for everyone else, with no write-back. `SceneStyle.initial(stored, newInstall)` (was `setupDone`,
+  meaning inverted); SceneMathTest's three calls updated to the new parameter, same expectations.
+- New test app/src/test/java/kg/forester/sg/ThemeSceneDefaultTest.kt: new install → graphite + AUTO → NIGHT in
+  graphite; updated / restored / unknown times → no graphite, CLASSIC; source check that both are written in the one
+  branch and the getter no longer reads setupDone. GraphiteTest's own checks unchanged.
+
+## Build / test status (round 3, part 2)
+- Merge: `:app:compileDebugKotlin` green (1m41s).
+- FINAL (c462058): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m28s) —
+  219 classes, 2161 tests, 0 failures, 0 errors, 0 skipped (all result files fresh; 2071 part 1 + the theme's 87 +
+  ThemeSceneDefaultTest 3); debug APK built (still …beta19). Theme*Test, GraphiteTest 9, ContrastFixTest 10,
+  SceneMathTest 16, D2SceneReviewTest 2, I18nCoverageTest 4: green.
+
+## Status (round 3, part 2): DONE — d2-theme merged, scene/theme default agreed, green. Next: d2-presets, then addons.
+
+## Open (round 3, part 2)
+- Compact header + demo: the short DemoPill relies on the line under the name saying «демо-данные»; a compact
+  header hides that line (d2-theme's own behaviour, unchanged) — the pill still says demo, just shorter.
+- Nothing run on a device: «Графит» + night scene on a fresh install is only unit-tested.
