@@ -37,8 +37,19 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
     @Volatile private var byAddr: Map<Int, List<Group>> = emptyMap()
     @Volatile private var hiddenAddrs: Set<Int> = emptySet()
     @Volatile private var hiddenIdSet: Set<String> = emptySet()
+    /** The base addresses found junk (not those still looked at): what the dyno's short list leaves out. */
+    @Volatile private var junkAddrs: Set<Int> = emptySet()
     private val told = HashSet<String>()
     private var rom = ""
+    /** The connection's inits: the ECU's own and with the hand-set bits (null: nothing set up). */
+    private var rawInit: EcuInit? = null
+    private var appliedInit: EcuInit? = null
+
+    private fun byHand(byte: Int, bit: Int): Boolean {
+        val raw = rawInit ?: return false
+        val applied = appliedInit ?: return false
+        return byte >= 8 && byte - 8 in raw.capabilities.indices && !raw.supports(byte, bit) && applied.supports(byte, bit)
+    }
 
     /**
      * A new connection: the values [raw] (the ECU's own init) leaves out and [applied] (with the hand-set bits) lets
@@ -47,8 +58,7 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
     @Synchronized
     fun setup(raw: EcuInit, applied: EcuInit, base: IntArray, rr: List<RrParam>, all: List<RrParam>) {
         rom = applied.romId
-        fun byHand(byte: Int, bit: Int) = byte >= 8 && byte - 8 in raw.capabilities.indices &&
-            !raw.supports(byte, bit) && applied.supports(byte, bit)
+        rawInit = raw; appliedInit = applied
         val out = ArrayList<Group>()
         // the base list: the MAF and the rpm are two bytes, the rest one
         val pairs = mapOf(EcuParams.MAF_H to EcuParams.MAF_L, EcuParams.RPM_H to EcuParams.RPM_L)
@@ -62,15 +72,43 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
             seen += addrs.toList()
             out += Group(addrs, cap.first + 8 to cap.second, "%02X".format(a), a in ZERO_BAD, emptySet(), base = true)
         }
-        // the RomRaider ones (standard parameters only: switches are single bits, the extended ones have no bit)
+        addRr(out, rr, all)
+        install(out)
+    }
+
+    /**
+     * The engine unit's RomRaider parameters as the list changed while connected (another logger profile, definitions
+     * or own addresses edited): the new ones behind a hand-set bit are looked at too, the rest keep what was found.
+     */
+    @Synchronized
+    fun extend(rr: List<RrParam>, all: List<RrParam>) {
+        if (rawInit == null) return
+        val out = ArrayList(groups)
+        if (addRr(out, rr, all)) install(out)
+    }
+
+    /** The RomRaider ones (standard parameters only: switches are single bits, the extended ones have no bit) into [out]; true when any was added. */
+    private fun addRr(out: MutableList<Group>, rr: List<RrParam>, all: List<RrParam>): Boolean {
+        var added = false
         for (p in rr) {
             if (p.kind != RrParam.Kind.STD || p.addr < 0 || p.capByte < 0 || !byHand(p.capByte, p.capBit)) continue
+            if (out.any { p.id in it.ids }) continue
             val addrs = RomRaider.readList(listOf(p), all)
             if (addrs.isEmpty()) continue
+            added = true
             val same = out.firstOrNull { it.addrs.contentEquals(addrs) }
-            if (same != null) { out[out.indexOf(same)] = Group(same.addrs, same.bit, same.label, same.zeroBad, same.ids + p.id, same.base); continue }
+            if (same != null) { out[out.indexOf(same)] = same.withId(p.id); continue }
             out += Group(addrs, p.capByte to p.capBit, "${"%02X".format(p.addr)} (${p.id} ${p.nameEn.ifEmpty { p.name }})", addrs.size == 1 && zeroOutOfRange(p), setOf(p.id), base = false)
         }
+        return added
+    }
+
+    /** [g] feeding [id] too, with what was found of it so far. */
+    private fun Group.withId(id: String) = Group(addrs, bit, label, zeroBad, ids + id, base).also { n ->
+        n.reads = reads; n.allFF = allFF; n.allZero = allZero; n.lastMs = lastMs; n.state = state
+    }
+
+    private fun install(out: List<Group>) {
         groups = out
         val map = HashMap<Int, MutableList<Group>>()
         out.forEach { g -> g.addrs.forEach { map.getOrPut(it) { ArrayList() } += g } }
@@ -81,6 +119,7 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
     /** Nothing set by hand (another connection kind, or no ECU). */
     @Synchronized
     fun clear() {
+        rawInit = null; appliedInit = null
         groups = emptyList(); byAddr = emptyMap(); publish()
     }
 
@@ -131,6 +170,16 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
         override fun contains(element: Int): Boolean = element in fixed || element in hiddenAddrs
     }
 
+    /**
+     * [fixed] plus the base addresses found junk, live: for the dyno's short list, which must not lose the throttle or
+     * the speed while they are still looked at (the decode's [skipping] hides their values meanwhile, the read goes on).
+     */
+    fun skippingJunk(fixed: Set<Int>): Set<Int> = object : AbstractSet<Int>() {
+        override val size: Int get() = (fixed + junkAddrs).size
+        override fun iterator(): Iterator<Int> = (fixed + junkAddrs).iterator()
+        override fun contains(element: Int): Boolean = element in fixed || element in junkAddrs
+    }
+
     fun state(bit: Pair<Int, Int>): State? = groups.filter { it.bit == bit }.let { gs ->
         when {
             gs.isEmpty() -> null
@@ -145,6 +194,7 @@ class HandBits(private val log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace
         val hid = gs.filter { it.state != State.OK }
         hiddenAddrs = hid.filter { it.base }.flatMapTo(HashSet()) { it.addrs.toList() }
         hiddenIdSet = hid.flatMapTo(HashSet()) { it.ids }
+        junkAddrs = gs.filter { it.base && it.state == State.JUNK }.flatMapTo(HashSet()) { it.addrs.toList() }
         junk.value = gs.filter { it.state == State.JUNK }.mapTo(HashSet()) { it.bit }
     }
 

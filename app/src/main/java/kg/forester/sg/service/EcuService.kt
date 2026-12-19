@@ -1593,6 +1593,8 @@ class EcuService : Service() {
             if (unsupported.isNotEmpty()) SsmTrace.log("not supported by this ECU, ignored: ${unsupported.joinToString(" ") { "%02X".format(it) }}")
             // and what a hand-set capability bit lets in, while it is looked at or once it answered only 0xFF (HandBits)
             val skip = handBits.skipping(unsupported)
+            // the dyno's short list leaves out only what was found junk: a value still looked at is read on (and hidden)
+            val dynoSkip = handBits.skippingJunk(unsupported)
             var failures = 0
             var cycle = 0
             tcuAddrs = null; tcuMisses = 0; tcuAnswered = false; tcuNoFwd = false
@@ -1730,7 +1732,7 @@ class EcuService : Service() {
                 retrySeen = retryNow
                 val dynoNow = System.currentTimeMillis()
                 val dynoShort = if (dynoFine && dynoPoll.wanted(Repo.dynoTab.value, Repo.live.value, dynoNow))
-                    DynoPoll.shortList(addrs, skip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
+                    DynoPoll.shortList(addrs, dynoSkip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
                 // another job reading on this link (EcuLink.sideReads): plain requests meanwhile, the stream again after it
                 if (fast && EcuLink.sideReads !== client) {
                     // a pull goes on with the rest of the values as they were: a whole read every couple of seconds
@@ -2767,6 +2769,8 @@ class EcuService : Service() {
                 defsSeen = Repo.defsVersion.value
                 all = defs()
                 init?.let { avail = RomRaider.available(this@EcuService, it, tcu, profile); if (tcu) tcuAvail = avail else ecuAvail = avail; tickVe() }
+                // the new ones behind a hand-set capability bit are looked at too (HandBits)
+                if (!tcu) handBits.extend(avail, all)
                 version = -1
             }
             if (version == Repo.watchVersion.value && internal == Repo.internalWatch.value) return false

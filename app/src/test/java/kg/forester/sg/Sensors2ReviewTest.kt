@@ -1,5 +1,6 @@
 package kg.forester.sg
 
+import kg.forester.sg.service.DynoPoll
 import kg.forester.sg.service.HandBits
 import kg.forester.sg.service.LockWatch
 import kg.forester.sg.ssm.LockState
@@ -8,11 +9,14 @@ import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Obd2
 import kg.forester.sg.ssm.ObdLink
 import kg.forester.sg.ssm.Obdb
+import kg.forester.sg.ssm.RrExpr
+import kg.forester.sg.ssm.RrParam
 import kg.forester.sg.ssm.ObdMapScale
 import kg.forester.sg.ssm.ObdScaleMemo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -229,5 +233,38 @@ class Sensors2ReviewTest {
         j.setup(raw, applied, list, emptyList(), emptyList())
         repeat(10) { i -> j.see(intArrayOf(EcuParams.AF_SENSOR), b(0xFF), i * 300L) }
         assertEquals(HandBits.State.JUNK, j.state(15 to 5))
+    }
+
+    // ---- S-05: a parameter listed later is looked at too; the dyno's short list keeps a value still looked at
+
+    @Test fun aParameterListedLaterIsLookedAtAndTheDynoKeepsItsShortList() {
+        fun caps(vararg bits: Pair<Int, Int>) = ByteArray(48).also { c ->
+            bits.forEach { (byte, bit) -> c[byte - 8] = (c[byte - 8].toInt() or (1 shl bit)).toByte() }
+        }
+        // the ECU's own: coolant 8.6, rpm 8.0, speed 9.7; the throttle 9.3 by hand
+        val own = arrayOf(8 to 6, 8 to 0, 9 to 7)
+        val raw = EcuInit("A41009", "2F04207006", caps(*own))
+        val applied = EcuInit("A41009", "2F04207006", caps(*own, 9 to 3, 10 to 6))
+        val h = HandBits { }
+        val list = intArrayOf(EcuParams.COOLANT, EcuParams.RPM_H, EcuParams.RPM_L, EcuParams.SPEED, EcuParams.THROTTLE)
+        h.setup(raw, applied, list, emptyList(), emptyList())
+        // looked at: its value hidden, but the dyno's short list keeps it (the decode's skip set left the dyno without one)
+        assertTrue(h.hides(EcuParams.THROTTLE))
+        assertNull(DynoPoll.shortList(list, h.skipping(emptySet()), 10))
+        assertNotNull(DynoPoll.shortList(list, h.skippingJunk(emptySet()), 10))
+        // found junk: out of the short list as well
+        repeat(10) { i -> h.see(intArrayOf(EcuParams.THROTTLE), b(0xFF), i * 300L) }
+        assertNull(DynoPoll.shortList(list, h.skippingJunk(emptySet()), 10))
+        // the MAF voltage behind bit 10.6, listed once another logger profile is picked while connected
+        val mafV = RrParam("P18", RrParam.Kind.STD, 1, "P18", "P18", "", 0x1D, 1, -1, "", "0.00", "", RrExpr.parse("x/50"),
+            emptyList(), emptyMap(), capByte = 10, capBit = 6)
+        h.extend(listOf(mafV), listOf(mafV))
+        assertTrue("P18" in h.hiddenIds())
+        repeat(10) { i -> h.see(intArrayOf(0x1D), b(0xFF), 10_000L + i * 300L) }
+        assertEquals(HandBits.State.JUNK, h.state(10 to 6))
+        // what was found before stays as it was
+        assertEquals(HandBits.State.JUNK, h.state(9 to 3))
+        h.extend(listOf(mafV), listOf(mafV))
+        assertEquals(HandBits.State.JUNK, h.state(10 to 6))
     }
 }
