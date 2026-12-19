@@ -889,20 +889,26 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
             val masked = (C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN || wall) && !C.flat
             val solid = !masked && !wall
             val density = androidx.compose.ui.platform.LocalDensity.current
-            Box(Modifier.fillMaxWidth().weight(1f).navBarFill().then(
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).navBarFill().then(
                 if (masked) with(density) { Modifier.fadeEnds(scroll.value > 0, scroll.value < scroll.maxValue, 28.dp.toPx(), 36.dp.toPx()) } else Modifier,
             )) {
+                // the calm items (CalmRailItem: pill, gap, a line of name) sized so a list that scrolls ends across an icon
+                val calm = C.palette.calm && C.palette.activeFill == null && !C.palette.navSlant
+                val listH = if (!calm) itemH else kg.forester.sg.ui.Ui.railPeekHeight(
+                    maxHeight, scrolled.size + shortcuts.size, maxOf(itemH, 12.dp + CALM_PILL_H + if (C.palette.railLabels) 4.dp + car.secondary.asDp() * 1.2f else 0.dp),
+                    RAIL_GAP.dp, extra = 6.dp + RAIL_GAP.dp + if (shortcuts.isNotEmpty()) 9.dp + RAIL_GAP.dp else 0.dp,
+                )
                 Column(
                     Modifier.fillMaxSize().verticalScroll(scroll),
                     verticalArrangement = Arrangement.spacedBy(RAIL_GAP.dp),
                 ) {
                     scrolled.forEach { s ->
-                        RailItem(s.icon, s.title, s == current, minHeight = itemH, onLong = openEditor, inScroll = true, side = side) { onSelect(s) }
+                        RailItem(s.icon, s.title, s == current, minHeight = listH, onLong = openEditor, inScroll = true, side = side) { onSelect(s) }
                     }
                     if (shortcuts.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp).height(1.dp).background(C.Border))
                         shortcuts.forEach { sc ->
-                            RailItem(kg.forester.sg.data.Shortcuts.icon(sc.icon), sc.label, false, accent = true, minHeight = itemH, side = side) {
+                            RailItem(kg.forester.sg.data.Shortcuts.icon(sc.icon), sc.label, false, accent = true, minHeight = listH, side = side) {
                                 kg.forester.sg.data.Shortcuts.launch(ctx, sc)
                             }
                         }

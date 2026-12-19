@@ -56,6 +56,23 @@ object Ui {
     /** List rows, descriptions: about 20 sp. */
     fun body(car: CarTokens): TextUnit = (car.secondary.value * 1.11f).sp
 
+    // ---- the side menu of the calm themes
+    /** How much of the next item shows under the end of a menu that scrolls: its icon, not its name. */
+    const val RAIL_PEEK = 0.45f
+
+    /**
+     * The height of a calm menu's items, [count] of them [natural] tall, [gap] apart, with [extra] more below them, in a
+     * list [room] tall. Their own height when everything fits. When the list scrolls, a little taller (never shorter: the
+     * tap token stays), so that the last item seen is cut across its icon (the top [RAIL_PEEK] of it showing under the
+     * fade) and never across its name: a half-shown icon reads as «more below», a name cut in two reads as broken.
+     */
+    fun railPeekHeight(room: Dp, count: Int, natural: Dp, gap: Dp, extra: Dp = 0.dp): Dp {
+        val slot = natural + gap
+        if (room <= 0.dp || count <= 0 || slot * count + extra <= room) return natural
+        val whole = maxOf(1, kotlin.math.floor(room / slot - RAIL_PEEK).toInt())
+        return maxOf(natural, room / (whole + RAIL_PEEK) - gap)
+    }
+
     // ---- motion: sparingly, never decorative on what is read while driving
     const val STATE_MS = 160
     const val ENTER_MS = 220
