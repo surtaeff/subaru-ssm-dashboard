@@ -16,13 +16,22 @@ Branch `wip/d2-theme`, worktree `cpwt-d2-theme`, base `beta20-int` 6c18398. Spec
 | B4 where it lives | «Тема и цвет» sheet: built-ins, «Мои темы» with «⋯» (Изменить/Дублировать/Поделиться/Удалить with inline confirm), «+ Создать тему», «Импорт», ✕ close; same chooser in Settings; LookSheet → «Конструктор темы» | `ui/ThemePicker.kt`, `ui/LookSheet.kt` (1 chip; `PictureThumb` private→internal) |
 | Z | English lines for every new string, block `// wip/d2-theme` at the end of en.tsv | `assets/i18n/en.tsv` |
 
+## Shots (`carpulse-handoff/shots-v2/d2-theme/`, emulator 1280×720, demo data)
+
+01–03 Графит (home with classic cards, Мой экран, Settings) · 04–08 the editor's five tabs · 09 share (QR) · 10 own theme saved and on · 11–12 «Тема и цвет» with «Мои темы» and «Создать тему» · 13–15 Светлая (home, settings, editor) · 16–17 a picture background (home, editor «Фон») · 18 Неон as an existing user keeps it. The emulator's settings were backed up and put back byte for byte after every session; the test picture was removed.
+
+Debug-only extras used: `--es uiTheme <id>`, `--es themeEditor Home`, `--ei themeTab 0..4` (MainActivity `lookTest`).
+
 ## Tests
 
 New: `GraphiteTest`, `OklchTest`, `ContrastFixTest`, `ThemeSpecTest`, `ThemeCodeTest`, `ThemeBuildTest`, `EditHistoryTest`, `PictureAccentTest`, `ThemeEditorWiringTest`.
-Changed: `PaletteTest` — the ids/titles list now starts with graphite/«Графит» and the count is 14 (a new built-in look, by design).
+Changed: `PaletteTest` — the ids/titles list now starts with graphite/«Графит» and the count is 14 (a new built-in look, by design); the sheet's chooser call is now `UiThemeChooser(onEditor = onClose)` (the sheet closes when the full-screen editor opens).
+
+Full `:app:testDebugUnitTest` (1943 tests, 0 failed) and `:app:assembleDebug` green at 4e9afd8.
 
 ## Not done / deviations
 
+- Commit 50b8677 (A1) doesn't build on its own (`Components.kt` went in with the next commit); the branch head does.
 - Settings lists at 72 dp rows / 20 sp titles (A2): not done — it reflows every settings page; left for a later pass.
 - Header «скрыта на экранах с приборами», rail «ширина», «Ночь/День» pair, scene style: not in this branch.
 - Warning frame on a card stays 3 dp (spec said 1 dp at 55 %): the thick frame is what makes a warning read at a glance without colour.
