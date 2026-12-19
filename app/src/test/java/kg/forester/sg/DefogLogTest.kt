@@ -108,7 +108,9 @@ class DefogLogTest {
         assertTrue(svc.contains("defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX)"))
         // every disconnect closes both
         assertEquals("only in closeLogs", 1, Regex("logger\\?\\.close\\(\\); logger = null").findAll(svc).count())
-        assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null }"))
+        assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null }"))
+        // wip/uxfix review: a closed button file is no longer «being written» (it could not be deleted until the next press)
+        assertTrue(svc.contains("if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null"))
         // the button's file is guarded like the usual one: not deleted while written
         assertTrue(java.io.File("src/main/java/kg/forester/sg/ui/LogViewer.kt").readText().contains("Repo.defogLogFile.collectAsState().value == file.name"))
         assertTrue(svc.contains("Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)"))

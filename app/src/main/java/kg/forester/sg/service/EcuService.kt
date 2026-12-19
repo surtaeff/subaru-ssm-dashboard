@@ -139,7 +139,7 @@ class EcuService : Service() {
     /** The defogger button's own file, next to [logger] (DefogLog, uxfix #19). */
     private var defogLogger: CsvLogger? = null
 
-    private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null }
+    private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null }
 
     /** [l] for this sample: kept, begun anew when the columns changed, or closed when not [wanted]. */
     private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
@@ -2246,6 +2246,8 @@ class EcuService : Service() {
             else null
             logger = logFile(logger, running && want.auto, extras, "") { Repo.logFile.value = it.file.name }
             defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
+            // the button's file, once closed, can be deleted at once (wip/uxfix review: it stayed «being written» until the next press)
+            if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null
             logger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
             defogLogger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
         }
