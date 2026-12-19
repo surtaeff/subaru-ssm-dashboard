@@ -3522,7 +3522,7 @@ internal class StreamRestarts(
      * the drive moves its end on, so an ECU that keeps going mute stays on plain requests to the end of it.
      */
     fun off(rom: String): Boolean {
-        retries().let { if (it != retriesSeen) { retriesSeen = it; counts.clear(); mute.clear() } }
+        retried()
         val now = clock()
         val c = count(rom, now) ?: return false
         counts[rom] = Count(c.n, now)
@@ -3530,6 +3530,9 @@ internal class StreamRestarts(
         persist()
         return true
     }
+
+    /** The owner asked for the stream once more (the Fast Poll switch on again): the counts go. */
+    private fun retried() { retries().let { if (it != retriesSeen) { retriesSeen = it; counts.clear(); mute.clear() } } }
 
     /** A frame came on the stream: the next silent restart is another mute. */
     fun streamed(rom: String) { mute.remove(rom) }
@@ -3566,8 +3569,12 @@ internal class StreamRestarts(
 
     fun tcuGapMs(rom: String, tcuEvery: Int) = EcuService.fastTcuGapMs(tcuEvery, counts[rom]?.n ?: 0)
 
-    /** Silent restarts of [rom] counted this drive (see [StreamCare.fragile]). */
-    fun silentCount(rom: String): Int = counts[rom]?.n ?: 0
+    /**
+     * Silent restarts of [rom] counted this drive (see [StreamCare.fragile]). An entry of a drive that is over, or from
+     * before the switch was turned on again, counts nothing: asked at the ECU init before [off] (CodeWatch's fragile
+     * first look), the last drive's saved count made the first connection of the next one fragile.
+     */
+    fun silentCount(rom: String): Int { retried(); return count(rom, clock())?.n ?: 0 }
 
     companion object {
         const val MAX = 2

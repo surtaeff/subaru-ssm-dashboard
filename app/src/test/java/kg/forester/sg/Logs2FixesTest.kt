@@ -5,6 +5,8 @@ import kg.forester.sg.service.ModeScore
 import kg.forester.sg.service.MuteMemory
 import kg.forester.sg.service.MuteSeen
 import kg.forester.sg.service.SpeechPipeline
+import kg.forester.sg.service.StreamCare
+import kg.forester.sg.service.StreamRestarts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -160,5 +162,42 @@ class Logs2FixesTest {
         assertTrue(src.contains("recoverMuteSteps(client, kl, rom, probe, held).also { if (it) muteSeen.back(rom) }"))
         assertTrue(src.contains("muteSeen.answered(init.romId)"))
         assertFalse(src.contains("muteSeenAt[rom] = "))
+    }
+
+    // ---- StreamRestarts.silentCount: the last drive's saved count is no count of this one
+
+    @Test fun theLastDrivesCountMakesNoEcuFragileAtTheNextInit() {
+        val rom = "4244307006" // not a known fragile ROM: only its count could make it one
+        var now = 1_000_000_000L
+        var store = emptyMap<String, Long>()
+        fun restarts() = StreamRestarts(load = { store }, save = { store = it }, clock = { now })
+        val drive = restarts()
+        assertEquals(1, drive.silent(rom, run = 0, frameSeen = true, ignored = 3))
+        drive.streamed(rom)
+        assertEquals(2, drive.silent(rom, run = 0, frameSeen = true, ignored = 3))
+        assertTrue(drive.off(rom))
+        assertTrue(StreamCare.fragile(rom, drive.silentCount(rom), true))
+        // the next morning, a new service: the init asks silentCount (CodeWatch's fragile look) before off()
+        now += 10 * 3600_000L
+        val next = restarts()
+        assertEquals("a drive that is over counts nothing", 0, next.silentCount(rom))
+        assertFalse(StreamCare.fragile(rom, next.silentCount(rom), true))
+        assertFalse(next.off(rom))
+        assertEquals("and nothing is kept for later", emptyMap<String, Long>(), store)
+        // within the drive (a service restart 5 min later) the count still holds
+        now = 1_000_000_000L + 5 * 60_000L
+        store = mapOf(rom to 1_000_000_000L)
+        assertEquals(StreamRestarts.MAX, restarts().silentCount(rom))
+    }
+
+    @Test fun theSwitchOnAgainClearsTheCountBeforeTheInitAsks() {
+        val rom = "4244307006"
+        var retries = 0
+        val r = StreamRestarts(clock = { 1_000_000_000L }, retries = { retries })
+        r.silent(rom, run = 0, frameSeen = true, ignored = 3)
+        assertEquals(1, r.silentCount(rom))
+        retries++
+        assertEquals(0, r.silentCount(rom))
+        assertFalse(r.off(rom))
     }
 }
