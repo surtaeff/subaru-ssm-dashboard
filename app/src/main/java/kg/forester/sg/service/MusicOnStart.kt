@@ -80,6 +80,14 @@ object MusicOnStart {
         else -> minOf(count + 1, 100)
     }
 
+    /**
+     * A start sent without the wait ([NetStep.NO_NET]) that plays before any checked network came: it goes on looking at
+     * the network for as long as the wait would have been ([NET_GIVE_UP_MS]), playing. Ended at the play, such a start
+     * never saw the hotspot that comes 10-60 s after ACC, and two starts with no network turned the wait off for good.
+     */
+    fun netWatchAfterPlay(noNetStarts: Int, online: Boolean, netSeen: Boolean): Boolean =
+        online && !netSeen && noNetStarts >= NO_NET_STARTS
+
     /** The source plays from the internet. */
     fun online(what: String, internetRadio: Boolean): Boolean = what == "yandex" || what == "zaycev" || (what == "radio" && internetRadio)
 
@@ -132,7 +140,21 @@ object MusicOnStart {
                 val validated = networkValidated(app)
                 if (validated) netSeen = true
                 val what = plan(s.musicOnStart, playingNow(app), s.mediaSource, s.musicApp)
-                if (what == null) { if (tries > 0) { SsmTrace.log("music on start: playing"); remember() }; return@launch }
+                if (what == null) {
+                    if (tries > 0) {
+                        SsmTrace.log("music on start: playing")
+                        // sent without the wait: the network looked at as long as the wait would have been (see netWatchAfterPlay)
+                        if (netWatchAfterPlay(noNet, onlineSource, netSeen)) {
+                            var looked = waited - FIRST_MS
+                            while (!netSeen && looked < NET_GIVE_UP_MS) {
+                                delay(STEP_MS); looked += STEP_MS
+                                if (networkValidated(app)) netSeen = true
+                            }
+                        }
+                        remember()
+                    }
+                    return@launch
+                }
                 last = what
                 onlineSource = online(what, internetRadio(app))
                 // an online source before the network: not sent to fail, waited for (the 45 s count after it)
