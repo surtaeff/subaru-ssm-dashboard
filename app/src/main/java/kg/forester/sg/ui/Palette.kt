@@ -147,6 +147,11 @@ data class Palette(
     val headerCompact: Boolean = false,
     /** The readings in the header (voltage, coolant, the chosen values). */
     val headerValues: Boolean = true,
+    /**
+     * An own theme's colours (ui/ThemeBuild.kt) where the driver's hue is followed: that hue is lifted on a dark theme
+     * until it reads as text on the theme's cards (4.5:1), its hue kept. The built-in looks were measured with every hue.
+     */
+    val accentLift: Boolean = false,
 ) {
     /** The accent as given by this theme itself, or null where it follows the driver's hue. */
     val ownTheme: UiTheme? get() = ownAccent
@@ -195,12 +200,23 @@ data class Palette(
     }
 
     /** The accent shown for the driver's [chosen] one. Over a light surface it goes as deep as it takes to be read. */
-    fun accentFor(chosen: UiTheme): UiTheme = ownAccent ?: if (dark) chosen else UiTheme(
+    fun accentFor(chosen: UiTheme): UiTheme = ownAccent ?: if (dark) (if (accentLift) lifted(chosen) else chosen) else UiTheme(
         // main is text and icons, also on a selected item's tinted fill
         deepen(chosen.main, 5.5f), deepen(chosen.deep, 4.5f), deepen(chosen.second, 4.5f),
     )
 
     private val dark get() = hair == Color.White
+
+    /** [chosen] with its main shade light enough to read on this theme's cards, laid over its ground. */
+    private fun lifted(chosen: UiTheme): UiTheme {
+        fun argb(x: Color) = ((x.alpha * 255 + 0.5f).toInt() shl 24) or (((x.red * 255 + 0.5f).toInt()) shl 16) or
+            (((x.green * 255 + 0.5f).toInt()) shl 8) or (x.blue * 255 + 0.5f).toInt()
+        val ground = argb(bg) and 0xFFFFFF
+        val was = argb(chosen.main) and 0xFFFFFF
+        var main = was
+        for (s in listOf(card, cardHi)) main = kg.forester.sg.data.ContrastFix.toward(main, kg.forester.sg.data.ContrastFix.over(argb(s), ground), 4.5f, up = true)
+        return if (main == was) chosen else UiTheme(Color(main or (0xFF shl 24)), chosen.deep, chosen.second)
+    }
 
     private fun deepen(c: Color, min: Float): Color {
         fun rgb(x: Color) = (((x.red * 255 + 0.5f).toInt()) shl 16) or (((x.green * 255 + 0.5f).toInt()) shl 8) or (x.blue * 255 + 0.5f).toInt()
@@ -212,7 +228,8 @@ data class Palette(
             if (worst.all { contrast(rgb(m), it) >= min }) return m
             k += 0.02f
         }
-        return Color(0xFF111111)
+        // nothing of the hue reads (an own grey card on Светлая): black, which the contrast fixer keeps readable there
+        return Color.Black
     }
 
     /** The weight text is set in: the same in Неон; thin here, and big numerals light. */

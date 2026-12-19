@@ -133,9 +133,9 @@ internal fun ColoursTab(draft: ThemeSpec, palette: Palette, fixes: List<Contrast
     RoleRow("Фон", palette.bg, draft.bg != null, null, editing == "bg", { editing = if (editing == "bg") null else "bg" }) { push(draft.copy(bg = it)) }
     RoleRow("Карточки", palette.card, draft.surface != null, fixed[ContrastFix.Role.CARD], editing == "sf", { editing = if (editing == "sf") null else "sf" }) { push(draft.copy(surface = it)) }
     RoleRow("Текст", palette.text, draft.text != null, fixed[ContrastFix.Role.TEXT], editing == "tx", { editing = if (editing == "tx") null else "tx" },
-        ratio = ContrastFix.ratio(ThemeBuild.rgb(palette.text), ContrastFix.over(ThemeBuild.argb(palette.card), ThemeBuild.rgb(palette.bg)))) { push(draft.copy(text = it)) }
+        ratio = ContrastFix.ratio(ThemeBuild.rgb(palette.text), ContrastFix.over(ThemeBuild.argb(palette.card), ThemeBuild.rgb(palette.bg))), need = ContrastFix.TEXT) { push(draft.copy(text = it)) }
     RoleRow("Подписи", palette.sub, draft.sub != null, fixed[ContrastFix.Role.SUB], editing == "sb", { editing = if (editing == "sb") null else "sb" },
-        ratio = ContrastFix.ratio(ThemeBuild.rgb(palette.sub), ContrastFix.over(ThemeBuild.argb(palette.card), ThemeBuild.rgb(palette.bg)))) { push(draft.copy(sub = it)) }
+        ratio = ContrastFix.ratio(ThemeBuild.rgb(palette.sub), ContrastFix.over(ThemeBuild.argb(palette.card), ThemeBuild.rgb(palette.bg))), need = ContrastFix.READ) { push(draft.copy(sub = it)) }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(Ui.rS)).tapClickable { more = !more }.padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -212,7 +212,7 @@ private fun Dot(brush: Brush, name: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 private fun RoleRow(
     title: String, shown: Color, own: Boolean, fix: ContrastFix.Fix?, open: Boolean, onToggle: () -> Unit,
-    ratio: Float? = null, onPick: (Int?) -> Unit,
+    ratio: Float? = null, need: Float = 0f, onPick: (Int?) -> Unit,
 ) {
     val warn = fix != null
     Row(
@@ -233,7 +233,9 @@ private fun RoleRow(
                 Spacer(Modifier.width(10.dp))
                 PageButton("Исправить", null, ButtonKind.TONAL) { onPick(fix.to and 0xFFFFFF) }
             }
-            ratio != null -> T("✓ %.1f : 1".format(ratio), 16.sp, C.Green, maxLines = 1)
+            // the tick only where it reads: [need] is the rule for this colour on a card
+            ratio != null -> if (ratio >= need - 0.005f) T("✓ %.1f : 1".format(ratio), 16.sp, C.Green, maxLines = 1)
+                else T("⚠ %.1f : 1".format(ratio), 16.sp, C.Warn, maxLines = 1)
             !own -> T("✓ авто", 16.sp, C.Sub, maxLines = 1)
             else -> SmallAction("Как в теме", null) { onPick(null) }
         }

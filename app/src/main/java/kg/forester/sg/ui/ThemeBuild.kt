@@ -35,7 +35,8 @@ object ThemeBuild {
         return Triple(main, deep, second)
     }
 
-    fun ThemeSpec.isDark(base: Palette): Boolean = bg?.let { ContrastFix.luminance(it) < 0.4 } ?: (base.hair == Color.White)
+    /** A dark theme: light words on its ground. The same answer [ContrastFix.fix] gives, so the raised cards go its way. */
+    fun ThemeSpec.isDark(base: Palette): Boolean = bg?.let { ContrastFix.lightText(it) } ?: (base.hair == Color.White)
 
     /** The theme's palette, readable. [fixes] gets what the fixer changed (for the editor to show), when given. */
     fun build(t: ThemeSpec, fixes: MutableList<ContrastFix.Fix>? = null): Palette {
@@ -68,6 +69,8 @@ object ThemeBuild {
         val accentSet = own != null
         val theme = when {
             accentSet -> UiTheme(color(c.accent), color(c.fill), color(own!!.third))
+            // the base's own accent, its main shade as the fixer left it on these cards (unchanged where it read)
+            baseAccent != null && rgb(baseAccent.main) != c.accent -> baseAccent.copy(main = color(c.accent))
             else -> baseAccent
         }
         val border = when (t.borders) {
@@ -104,7 +107,8 @@ object ThemeBuild {
             blue = color(c.blue), green = color(c.green), orange = color(c.orange), red = color(c.red),
             ink = if (t.text != null) color(c.text) else base.ink,
             hair = if (dark) Color.White else color(c.text),
-            onAccent = color(c.onFill),
+            // the words on a filled accent: the base's own, made for its own fill, unless the theme fills in its own accent
+            onAccent = if (accentSet) color(c.onFill) else base.onAccent,
             overlay = if (bgSet || surfaceSet) color(c.sheet and 0xFFFFFF).copy(alpha = 0.95f) else base.overlay,
             veil = if (bgSet) color(c.bg).copy(alpha = 0.94f) else base.veil,
             railTop = t.railColor?.let(::color) ?: if (bgSet) color(c.bg) else base.railTop,
@@ -144,6 +148,8 @@ object ThemeBuild {
             railPlates = t.rail.style == ThemeSpec.RailStyle.PLATES,
             headerCompact = t.header.compact,
             headerValues = t.header.values,
+            // own cards or ground with the driver's hue followed: that hue is lifted where it wouldn't read on them
+            accentLift = !accentSet && (t.surface != null || t.bg != null),
         )
     }
 

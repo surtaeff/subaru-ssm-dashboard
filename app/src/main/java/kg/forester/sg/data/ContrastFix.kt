@@ -146,20 +146,54 @@ object ContrastFix {
         return byRole.values.toList()
     }
 
+    /**
+     * Whether the words of a theme on the ground [bg] are light (a dark theme) or dark: the side with more room on it.
+     * One answer for the whole theme, since one text colour is written on the ground, the cards and the dialogs alike.
+     */
+    fun lightText(bg: Int): Boolean = ratio(0xFFFFFF, solid(bg)) >= ratio(0x000000, solid(bg))
+
+    /**
+     * [rgb] if it reads on [against] at [min]; else the shade of it, same hue, nearest to it on the [up] side (lighter
+     * than [against], or darker) that does; the end itself (white or black) when none does. Unlike [tone] it may cross
+     * [against]: a black text on a dark card comes out as the lightest grey that reads there.
+     */
+    fun toward(rgb: Int, against: Int, min: Float, up: Boolean): Int {
+        val c = solid(rgb)
+        val bg = solid(against)
+        if (ratio(c, bg) >= min) return c
+        val endRgb = if (up) 0xFFFFFF else 0x000000
+        if (ratio(endRgb, bg) < min) return endRgb
+        val o = Oklch.of(c)
+        // from the colour's own lightness to the end: what lies between it and [against] reads even less, past [against]
+        // the contrast only grows, so the passing part is one stretch next to the end
+        var near = o.l
+        var far = if (up) 1.0 else 0.0
+        repeat(26) {
+            val mid = (near + far) / 2
+            if (ratio(Oklch(mid, o.c, o.h).toRgb(), bg) >= min) far = mid else near = mid
+        }
+        val out = Oklch(far, o.c, o.h).toRgb()
+        return if (ratio(out, bg) >= min) out else endRgb
+    }
+
     /** [c] made readable, with what was changed. A theme that already reads comes back as it is, with no fixes. */
     fun fix(c: Colours): Result {
         var out = c
         val fixes = ArrayList<Fix>()
-        // the surfaces first, where text can't read whatever shade it takes (a mid-grey card): they move away from it
+        // the ground sets the side of the words: light ones on a dark ground (a night theme), dark ones on a light ground
+        val ground = solid(c.bg)
+        val light = lightText(ground)
+        val end = if (light) 0xFFFFFF else 0x000000
+        // the surfaces first: one the words can't read on whatever shade they take (light grey cards in a dark theme)
+        // moves away from them, keeping its hue
         fun away(v: Int, need: Float): Int? {
-            val surface = over(v, solid(out.bg))
-            if (ratio(0xFFFFFF, surface) >= need || ratio(0x000000, surface) >= need) return null
-            // light text: the surface goes darker, measured against white; dark text the other way
-            val end = if (luminance(solid(out.text)) >= luminance(surface)) 0xFFFFFF else 0x000000
-            return tone(surface, end, need + 1.5f, keepSide = true)
+            val surface = over(v, ground)
+            if (ratio(end, surface) >= need) return null
+            // towards the other end: a white card under white words has no side of its own to keep
+            return toward(surface, end, need + 1.5f, up = !light)
         }
         away(out.card, TEXT)?.let { to ->
-            fixes += Fix(Role.CARD, out.card, to, ratio(solid(out.text), over(out.card, solid(out.bg))), ratio(solid(out.text), to))
+            fixes += Fix(Role.CARD, out.card, to, ratio(solid(out.text), over(out.card, ground)), ratio(solid(out.text), to))
             out = out.copy(card = to)
         }
         away(out.cardHi, READ)?.let { out = out.copy(cardHi = it) }
@@ -168,11 +202,12 @@ object ContrastFix {
             val s = surfaces(out)
             val now = solid(get(out, n.role))
             var v = now
-            // tone against the worst surface until all of them pass; surfaces of a theme lie on one side, so it converges
+            // tone against the worst surface until all of them pass; the surfaces now lie on one side and the colour goes
+            // to the other, so every step only adds contrast and it converges; a colour on the wrong side crosses over
             repeat(3) {
                 val (r, surface) = worst(v, n.on(s))
                 if (r >= n.min) return@repeat
-                v = tone(v, surface, n.min, keepSide = true)
+                v = toward(v, surface, n.min, up = light)
             }
             if (v != now) {
                 fixes += Fix(n.role, now, v, worst(now, n.on(s)).first, worst(v, n.on(s)).first)
