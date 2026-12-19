@@ -1126,10 +1126,23 @@ def fix_gen_model():
     FIX_PAINT[args.fix] = ["GenPaint"]
     normalise(None)
     r = cfg.get("render", {})
+
+    def gen_plate(name, z, side, width):
+        # a generated plate recess can be an open hole into the body: then the plate goes in the plane of the
+        # recess rim (the surface just left and right of it), not on whatever the ray meets inside
+        loc, nrm, hit = surface_point(0.0, z, side)
+        rim = [surface_point(sx * (width / 2 + 0.05), z, side)[0] for sx in (-1, 1)]
+        rim = [abs(p.y) for p in rim if p is not None]
+        if rim and (loc is None or hit != "GenBody" or abs(loc.y) < min(rim) - 0.04):
+            print("PLATE_RIM", name, "hit", hit, "rim |y|", [round(v, 3) for v in rim])
+            add_plate(name, Vector((0.0, side * (min(rim) - 0.01), z)), Vector((0, side, 0)), width, 0.006)
+        else:
+            plate_on_surface(name, z, side, width=width)
+
     if r.get("plate_front_z"):
-        plate_on_surface("PlateFront", r["plate_front_z"], -1, width=r.get("plate_w", 0.52))
+        gen_plate("PlateFront", r["plate_front_z"], -1, r.get("plate_w", 0.52))
     if r.get("plate_rear_z"):
-        plate_on_surface("PlateRear", r["plate_rear_z"], 1, width=r.get("plate_w", 0.52))
+        gen_plate("PlateRear", r["plate_rear_z"], 1, r.get("plate_w", 0.52))
     add_exhausts([Vector(p) for p in r.get("exhausts", [])])
 
 

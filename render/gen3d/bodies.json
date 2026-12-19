@@ -599,7 +599,7 @@
       "diameter": 0.632,
       "width": 0.205,
       "rim_in": 16,
-      "spokes": 6
+      "spokes": 10
     },
     "photos": [
       {
@@ -613,17 +613,81 @@
     ],
     "belt": 0.62,
     "render": {
-      "plate_front_z": 0.48,
-      "plate_rear_z": 0.62,
+      "plate_front_z": 0.47,
+      "plate_rear_z": 0.79,
       "exhausts": [
         [
-          -0.4,
+          -0.42,
           2.3,
-          0.28
+          0.29
+        ],
+        [
+          0.42,
+          2.3,
+          0.29
         ]
       ]
     },
-    "_note": "generated from the REAR photo: photos[0] is the generator input"
+    "_note": "generated from the REAR photo: photos[0] is the generator input",
+    "smooth_top_iter": 30,
+    "flatten": [
+      {
+        "y0": -0.3,
+        "y1": 1.95,
+        "xmax": 0.42,
+        "zmin": 1.33,
+        "deg": [
+          4,
+          2
+        ]
+      },
+      {
+        "y0": -2.15,
+        "y1": -1.35,
+        "xmax": 0.66,
+        "zmin": 0.62,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_side": [
+      {
+        "y0": -0.55,
+        "y1": 1.7,
+        "z0": 1.04,
+        "z1": 1.32,
+        "deg": [
+          3,
+          2
+        ]
+      }
+    ],
+    "flatten_end": [
+      {
+        "side": -1,
+        "xmax": 0.74,
+        "z0": 0.24,
+        "z1": 0.77,
+        "deg": [
+          4,
+          3
+        ]
+      },
+      {
+        "side": 1,
+        "xmax": 0.74,
+        "z0": 0.4,
+        "z1": 1.08,
+        "deg": [
+          4,
+          3
+        ]
+      }
+    ],
+    "lamp_rough": 0.2,
+    "lamp_metal": 0.6
   },
   "brr": {
     "name": "Outback BR 2009-2014",

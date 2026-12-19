@@ -1087,6 +1087,29 @@ else:
                "axles": [float(y) for y in axles], "x_w": x_w, "x_in": x_in, "R": R, "gen_tyres": gen_tyres},
               open(CKJ, "w"))
 
+# what is left of the generator's tyres below the axles (crescents around ours when its tyre was oval or off
+# centre): drop the skin in a ring just outside our wheel well, inside the body's outer side plane; the outer
+# sidewall left behind is then a loose piece and goes with the other crumbs
+if CFG.get("tyre_ring_clean", True):
+    gap_ = CFG.get("arch_gap", 0.035)
+    x_out = CFG.get("tyre_ring_xmax", x_w + tyre["width"] / 2 - 0.02)
+    bm = bmesh.new()
+    bm.from_mesh(car.data)
+    dead = []
+    for f in bm.faces:
+        c = f.calc_center_median()
+        if c.z >= R or abs(c.x) < x_in - 0.02 or abs(c.x) > x_out:
+            continue
+        r = min(math.hypot(c.y - y, c.z - R) for y in axles)
+        if R + gap_ - 0.005 < r < R + 0.14:
+            dead.append(f)
+    bmesh.ops.delete(bm, geom=dead, context="FACES")
+    bm.to_mesh(car.data)
+    bm.free()
+    car.data.update()
+    log("tyre ring: %d faces dropped" % len(dead))
+    keep_main_islands(0.002)
+
 # the roof and bonnet catch the studio light: the generator's ripples there read as lumps, so smooth the
 # upward-facing skin harder (weighted by how much it faces up, so there is no seam)
 if CFG.get("smooth_top_iter", 0):
@@ -1168,6 +1191,41 @@ for fb in CFG.get("flatten_side", []):
     set_verts(v)
     log("side-flattened %d vertices (y %.2f..%.2f, z %.2f..%.2f): residual %.1f mm rms" % (
         sel.sum(), fb["y0"], fb["y1"], fb["z0"], fb["z1"], 1000 * np.sqrt(np.mean(res[keep] ** 2))))
+# and for the nose / tail fascia: y = f(|x|, z) over the skin facing forward (side -1) or back (side 1)
+for fb in CFG.get("flatten_end", []):
+    v = verts_np()
+    Nt = vertex_normals(car)
+    ax = np.abs(v[:, 0])
+    sd = fb["side"]
+    yend = v[:, 1].max() if sd > 0 else v[:, 1].min()
+    face = Nt[:, 1] * sd
+    sel = (ax < fb["xmax"]) & (v[:, 2] > fb["z0"]) & (v[:, 2] < fb["z1"]) & (face > 0.5) & \
+        (np.abs(v[:, 1] - yend) < fb.get("depth", 0.5))
+    if sel.sum() < 500:
+        log("flatten_end: too few points", fb)
+        continue
+    dx, dz = fb.get("deg", [4, 3])
+    zc, zs = (fb["z0"] + fb["z1"]) / 2, (fb["z1"] - fb["z0"]) / 2
+
+    def basis(x, z):
+        return np.stack([(x / fb["xmax"]) ** (2 * i) * ((z - zc) / zs) ** j for i in range(dx + 1) for j in range(dz + 1)], 1)
+
+    q = v[sel]
+    keep = np.ones(len(q), bool)
+    for _ in range(3):
+        coef, *_ = np.linalg.lstsq(basis(q[keep, 0], q[keep, 2]), q[keep, 1], rcond=None)
+        res = q[:, 1] - basis(q[:, 0], q[:, 2]) @ coef
+        keep = np.abs(res) < max(0.006, 2.5 * np.std(res[keep]))
+    edge = np.minimum.reduce([fb["xmax"] - ax[sel], v[sel, 2] - fb["z0"], fb["z1"] - v[sel, 2]])
+    w = np.clip((face[sel] - 0.5) / 0.3, 0, 1) * np.clip(edge / fb.get("fade", 0.05), 0, 1) * fb.get("strength", 1.0)
+    # only pull lumps in, never push the skin out over a recess (plate / intake holes stay holes)
+    tgt = basis(v[sel, 0], v[sel, 2]) @ coef
+    dy = tgt - v[sel, 1]
+    dy = np.where(np.abs(dy) < fb.get("max_move", 0.03), dy, 0.0)
+    v[sel, 1] = v[sel, 1] + w * dy
+    set_verts(v)
+    log("end-flattened %s %d vertices (|x| < %.2f, z %.2f..%.2f): residual %.1f mm rms" % (
+        "rear" if sd > 0 else "front", sel.sum(), fb["xmax"], fb["z0"], fb["z1"], 1000 * np.sqrt(np.mean(res[keep] ** 2))))
 
 # ---------------------------------------------------------------- colours
 P = verts_np()
@@ -1311,7 +1369,7 @@ if REGIONS:  # no photo colours: trim is plain black plastic
     nt.links.remove(nt.nodes["Principled BSDF"].inputs["Base Color"].links[0])
     nt.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.025, 0.025, 0.027, 1)
     nt.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.55
-lamp_c = new_mat("GenLampClear", (0.8, 0.82, 0.86), rough=0.06, metal=1.0)
+lamp_c = new_mat("GenLampClear", (0.8, 0.82, 0.86), rough=CFG.get("lamp_rough", 0.06), metal=CFG.get("lamp_metal", 1.0))
 lamp_r = new_mat("GenLampRed", (0.42, 0.015, 0.02), rough=0.12, coat=1.0)
 lamp_a = new_mat("GenLampAmber", (0.75, 0.32, 0.02), rough=0.12, coat=1.0)
 for m_, em, k_ in ((lamp_c, (0.85, 0.88, 0.95, 1), 0.35), (lamp_r, (0.9, 0.02, 0.02, 1), 0.6),
