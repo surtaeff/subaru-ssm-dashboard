@@ -329,7 +329,16 @@ internal fun MenuTab(draft: ThemeSpec, push: (ThemeSpec) -> Unit) {
         ThemeSpec.RailStyle.BASE -> "Как в теме"; ThemeSpec.RailStyle.PILL -> "Плашка за иконкой"
         ThemeSpec.RailStyle.PLATES -> "Плашки у всех"; ThemeSpec.RailStyle.FRAME -> "Рамка"
     } }, draft.rail.style) { push(draft.copy(rail = draft.rail.copy(style = it))) }
+    Spacer(Modifier.height(12.dp))
+    T("Ширина меню", 17.sp, C.Sub)
+    Spacer(Modifier.height(8.dp))
+    ChipRow(ThemeSpec.RailWidth.entries.map { it to when (it) {
+        ThemeSpec.RailWidth.COMPACT -> "Компактная"; ThemeSpec.RailWidth.BASE -> "Обычная"; ThemeSpec.RailWidth.WIDE -> "Широкая"
+    } }.sortedBy { it.first.scale }, draft.rail.width) { push(draft.copy(rail = draft.rail.copy(width = it))) }
     Section("Шапка")
+    SwitchRow("Скрыть на экранах с приборами", "Главная, Мой экран и Динамика получают её высоту; часы и связь переходят в верх меню",
+        draft.header.hidden) { push(draft.copy(header = draft.header.copy(hidden = it))) }
+    if (draft.header.hidden && pos != "left" && pos != "right") SettingHint("С меню сверху или снизу шапка остаётся: часам негде встать")
     SwitchRow("Вторая строка под названием", "Двигатель и коробка под именем машины", !draft.header.compact) { push(draft.copy(header = draft.header.copy(compact = !it))) }
     SwitchRow("Показания в шапке", "Напряжение, температура и выбранные значения; нижняя панель показывает их тоже", draft.header.values) {
         push(draft.copy(header = draft.header.copy(values = it)))

@@ -4,9 +4,9 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 
 | # | Item | State | Commit |
 |---|------|-------|--------|
-| 7 | Theme ids never collide; the editor's draft survives process death | done | (this) |
-| 2 | Header «скрыта на экранах с приборами» | todo | |
-| 3 | Rail width option | todo | |
+| 7 | Theme ids never collide; the editor's draft survives process death | done | fb93779 |
+| 2 | Header «скрыта на экранах с приборами» | done | (2+3 one commit) |
+| 3 | Rail width option | done | (2+3 one commit) |
 | 1 | Settings rows 72 dp / 20 sp | todo | |
 | 4 | Day/night theme pair | todo | |
 | 5 | LOW-tier snapshot preview | todo | |
@@ -30,3 +30,19 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
   draft's looks get their pre-editor looks as «before».
 - `Wallpapers.prune` keeps the draft's pictures (one line, d2-presets' file).
 - Tests: ThemeIdTest (6), ThemeDraftTest (7, incl. source wiring).
+
+## 2 + 3. Header hidden on the gauge screens; rail width
+
+Both are theme options (design-v2 B1: «Шапка», «Ширина»), set in the editor's «Меню» tab; one commit since they share
+the files.
+- `ThemeSpec.HeaderSpec.hidden` (JSON `hd.hb`), `ThemeSpec.RailSpec.width: RailWidth` (BASE 1.0 / COMPACT 0.85 / WIDE 1.2,
+  JSON `rail.wd`); defaults are not written, older themes load with header shown, width as the names need.
+- `Palette.headerHidden`, `Palette.railScale` via ThemeBuild.
+- MainActivity: `headerHidden(screen, navPos)` = theme option && Главная/Мой экран/Динамика && a side rail (with the menu at
+  the top or bottom there is nowhere for the clock: the header stays, the editor says so). `rememberHeaderHidden` adds
+  «Check Engine» off: while codes are reported the header is back with its amber engine (the rail top has no room for a
+  third control). App() and AppPreview skip TopBar + its spacer; NavRail's top shows `RailClock()` (clock in the label size,
+  LinkIcon under it, a tap on it works as in the header), its box as tall as it needs.
+- `railWidth` = `railNatural` × `railScale`, never under `car.tap + 4.dp`; NavBar items follow it too.
+- Not moved to the rail: the theme button, demo pill, status pill, GPS, exit — they stay on the other screens' header.
+- Tests: ThemeHeaderRailTest (4).

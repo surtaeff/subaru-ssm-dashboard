@@ -698,8 +698,8 @@ fun App() {
             else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    TopBar(screen, logo = navPos == "right")
-                    Spacer(Modifier.height(10.dp))
+                    // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
                     if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = false, openMedia)
                     content(Modifier.weight(1f))
                     if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = true, openMedia)
@@ -735,8 +735,7 @@ internal fun AppPreview(screen: Screen) {
             else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    TopBar(screen, logo = navPos == "right")
-                    Spacer(Modifier.height(10.dp))
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
                     Box(Modifier.weight(1f)) { ScreenBody(screen) }
                     Spacer(Modifier.height(10.dp)); BottomBar()
                 }
@@ -745,6 +744,18 @@ internal fun AppPreview(screen: Screen) {
         }
     }
 }
+
+/**
+ * No header on [screen]: a theme's «скрыта на экранах с приборами» on Главная, Мой экран and Динамика, beside a side menu
+ * (its top takes the clock); with the menu above or below there is no place for the clock, and the header stays.
+ */
+internal fun headerHidden(screen: Screen, navPos: String) =
+    C.palette.headerHidden && lookBoard(screen) != null && navPos != "top" && navPos != "bottom"
+
+/** [headerHidden], and «Check Engine» off: while the units report codes the header is back, with its amber engine. */
+@Composable
+private fun rememberHeaderHidden(screen: Screen, navPos: String): Boolean =
+    headerHidden(screen, navPos) && !kg.forester.sg.ui.rememberCheckEngineShown()
 
 /** The board whose look ([kg.forester.sg.data.BoardLook]) [s] is drawn in; null for the screens of their own. */
 private fun lookBoard(s: Screen): String? = when (s) {
@@ -909,8 +920,12 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
         // the tap token stays whatever the height: 13 buttons fit no real screen, so the list scrolls under the pinned one
         val itemH = car.tap
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().height(headerHeight(car)), contentAlignment = Alignment.Center) {
-                if (C.palette.railLabels) kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
+            // the header hidden: the clock and the link here, as tall as they need
+            val noHeader = rememberHeaderHidden(current, navPos)
+            Box(Modifier.fillMaxWidth().then(if (noHeader) Modifier.heightIn(min = headerHeight(car)) else Modifier.height(headerHeight(car))),
+                contentAlignment = Alignment.Center) {
+                if (noHeader) RailClock()
+                else if (C.palette.railLabels) kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
                 else kg.forester.sg.ui.BrandLogo(Modifier.size(width = 64.dp, height = 34.dp))
             }
             Spacer(Modifier.height(10.dp))
@@ -1019,8 +1034,15 @@ private fun NavBar(current: Screen, onSelect: (Screen) -> Unit) {
     }
 }
 
-/** The side rail: as wide as the longest screen's name («Приложения») in the secondary size. */
+/**
+ * The side rail: as wide as the longest screen's name needs ([railNatural]), times an own theme's «Ширина меню»; never
+ * narrower than a finger's tap.
+ */
 private fun railWidth(car: kg.forester.sg.ui.CarTokens) =
+    C.palette.railScale.let { k -> if (k == 1f) railNatural(car) else maxOf(railNatural(car) * k, car.tap + 4.dp) }
+
+/** The side rail: as wide as the longest screen's name («Приложения») in the secondary size. */
+private fun railNatural(car: kg.forester.sg.ui.CarTokens) =
     // a theme's narrow rail of icons alone: the tap's width, the boards get the rest
     if (!C.palette.railLabels) maxOf(80.dp, car.tap + 12.dp)
     // a slanted item's face is wider and its shape takes more of the room: the longest name must not reach the least size and go to «…»
@@ -1131,6 +1153,22 @@ private fun CalmRailItem(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
+    }
+}
+
+/**
+ * The top of the menu where a theme hides the header on the screens with gauges: the clock, and the link to the car under
+ * it (its colour says how it is, a tap lets the adapter go as in the header).
+ */
+@Composable
+private fun RailClock() {
+    var now by remember { mutableStateOf(SimpleDateFormat("HH:mm", Locale.US).format(Date())) }
+    LaunchedEffect(Unit) { while (true) { now = SimpleDateFormat("HH:mm", Locale.US).format(Date()); delay(5000) } }
+    val car = kg.forester.sg.ui.LocalCar.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(6.dp))
+        T(now, car.label, weight = FontWeight.SemiBold, maxLines = 1)
+        LinkIcon(22.dp)
     }
 }
 
