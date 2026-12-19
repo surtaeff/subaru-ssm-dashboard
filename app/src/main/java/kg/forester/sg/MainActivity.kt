@@ -210,12 +210,8 @@ class MainActivity : ComponentActivity() {
         if (isPhone(this)) {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        // the microphone for the assistant and the media's spectrum only: with both add-ons off nobody is asked
-        if (kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT) ||
-            kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.MEDIA)) perms += Manifest.permission.RECORD_AUDIO
-        if (android.os.Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-        requestPermissions(perms.toTypedArray(), 1)
+        // the system permissions are asked by ui.PermissionSteps after the first-run setup, one at a time and each after
+        // a line of why (uxfix #14); the microphone only with the voice assistant on
         EcuService.start(this)
         // «Выход» in the service notification closes the screen too
         lifecycleScope.launch { EcuService.exitRequested.collect { finishAndRemoveTask() } }
@@ -244,6 +240,7 @@ class MainActivity : ComponentActivity() {
                             App()
                             var setup by remember { mutableStateOf(!Repo.settings.setupDone || kg.forester.sg.addons.Addons.state.value.profilePending) }
                             if (setup) kg.forester.sg.ui.FirstRunSetup { setup = false }
+                            kg.forester.sg.ui.PermissionSteps(!setup)
                             kg.forester.sg.ui.AddonGateHost()
                         }
                         kg.forester.sg.ui.StartSplash(appOn) { appOn = true }

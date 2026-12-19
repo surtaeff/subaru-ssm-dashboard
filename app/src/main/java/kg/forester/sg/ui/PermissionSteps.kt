@@ -1,0 +1,126 @@
+package kg.forester.sg.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MapPin
+import com.composables.icons.lucide.Mic
+
+/**
+ * The system permissions, one at a time and each after one line of why (uxfix #14). They used to be asked all at once
+ * in MainActivity.onCreate, over «Добро пожаловать», with no word of what for, and the microphone even when «Минимум»
+ * was then picked. Now they come after the first-run setup, the microphone only with the voice assistant on.
+ */
+object PermissionPlan {
+    /** One system prompt: its permissions and the line said before it. */
+    data class Step(val id: String, val perms: List<String>, val line: String)
+
+    val LOCATION = Step("location", listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+        "Местоположение: скорость и пробег по GPS, карта и смена дня и ночи по солнцу")
+    val MICROPHONE = Step("mic", listOf(Manifest.permission.RECORD_AUDIO), "Микрофон: голосовой помощник слышит своё имя и команды")
+    // Android 13+ only (POST_NOTIFICATIONS is API 33)
+    val NOTIFICATIONS = Step("notify", listOf("android.permission.POST_NOTIFICATIONS"),
+        "Уведомления: значок работающей службы и предупреждения о машине")
+
+    /**
+     * The steps to go through now, in order. A step is offered while one of its permissions is missing and the system
+     * would still show its prompt: never asked from here yet, or Android says a rationale is due (denied once). Denied
+     * for good, it is not asked again at each start; the feature's own screen asks then.
+     */
+    fun steps(
+        voiceOn: Boolean, sdk: Int, granted: (String) -> Boolean, asked: Set<String>, rationale: (String) -> Boolean,
+        answered: Set<String> = emptySet(),
+    ): List<Step> =
+        listOfNotNull(LOCATION, MICROPHONE.takeIf { voiceOn }, NOTIFICATIONS.takeIf { sdk >= 33 }).filter { st ->
+            st.id !in answered && st.perms.any { !granted(it) } && (st.id !in asked || st.perms.any { !granted(it) && rationale(it) })
+        }
+
+    /** Answered in this run of the app (allowed, denied or «Не сейчас»): not offered again until the next start. */
+    val answered: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    private const val PREFS = "permission_steps"
+
+    fun asked(ctx: Context): Set<String> = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("asked", null).orEmpty()
+
+    fun markAsked(ctx: Context, id: String) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putStringSet("asked", p.getStringSet("asked", null).orEmpty() + id).apply()
+    }
+}
+
+/** Goes through [PermissionPlan.steps] while [enabled] (the first-run setup is over). */
+@Composable
+fun PermissionSteps(enabled: Boolean) {
+    if (!enabled) return
+    val ctx = LocalContext.current
+    val activity = ctx as? android.app.Activity
+    val voiceOn = kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT)
+    // made again when the assistant is switched on in «Дополнения»: its microphone step comes then, not at the next start
+    var round by remember { mutableStateOf(0) }
+    val steps = remember(voiceOn, round) {
+        PermissionPlan.steps(
+            voiceOn, android.os.Build.VERSION.SDK_INT,
+            granted = { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED },
+            asked = PermissionPlan.asked(ctx),
+            rationale = { activity?.shouldShowRequestPermissionRationale(it) == true },
+            answered = PermissionPlan.answered.toSet(),
+        )
+    }
+    val step = steps.firstOrNull() ?: return
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // the running service picks the GPS (and the assistant) up once they are allowed
+        kg.forester.sg.service.EcuService.start(ctx, kg.forester.sg.service.EcuService.ACTION_START_GPS)
+        round++
+    }
+    fun next(request: Boolean) {
+        PermissionPlan.markAsked(ctx, step.id)
+        PermissionPlan.answered += step.id
+        if (request) ask.launch(step.perms.toTypedArray()) else round++
+    }
+    PermissionLine(step) { next(it) }
+}
+
+@Composable
+private fun PermissionLine(step: PermissionPlan.Step, onAnswer: (Boolean) -> Unit) {
+    val icon: ImageVector = when (step.id) {
+        "mic" -> Lucide.Mic
+        "notify" -> Lucide.Bell
+        else -> Lucide.MapPin
+    }
+    CarAlertDialog(
+        onDismissRequest = { onAnswer(false) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = C.Violet, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(10.dp))
+                T("Сейчас Android спросит разрешение", 20.sp, weight = FontWeight.SemiBold)
+            }
+        },
+        text = { T(step.line, 16.sp) },
+        confirmButton = { TextButton({ onAnswer(true) }) { T("Продолжить", 16.sp, C.Violet) } },
+        dismissButton = { TextButton({ onAnswer(false) }) { T("Не сейчас", 16.sp, C.Sub) } },
+    )
+}

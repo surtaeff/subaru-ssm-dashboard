@@ -54,6 +54,12 @@ private val adapters = listOf(
     "mt_bt" to "Multitronics Bluetooth",
 )
 
+/** The adapters whose support is still experimental (their notes say so): marked in the lists (uxfix #14). */
+internal val EXPERIMENTAL_ADAPTERS = setOf("canable", "mt_bt")
+
+/** The adapters as the lists show them: the experimental ones with the mark. */
+private val adapterChoices = adapters.map { (k, l) -> k to if (k in EXPERIMENTAL_ADAPTERS) "$l · экспериментально" else l }
+
 private fun adapterNote(k: String) = when (k) {
     "auto" -> "Приложение само найдёт адаптер: USB (KKL, OpenPort 1.3/2.0, ELM327), Wi-Fi ELM327, к сети которого " +
         "подключена магнитола, или сопряжённый Bluetooth-адаптер. Если ЭБУ не отвечает по протоколу Subaru (SSM), " +
@@ -176,7 +182,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 if (loggerProfile == "carberry42" && obdMode) T("В режиме OBD-II профиль SSM не применяется.", 12.sp, C.Orange)
                 Spacer(Modifier.height(10.dp))
             }
-            ChoiceRow("Адаптер", adapters, adapter) { k ->
+            ChoiceRow("Адаптер", adapterChoices, adapter) { k ->
                 adapter = k
                 s.adapter = k
                 if (k == "auto") Repo.autoBtPause.reset()
@@ -463,7 +469,7 @@ fun FirstRunSetup(onDone: () -> Unit) {
             SettingTitle("Адаптер")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                adapters.forEach { (k, l) -> Chip(l, adapter == k, { adapter = k }) }
+                adapterChoices.forEach { (k, l) -> Chip(l, adapter == k, { adapter = k }) }
             }
             Spacer(Modifier.height(4.dp))
             SettingHint(if (adapter == "auto") "Не знаете, какой у вас адаптер, — оставьте «Авто»." else adapterNote(adapter))
