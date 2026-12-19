@@ -132,7 +132,25 @@ data class Palette(
     val charEm: Float = 0.62f,
     val digitEm: Float = 0.62f,
     private val ownAccent: UiTheme? = null,
+    /** What is filled in the accent (a button, a bar) is one solid colour that white reads on, no gradient. */
+    val solidAccent: Boolean = false,
+    /**
+     * The «Приборная панель» chrome (specs/design-v2.md A3): the selected menu item a tonal pill behind its icon, no frame,
+     * no glow; dialogs on a hairline, not on the accent. The other themes keep the frames they were made with.
+     */
+    val calm: Boolean = false,
+    /** The side menu: the screens' names under the icons; off, a narrow rail of icons and the boards get the width. */
+    val railLabels: Boolean = true,
+    /** Every menu item on a plate of its own, not only the selected one. */
+    val railPlates: Boolean = false,
+    /** The header without the line under the car's name, lower. */
+    val headerCompact: Boolean = false,
+    /** The readings in the header (voltage, coolant, the chosen values). */
+    val headerValues: Boolean = true,
 ) {
+    /** The accent as given by this theme itself, or null where it follows the driver's hue. */
+    val ownTheme: UiTheme? get() = ownAccent
+
     enum class Backdrop { PLAIN, STUDIO, MIDNIGHT, NIGHT_RACE, MINT, NOIR, LAGOON, PURSUIT, CANYON, RALLY, WANTED }
     enum class TitleCase { AS_IS, UPPER, LOWER }
     enum class PanelMark { NONE, CORNERS, STRIPE }
@@ -422,8 +440,25 @@ data class Palette(
             ownAccent = UiTheme(Color(0xFFFF6066), Color(0xFFE01A24), Color(0xFFC8141E)),
         )
 
-        val all = listOf(NEON, LIGHT, STUDIO, MIDNIGHT, NIGHT_RACE, MINT, NOIR, LAGOON, SHOWROOM, PURSUIT, CANYON, RALLY, WANTED)
+        /**
+         * «Графит», the «Приборная панель» look of beta20 and what a new install starts in: built from black and graphite,
+         * surfaces apart by their tone, not by frames; one accent, used sparingly, and solid where something is filled.
+         * Values from specs/design-v2.md A2, measured: text 15.9:1 on a card, labels 7.6:1, the faint grey 3.9:1 (not text).
+         */
+        val GRAPHITE = Palette(
+            "graphite", "Графит",
+            bg = Color(0xFF0A0C10), bgTop = Color(0xFF0E1116), card = Color(0xFF12151C), cardHi = Color(0xFF222734),
+            sheet = Color(0xFF191D26), border = Color(0xFF262B36), text = Color(0xFFECEFF4), sub = Color(0xFFA0A8B8),
+            gray = Color(0xFF6C7486), blue = Color(0xFF56B6FF), green = Color(0xFF3DD68C), orange = Color(0xFFFFB224),
+            red = Color(0xFFFF5A5F), yellow = Color(0xFFF2D04B), ink = Color(0xFFF5F7FA), hair = Color.White, onAccent = Color.White,
+            overlay = Color(0xF2141720), veil = Color(0xF00A0C10), railTop = Color(0xFF0A0C10), railFoot = Color(0xFF0A0C10),
+            stageTop = Color(0xFF171B23), stageFoot = Color(0xFF0A0C10),
+            corner = 14.dp, cornerSmall = 12.dp, solidAccent = true, calm = true,
+        )
 
+        val all = listOf(GRAPHITE, NEON, LIGHT, STUDIO, MIDNIGHT, NIGHT_RACE, MINT, NOIR, LAGOON, SHOWROOM, PURSUIT, CANYON, RALLY, WANTED)
+
+        /** An unknown id is Неон: what every install had before there was a choice. */
         fun byId(id: String?): Palette = all.firstOrNull { it.id == id } ?: NEON
     }
 }
