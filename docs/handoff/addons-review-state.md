@@ -6,7 +6,8 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
 ## Status
 
 - [x] Read: rules, spec, addons-state.md, addons/*, packs/*, service changes, UI hooks, AddonsScreen, screenshots.
-- [ ] Fixes (small commits, with tests)
+- [x] Fixes for CONFIRMED 1–8 and two PLAUSIBLE committed (a5cd338…400ffbb, see «Fixes»); targeted tests green
+      (95 in the add-on/pack/i18n/settings classes)
 - [ ] Emulator: update simulation (int APK → this APK), screenshots
 - [ ] Full `:app:testDebugUnitTest :app:assembleDebug`
 
@@ -37,7 +38,9 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
 ### PLAUSIBLE
 
 - Migration save goes through `apply()`: a process death in the few ms before the write makes the next start of a
-  NEW install see settings keys → EXISTING (no profile step). Cheap to make the first save synchronous.
+  NEW install see settings keys → EXISTING (no profile step). **Fixed anyway** (P1, cheap): first save `commit()`.
+- `fetchResumable` has no cap at the catalog's size (a 200 with a bigger body fills the flash before the sha check).
+  **Fixed anyway** (P2).
 - A box left in failsafe by a crash while SensorBox was being switched off stays in its lost states (no one talks to
   it with the add-on off). Needs a probe of the box with the add-on off; not done.
 - Notification listener rebind after a kill between enable and `requestRebind`: NMS rebinds on PACKAGE_CHANGED on
@@ -56,3 +59,21 @@ carpulse-handoff/specs/addons.md (incl. 0.1). Updated after every block; the ses
 - Backup: old copy without addons.xml → file deleted → EXISTING → all on; the restore exits the process.
 - SettingsMapTest changes: tabs 6–9 (spec §9 adds the tab), moved switches = exactly the three `legacyKey`s, plus a
   new assertion that AddonsScreen is reachable. Legitimate.
+
+## Fixes (wip/addons, not pushed)
+
+| # | What | Where | Test |
+|---|------|-------|------|
+| 1 `a5cd338` | Session end with the add-on off sends `X` (all outputs off) and `H 0` (failsafe disarmed); warning text says so | SensorBoxLink finally → `addons/BoxRelease`; AddonRegistry sensorbox warning | BoxReleaseTest (lines, fan templates LostState.ON, firmware X/H, source order) |
+| 2 `23236c6` | Load meter «небольшая/средняя/полная» in the accent, bars accent; card border accent; Медиа tint Blue, Голос Violet | AddonsScreen LoadMeter/AddonCard, AddonHooks.addonTint | AddonScreensTest.everythingOnDoesNotLookLikeAnError |
+| 3 `23236c6` | Left column: intro, 3 profile segments in one row (≥48 dp), count (+ «Свой набор»), load, «Включить всё», «Вернуть как было», warning; storage last | AddonsScreen | emulator 1280×720 / 1024×600 |
+| 4 `23236c6` | Card shows `Addon.lead` (≤70 chars, 2 lines, no «…» mid-word) + chevron «Подробнее»; full text stays in the sheet | AddonRegistry `lead`, AddonsScreen | AddonRegistryTest.everyCardLineFitsAndTheFullTextIsKept |
+| 5 `23236c6` | Banner «Вернуть как было» → `controller.undo()` | AddonsScreen | AddonScreensTest.theAllOnBannerUndoes |
+| 6 `4eee848` | `CarPackStatus` over the 3D car on «Главная»: body title + ring/% while downloading, error + «Повторить», waiting + «Скачать» | AddonHooks, HomeScreen.LiveCar | emulator |
+| 7 `2f9835f` | `naturalVoices()` = voice_alerts on && !profilePending; Speech.current uses it; «Готово» calls Speech.prepare if kept | AddonController/Addons, Speech, AddonProfilePicker | AddonMigrationTest.theNaturalVoiceWaitsForTheFirstRunsChoice |
+| 8 `06d7732` | NetworkCallback unregistered on the service scope's completion | AutoPacks.start | AutoPacksTest.theNetworkCallbackIsGivenBack |
+| P1 `a0fcc76` | Migration save `commit()` (writeNow), later saves stay `apply()` | AddonStore/Addons/AddonController | AddonMigrationTest.theFirstSaveIsDurableTheOthersNeedNotBe |
+| P2 `400ffbb` | Download cut off past the catalog's size; oversize part deleted | PackInstaller | PackInstallerTest.aBiggerFileIsCutOffAtTheCatalogsSize |
+
+en.tsv: block `// wip/addons review` appended at the end (all new strings).
+
