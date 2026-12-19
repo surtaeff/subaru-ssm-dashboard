@@ -42,6 +42,8 @@ fun EcuCapsDialog(onClose: () -> Unit) {
     val rom = raw?.romId ?: return
     val hidden = remember(raw) { EcuCaps.hidden(ctx) }
     val forced = EcuCaps.forced(rom)
+    // bits the connection found junk: the ECU answers only 0xFF (or 0x00) there (HandBits)
+    val junk by kg.forester.sg.service.HandBits.junkBits.collectAsState()
     CarSheet(onClose, 720.dp, 600.dp, head = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Датчики, которые ЭБУ скрывает", 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -64,6 +66,8 @@ fun EcuCapsDialog(onClose: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             T(h.names.joinToString(", "), 14.sp, maxLines = 2)
                             T("бит ${h.byte}.${h.bit}", 11.sp, C.Sub)
+                            if (on && (h.byte to h.bit) in junk)
+                                T("ЭБУ отвечает здесь одним и тем же байтом: датчика нет, значения не показываются", 11.sp, C.Yellow, maxLines = 2)
                         }
                         Switch(on, { EcuCaps.set(rom, h.byte, h.bit, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
                     }

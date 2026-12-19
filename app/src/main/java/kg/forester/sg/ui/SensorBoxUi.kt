@@ -1163,6 +1163,8 @@ private fun SlotSettings(s: BoxSlot) {
         BoxKind.FREQ -> T("50 Гц это 0 % этанола, 150 Гц это 100 %.", 12.sp, C.Sub)
         BoxKind.OUT -> Unit
     }
+    // a 0–5 V output with its own reference is read in volts: the box's 5 V figure counts (B-05)
+    if (s.p.kind == BoxKind.VOLT) BoxVccTrim()
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BoxField("Предупреждать выше", hi, Modifier.weight(1f)) { hi = it; save() }
@@ -1262,6 +1264,49 @@ private fun FuelLineCalibration(input: String) {
                 pts.forEach { p -> Chip("%.2f В · %.0f л".format(Locale("ru"), p.first, p.second), false, { kg.forester.sg.data.FuelLine.remove(p) }, Lucide.X) }
             }
         }
+    }
+}
+
+/**
+ * B-05: the box's 5 V by the driver's multimeter. An Arduino measures it against its own 1.1 V bandgap, 1.0 to 1.2 V
+ * from chip to chip, and a sensor with its own reference (a wideband controller's 0–5 V output) is read in volts of
+ * that figure: up to ±9 % off. Measured once per box; the ESP32-S3 reads volts by its own calibration and has none.
+ */
+@Composable
+private fun BoxVccTrim() {
+    val info by SensorBox.info.collectAsState()
+    val mv by SensorBox.lastVccMv.collectAsState()
+    val trims by SensorBox.vccTrim.collectAsState()
+    SensorBox.board.collectAsState().value
+    val id = info?.id ?: return
+    if (!SensorBox.trimmable()) return
+    val trim = trims[id]
+    var typed by remember(id) { mutableStateOf("") }
+    var msg by remember(id) { mutableStateOf("") }
+    Spacer(Modifier.height(10.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.CardHi).border(1.dp, C.Border, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        T("Питание 5 В коробки", 15.sp, weight = FontWeight.SemiBold)
+        val now = if (mv in 4000..5600) "%.2f В".format(Locale("ru"), mv / 1000f * (trim ?: 1f)) else "—"
+        T("Коробка считает, что у неё $now" + (trim?.let { " · поправка %+.1f %%".format(Locale("ru"), (it - 1f) * 100f) } ?: " · без поправки"), 13.sp,
+            if (trim != null) C.Green else C.Text)
+        SettingHint("Arduino меряет свои 5 В по внутреннему опорному напряжению, а оно у разных плат от 1,0 до 1,2 В. Датчик со своим " +
+            "выходом 0–5 В (контроллер широкополосного лямбда-зонда) из-за этого может врать до 9 %. Измерьте мультиметром напряжение " +
+            "между пинами 5V и GND коробки при заведённом моторе и введите его: поправка запомнится для этой коробки.")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BoxField("Мультиметр показывает, В", typed, Modifier.weight(1f)) { typed = it; msg = "" }
+            Chip("Запомнить", false, {
+                msg = when (SensorBox.setVccTrim(id, typed.toF(), mv)) {
+                    SensorBox.Trim.OK -> { typed = ""; "" }
+                    SensorBox.Trim.NO_DATA -> "Нет показаний питания от коробки: подключите её и подождите пару секунд"
+                    SensorBox.Trim.OUT_OF_RANGE -> "Разница с тем, что меряет коробка, больше 15 %: так не бывает. Проверьте, что мерили между 5V и GND, и введите в вольтах (например 4,98)"
+                }
+            }, Lucide.Check)
+            if (trim != null) Chip("Сбросить", false, { SensorBox.clearVccTrim(id) }, Lucide.RotateCcw)
+        }
+        if (msg.isNotEmpty()) T(msg, 12.sp, C.Orange)
     }
 }
 

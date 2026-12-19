@@ -169,11 +169,16 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
          * whose three bytes repeat (true: confirmed), or an `Ax 01|10` head (false: one sighting, the caller asks again).
          * [streamed]: the address the unit streamed last; its own blocks (`dd hi lo` read from the middle, a data byte
          * of 7x) repeat as well and are no id.
+         *
+         * C-04: FreeSSM's definitions also list `F8 14 xx` (1989 L series and XT), which that head can never match: taken
+         * here like a `7x` one, only when its three bytes repeat (how those units answer is UNVERIFIED: no log has one).
+         * Its `BE 00 00` (1987 L series) is no id at all: FreeSSM marks it «no real RomID, depends on SSM protocol
+         * (SSM0pre88)», a protocol this client doesn't speak, so it stays unmatched.
          */
         internal fun extractId(buf: ByteArray, streamed: Int = -1): Pair<ByteArray, Boolean>? {
             for (i in 0 until minOf(buf.size, MAX_BYTES_DROPPED + 1)) {
                 val h = buf[i].toInt() and 0xF0
-                if (h == 0x70 && buf.size - i >= 6) {
+                if ((h == 0x70 || (buf[i].toInt() and 0xFF) == 0xF8) && buf.size - i >= 6) {
                     val id = buf.copyOfRange(i, i + 3)
                     if (streamed >= 0 && (id[1].toInt() and 0xFF) == (streamed shr 8) and 0xFF && (id[2].toInt() and 0xFF) == streamed and 0xFF) continue
                     for (j in i + 3..buf.size - 3) if (buf[j] == id[0] && buf[j + 1] == id[1] && buf[j + 2] == id[2]) return id to true

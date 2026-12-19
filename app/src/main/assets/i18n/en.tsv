@@ -6750,3 +6750,49 @@ Impreza GH 2007–2011 (из фото, бета)	Impreza GH 2007–2011 (from ph
 Кузов Legacy BP / Outback 2003–2009 (из фото, бета)	Legacy BP / Outback 2003–2009 body (from photos, beta)
 Кузов Legacy BH / Lancaster 1998–2003 (из фото, бета)	Legacy BH / Lancaster 1998–2003 body (from photos, beta)
 Кузов Impreza GH 2007–2011 (из фото, бета)	Impreza GH 2007–2011 body (from photos, beta)
+// wip/sensors2
+ЭБУ отвечает здесь одним и тем же байтом: датчика нет, значения не показываются	The ECU answers here with the same byte every time: there is no sensor, the values are not shown
+Давление топлива # бар, ниже обычного для этой машины (около #, регулятор без связи с коллектором). 	Fuel pressure # bar, below what is usual for this car (about #, a regulator not referenced to the manifold). 
+{}Проверьте бензонасос и топливный фильтр, а если регулятор должен быть с вакуумным шлангом, то и шланг: под нагрузкой смесь может обеднеть.{}	{}Check the fuel pump and the fuel filter, and if the regulator should have a vacuum hose, the hose too: under load the mixture may go lean.{}
+Давление топлива # бар, выше обычного для этой машины (около #). Проверьте регулятор давления и обратку	Fuel pressure # bar, above what is usual for this car (about #). Check the pressure regulator and the return line
+Топливный насос на пределе: ЭБУ держит его на {} % под наддувом, а смесь бедновата (λ {}). Насосу не хватает производительности или питания: проверьте напряжение на насосе, топливный фильтр и сам насос; после тюнинга нужен насос производительнее	Fuel pump at its limit: the ECU runs it at {} % on boost, yet the mixture is on the lean side (λ {}). The pump lacks flow or supply: check the voltage at the pump, the fuel filter and the pump itself; a tuned car needs a bigger pump
+Топливный насос на пределе	Fuel pump at its limit
+Под наддувом насос на максимуме, а смесь беднеет	On boost the pump is at its maximum, yet the mixture goes lean
+Питание 5 В коробки	The box's 5 V supply
+Коробка считает, что у неё {}	The box reckons it has {}
+ · поправка # %	 · correction # %
+ · без поправки	 · no correction
+Arduino меряет свои 5 В по внутреннему опорному напряжению, а оно у разных плат от 1,0 до 1,2 В. Датчик со своим выходом 0–5 В (контроллер широкополосного лямбда-зонда) из-за этого может врать до 9 %. Измерьте мультиметром напряжение между пинами 5V и GND коробки при заведённом моторе и введите его: поправка запомнится для этой коробки.	An Arduino measures its 5 V against its internal reference, which is anywhere from 1.0 to 1.2 V from board to board. A sensor with its own 0–5 V output (a wideband lambda controller) can be up to 9 % off because of it. Measure the voltage between the box's 5V and GND pins with a multimeter with the engine running and enter it: the correction is kept for this box.
+Мультиметр показывает, В	The multimeter reads, V
+Запомнить	Remember
+Нет показаний питания от коробки: подключите её и подождите пару секунд	No supply reading from the box: connect it and wait a couple of seconds
+Разница с тем, что меряет коробка, больше 15 %: так не бывает. Проверьте, что мерили между 5V и GND, и введите в вольтах (например 4,98)	That is more than 15 % off what the box measures, which cannot be. Check that you measured between 5V and GND, and enter it in volts (for example 4.98)
+Б3 Д1	B3 S1
+Б3 Д2	B3 S2
+Б4 Д1	B4 S1
+Б4 Д2	B4 S2
+Метанол	Methanol
+Этанол	Ethanol
+Дизель	Diesel
+Пропан-бутан (LPG)	Propane-butane (LPG)
+Метан (CNG)	Methane (CNG)
+Пропан	Propane
+Электричество	Electricity
+Два топлива: сейчас бензин	Bi-fuel: running on petrol
+Два топлива: сейчас метанол	Bi-fuel: running on methanol
+Два топлива: сейчас этанол	Bi-fuel: running on ethanol
+Два топлива: сейчас пропан-бутан	Bi-fuel: running on propane-butane
+Два топлива: сейчас метан	Bi-fuel: running on methane
+Два топлива: сейчас пропан	Bi-fuel: running on propane
+Два топлива: сейчас электричество	Bi-fuel: running on electricity
+Два топлива: электромотор и ДВС	Bi-fuel: electric motor and engine
+Гибрид: бензин	Hybrid: petrol
+Гибрид: этанол	Hybrid: ethanol
+Гибрид: дизель	Hybrid: diesel
+Гибрид: электричество	Hybrid: electric
+Гибрид: электромотор и ДВС	Hybrid: electric motor and engine
+Гибрид: рекуперация	Hybrid: regenerating
+Два топлива: сейчас дизель	Bi-fuel: running on diesel
+Давление наддува (абсолютное): заданное	Boost pressure (absolute): commanded
+Давление наддува (абсолютное): фактическое	Boost pressure (absolute): actual
+Пропуски зажигания: цилиндр {}	Misfires: cylinder {}

@@ -42,11 +42,14 @@ enum class LockState(val text: String) {
     UNKNOWN("нет данных"), OPEN("разблокирован"), ENGAGING("блокируется"), LOCKED("заблокирован"), SLIPPING("не держит");
 
     companion object {
-        /** Duty under 10 % = open; over 60 % with under ~3 % slip = locked; in between = engaging. */
+        /**
+         * Duty under 10 % = open; over 60 % with under ~3 % slip = locked; in between = engaging. Not holding only at a
+         * full lock-up command (≥ 90 %): partial lock-up slips by design (S-07, see LockWatch).
+         */
         fun of(duty: Float?, slip: Float?, slippingForMs: Long): LockState = when {
             duty == null -> UNKNOWN
             duty < 10f -> OPEN
-            duty > 60f && slip != null && slip > 10f && slippingForMs >= 3000 -> SLIPPING
+            duty >= 90f && slip != null && slip > 10f && slippingForMs >= 3000 -> SLIPPING
             duty > 60f && (slip == null || slip < 3f) -> LOCKED
             else -> ENGAGING
         }

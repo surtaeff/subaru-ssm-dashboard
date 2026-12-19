@@ -38,6 +38,28 @@ object Gears {
     @Volatile var car: String? = null
         set(v) { if (v != field) topSeen = 4; field = v }
 
+    /**
+     * The gearbox by the ECU's ROM in the id base ("EDM Forester XT MT", "… AT", "… 5EAT", "… CVT"): true a manual,
+     * false an automatic, null not said ("MT/AT", or a ROM the base lacks). The calibrations differ by gearbox, so
+     * the ROM tells it. Not the gearbox unit's silence: VWBNW9VF's automatic (ROM 6204504007, «… AT») never answered
+     * as one either.
+     */
+    fun manualByRom(car: String?): Boolean? {
+        val last = car?.trim()?.uppercase()?.substringAfterLast(' ') ?: return null
+        return when {
+            last == "MT" || Regex("\\dMT").matches(last) -> true
+            last == "AT" || last == "CVT" || Regex("\\dE?AT").matches(last) -> false
+            else -> null
+        }
+    }
+
+    /**
+     * An automatic for the rules (the idle MAP limit, knock at a shift, the gear by the ratio): the gearbox setting,
+     * except its default «at» on a car whose ROM is a manual's (the review's case: a manual never set to «mt» got the
+     * automatic's 48 kPa idle limit instead of 43).
+     */
+    fun automatic(setting: String, car: String? = this.car): Boolean = setting != "mt" && manualByRom(car) != true
+
     /** The highest gear the gearbox unit has reported on this car (5 on a 5EAT): the gear gauge's top, 4 at least. */
     @Volatile var topSeen = 4
         private set
