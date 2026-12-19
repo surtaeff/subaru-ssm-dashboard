@@ -522,7 +522,7 @@ class Analyzer(
         val r = misfireWatch.feed(counts, now)
         when (r.verdict) {
             MisfireWatch.Verdict.ONE -> say("misfire",
-                "Пропуски зажигания в цилиндре ${r.cylinder}: ${r.counts[r.cylinder - 1]} за минуту по счётчику ЭБУ, в остальных нет. " +
+                "Пропуски зажигания в цилиндре ${r.cylinder}: ${r.counts[r.cylinder - 1]} за минуту по счётчику ЭБУ, в остальных почти нет. " +
                     "Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку",
                 Alerts.Level.WARN, 30 * 60_000L)
             MisfireWatch.Verdict.SEVERAL -> say("misfire",

@@ -34,9 +34,11 @@ class MisfireWatch(private val windowMs: Long = 60_000L) {
         val sorted = sum.withIndex().sortedByDescending { it.value }
         val top = sorted.firstOrNull() ?: return Result(Verdict.NONE)
         val second = sorted.getOrNull(1)?.value ?: 0
+        // one cylinder far ahead of the rest is that cylinder's: a dead one's 40 a minute with the odd count the crank
+        // signal puts next door (2 there) said nothing at all while «the others» had to stay at 1 or less
         return when {
+            top.value >= ONE && second <= maxOf(1, top.value / 4) -> Result(Verdict.ONE, top.index + 1, sum.toList())
             sum.count { it >= SEVERAL } >= 2 -> Result(Verdict.SEVERAL, 0, sum.toList())
-            top.value >= ONE && second <= 1 -> Result(Verdict.ONE, top.index + 1, sum.toList())
             else -> Result(Verdict.NONE, 0, sum.toList())
         }
     }

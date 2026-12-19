@@ -8,6 +8,7 @@ import kg.forester.sg.service.Alerts
 import kg.forester.sg.service.Analyzer
 import kg.forester.sg.service.BoxInput
 import kg.forester.sg.service.MemoryRuleStore
+import kg.forester.sg.service.MisfireWatch
 import kg.forester.sg.service.RuleInput
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.TcuSnapshot
@@ -113,6 +114,27 @@ class SensorsReviewTest {
         lean1.feed(70) { RuleInput(cruise(it).copy(afCorrPct = 12f), afCorr2Pct = -2f) }
         assertTrue(lean1.text("bankSplit"), lean1.text("bankSplit").contains("1-3-5"))
         assertTrue(lean1.text("bankSplit"), lean1.text("bankSplit").contains("бедн"))
+    }
+
+    // ---- misfires: one cylinder far ahead of the rest is that cylinder's, whatever the odd count elsewhere
+
+    @Test fun aHeavyMisfireWithAStrayCountNextDoorIsStillOneCylinder() {
+        val w = MisfireWatch()
+        var t = 0L
+        w.feed(listOf(0, 0, 0, 0), t)
+        // cylinder 1 dead (40 in half a minute), cylinder 2 two counts the crank signal put on it
+        var r = w.feed(listOf(0, 0, 0, 0), t)
+        for (i in 1..60) { t += 500; r = w.feed(listOf(minOf(40, i), if (i > 30) 2 else 0, 0, 0), t) }
+        assertEquals(MisfireWatch.Verdict.ONE, r.verdict)
+        assertEquals(1, r.cylinder)
+        // two cylinders well under way together stay «several»
+        val both = MisfireWatch()
+        both.feed(listOf(0, 0, 0, 0), 0)
+        assertEquals(MisfireWatch.Verdict.SEVERAL, both.feed(listOf(6, 4, 0, 0), 500).verdict)
+        // and one alone with a single count elsewhere is one, as before
+        val one = MisfireWatch()
+        one.feed(listOf(0, 0, 0, 0), 0)
+        assertEquals(MisfireWatch.Verdict.ONE, one.feed(listOf(0, 5, 1, 0), 500).verdict)
     }
 
     // ---- an absolute sensor's atmosphere taken off once
