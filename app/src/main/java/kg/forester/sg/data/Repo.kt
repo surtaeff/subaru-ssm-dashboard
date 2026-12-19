@@ -1143,7 +1143,7 @@ object Repo {
     lateinit var settings: Settings
 
     val link = MutableStateFlow(LinkState.NO_CABLE)
-    /** Wall clock until which a lost link keeps the last values: a mute ECU being brought back (see LINK_RECOVERY_MS). */
+    /** Until when (Mono.ms()) a lost link keeps the last values: a mute ECU being brought back (see LINK_RECOVERY_MS). */
     val linkHoldUntil = MutableStateFlow(0L)
 
     /** A mute ECU is being brought back in place (EcuService.recoverMute): the values on screen are the last ones, dimmed. */

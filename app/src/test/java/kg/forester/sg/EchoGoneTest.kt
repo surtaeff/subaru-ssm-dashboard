@@ -38,7 +38,7 @@ class EchoGoneTest {
 
     @Before fun fresh() = KLineTransport.forgetOwn()
 
-    private val later get() = System.currentTimeMillis() + KLineTransport.ECU_MUTE_MS + 1000
+    private val later get() = kg.forester.sg.data.Mono.ms() + KLineTransport.ECU_MUTE_MS + 1000
 
     @Test fun aMuteWhileOurRequestsComeBack() {
         val line = Cable()

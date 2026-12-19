@@ -346,7 +346,7 @@ class EcuService : Service() {
     private suspend fun linkLossWatch() {
         val loss = kg.forester.sg.data.LinkLoss()
         while (scope.isActive) {
-            if (loss.due(Repo.link.value, System.currentTimeMillis(), Repo.linkHoldUntil.value)) {
+            if (loss.due(Repo.link.value, kg.forester.sg.data.Mono.ms(), Repo.linkHoldUntil.value)) {
                 SsmTrace.log("link lost for ${kg.forester.sg.data.LINK_LOSS_MS} ms: values cleared")
                 Repo.live.value = EcuSnapshot()
                 Repo.tcu.value = null
@@ -1194,6 +1194,8 @@ class EcuService : Service() {
         retries = { Repo.fastPollRetry.value },
     )
     private var fastPollRetrySeen = 0
+    /** «capability bits set by hand» told in this run, per ROM and bits. */
+    private val capsTold = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** The pause before a stream restart per ROM (see [RestartPause]). */
     private val restartPause = RestartPause(load = { Repo.settings.streamPauses }, save = { Repo.settings.streamPauses = it })
     /** What the stream and plain requests have each given per ROM (see [ModeScore]). */
@@ -1240,18 +1242,18 @@ class EcuService : Service() {
     @Volatile private var elmAskAgain: String? = null
     private val elmAskedAgain = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** Wall clock of the last sample with the engine turning (rpm above 0). */
+    /** When the last sample with the engine turning (rpm above 0) came, by [kg.forester.sg.data.Mono]. */
     @Volatile private var engineSeenMs = 0L
 
     /** The engine ran up to the ECU's silence: a mute may be real; with it stopped the silence is the key's. */
     private fun engineRanBefore(silentForMs: Long): Boolean {
-        val now = System.currentTimeMillis()
+        val now = kg.forester.sg.data.Mono.ms()
         return engineSeenMs > 0 && now - silentForMs - engineSeenMs <= ENGINE_RAN_MS
     }
 
     /** The ECU silent for this long by [t]'s clock (0 when it has never answered). */
     private fun silentForMs(t: SsmTransport?): Long =
-        (t as? kg.forester.sg.ssm.KLineTransport)?.ecuAnsweredMs?.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
+        (t as? kg.forester.sg.ssm.KLineTransport)?.ecuSilentForMs() ?: 0L
 
     /**
      * The engine unit mute on a live line in the middle of polling (see [ecuMuteOnLine]): brought back without leaving
@@ -1345,6 +1347,8 @@ class EcuService : Service() {
         var roundEcho = false
         // silent rounds in a row without our echo: maybe no cable at all but the SensorBox (a Nano's CH340), see below
         var noEchoRounds = 0
+        /** The reason «K-line OBD try skipped» was last logged with in this connection. */
+        var obdSkipTold = ""
         // the K-line already held low once for that silent ECU: the next silent round reopens the cable
         var lineHeldLow = false
         // the pre-1999 SSM1 probes of this session (1953 baud GET_ID, see SsmP1Probe.Policy)
@@ -1394,10 +1398,10 @@ class EcuService : Service() {
                 Repo.link.value = LinkState.NO_ECU
                 // not «Subaru only»: another make is read over standard OBD-II, tried below, and a Subaru with the
                 // ignition off (F87H4RUJ, ROM 3D04EA4605) was told it was none
-                Repo.linkMessage.value = if (obdFailed) "ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II (${client.transport.name}). Зажигание включено?"
-                    else "ЭБУ не отвечает (${client.transport.name}). Зажигание включено?"
-                tracker.tick(System.currentTimeMillis())
                 val kl0 = transport as? kg.forester.sg.ssm.KLineTransport
+                // by what the line showed: no echo (the cable not on a live line), the echo and silence, or no echo to go by
+                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed)
+                tracker.tick(System.currentTimeMillis())
                 // the head unit said ACC off: the ignition, not a mute. A quiet init now and then until the ECU answers
                 // or ACC comes back: no line held low, no DTR/RTS, no other protocol, no reopen (V88XSF67)
                 if (kl0 != null && klineOnly && UnitPower.state.keyOff(silentForMs(kl0))) {
@@ -1468,7 +1472,12 @@ class EcuService : Service() {
                 // VIN; a Subaru's ROM from before stays remembered), and at most every two minutes
                 val obdOk = kl == null || (echo && (Repo.settings.lastRomId.isEmpty() || kg.forester.sg.data.CarKind.other.value) &&
                     System.currentTimeMillis() - obdTriedMs > 120_000)
-                if (roundDone) { kl?.heardEcho = false; if (kl != null && !obdOk) SsmTrace.log("K-line OBD try skipped: echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}") }
+                if (roundDone) {
+                    kl?.heardEcho = false
+                    // once per connection and reason: every round it was 0.6 % of the journal's lines
+                    val why = "echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}"
+                    if (kl != null && !obdOk && why != obdSkipTold) { obdSkipTold = why; SsmTrace.log("K-line OBD try skipped: $why") }
+                }
                 // a car known as another make (CarKind): OBD-II at the first silent init, not after a whole round of SSM
                 val otherFirst = !obdFailed && kg.forester.sg.data.CarKind.other.value && silentRounds == 0
                 if (obd != null && obdOk && ((roundDone && (silentRounds == 1 || silentRounds % 3 == 0)) || otherFirst)) {
@@ -1529,7 +1538,10 @@ class EcuService : Service() {
             // with the sensors the driver says this ECU has although its list leaves them out (old JECS)
             val capsSeen = Repo.capsVersion.value
             val init = kg.forester.sg.data.EcuCaps.apply(answer)
-            if (init !== answer) SsmTrace.log("capability bits set by hand: ${kg.forester.sg.data.EcuCaps.forced(init.romId).joinToString(" ") { "${it.first}.${it.second}" }}")
+            // once per set of bits in this run, not at every reconnect (0.6 % of the journal's lines)
+            if (init !== answer) kg.forester.sg.data.EcuCaps.forced(init.romId).joinToString(" ") { "${it.first}.${it.second}" }.let { bits ->
+                if (capsTold.add("${init.romId} $bits")) SsmTrace.log("capability bits set by hand: $bits")
+            }
             // a limit set on purpose (the cable drops off USB on long frames) is never tried whole again
             ecuReadLimits[init.romId]?.let { client.presetReadLimit(it, reprobe = init.romId !in usbGuiltyRoms); SsmTrace.log("ECU: reading by ${client.ecuReadLimit}, as learnt earlier") }
             (transport as? kg.forester.sg.ssm.KLineTransport)?.let { kl ->
@@ -1546,7 +1558,7 @@ class EcuService : Service() {
             faultWatch.newConnection()
             Repo.checkEngine.value = null
             // a fragile ECU's codes are read before its stream starts (see StreamCare)
-            codeWatch.newConnection(System.currentTimeMillis(), StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare))
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms(), StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare))
             SsmTrace.log("ECU init: SSM ${init.ssmId} ROM ${init.romId} caps ${init.capabilities.toHex(" ")}")
             activeRomId = init.romId
             ecuInitAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1767,7 +1779,7 @@ class EcuService : Service() {
                         }
                         // a fragile ECU: its codes while the stream is down anyway (before the first start, after the
                         // transmission's turn or a mute), never by stopping a running one (see StreamCare)
-                        if (!fastShort && fragileNow()) checkCodes(System.currentTimeMillis(), streaming = false, fragile = true)
+                        if (!fastShort && fragileNow()) checkCodes(streaming = false, fragile = true)
                         // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
                         restarting = fastFrameSeen
                         if (restarting) restartPause.pauseMs(init.romId).let { if (it > 0) delay(it) }
@@ -1874,7 +1886,7 @@ class EcuService : Service() {
                         pollTcu(client, now)
                         fastTcuMs = System.currentTimeMillis()
                     }
-                    if (!fastShort) checkCodes(now, client.streaming, fragile)
+                    if (!fastShort) checkCodes(client.streaming, fragile)
                     continue
                 }
                 if (dynoShort != null && !dynoPoll.fullDue(dynoNow)) {
@@ -1939,7 +1951,7 @@ class EcuService : Service() {
                 // a short round of a slow cable (see SlowPoll) is not a whole one: the transmission about as often as before
                 val tcuEvery = Repo.settings.tcuEvery.coerceAtLeast(1) * (if (slow) slowPoll.shortRounds(read) else 1)
                 if (++cycle % tcuEvery == 0 && dynoShort == null && Repo.settings.gearbox != "mt") pollTcu(client, now)
-                if (dynoShort == null) checkCodes(now)
+                if (dynoShort == null) checkCodes()
             } } finally {
                 // the ECU would go on sending to nobody; whoever comes next starts from a quiet line (a cable taken
                 // from us has no line left to quiet)
@@ -2192,7 +2204,7 @@ class EcuService : Service() {
     /** Engine guard, G-meter, acceleration timer: everything that only reads the samples. */
     private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true) {
         faultWatch.sample(snap.rpm, now)
-        if ((snap.rpm ?: 0) > 0) engineSeenMs = now
+        if ((snap.rpm ?: 0) > 0) engineSeenMs = kg.forester.sg.data.Mono.ms()
         // «Открывать приложение при пуске двигателя»: a real engine only, the demos' made-up rpm opens nothing
         if (!Repo.settings.demo && !Repo.linkDemo.value) WakeWatch.engineSample(this, snap.rpm, snap.speedKmh)
         runCatching { guard.process(snap, Repo.tcu.value, now, rules) }.onFailure { SsmTrace.log("guard: $it") }
@@ -2433,7 +2445,7 @@ class EcuService : Service() {
             var failures = 0
             SsmTrace.polling = true
             Repo.checkEngine.value = null
-            codeWatch.newConnection(System.currentTimeMillis())
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             while (scope.isActive && failures < 5 && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
                 val now = System.currentTimeMillis()
                 // a set downloaded or switched on while connected
@@ -2458,9 +2470,9 @@ class EcuService : Service() {
                 if (obdb != null) EcuLink.mutex.withLock { runCatching { obdb?.poll(link, now) }.onFailure { SsmTrace.log("OBDb: $it") } }
                 Repo.rrValues.value = obd.extraValues() + (obdb?.values() ?: emptyMap())
                 onSnapshot(snap, now)
-                if (codeWatch.due(now)) {
+                if (codeWatch.due(kg.forester.sg.data.Mono.ms())) {
                     // mode 01 PID 01: one request, the lamp and the stored codes' count
-                    codeWatch.done(now)
+                    codeWatch.done(kg.forester.sg.data.Mono.ms())
                     EcuLink.mutex.withLock { runCatching { obd.readiness() }.getOrNull() }?.let { Repo.checkEngine.value = CheckEngine(it.dtcCount, 0, it.mil) }
                 }
                 // a fast CAN adapter would go round 100 times a second: 5 a second is plenty
@@ -2532,7 +2544,7 @@ class EcuService : Service() {
                 (if (match.exact) "" else ". Адреса взяты у похожего ЭБУ этого семейства, проверьте показания") +
                 ". Опрос медленный, пара обновлений в секунду"
             SsmTrace.polling = true
-            codeWatch.newConnection(System.currentTimeMillis())
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             val fast = blocks.filter { kg.forester.sg.ssm.SsmP1Defs.baseKey(it.first.key) in kg.forester.sg.ssm.SsmP1Defs.FAST }
             val core = setOf("MB_TW", "MB_VB", "MB_ADVS", "MB_TIM", "MB_ALPHA", "MB_WGC")
             val values = HashMap<String, Double>()
@@ -2899,7 +2911,9 @@ class EcuService : Service() {
      * The rare look at the trouble codes behind the check-engine icon (see [CodeWatch]), between two regular reads. A unit
      * that gives no answer keeps its last count: one lost request must not put the icon out.
      */
-    private suspend fun checkCodes(now: Long, streaming: Boolean = false, fragile: Boolean = false) {
+    /** The codes' look when [codeWatch] says so; by the clock that never jumps (see Mono). */
+    private suspend fun checkCodes(streaming: Boolean = false, fragile: Boolean = false) {
+        val now = kg.forester.sg.data.Mono.ms()
         if (!codeWatch.due(now, streaming, fragile)) return
         codeWatch.done(now)
         // a failed look is only a missed check-engine icon, never a reason to drop the polling

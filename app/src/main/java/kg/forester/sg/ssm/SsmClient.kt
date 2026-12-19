@@ -230,6 +230,7 @@ abstract class KLineTransport : SsmTransport {
         // the engine unit to any tester: us, or the other device at whatever address it has
         if (src == SsmClient.ECU && !isUnit(dst)) {
             ecuAnsweredMs = now
+            ecuAnsweredMono = kg.forester.sg.data.Mono.ms()
             ecuEchoes = 0
             ecuFrames++
             when (body[0].toInt() and 0xFF) {
@@ -281,8 +282,17 @@ abstract class KLineTransport : SsmTransport {
      * ignition): its own transceiver keeps echoing with the ECU gone (V88XSF67, FTDI). The caller tells them apart
      * (the head unit's ACC off, the ECU coming back after the recovery or not).
      */
-    fun ecuMute(now: Long = System.currentTimeMillis()): Boolean =
-        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMs >= ECU_MUTE_MS && unechoed < NO_ECHO_REQUESTS
+    fun ecuMute(now: Long = kg.forester.sg.data.Mono.ms()): Boolean =
+        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMono >= ECU_MUTE_MS && unechoed < NO_ECHO_REQUESTS
+
+    /**
+     * [ecuAnsweredMs] by the clock that never jumps ([kg.forester.sg.data.Mono]): the mute's 2.5 s and the silence's
+     * length are measured by it (NTKFT86J's clock went from 01-01 to 11-30 in the middle of a drive).
+     */
+    @Volatile private var ecuAnsweredMono = 0L
+
+    /** How long the engine unit has been silent; 0 when it has never answered on this line. */
+    fun ecuSilentForMs(now: Long = kg.forester.sg.data.Mono.ms()): Long = if (ecuAnsweredMs > 0) now - ecuAnsweredMono else 0L
 
     /** Our requests to the engine unit heard back off the line since it last sent anything: the line is live, it lets them pass. */
     val ignoredRequests: Int get() = ecuEchoes

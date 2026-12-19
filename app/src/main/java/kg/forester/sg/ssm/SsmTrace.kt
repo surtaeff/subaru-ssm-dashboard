@@ -26,12 +26,19 @@ object SsmTrace {
     private const val KEEP = 3000
     private const val KEEP_POLL = 400
     private const val KEEP_GAPS = 300
+    const val KEEP_WIRE = 600
     /** Connecting, errors, everything but the steady polling: what shows why a car does not connect. */
-    private val ring = ArrayDeque<String>(KEEP)
+    private val ring = TraceRing(KEEP)
     /** The steady polling once connected: many lines a second, so only the latest are kept, apart. */
-    private val pollRing = ArrayDeque<String>(KEEP_POLL)
+    private val pollRing = TraceRing(KEEP_POLL)
     /** How evenly fixes, samples and frames come. */
-    private val gapRing = ArrayDeque<String>(KEEP_GAPS)
+    private val gapRing = TraceRing(KEEP_GAPS, fold = false)
+    /**
+     * The bytes on the wire while connecting (requests, answers, timeouts): 58 % of the journal's lines in the logs of
+     * 2026-12 (91 % on MGHQMW3K), which pushed the drive's start out of it within 1-2 h. Kept apart, the last
+     * [KEEP_WIRE]; the main journal has a «[обмен ×N]» line where they were.
+     */
+    private val wireRing = TraceRing(KEEP_WIRE)
     /** Set by the service while it polls a connected ECU. */
     @Volatile var polling = false
 
@@ -62,14 +69,21 @@ object SsmTrace {
     @Synchronized
     fun log(msg: String, keep: Boolean = false) {
         if (muteDepth.get() > 0) return
-        add("${fmt.format(Date())} $msg", keep)
+        val clean = TraceRing.clean(msg)
+        val stamp = fmt.format(Date())
+        val line = "$stamp $clean"
+        if (!keep && !polling && TraceRing.wire(clean)) {
+            wireRing.add(line, clean)
+            ring.wire(stamp)
+            write(line)
+            return
+        }
+        add(line, keep, clean)
     }
 
-    private fun add(line: String, keep: Boolean) {
+    private fun add(line: String, keep: Boolean, key: String = line) {
         val poll = polling && !keep
-        val r = if (poll) pollRing else ring
-        if (r.size >= (if (poll) KEEP_POLL else KEEP)) r.removeFirst()
-        r.addLast(line)
+        (if (poll) pollRing else ring).add(line, key)
         write(line)
     }
 
@@ -89,9 +103,8 @@ object SsmTrace {
     /** A line on how evenly things come (see GapLog): many a minute, so apart, and no connection line is pushed out. */
     @Synchronized
     fun gap(msg: String) {
-        val line = "${fmt.format(Date())} $msg"
-        if (gapRing.size >= KEEP_GAPS) gapRing.removeFirst()
-        gapRing.addLast(line)
+        val line = "${fmt.format(Date())} ${TraceRing.clean(msg)}"
+        gapRing.add(line, line)
         write(line)
     }
 
@@ -112,7 +125,7 @@ object SsmTrace {
     @Synchronized
     fun keepPollTail(n: Int) {
         if (pollRing.isEmpty()) return
-        val tail = pollRing.takeLast(n)
+        val tail = pollRing.last(n)
         log("--- the last ${tail.size} polling lines ---", keep = true)
         // the lines carry their own stamp already: not stamped a second time
         tail.forEach { add("  $it", keep = true) }
@@ -126,6 +139,7 @@ object SsmTrace {
         ring.clear()
         pollRing.clear()
         gapRing.clear()
+        wireRing.clear()
     }
 
     /** What the tester sends: the phone and settings first, then the recent exchange. */
@@ -139,6 +153,10 @@ object SsmTrace {
     @Synchronized
     fun lines(): String = buildString {
         ring.forEach { append(it).append('\n') }
+        if (wireRing.isNotEmpty()) {
+            append("\n--- обмен с адаптером при подключении (последние ${wireRing.size}) ---\n")
+            wireRing.forEach { append(it).append('\n') }
+        }
         if (gapRing.isNotEmpty()) {
             append("\n--- интервалы GPS, опроса и кадров карты ---\n")
             gapRing.forEach { append(it).append('\n') }
@@ -185,3 +203,74 @@ object SsmTrace {
 }
 
 fun ByteArray.toHex(sep: String): String = joinToString(sep) { "%02X".format(it.toInt() and 0xFF) }
+
+/**
+ * One of [SsmTrace]'s rings: the last [cap] lines, a line the same as the one before folded into it («… ×N») when
+ * [fold], and a run of wire lines kept elsewhere shown as one «[обмен ×N]» line ([wire]). Not thread-safe: SsmTrace
+ * holds its lock around it.
+ */
+internal class TraceRing(private val cap: Int, private val fold: Boolean = true) {
+    private val q = ArrayDeque<String>(minOf(cap, 1024))
+    /** The last line's text without its time, and how many times it has come running. */
+    private var lastKey: String? = null
+    private var lastLine = ""
+    private var repeats = 0
+    /** The «[обмен ×N]» line at the end: its stamp and count. */
+    private var wireStamp: String? = null
+    private var wireCount = 0
+
+    val size: Int get() = q.size
+    fun isEmpty() = q.isEmpty()
+    fun isNotEmpty() = q.isNotEmpty()
+    fun forEach(f: (String) -> Unit) = q.forEach(f)
+    fun last(n: Int): List<String> = q.takeLast(n)
+
+    fun add(line: String, key: String) {
+        wireStamp = null
+        if (fold && key == lastKey && q.isNotEmpty()) {
+            repeats++
+            q.removeLast()
+            q.addLast("$lastLine ×$repeats")
+            return
+        }
+        lastKey = key; lastLine = line; repeats = 1
+        push(line)
+    }
+
+    /** A wire line went to the wire ring at [stamp]: counted on the «[обмен ×N]» line here. */
+    fun wire(stamp: String) {
+        lastKey = null
+        if (wireStamp != null && q.isNotEmpty()) {
+            wireCount++
+            q.removeLast()
+        } else { wireStamp = stamp; wireCount = 1 }
+        push("$wireStamp [обмен ×$wireCount]")
+    }
+
+    private fun push(line: String) {
+        if (q.size >= cap) q.removeFirst()
+        q.addLast(line)
+    }
+
+    fun clear() { q.clear(); lastKey = null; repeats = 0; wireStamp = null; wireCount = 0 }
+
+    companion object {
+        private val WIRE = listOf("TX ", "TX,", "RX ", "RX,", "K TX", "K RX", "CAN TX", "CAN RX", ">> ", "<< ", "timeout, got ")
+
+        /** Bytes on the wire, not an event. */
+        fun wire(msg: String): Boolean = msg == "TX" || msg == "RX" || WIRE.any { msg.startsWith(it) }
+
+        /**
+         * Control characters as «·»: NUL and the like came into the journal from a USB product string (C-Media) and an
+         * ELM327's garbage on a KKL cable, and made the sent log a binary file to grep. Tabs stay; line breaks too.
+         */
+        fun clean(msg: String): String {
+            if (msg.none { bad(it) }) return msg
+            val b = StringBuilder(msg.length)
+            for (c in msg) b.append(if (bad(c)) '·' else c)
+            return b.toString()
+        }
+
+        private fun bad(c: Char) = (c < ' ' && c != '\t' && c != '\n') || c == '\u007F' || c in '\u0080'..'\u009F'
+    }
+}

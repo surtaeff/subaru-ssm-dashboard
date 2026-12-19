@@ -1,24 +1,85 @@
 package kg.forester.sg
 
-import kg.forester.sg.data.Trip
-import kg.forester.sg.service.FuelCalc
+import kg.forester.sg.data.LinkLoss
+import kg.forester.sg.data.LinkState
+import kg.forester.sg.data.Mono
+import kg.forester.sg.ssm.KLineTransport
+import kg.forester.sg.ssm.SsmClient
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.io.File
 
+/**
+ * NTKFT86J boots with its clock at 01-01 and sets it to 11-30 a minute later: by the wall clock every interval across
+ * that is 330 days long. The mute's 2.5 s, the silence's length, the codes' 5 min and the link's 2 s go by [Mono].
+ */
 class ClockJumpTest {
-    @Test fun noJumpOnTheFirstSample() = assertNull(FuelCalc.clockBackMs(0L, 1_000L))
+    private var t = 1_000L
+    private lateinit var saved: () -> Long
 
-    @Test fun aSmallTrimIsNoJump() = assertNull(FuelCalc.clockBackMs(100_000L, 97_000L))
+    @Before fun fakeClock() { saved = Mono.clock; Mono.clock = { t }; KLineTransport.forgetOwn() }
+    @After fun realClock() { Mono.clock = saved }
 
-    @Test fun aYearBackIsAJump() {
-        val year = 365L * 24 * 3600_000L
-        assertEquals(-year, FuelCalc.clockBackMs(2 * year, year))
+    private class Cable : KLineTransport() {
+        override val name = "fake KKL"
+        override val quickAnswers get() = true
+        @Volatile var answers = true
+        override fun writeRaw(packet: ByteArray) {
+            onBytes(packet)
+            if (!answers) return
+            val body = packet.copyOfRange(4, packet.size - 1)
+            if (body[0] != 0xA8.toByte()) return
+            val f = byteArrayOf(0x80.toByte(), 0xF0.toByte(), SsmClient.ECU.toByte(), (1 + (body.size - 2) / 3).toByte(), 0xE8.toByte()) +
+                ByteArray((body.size - 2) / 3) { body[4 + it * 3] } + 0
+            f[f.size - 1] = checksum(f, f.size - 1)
+            onBytes(f)
+        }
+        override fun close() {}
     }
 
-    @Test fun anOldBrokenTripShowsNoNegativeTime() {
-        val t = Trip(startMs = 10_000_000L, endMs = 1_000L, distanceKm = 10.9, fuelL = 2.2)
-        assertEquals(0L, t.durationS)
-        assertEquals(0.0, t.avgSpeed, 0.0)
+    @Test fun theMuteGoesByTheClockThatNeverJumps() {
+        val line = Cable()
+        val c = SsmClient(line)
+        assertNotNull(c.read(intArrayOf(0x08)))
+        line.answers = false
+        t += 300
+        repeat(3) { assertNull(c.read(intArrayOf(0x08))) }
+        // whatever the wall clock did meanwhile (a year forward on NTKFT86J): 300 ms of silence is no mute
+        assertEquals(300L, line.ecuSilentForMs())
+        assertFalse(line.ecuMute())
+        t += KLineTransport.ECU_MUTE_MS
+        assertTrue(line.ecuMute())
+        assertEquals(300L + KLineTransport.ECU_MUTE_MS, line.ecuSilentForMs())
+    }
+
+    @Test fun neverAnsweredIsNoSilence() {
+        assertEquals(0L, Cable().ecuSilentForMs())
+    }
+
+    @Test fun theLinksTwoSeconds() {
+        val loss = LinkLoss()
+        assertFalse(loss.lost(LinkState.NO_ECU, Mono.ms()))
+        t += 1000
+        assertFalse(loss.lost(LinkState.NO_ECU, Mono.ms()))
+        t += 1000
+        assertTrue(loss.lost(LinkState.NO_ECU, Mono.ms()))
+    }
+
+    @Test fun theIntervalsInTheServiceGoByIt() {
+        val svc = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        fun body(name: String): String { val i = svc.indexOf(name); return svc.substring(i, svc.indexOf("\n    }\n", i)) }
+        for (f in listOf("private suspend fun linkLossWatch()", "private suspend fun checkCodes(", "private fun engineRanBefore(")) {
+            val b = body(f)
+            assertTrue(f, b.contains("Mono.ms()"))
+            assertFalse(f, b.contains("System.currentTimeMillis()"))
+        }
+        assertFalse(svc.contains("codeWatch.newConnection(System.currentTimeMillis()"))
+        assertTrue(File("src/main/java/kg/forester/sg/ui/Components.kt").readText().contains("watch.lost(kg.forester.sg.data.Repo.link.value, kg.forester.sg.data.Mono.ms()"))
     }
 }
