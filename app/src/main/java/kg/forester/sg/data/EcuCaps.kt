@@ -47,6 +47,13 @@ object EcuCaps {
             .sortedWith(compareBy({ it.byte }, { -it.bit }))
     }
 
+    /**
+     * True when [p] is there only by a bit set by hand: its capability byte is in the ECU's own init ([raw]) and the
+     * bit is off. Rules that would warn from such a value don't use it (see HandBits for the 0xFF answers).
+     */
+    fun byHand(raw: EcuInit?, p: kg.forester.sg.ssm.RrParam): Boolean = raw != null && p.capByte >= 8 &&
+        p.capByte - 8 in raw.capabilities.indices && !raw.supports(p.capByte, p.capBit)
+
     /** [init] with this ROM's hand-set bits on (only in the bytes it sent: past them nothing is ruled out anyway). */
     fun apply(init: EcuInit): EcuInit {
         val bits = forced(init.romId).filter { it.first - 8 in init.capabilities.indices && it.second in 0..7 }

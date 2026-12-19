@@ -167,6 +167,8 @@ class EngineGuard {
         fun pick(role: String, vararg ids: String) =
             (listOfNotNull(own[role]) + ids).firstNotNullOfOrNull { id -> list.firstOrNull { it.id == id } }
         val knock = Repo.settings.feature("knock")
+        val rawInit = Repo.ecuInitRaw.value
+        fun byHand(p: RrParam) = kg.forester.sg.data.EcuCaps.byHand(rawInit, p)
         roles = listOfNotNull(
             pick("iam", "P90", "E31", "E96", "E111", "E1")?.takeIf { knock }?.let { "iam" to it },
             pick("fbkc", "E39", "E94", "E102", "E10")?.takeIf { knock }?.let { "fbkc" to it },
@@ -201,11 +203,15 @@ class EngineGuard {
             pick("gearEcu", "E25", "E59")?.let { "gearEcu" to it },
             // the misfire counters per cylinder (Roughness Monitor, capability byte 55: about 2005+ ROMs): 4 bytes more
             // per poll on a four (6 on the H6), where the ROM lists them
-            *MISFIRE_IDS.withIndex().map { (i, id) -> pick("mf${i + 1}", id)?.let { "mf${i + 1}" to it } }.toTypedArray(),
+            // (not from a capability bit set by hand: an address the ECU lacks may sit on live RAM, whose changes would
+            // count as misfires; the counters stay on «Датчики» for the driver to judge)
+            *MISFIRE_IDS.withIndex().map { (i, id) -> pick("mf${i + 1}", id)?.takeIf { !byHand(it) }?.let { "mf${i + 1}" to it } }.toTypedArray(),
             // an H6's second bank A/F correction (one A/F sensor a bank): one byte more per poll, six cylinders only
             pick("afCorr2", "P5")?.takeIf { FuelCalc.cylinders == 6 }?.let { "afCorr2" to it },
             // the MAF sensor's own voltage: its 5 V ceiling on a tuned turbo car; one byte more per poll, a turbo only
-            pick("mafV", "P18")?.takeIf { Repo.carTurbo.value }?.let { "mafV" to it },
+            pick("mafV", "P18")?.takeIf { Repo.carTurbo.value && !byHand(it) }?.let { "mafV" to it },
+            // the fuel pump duty the ECU commands (A-04): at its top on boost with a lean mixture; one byte more per poll, a turbo only
+            pick("fpDuty", "P47")?.takeIf { Repo.carTurbo.value && !byHand(it) }?.let { "fpDuty" to it },
             // a diesel's injection quantity (EE20): its fuel count; 2 bytes more per poll, a diesel only
             pick("injQty", "P156")?.takeIf { kg.forester.sg.ssm.Fuel.diesel }?.let { "injQty" to it },
             // Knock Sum per cylinder (SH, 20X ROMs): 16 bytes more per poll, so only when asked for in «Откаты и наддув»
@@ -591,10 +597,11 @@ class EngineGuard {
                 boostNormCar = if (otherState == kg.forester.sg.data.TurboState.TURBO) s.otherTurbo.car else null,
                 fanLow = v("fan1")?.let { it >= 0.5f }, fan = listOf("fan1", "fan2", "fan3").mapNotNull { v(it) }.takeIf { it.isNotEmpty() }?.any { it >= 0.5f } ?: v("fanPct")?.let { it > 5f },
                 ac = v("ac")?.let { it >= 0.5f }, knockSums = (1..4).map { v("ks$it") ?: return@map null }.takeIf { l -> l.all { it != null } }?.filterNotNull(),
-                ecuGear = v("gearEcu")?.toInt(), automatic = s.gearbox != "mt", displacementL = ctx?.let { RulesHost.displacement(it) },
+                ecuGear = v("gearEcu")?.toInt(), automatic = Gears.automatic(s.gearbox), displacementL = ctx?.let { RulesHost.displacement(it) },
                 profile = ctx?.let { RulesHost.profile(it) } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC,
                 tripPer100 = Repo.trip.value.trip?.takeIf { it.distanceKm >= 20.0 }?.let { (it.fuelL * 100 / it.distanceKm).toFloat() },
-                misfires = misfireCounts { v(it) }, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2")))
+                misfires = misfireCounts { v(it) }, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2"),
+                fuelPumpPct = v("fpDuty")?.takeIf { it in 0f..100.5f }))
         }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
 
         // --- maintenance reminder once a day when driving off

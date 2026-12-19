@@ -128,6 +128,9 @@ object EcuParams {
     /** Asked for only when the init says the ECU has them, never part of the base list. */
     private val optional = mapOf(FUEL_LEVEL_V to (4 to 5), FUEL_LEVEL_OHM to (33 to 2))
 
+    /** The capability bit (index in the init's capability bytes, bit) of a base or optional address, else null. */
+    fun capabilityOf(addr: Int): Pair<Int, Int>? = capability[addr] ?: optional[addr]
+
     fun optionalSupported(init: EcuInit): IntArray =
         optional.filter { (_, c) -> init.supports(c.first + 8, c.second) }.keys.toIntArray()
 

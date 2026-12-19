@@ -6267,3 +6267,20 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 Этот ряд бедный: ищите на его стороне подсос воздуха, засорённую форсунку или подсос в выпуске перед его датчиком A/F	This bank runs lean: look on its side for an air leak, a clogged injector or an exhaust leak before its A/F sensor
 Этот ряд богатый: проверьте форсунки этой стороны (подтекают) и её датчик A/F	This bank runs rich: check the injectors on this side (leaking) and its A/F sensor
 Пропуски зажигания в цилиндре {}: {} за минуту по счётчику ЭБУ, в остальных почти нет. Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку	Misfires in cylinder {}: {} in a minute by the ECU's counter, almost none in the others. Check that cylinder's spark plug and coil (swap them with a neighbour's and see whether the misfires follow), then its injector
+// wip/sensors2
+ЭБУ отвечает здесь одним и тем же байтом: датчика нет, значения не показываются	The ECU answers here with the same byte every time: there is no sensor, the values are not shown
+Давление топлива # бар, ниже обычного для этой машины (около #, регулятор без связи с коллектором). 	Fuel pressure # bar, below what is usual for this car (about #, a regulator not referenced to the manifold). 
+{}Проверьте бензонасос и топливный фильтр, а если регулятор должен быть с вакуумным шлангом, то и шланг: под нагрузкой смесь может обеднеть.{}	{}Check the fuel pump and the fuel filter, and if the regulator should have a vacuum hose, the hose too: under load the mixture may go lean.{}
+Давление топлива # бар, выше обычного для этой машины (около #). Проверьте регулятор давления и обратку	Fuel pressure # bar, above what is usual for this car (about #). Check the pressure regulator and the return line
+Топливный насос на пределе: ЭБУ держит его на {} % под наддувом, а смесь бедновата (λ {}). Насосу не хватает производительности или питания: проверьте напряжение на насосе, топливный фильтр и сам насос; после тюнинга нужен насос производительнее	Fuel pump at its limit: the ECU runs it at {} % on boost, yet the mixture is on the lean side (λ {}). The pump lacks flow or supply: check the voltage at the pump, the fuel filter and the pump itself; a tuned car needs a bigger pump
+Топливный насос на пределе	Fuel pump at its limit
+Под наддувом насос на максимуме, а смесь беднеет	On boost the pump is at its maximum, yet the mixture goes lean
+Питание 5 В коробки	The box's 5 V supply
+Коробка считает, что у неё {}	The box reckons it has {}
+ · поправка # %	 · correction # %
+ · без поправки	 · no correction
+Arduino меряет свои 5 В по внутреннему опорному напряжению, а оно у разных плат от 1,0 до 1,2 В. Датчик со своим выходом 0–5 В (контроллер широкополосного лямбда-зонда) из-за этого может врать до 9 %. Измерьте мультиметром напряжение между пинами 5V и GND коробки при заведённом моторе и введите его: поправка запомнится для этой коробки.	An Arduino measures its 5 V against its internal reference, which is anywhere from 1.0 to 1.2 V from board to board. A sensor with its own 0–5 V output (a wideband lambda controller) can be up to 9 % off because of it. Measure the voltage between the box's 5V and GND pins with a multimeter with the engine running and enter it: the correction is kept for this box.
+Мультиметр показывает, В	The multimeter reads, V
+Запомнить	Remember
+Нет показаний питания от коробки: подключите её и подождите пару секунд	No supply reading from the box: connect it and wait a couple of seconds
+Разница с тем, что меряет коробка, больше 15 %: так не бывает. Проверьте, что мерили между 5V и GND, и введите в вольтах (например 4,98)	That is more than 15 % off what the box measures, which cannot be. Check that you measured between 5V and GND, and enter it in volts (for example 4.98)
