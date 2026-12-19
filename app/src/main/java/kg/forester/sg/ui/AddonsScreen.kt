@@ -140,11 +140,12 @@ fun AddonsScreen() {
                 Spacer(Modifier.height(8.dp))
                 val target = remember(state) { Addons.controller.undoTarget() }
                 val stamp = target?.let { SimpleDateFormat("dd.MM, HH:mm", Locale.ROOT).format(Date(it.at)) }
-                ActionButton(if (stamp != null) "Вернуть как было · $stamp" else "Вернуть как было", target != null && !moving) {
+                // the date goes under the button: in the 310 dp column it would not fit on it
+                ActionButton("Вернуть как было", target != null && !moving) {
                     val t = Addons.controller.undoTarget() ?: return@ActionButton
                     ask = AddonAsk.Undo(AddonOps.to(reg, on, t.on), t.at)
                 }
-                if (target != null) T(snapshotWhy(target.why), 12.sp, C.Sub, modifier = Modifier.padding(top = 4.dp))
+                if (target != null) T(tr(snapshotWhy(target.why)) + " · " + stamp, 12.sp, C.Sub, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(14.dp))
                 StorageBlock { packs = true }
                 if (moving) {

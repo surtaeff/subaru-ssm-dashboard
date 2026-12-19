@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -83,12 +85,13 @@ fun AddonProfileStep(onDone: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 SettingHint("Выключенное не работает в фоне и не занимает память. Всё можно поменять в Настройки → Дополнения.")
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // the three cards as tall as the tallest, their counts on one line
+                Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(AddonProfile.MINIMUM, AddonProfile.STANDARD, AddonProfile.ALL).forEach { p ->
                         ProfileCard(
                             p, picked == p && custom == null,
                             if (p == suggested && p == AddonProfile.MINIMUM && ram > 0) "Рекомендуем для этой магнитолы (${(ram + 512) / 1024} ГБ)" else null,
-                            Modifier.weight(1f),
+                            Modifier.weight(1f).fillMaxHeight(),
                         ) { picked = p; custom = null }
                     }
                 }
@@ -143,6 +146,7 @@ private fun ProfileCard(p: AddonProfile, selected: Boolean, note: String?, modif
             Spacer(Modifier.height(8.dp))
             T(note, 12.sp, C.Green, FontWeight.SemiBold)
         }
+        Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(6.dp))
         val n = Addons.reg.profile(p).size
         T("Дополнений: $n", 12.sp, C.Sub)

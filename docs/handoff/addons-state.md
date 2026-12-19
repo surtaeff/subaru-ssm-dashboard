@@ -121,6 +121,56 @@ Branch `wip/addons` is cut from `beta20-int` (6c18398). It implements the «До
   - Engine3D (the drawn engine stands in);
   - Boards3D/SensorBoxUi.
 
+## Commits
+
+| Commit | Unit |
+|---|---|
+| a228d3b | WU1–WU2 registry, state, migration, undo, backup |
+| 63a0581 | WU3 background modules, ComponentSwitch, GpsRate, idle rules |
+| 6802944 | WU4 hiding in the UI, round-trip test |
+| fb12cd9 | WU5–WU6 «Дополнения» screen, first-run profile, preset gate, en.tsv block |
+| 9e805fc | WU7–WU8 content packs, asset moves, build script, readers |
+| 070669e | fixes from the full suite (see below), this file |
+| (this) | emulator polish: undo date under the button, even profile cards, measured car3d memory |
+
+## Verification
+
+- Full `:app:testDebugUnitTest`: **1982 tests, 0 failures** (int had 1884), last run after the polish commit. `:app:assembleDebug` OK.
+- The first full run had 5 failures, all from this branch's moves, fixed in 070669e:
+  - FailureTest (raw exception text): pack errors now go through `Failure.text`.
+  - ScrollCueTest: the confirmation's text uses the alert's own scroller.
+  - CarPoseTest: reads the bodies in `packs-src/` too.
+  - SettingsMapTest: «Замеры»/G-meter feature switches are the add-ons' now (their `legacyKey`, reachable on
+    «Дополнения»); the tab count allows 9 («Дополнения» is a tab by the spec).
+- Debug APK: 159 MiB (int) → 112–117 MiB here. The 46.8 MB of packs are out; the release split will be smaller
+  still (not built here: no signing).
+
+## Measured memory (emulator 1280×720, API 34, demo data, factory «Главная» with the car between the dials)
+
+`dumpsys meminfo` TOTAL PSS after a forced GC (SIGUSR1), three samples per run, the app restarted for each set:
+
+| Add-ons on | PSS, MB | Native heap, MB |
+|---|---|---|
+| all 13 (run 1) | 131.4–131.9 | 36.9 |
+| all but car3d | 124.7–126.3 | 29.8–31.8 |
+| all but media + video | 134.9–135.3 | 40.0–40.2 |
+| none (Минимум) | 123.6–126.1 | 29.8–31.6 |
+| all 13 (run 2) | 131.8–131.9 | 36.5 |
+
+- car3d off saves **6–7 MB** here (decoded frames, native). The card now says «Память: 7–15 МБ» (bigger screens
+  decode bigger frames) in place of the old estimate «до 35 МБ».
+- media/video off: no difference at idle on «Главная» (within the ±3 MB spread between runs). Their cost is when
+  their screens play; that was not measured. The other add-ons' gain is CPU and wake-ups (GPS 10 Hz → 1 Hz, idle
+  links waiting), which meminfo does not show.
+- Without the car on «Главная» (the custom layout on the emulator) all sets measured 119–129 MB: within the spread.
+
+## Screenshots (`carpulse-handoff/shots-v2/addons/`)
+
+01 Home all on · 02 Settings with «Новое» on the tab · 03 «Дополнения» · 04 confirm car3d off · 05 details sheet ·
+06 left column (count, load, «Включить всё», undo, storage) · 07 grid scrolled · 08 packs sheet · 09 confirm media
+off · 10 after media off · 11 undo with its date · 12 Home with media off · 13 confirm undo · 14 confirm profile
+«Минимум» · 16 first-run «Что включить» · 17–19 presets with «Нужно: …» and the gate · 20 «Функции» moved hint.
+
 ## Tests (new)
 
 AddonRegistryTest, AddonResolveTest, InstallKindTest, AddonMigrationTest, AddonUndoTest, AddonLayoutRoundTripTest,

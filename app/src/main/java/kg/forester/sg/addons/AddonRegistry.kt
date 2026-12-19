@@ -39,7 +39,7 @@ class Addon(
     val soft: Set<String> = emptySet(),
     /** An add-on of a later version: on at an existing install if an existing function moved into it, off if it's new. */
     val defaultForExisting: Boolean = true,
-    /** The load chips of the card: «Память: до 35 МБ», «Фон: микрофон постоянно». */
+    /** The load chips of the card: «Память: 7–15 МБ», «Фон: микрофон постоянно». */
     val loads: List<String> = emptyList(),
     /** 0…3: how much it weighs on a weak unit, summed into the screen's load meter. */
     val weight: Int = 1,
@@ -119,9 +119,10 @@ object AddonCatalog {
     val list: List<Addon> = listOf(
         Addon(
             CAR3D, "3D-автомобиль",
-            "Вращающаяся 3D-модель вашей машины на главном экране: окраска, номер, 3D-мотор в «Мониторинге». Кузова и моторы скачиваются отдельно (2,5–4,5 МБ). На слабой магнитоле выключите: освободится до 35 МБ памяти.",
+            "Вращающаяся 3D-модель вашей машины на главном экране: окраска, номер, 3D-мотор в «Мониторинге». Кузова и моторы скачиваются отдельно (2,5–4,5 МБ). На слабой магнитоле выключите: освободится 7–15 МБ памяти.",
             "Car", AddonCategory.LOOK, cards = setOf("car3d"), packGroups = setOf("body", "engine"),
-            loads = listOf("Память: до 35 МБ", "Скачать: кузов 2,5–4,5 МБ"), weight = 3,
+            // measured: 6–7 MB PSS less with it off on the factory Home at 1280×720 (decoded frames); more on bigger screens
+            loads = listOf("Память: 7–15 МБ", "Скачать: кузов 2,5–4,5 МБ"), weight = 3,
             settings = listOf("Внешний вид → Машина на экране", "Мониторинг → 3D-мотор"),
             stops = listOf("3D-машина на «Главной»", "3D-мотор в «Мониторинге»"),
         ),
