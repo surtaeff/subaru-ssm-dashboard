@@ -124,14 +124,14 @@ private fun localRoles(): Map<String, String> = buildMap {
         kg.forester.sg.data.SensorBox.slots.value.filter { it.role.isNotEmpty() }.forEach { put(it.role, "box_${it.input}") }
 }
 
-/** What this car can show now, for making the presets fit it; with [ctx], whether its engine is the diesel too. */
-fun carFactsNow(small: Boolean, ctx: Context? = null): CarFacts {
+/** What this car can show now, for making the presets fit it; [diesel]: its engine is (see [kg.forester.sg.ssm.EngineId.detect], off the main thread). */
+fun carFactsNow(small: Boolean, diesel: Boolean = false): CarFacts {
     val obd = Repo.obdMode.value
     return CarFacts(
         turbo = Repo.carTurbo.value, obd = obd, other = kg.forester.sg.data.CarKind.other.value && obd,
         tcu = Repo.settings.gearbox != "mt" && !obd, motion = panelOffered("gforce"), roles = localRoles(),
         wideband = kg.forester.sg.data.Wideband.config.value.enabled, noWb = kg.forester.sg.service.RulesHost.noWideband.value,
-        small = small, diesel = ctx?.let { runCatching { kg.forester.sg.ssm.EngineId.detect(it).diesel }.getOrNull() } == true,
+        small = small, diesel = diesel,
     )
 }
 

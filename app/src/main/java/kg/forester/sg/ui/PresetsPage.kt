@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
 import com.composables.icons.lucide.ArrowLeftRight
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ClipboardPaste
@@ -261,7 +263,14 @@ private fun PageBody(start: String, onClose: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf<BoardPreset?>(null) }
     var acting by remember { mutableStateOf<Entry?>(null) }
-    val facts = remember(small) { carFactsNow(small, ctx) }
+    // whether the engine is the diesel: found off the main thread (the first time reads the ECUs' list), the last answer
+    // meanwhile
+    val diesel by androidx.compose.runtime.produceState(DieselNow.known) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { kg.forester.sg.ssm.EngineId.detect(ctx).diesel }.getOrNull() == true
+        }.also { DieselNow.known = it }
+    }
+    val facts = remember(small, diesel) { carFactsNow(small, diesel == true) }
     val kit = boardKit(board)
     val saved by Repo.boardFlow(board).collectAsState()
     val builtIn = remember(board, facts, mirror) { BuiltInPresets.of(board).map { entryOf(it, kit.edit, facts, kit.rowWeight, mirror, adapt = true) } }
@@ -382,7 +391,7 @@ private fun PageBody(start: String, onClose: () -> Unit) {
                         }
                         item(key = "p:" + e.p.id) {
                             val job = jobs[e]
-                            PresetCard(e, job, kit, env.area, isOn(e), onTap = { tryOn(e) }, onMore = { acting = e })
+                            PresetCard(e, job, kit, env.area, isOn(e), onTap = { tryOn(e) }, onMore = { acting = e }, scrolling = { grid.isScrollInProgress })
                         }
                     }
                 }
@@ -560,16 +569,80 @@ private fun captionOf(e: Entry): String = when {
     else -> e.p.about
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** The last answer of [kg.forester.sg.ssm.EngineId.detect] on the diesel, for the page's first frame. */
+private object DieselNow {
+    @Volatile var known: Boolean? = null
+}
+
+/** The last touch on a card, by its events' own times: a busy main thread hands a whole touch over late, all at once. */
+private class TouchLog {
+    var downAt = 0L
+    var upAt = 0L
+    var moved = 0f
+    var start = Offset.Zero
+    var scrollAtDown = false
+    /** A released touch not yet answered. */
+    var fresh = false
+}
+
+/** What a released touch on a card was: a tap tries the preset on, a long press opens its actions, anything else nothing. */
+internal object TapCheck {
+    enum class Kind { TAP, LONG, NONE }
+
+    /**
+     * [downMs]/[upMs]: the events' own times; [movedPx]: the farthest the finger went from where it came down; [scrolling]:
+     * the list was moving when it came down or when it was let go (a touch that stops a fling isn't a tap).
+     */
+    fun of(downMs: Long, upMs: Long, movedPx: Float, slopPx: Float, longMs: Long, scrolling: Boolean): Kind = when {
+        downMs <= 0L || upMs < downMs || scrolling || movedPx > slopPx -> Kind.NONE
+        upMs - downMs >= longMs -> Kind.LONG
+        else -> Kind.TAP
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun PresetCard(e: Entry, job: ThumbJob?, kit: BoardKit, area: DpSize, on: Boolean, onTap: () -> Unit, onMore: () -> Unit) {
+private fun PresetCard(
+    e: Entry, job: ThumbJob?, kit: BoardKit, area: DpSize, on: Boolean, onTap: () -> Unit, onMore: () -> Unit,
+    scrolling: () -> Boolean = { false },
+) {
     // pressed, the card gives a little: no ripple box over a picture with rounded corners and an outline outside it
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
     val k by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.97f else 1f, tween(120), label = "press")
+    val touch = remember { TouchLog() }
+    val vc = androidx.compose.ui.platform.LocalViewConfiguration.current
+    val scrollingNow by rememberUpdatedState(scrolling)
     Column(
         Modifier.fillMaxWidth().graphicsLayer { scaleX = k; scaleY = k }
-            .combinedClickable(press, null, onClick = { kg.forester.sg.service.TapSound.tap(); onTap() }, onLongClick = onMore),
+            // watched, not taken: when the touch came down and went up by the events' own times, and how far it went
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull() ?: continue
+                        if (c.pressed && !c.previousPressed) {
+                            touch.downAt = c.uptimeMillis; touch.upAt = 0L; touch.start = c.position; touch.moved = 0f
+                            touch.scrollAtDown = scrollingNow(); touch.fresh = false
+                        } else {
+                            for (h in c.historical) touch.moved = maxOf(touch.moved, (h.position - touch.start).getDistance())
+                            touch.moved = maxOf(touch.moved, (c.position - touch.start).getDistance())
+                            if (!c.pressed && c.previousPressed) { touch.upAt = c.uptimeMillis; touch.fresh = true }
+                        }
+                    }
+                }
+            }
+            .combinedClickable(press, null, onClick = {
+                // a click with no touch of its own (accessibility) is a tap
+                val kind = if (!touch.fresh) TapCheck.Kind.TAP
+                else TapCheck.of(touch.downAt, touch.upAt, touch.moved, vc.touchSlop, vc.longPressTimeoutMillis, touch.scrollAtDown || scrollingNow())
+                touch.fresh = false
+                when (kind) {
+                    TapCheck.Kind.TAP -> { kg.forester.sg.service.TapSound.tap(); onTap() }
+                    TapCheck.Kind.LONG -> onMore()
+                    TapCheck.Kind.NONE -> {}
+                }
+            }, onLongClick = { touch.fresh = false; onMore() }),
     ) {
         Box {
             ThumbFrame(e, job, kit, on, area)
