@@ -75,17 +75,28 @@ class GraphiteTest {
     }
 
     @Test fun aNewInstallStartsInGraphiteAndAnUpdateKeepsItsLook() {
-        assertEquals("graphite", ThemeDefaults.firstTheme(stored = false, firstInstall = 1000L, lastUpdate = 1000L))
-        assertNull("updated: it keeps Неон, the old default", ThemeDefaults.firstTheme(false, 1000L, 2000L))
-        assertNull("a look already chosen stays", ThemeDefaults.firstTheme(true, 1000L, 1000L))
-        assertNull("times unknown: nothing changes", ThemeDefaults.firstTheme(false, 0L, 0L))
+        // review: the first argument is now «nothing stored at all» (it was «no uiTheme stored»), so a restored driver keeps Неон
+        assertEquals("graphite", ThemeDefaults.firstTheme(empty = true, firstInstall = 1000L, lastUpdate = 1000L))
+        assertNull("updated: it keeps Неон, the old default", ThemeDefaults.firstTheme(true, 1000L, 2000L))
+        assertNull("a look already chosen stays", ThemeDefaults.firstTheme(false, 1000L, 1000L))
+        assertNull("times unknown: nothing changes", ThemeDefaults.firstTheme(true, 0L, 0L))
         assertEquals("graphite", Palette.byId(ThemeDefaults.NEW_INSTALL).id)
+    }
+
+    @Test fun aDriverRestoredIntoAFreshInstallKeepsTheirLook() {
+        // Настройки → Резервная копия into a new install: settings.xml comes back without «uiTheme» (never changed in
+        // beta19), the app starts over, and the install times are still equal. That driver had Неон.
+        assertNull(ThemeDefaults.firstTheme(empty = false, firstInstall = 5000L, lastUpdate = 5000L))
+        // the very first start of a new install: nothing stored
+        assertEquals("graphite", ThemeDefaults.firstTheme(empty = true, firstInstall = 5000L, lastUpdate = 5000L))
     }
 
     @Test fun theSettingsAskForTheDefaultOnceAtTheStart() {
         val repo = File("src/main/java/kg/forester/sg/data/Repo.kt").readText()
         val init = repo.substring(repo.indexOf("class Settings(ctx: Context)"), repo.indexOf("var tankL"))
-        assertTrue(init.contains("ThemeDefaults.firstTheme(p.contains(\"uiTheme\")"))
+        // review: asked with «nothing stored at all», read before the init's own writes
+        assertTrue(init.contains("ThemeDefaults.firstTheme(empty,"))
+        assertTrue(init.indexOf("val empty = p.all.isEmpty()") in 0 until init.indexOf("p.edit()"))
         assertTrue("the stored default is still Неон", repo.contains("p.getString(\"uiTheme\", kg.forester.sg.ui.Palette.NEON.id)"))
     }
 
