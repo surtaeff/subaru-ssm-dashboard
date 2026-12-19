@@ -748,8 +748,20 @@ private fun UpdateSettings() {
         T(r.notes.replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "").replace("**", "").trim().take(700), 11.sp, C.Sub, maxLines = 12)
     }
     Spacer(Modifier.height(4.dp))
-    SettingHint("Данные сохраняются: версии подписаны одним ключом. Приложение раз в день само проверяет, нет ли новой версии.")
+    Repo.featureVersion.collectAsState().value
+    SettingHint("Данные сохраняются: версии подписаны одним ключом. «Скачать и установить» скачивает файл (оборванная загрузка " +
+        "продолжается с того же места) и открывает установщик Android, установку подтверждаете вы.")
+    SettingHint(updateHint(Repo.settings.feature("update")))
 }
+
+/**
+ * What «Обновление приложения» really does (uxfix #5): the daily look goes by «Проверять обновления» in «Функции»
+ * (Updater.checkDaily returns at once when it is off); the install is Android's, the person confirms it.
+ */
+internal fun updateHint(daily: Boolean): String =
+    if (daily) "Раз в сутки, при запуске приложения или работе службы, оно само смотрит на GitHub, нет ли новой версии, " +
+            "и показывает уведомление. Ещё: Функции → «Проверять обновления»"
+        else "Само приложение новую версию не ищет: выключено «Проверять обновления». Ещё: Функции → «Проверять обновления»"
 
 /** Manual backup to a file the user picks, restore from one, and the daily automatic copy. */
 @Composable
