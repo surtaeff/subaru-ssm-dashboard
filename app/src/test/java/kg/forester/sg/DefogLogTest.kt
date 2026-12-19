@@ -112,6 +112,6 @@ class DefogLogTest {
         // the button's file is guarded like the usual one: not deleted while written
         assertTrue(java.io.File("src/main/java/kg/forester/sg/ui/LogViewer.kt").readText().contains("Repo.defogLogFile.collectAsState().value == file.name"))
         assertTrue(svc.contains("Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)"))
-        assertEquals("_обогрев", DefogLog.FILE_SUFFIX)
+        assertEquals("_defog", DefogLog.FILE_SUFFIX)
     }
 }

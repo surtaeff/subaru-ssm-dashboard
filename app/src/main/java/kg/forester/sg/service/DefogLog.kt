@@ -70,8 +70,8 @@ object DefogLog {
      * Whether the CSV log is wanted now: with the option on only between a press and its release, else as «Писать лог»
      * says. An ECU without the switch (or another link) logs as before: the option must not leave the driver with no log.
      */
-    /** After the start's date in the name of the button's file: «2026-05-01_18-30-00_обогрев.csv». */
-    const val FILE_SUFFIX = "_обогрев"
+    /** After the start's date in the name of the button's file: «2026-05-01_18-30-00_defog.csv». */
+    const val FILE_SUFFIX = "_defog"
 
     /** Which files run: [auto], the usual log, and [defog], the button's file of its own. */
     data class Files(val auto: Boolean, val defog: Boolean)

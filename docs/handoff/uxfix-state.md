@@ -16,15 +16,15 @@ Version, README, changelog and latest.json are unchanged. New and changed string
 | 10 | LPG «Перейти к настройкам» | done | LPG → «Машина и адаптер», media → «Система». `UxPathsTest`. |
 | 11 | SSM1 as info | done | Tinted info card «Справка: Subaru до 1999 года (SSM1)». `UxSmallTest`. |
 | 12 | Back in Settings | done | One press leaves Settings to the screen before (`data/SettingsBack.kt`); `SettingsMapTest` updated. `UxSettingsBackTest`. |
-| 14 | First run | todo | |
-| 15 | Video on the move | todo | |
-| 16 | Names on Home / bars | todo | |
-| 17 | ATF on the compact screen | todo | |
-| 18 | ATF adaptation reset on «АКПП» | todo | |
-| 19 | Defogger log | todo | |
-| 20 | «Датчики» in demo | todo | |
-| 22 | Backup with LPG refills | todo | |
-| 24 | Demo trouble codes | todo | |
+| 14 | First run | done | No permission asks in onCreate any more: after «Первый запуск» (or at once on an installed app) one at a time, each after a line «Сейчас Android спросит разрешение» with why — Местоположение (скорость и пробег по GPS, карта, день/ночь), Микрофон (голосовой помощник; only with the voice add-on on), Уведомления (Android 13+). «Не сейчас» skips one; asked ones are not asked again. Media's spectrum no longer triggers the mic ask (it stays empty without it). «CAN-адаптер» and Multitronics marked «· экспериментально» in the first-run and settings adapter lists. Language question: left out, as decided. `ui/PermissionSteps.kt`, `UxFirstRunTest`. |
+| 15 | Video on the move | done | Функции (with «Видео» on): switch «Останавливать видео на ходу», on for a new install, off for an updated one (InstallKind). On: above 5 km/h every player of «Видео» (ts.kg/oc.kg, Rutube/YouTube, torrents) pauses, «Смотреть» on the move is paused again; once stopped «Продолжить» (no auto-start). Add-on text no longer says «на стоянке». Torrent strip text follows the switch. `ui/VideoMoving.kt`, `UxVideoMovingTest`. |
+| 16 | Names on Home / bars | done | Home cards «Расход, л/ч» and «Расход, л/100 км» (miles: «Расход, миль/гал»), knock card «Откат по детонации» as in the menu; bar value «Запас хода» (was «Топливо» with km); oil without a sensor «Масло, оценка» / «Темп. масла, оценка» (was a lone «≈»). `UxNamesTest`. |
+| 17 | ATF on the compact screen | done | No «ATF» card with a manual gearbox or another make. `UxSmallTest`. |
+| 18 | ATF adaptation reset on «АКПП» | done | Chip «Сброс адаптаций» in the «Селектор» card opens «Ошибки» on the «АКПП» side, where «Сбросить адаптации АКПП» stays. Only for a Subaru over SSM2 with an automatic. `UxSmallTest`. |
+| 19 | Defogger log | done | Both: the usual log follows «Писать лог при работе двигателя» alone; a press of the rear defogger writes a separate `<date>_defog.csv` next to it until release. Both closed on every disconnect; the button file protected from delete/cleanup while written. Switch text and «Запись лога» info rewritten. `DefogLogTest` (old rule test replaced, see commit). |
+| 20 | «Датчики» in demo | done | 29 real RomRaider parameters/switches with values following the demo drive, 8 ticked; ticks in the demo stay on the screen (car's list untouched). `ui/SensorsDemo.kt`, `UxDemoSensorsTest`. |
+| 22 | Backup with LPG refills | done | «Сохранить копию…» says «Копия сохранена. Эту копию не открыть в версиях до 1.0-beta20: в ней есть заправки газом (ГБО)» when the DB kept version 5 (fuel-review's relabel not applied); under «Автокопия» a hint while gas refills exist. `UxBackupNoteTest`. |
+| 24 | Demo trouble codes | done | Demo «Прочитать ошибки»: P0171 (current/pending) and P0420 (stored) for the engine, none for the gearbox; «Сбросить ошибки» clears the demo list until the demo restarts. Both return before any DtcRepo call: nothing reaches a unit. `UxDemoDtcTest`. |
 | 13, 21, 23, 25, 26 | — | left alone | As decided. |
 
 ## Commits
