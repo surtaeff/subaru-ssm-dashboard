@@ -71,10 +71,10 @@ class EchoGoneTest {
     }
 
     @Test fun aCableThatNeverEchoedIsNeverGone() {
+        // a head unit's own serial chip, or a cable off the line: nothing comes back, ever; not «gone», it never was
         val line = Cable(echoes = false)
-        val c = SsmClient(line)
-        assertNotNull(c.read(intArrayOf(0x08)))
         line.answers = false
+        val c = SsmClient(line)
         repeat(3) { assertNull(c.read(intArrayOf(0x08))) }
         assertFalse(line.echoGone())
         assertFalse(line.echoedLately())
