@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -120,6 +121,12 @@ data class UiTheme(val main: Color, val deep: Color, val second: Color) {
     }
 }
 
+/** Text's brightness in the night half of the day/night pair (design-v2 A2). */
+const val NIGHT_TEXT = 0.92f
+
+/** [c] at [k] of its brightness, its alpha kept. */
+fun dimmed(c: Color, k: Float): Color = Color(c.red * k, c.green * k, c.blue * k, c.alpha)
+
 object C {
     /** Stored id of the theme ("violet", ..., "custom:RRGGBB"). */
     var themeId by mutableStateOf("violet")
@@ -151,6 +158,14 @@ object C {
         shown = palette.accentFor(chosen)
     }
 
+    /**
+     * The night half of «Тема днём и ночью» is on: text and the big values at [NIGHT_TEXT] of their brightness (design-v2
+     * A2; AAOS uses 96 %). Only on a dark theme, where the text is the light part.
+     */
+    var nightDim by mutableStateOf(false)
+
+    private fun night(c: Color): Color = if (nightDim && c.luminance() > 0.5f) dimmed(c, NIGHT_TEXT) else c
+
     /** The Low tier: no gradient and no glow. */
     var flat by mutableStateOf(false)
     /** A 7" screen: smaller panel corners where the theme has them. */
@@ -164,10 +179,10 @@ object C {
     /** The raised fill of an alert: [CardHi], unless that one is see-through in this theme. */
     val DialogHi: Color get() = if (palette.cardHi.alpha < 1f) palette.sheet else palette.cardHi
     val Border: Color get() = palette.border
-    val Text: Color get() = palette.text
+    val Text: Color get() = night(palette.text)
     val Sub: Color get() = palette.sub
     /** The big values. */
-    val Ink: Color get() = palette.ink
+    val Ink: Color get() = night(palette.ink)
     /** The base of faint lines and fills, with an alpha. */
     val Hair: Color get() = palette.hair
     /** A darker patch over a panel, for pills and bars: as asked on the dark themes, a quarter of it on a light one. */

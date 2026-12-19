@@ -66,6 +66,8 @@ fun DayNightRunner() {
         if (was != null && systemNight != null && was != systemNight && !DayNightPrefs.systemTrusted) DayNightPrefs.systemTrusted = true
         seen.value = systemNight
     }
+    // the night's text at 92 %: only while the pair is on and it is night by it
+    LaunchedEffect(cfg.on, DayNightLive.phase) { C.nightDim = cfg.on && DayNightLive.phase == DayNight.Phase.NIGHT }
     if (!cfg.on) return
     val engine = remember { DayNight.Engine() }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
