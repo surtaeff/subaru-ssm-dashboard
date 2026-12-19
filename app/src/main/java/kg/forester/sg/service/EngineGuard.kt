@@ -54,6 +54,11 @@ data class GuardState(
     val thermostat: String = "",
     val coolantMax: Int? = null,
     val atfMax: Int? = null,
+    /**
+     * The ECU's misfire counters as last read, 1st cylinder first (null where one wasn't read); null where the ROM
+     * has none. The CSV log's misfire_c1… columns, which are there only while this is.
+     */
+    val misfires: List<Int?>? = null,
 )
 
 /**
@@ -61,7 +66,7 @@ data class GuardState(
  * kept is what was learned or decided (IAM, the turbo latch, the cool-down).
  */
 fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null,
-    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false)
+    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false, misfires = null)
 
 /** Highest (and lowest) values since the start of the trip or the last reset. */
 data class Peaks(
@@ -136,7 +141,7 @@ class EngineGuard {
         kg.forester.sg.data.turboFromPids(EcuLink.obd?.supported ?: emptySet())?.let { p ->
             if (p == kg.forester.sg.data.TurboState.TURBO) st = p else if (st == kg.forester.sg.data.TurboState.UNKNOWN) st = p
         }
-        st = turboWatch.sample(e.timeMs, st, e.rpm, e.mapKpa, e.atmKpa, e.engineLoadPct, e.throttlePct)
+        st = turboWatch.sample(e.timeMs, st, e.rpm, e.mapKpa, e.atmKpa, e.engineLoadPct, e.openingPct ?: e.throttlePct)
         if (st != stored.state) s.updateOtherTurbo { it.with(if (it.state == kg.forester.sg.data.TurboState.TURBO) it.state else st) }
         return st
     }
@@ -589,6 +594,7 @@ class EngineGuard {
         val atf = t?.atfC
         // the transmission's sample only while fresh: a TCU that stopped answering must not feed a gear frozen at 3
         val tFresh = t?.takeIf { now - it.timeMs in 0L..2500L }
+        val misfires = misfireCounts { v(it) }
         // a rule failing must not cost the guard's own update below
         if (rules) runCatching {
             analyzer?.process(RuleInput(e, tFresh, now, skippedMerged, iam = if (fKnock) iam else null, fbkc = if (fKnock) fbkc else null, flkc = if (fKnock) flkc else null,
@@ -600,7 +606,7 @@ class EngineGuard {
                 ecuGear = v("gearEcu")?.toInt(), automatic = Gears.automatic(s.gearbox), displacementL = ctx?.let { RulesHost.displacement(it) },
                 profile = ctx?.let { RulesHost.profile(it) } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC,
                 tripPer100 = Repo.trip.value.trip?.takeIf { it.distanceKm >= 20.0 }?.let { (it.fuelL * 100 / it.distanceKm).toFloat() },
-                misfires = misfireCounts { v(it) }, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2"),
+                misfires = misfires, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2"),
                 fuelPumpPct = v("fpDuty")?.takeIf { it in 0f..100.5f }))
         }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
 
@@ -628,6 +634,7 @@ class EngineGuard {
             },
             coolantMax = maxOf(g.coolantMax ?: Int.MIN_VALUE, c ?: Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
             atfMax = maxOf(g.atfMax ?: Int.MIN_VALUE, atf ?: Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE },
+            misfires = misfires,
         )
         if (rules) {
             skippedMerged = false

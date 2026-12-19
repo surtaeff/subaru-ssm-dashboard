@@ -94,8 +94,17 @@ object Obdb {
 
     /**
      * A signal's value out of [payload] (the answer after its response code and PID): [Signal.len] bits from bit
-     * [Signal.bix], most significant first (bytes reversed first when [Signal.blsb]), then × mul ÷ div + add, held
-     * within min…max; null on a null bound or when the answer is too short.
+     * [Signal.bix], most significant first (bytes reversed first when [Signal.blsb]), then × mul ÷ div + add; null on a
+     * null bound or when the answer is too short.
+     *
+     * O-09, against OBDb's own decoder (.schemas, python/can/signals.py), which clamps to min…max and then tests the
+     * null bounds, with min 0 when a signal has none: the null bounds are tested on the value itself (the schema: «values
+     * at or above nullmax are null»; a bound beyond max never caught anything once clamped); min and max are «the
+     * valid scaled values», so a value past them by more than [OVER] of the range is no reading (a unit's «not
+     * available» all-ones read as 2047 km/h) and one just past is held at the bound as OBDb does (a percent at 100.4);
+     * and a signal that can go below zero (signed, a negative offset or factor) has no floor of 0 when it gives no min
+     * (an oil temperature at «add −40, max 215» read −10 °C as 0). [Signal.blsb]'s bytes are counted from bix's byte
+     * as OBDb counts them: the sets are written and checked against its decoder.
      */
     fun decode(s: Signal, payload: ByteArray): Double? {
         val end = s.bix + s.len
@@ -116,12 +125,26 @@ object Obdb {
         }
         if (s.sign && s.len < 64 && raw and (1L shl (s.len - 1)) != 0L) raw -= 1L shl s.len
         var v = raw * s.mul / s.div + s.add
-        val lo = s.min ?: 0.0
-        if (s.max != null && s.max > lo) v = v.coerceIn(lo, s.max)
         if (s.nullMin != null && v <= s.nullMin + 1e-12) return null
         if (s.nullMax != null && v >= s.nullMax - 1e-12) return null
+        val negative = s.sign || s.add < 0 || s.mul / s.div < 0
+        val lo = s.min ?: if (negative) Double.NEGATIVE_INFINITY else 0.0
+        val hi = s.max ?: Double.POSITIVE_INFINITY
+        if (hi > lo) {
+            val range = when {
+                !lo.isInfinite() && !hi.isInfinite() -> hi - lo
+                !hi.isInfinite() -> kotlin.math.abs(hi)
+                else -> kotlin.math.abs(lo)
+            }
+            val slack = range * OVER
+            if (v > hi + slack + 1e-9 || v < lo - slack - 1e-9) return null
+            v = v.coerceIn(lo, hi)
+        }
         return v
     }
+
+    /** How far past min…max, a share of the range, a value is still held at the bound (see [decode]). */
+    const val OVER = 0.05
 
     private val UNITS = mapOf(
         "celsius" to "°C", "fahrenheit" to "°F", "percent" to "%", "volts" to "В", "millivolts" to "мВ", "amps" to "А",

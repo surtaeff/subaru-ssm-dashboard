@@ -40,6 +40,12 @@ data class EcuSnapshot(
     val engineLoadPct: Float? = null,
     /** A diesel's final injection quantity, mm³ a stroke (SSM P156 on the EE20): its fuel count. */
     val injQtyMm3: Float? = null,
+    /**
+     * The throttle from shut (0 %) to floored (100 %) where [throttlePct] is the sensor's absolute reading (OBD-II's
+     * PID 11: about 15 % shut and 75–85 % floored by wire, see ThrottleSpan); null where [throttlePct] is one already.
+     * What the «full throttle» and «throttle shut» checks take first.
+     */
+    val openingPct: Float? = null,
 ) {
     /** The AFR of [lambda] (λ × 14.7, a diesel's × 14.5: [Fuel.displayStoich]). */
     val afr: Float? get() = lambda?.let { it * Fuel.displayStoich }

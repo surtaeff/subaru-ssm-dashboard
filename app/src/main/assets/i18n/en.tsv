@@ -6284,3 +6284,32 @@ Arduino меряет свои 5 В по внутреннему опорному 
 Запомнить	Remember
 Нет показаний питания от коробки: подключите её и подождите пару секунд	No supply reading from the box: connect it and wait a couple of seconds
 Разница с тем, что меряет коробка, больше 15 %: так не бывает. Проверьте, что мерили между 5V и GND, и введите в вольтах (например 4,98)	That is more than 15 % off what the box measures, which cannot be. Check that you measured between 5V and GND, and enter it in volts (for example 4.98)
+Б3 Д1	B3 S1
+Б3 Д2	B3 S2
+Б4 Д1	B4 S1
+Б4 Д2	B4 S2
+Метанол	Methanol
+Этанол	Ethanol
+Дизель	Diesel
+Пропан-бутан (LPG)	Propane-butane (LPG)
+Метан (CNG)	Methane (CNG)
+Пропан	Propane
+Электричество	Electricity
+Два топлива: сейчас бензин	Bi-fuel: running on petrol
+Два топлива: сейчас метанол	Bi-fuel: running on methanol
+Два топлива: сейчас этанол	Bi-fuel: running on ethanol
+Два топлива: сейчас пропан-бутан	Bi-fuel: running on propane-butane
+Два топлива: сейчас метан	Bi-fuel: running on methane
+Два топлива: сейчас пропан	Bi-fuel: running on propane
+Два топлива: сейчас электричество	Bi-fuel: running on electricity
+Два топлива: электромотор и ДВС	Bi-fuel: electric motor and engine
+Гибрид: бензин	Hybrid: petrol
+Гибрид: этанол	Hybrid: ethanol
+Гибрид: дизель	Hybrid: diesel
+Гибрид: электричество	Hybrid: electric
+Гибрид: электромотор и ДВС	Hybrid: electric motor and engine
+Гибрид: рекуперация	Hybrid: regenerating
+Два топлива: сейчас дизель	Bi-fuel: running on diesel
+Давление наддува (абсолютное): заданное	Boost pressure (absolute): commanded
+Давление наддува (абсолютное): фактическое	Boost pressure (absolute): actual
+Пропуски зажигания: цилиндр {}	Misfires: cylinder {}

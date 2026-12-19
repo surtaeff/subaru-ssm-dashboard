@@ -47,7 +47,7 @@ object FuelCalc {
      * injection time: an SG's ECU sends a constant λ 1.70 while it injects 1.3–6 ms (log B73CBUF9, warm and cold).
      */
     fun leanCut(s: EcuSnapshot, rpm: Int): Boolean =
-        rpm > 1100 && (s.lambda ?: 0f) >= 1.5f && (s.throttlePct ?: s.pedalPct ?: 100f) < 5f
+        rpm > 1100 && (s.lambda ?: 0f) >= 1.5f && (s.openingPct ?: s.throttlePct ?: s.pedalPct ?: 100f) < 5f
 
     /**
      * A diesel: the unit's own injection quantity (mm³ a stroke, SSM P156: one stroke per cylinder every two turns),
@@ -93,7 +93,8 @@ object FuelCalc {
      */
     private fun estimatedEnrichedAfr(s: EcuSnapshot): Double? {
         val boost = s.boostKpa ?: return null
-        val wot = (s.throttlePct ?: s.pedalPct ?: 0f) >= 90f
+        // OBD's absolute throttle never reaches 90 % on a car by wire: its opening from shut to floored (O-07)
+        val wot = (s.openingPct ?: s.throttlePct ?: s.pedalPct ?: 0f) >= 90f
         if (!wot || boost < 20f) return null
         return (12.5 - (boost - 20.0) / 60.0).coerceIn(11.5, 12.5)
     }

@@ -30,6 +30,10 @@ object LogColumns {
     /** The gas system's columns: offered only with it turned on, after all the others. */
     const val LPG = "ГБО"
     const val LAMBDA = "lambda"
+    /** The ECU's misfire counters by cylinder: offered only while the ROM gives them, after all the others. */
+    const val MISFIRE = "Пропуски зажигания"
+    /** The most cylinders with a counter (EngineGuard.MISFIRE_IDS). */
+    const val MISFIRE_MAX = 6
 
     val all: List<LogColumn> = listOf(
         LogColumn("rpm", "Обороты", "Двигатель") { i(it.s.rpm) },
@@ -103,7 +107,10 @@ object LogColumns {
         // what the app takes the engine to burn: 0 petrol, 1 petrol while the gas ECU warms up, 2 gas
         LogColumn("fuel_mode", "Топливо: 0 бензин / 1 прогрев / 2 газ", LPG) { Repo.trip.value.lpg?.mode?.code?.toString() ?: "" },
         LogColumn("gas_lh", "Расход газа, л/ч или м³/ч", LPG) { Repo.trip.value.lpg?.let { "%.3f".format(Locale.US, it.instLh) } ?: "" },
-    )
+    ) + (1..MISFIRE_MAX).map { n ->
+        // the counters as the ECU keeps them (they climb and start over): a tuner sees which cylinder and when
+        LogColumn("misfire_c$n", "Пропуски зажигания: цилиндр $n", MISFIRE) { r -> i(r.guard.misfires?.getOrNull(n - 1)) }
+    }
 
     /** Standard SSM addresses (RomRaider "P" parameters) that a regular column already logs, by column key. */
     private val ecuAddr = mapOf(
@@ -122,7 +129,7 @@ object LogColumns {
         "mapAbs" to "map_kpa", "mapRel" to "map_kpa", "mapRelSea" to "map_kpa",
         // the fine A/F trims fill the regular columns (EngineGuard.withDirectMap)
         "afCorrHi" to "af_corr_pct", "afLearnHi" to "af_learn_pct",
-    )
+    ) + (1..MISFIRE_MAX).associate { "mf$it" to "misfire_c$it" }
 
     /**
      * The parameters read besides the regular ones that are worth a column of their own: not one a regular column
@@ -179,11 +186,21 @@ object LogColumns {
      */
     fun offered(
         widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow(), lambda: Boolean = kg.forester.sg.data.Mixture.lambda,
+        misfireCylinders: Int = misfireNow(),
     ): List<LogColumn> =
-        all.filter { (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) }
+        all.filter {
+            (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) &&
+                (it.group != MISFIRE || it.key.removePrefix("misfire_c").toInt() <= misfireCylinders)
+        }
 
     /** The gas system is on (false where the settings aren't loaded, as in the tests). */
     private fun lpgNow(): Boolean = runCatching { Repo.lpgOn.value }.getOrDefault(false)
+
+    /**
+     * The cylinders whose misfire counters the guard reads on this connection (0 for none: a ROM without them, OBD, SSM1):
+     * one column each. Set from the first sample of a connection on, before the log starts.
+     */
+    private fun misfireNow(): Int = runCatching { Repo.guard.value.misfires?.size ?: 0 }.getOrDefault(0)
 
     fun enabled(): List<LogColumn> {
         val off = Repo.settings.logOff
