@@ -119,13 +119,24 @@ class Logs2FixesTest {
         assertTrue("a player thread left waiting on its queue", players() <= before)
     }
 
-    @Test fun anInterruptedCallerStillHearsTheEndAndKeepsItsFlag() {
+    /**
+     * The review of wip/logs2: this test was «…StillHearsTheEnd…» with `played.size <= 2`, true whatever happened. What
+     * run() does for an interrupted caller: the player is interrupted too and stops at its next part, run() returns only
+     * once it is gone (no thread left), the parts heard are the first ones in order, and the caller keeps its flag.
+     */
+    @Test fun anInterruptedCallerKeepsItsFlagAndLeavesNoPlayer() {
+        fun players() = Thread.getAllStackTraces().keys.count { it.name == "speech-play" && it.isAlive }
+        val before = players()
         val played = ArrayList<String>()
         Thread.currentThread().interrupt()
-        runCatching { SpeechPipeline.run(listOf("a", "b"), make = { it }, play = { synchronized(played) { played += it } }) }
+        val r = runCatching { SpeechPipeline.run(listOf("a", "b"), make = { it }, play = { synchronized(played) { played += it } }) }
         val flag = Thread.interrupted()
         assertTrue("the interrupt is not swallowed", flag)
-        assertTrue(played.size <= 2)
+        assertEquals("joined: no player left", before, players())
+        val heard = synchronized(played) { played.toList() }
+        assertEquals("in order, from the first", listOf("a", "b").take(heard.size), heard)
+        // the player's own interrupt comes back as the failure, nothing else
+        r.exceptionOrNull()?.let { assertTrue("$it", it is InterruptedException) }
     }
 
     // ---- muteSeen: only real mutes
