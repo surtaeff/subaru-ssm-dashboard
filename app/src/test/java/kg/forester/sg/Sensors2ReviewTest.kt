@@ -7,6 +7,7 @@ import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Obd2
 import kg.forester.sg.ssm.ObdLink
+import kg.forester.sg.ssm.Obdb
 import kg.forester.sg.ssm.ObdMapScale
 import kg.forester.sg.ssm.ObdScaleMemo
 import org.junit.Assert.assertEquals
@@ -184,6 +185,25 @@ class Sensors2ReviewTest {
         val seen = ArrayList<LockState>()
         for (i in 0 until 16) { seen += a.step(95f, 2200, 2500, 90 + (i * 3) / 2, t - 100, t).lock; t += 500 }
         assertTrue(seen.toString(), LockState.SLIPPING !in seen)
+    }
+
+    // ---- O-09: OBDb's min and max as its own decoder takes them; «no reading» only for a unit's «not available»
+
+    private fun sig(len: Int = 8, sign: Boolean = false, mul: Double = 1.0, add: Double = 0.0, min: Double? = null, max: Double? = null) =
+        Obdb.Signal("S", "s", "", 0, len, false, sign, mul, 1.0, add, min, max, null, null, "", false)
+
+    @Test fun obdbValuesOutsideADisplayRangeAreHeldNotLost() {
+        // a min and no max: below the min passes as it did (a signed value at −5 with «min 0»)
+        assertEquals(-5.0, Obdb.decode(sig(sign = true, min = 0.0), b(0xFB))!!, 1e-9)
+        assertEquals(-12.0, Obdb.decode(sig(add = -40.0, min = 0.0), b(28))!!, 1e-9)
+        // a max that is a gauge's range: 8500 rpm on «max 8000» is 8000 as OBDb shows it, not «—»
+        assertEquals(8000.0, Obdb.decode(sig(len = 16, max = 8000.0), b(0x21, 0x34))!!, 1e-9)
+        assertEquals(100.0, Obdb.decode(sig(max = 100.0), b(150))!!, 1e-9)
+        // a unit's «not available», all ones (a signed value's sign bit alone), past the range: no reading
+        assertNull(Obdb.decode(sig(len = 11, mul = 1.0, max = 300.0), b(0xFF, 0xE0)))
+        assertNull(Obdb.decode(sig(sign = true, min = -10.0, max = 10.0), b(0x80)))
+        // the same all ones inside the range is a reading (255 on «max 255»)
+        assertEquals(255.0, Obdb.decode(sig(max = 255.0), b(0xFF))!!, 1e-9)
     }
 
     // ---- S-05: a cold A/F sensor's 0 at key-on is no junk
