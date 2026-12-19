@@ -152,7 +152,7 @@
     <frame id="0x3E4" endianess="big">
       <value name="Haltech: Oil Pressure Light" units="bit" offset="1" startbit="0" bitcount="1"></value>
       <value targetId="231" offset="1" startbit="1" bitcount="1" conversion="V*100"></value> <!-- clutch -->
-      <value tragetId="230" offset="1" startbit="2" bitcount="1" conversion="V*100"></value> <!-- brake pedal -->
+      <value targetId="230" offset="1" startbit="2" bitcount="1" conversion="V*100"></value> <!-- brake pedal -->
       <value name="Haltech: Transient Throttle Active" units="bit" offset="1" startbit="3" bitcount="1"></value>
       <value targetId="397" units="bit" offset="1" startbit="4" bitcount="1"></value> <!-- overrun active -->
       <value name="Haltech: Gear Switch" units="bit" offset="1" startbit="5" bitcount="1"></value>

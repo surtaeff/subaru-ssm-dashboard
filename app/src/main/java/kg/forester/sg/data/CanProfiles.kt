@@ -38,6 +38,12 @@ class CanPick(
     /** Lambda shown as petrol AFR (×14.7): what the AFR role reads. */
     val afr: Boolean = false,
     val units: String? = null,
+    /**
+     * A one-bit signal of the same message that says the value is real (AEM «LambdaValid», rusEFI «Valid»): the
+     * channel reads nothing while it is 0. A wideband warming up sends a lambda all the same, and it stood in for the
+     * ECU's mixture.
+     */
+    val valid: String? = null,
 )
 
 object CanProfiles {
@@ -50,8 +56,8 @@ object CanProfiles {
             "Инструкция AEM 30-0300 (скорость, ID, лямбда), код rusEFI AemXSeriesLambda.cpp (флаги)", true,
             "aem_xseries_wideband.dbc",
             listOf(
-                CanPick(0x180, "Lambda", "AFR (AEM)", "afr", afr = true),
-                CanPick(0x180, "Lambda", "Лямбда (AEM)", ""),
+                CanPick(0x180, "Lambda", "AFR (AEM)", "afr", afr = true, valid = "LambdaValid"),
+                CanPick(0x180, "Lambda", "Лямбда (AEM)", "", valid = "LambdaValid"),
                 CanPick(0x180, "LambdaValid", "AEM: лямбда готова", ""),
             ),
         ),
@@ -61,8 +67,8 @@ object CanProfiles {
             "wideband_can.h контроллера (MIT) и декодер rusEFI; скорость шины в них не указана", false,
             "rusefi_wideband.dbc",
             listOf(
-                CanPick(0x190, "Lambda", "AFR (rusEFI WBO)", "afr", afr = true),
-                CanPick(0x190, "Lambda", "Лямбда (rusEFI WBO)", ""),
+                CanPick(0x190, "Lambda", "AFR (rusEFI WBO)", "afr", afr = true, valid = "Valid"),
+                CanPick(0x190, "Lambda", "Лямбда (rusEFI WBO)", "", valid = "Valid"),
                 CanPick(0x190, "SensorTemperature", "Температура датчика ШДК", ""),
             ),
         ),
@@ -178,8 +184,15 @@ object CanProfiles {
         val (m, s) = find(db, pick) ?: return null
         if (s.problem != null) return null
         val (u, f) = CanImport.normalize(s.units, s.formula)
-        return if (pick.afr) CanImport.channel(m, s, id, pick.name, pick.role ?: "afr", "($f)*$AFR", "AFR", 2)
+        val c = if (pick.afr) CanImport.channel(m, s, id, pick.name, pick.role ?: "afr", "($f)*$AFR", "AFR", 2)
         else CanImport.channel(m, s, id, pick.name, pick.role, f, pick.units ?: u)
+        return pick.valid?.let { name -> c?.let { validGate(it, m, name) } } ?: c
+    }
+
+    /** [c] read only while [m]'s one-bit signal [name] is 1 (a condition like a multiplexor's); [c] as it is without one. */
+    fun validGate(c: CanChannel, m: CanMsg, name: String): CanChannel {
+        val v = m.signals.firstOrNull { it.name == name && it.bitLen == 1 } ?: return c
+        return c.copy(muxChain = c.muxChain + CanMux(v.startBit, 1, v.motorola, listOf(1L..1L)))
     }
 
     /**
