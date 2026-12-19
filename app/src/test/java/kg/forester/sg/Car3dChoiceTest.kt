@@ -76,6 +76,13 @@ class Car3dChoiceTest {
         assertEquals("GV", car3dFromEcu("SG", false, "USDM Impreza STi 2009 MT"))
         assertEquals("GV", car3dFromEcu("SG", false, "EDM Impreza 2.0i 2012 CVT"))
         assertTrue(CarModels3d.any { it.first == "GH" })
+        // Legacy BH wagon / Lancaster: up to 2003 (USDM 2004 too), the BM after that
+        assertEquals("BH", car3dFromEcu("SG", false, "JDM Legacy Lancaster 2001 AT"))
+        assertEquals("BH", car3dFromEcu("BM", false, "USDM Outback 2004 AT"))
+        assertEquals("BH", car3dFromEcu("SG", false, "EDM Legacy 2.0 1999 MT"))
+        assertEquals("BM", car3dFromEcu("SG", false, "JDM Legacy 2.0GT 2004 AT"))
+        assertEquals("BM", car3dFromEcu("SG", false, "USDM Legacy GT 2005 MT"))
+        assertTrue(CarModels3d.any { it.first == "BH" })
     }
 
     @Test fun anInstallOnAKnownCarIsNotChanged() {

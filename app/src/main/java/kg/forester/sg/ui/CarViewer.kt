@@ -49,6 +49,7 @@ val CarModels3d = listOf(
     "SK" to "Forester SK 2020",
     "GRC" to "WRX STI GRC",
     "BM" to "Legacy 2.5GT tS (BM9)",
+    "BH" to "Legacy BH / Lancaster (1998–2003)",
     "VA" to "WRX STI 2018 (VA)",
     "GG" to "Impreza WRX Wagon (GG)",
     "GD" to "Impreza WRX STI (GD)",

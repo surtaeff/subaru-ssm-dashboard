@@ -530,7 +530,7 @@ def new_mat(name, rgb, rough=0.5, metal=0.0, coat=0.0, alpha=1.0, spec=0.5):
 def build_wheel(name, R, width, rim_r, spokes, side):
     """Tyre + alloy around the X axis at the origin; side = +1 for the right-hand wheels (face towards +X)."""
     rub = bpy.data.materials.get("Rubber") or new_mat("Rubber", (0.012, 0.012, 0.014), rough=0.85)
-    alloy = bpy.data.materials.get("Alloy") or new_mat("Alloy", (0.62, 0.63, 0.65), rough=0.28, metal=1.0)
+    alloy = bpy.data.materials.get("Alloy") or new_mat("Alloy", (0.6, 0.61, 0.63), rough=0.3, metal=0.55)
     dark = bpy.data.materials.get("WheelDark") or new_mat("WheelDark", (0.02, 0.02, 0.022), rough=0.6)
     bm = bmesh.new()
     seg = 96
@@ -754,8 +754,8 @@ def apply_regions(regions, photos, P, bvh, labl, codes, face_verts, step=1.5, mi
 
 def apply_ortho_regions(regions, P, N, bvh, labl, codes, min_cos=0.05, tol=0.015):
     """Outlines drawn in metres on the body's own orthographic views (render_ortho.py): side (u = y, v = z;
-    applied from both sides), front (u = x, from -Y) and rear (u = -x, from +Y); front/rear outlines are
-    mirrored to the other half. A vertex takes the label when its view coordinates fall inside the outline and
+    applied from both sides), front (u = x, from -Y), rear (u = -x, from +Y) and top (u = y, v = |x|);
+    front/rear/top outlines are mirrored to the other half. A vertex takes the label when its view coordinates fall inside the outline and
     the view sees it (it faces the viewer and is the first thing a ray along the view direction meets), so the
     material border follows the outline at vertex resolution. No photo-to-mesh mismatch."""
     for reg in regions.get("ortho", []):
@@ -765,6 +765,9 @@ def apply_ortho_regions(regions, P, N, bvh, labl, codes, min_cos=0.05, tol=0.015
         if reg["view"] == "side":
             uv = P[:, [1, 2]]
             cases = [(np.array([-1.0, 0, 0]), P[:, 0] > 0), (np.array([1.0, 0, 0]), P[:, 0] < 0)]  # ray dirs
+        elif reg["view"] == "top":  # u = y, v = |x| (both halves), seen from above
+            uv = np.c_[P[:, 1], np.abs(P[:, 0])]
+            cases = [(np.array([0, 0, -1.0]), np.ones(len(P), bool))]
         else:
             sy = -1.0 if reg["view"] == "front" else 1.0
             ux = P[:, 0] if reg["view"] == "front" else -P[:, 0]
@@ -996,6 +999,16 @@ if args.resume:
     gen_tyres = st.get("gen_tyres", [])
     wb = axles[1] - axles[0]
     log("resumed from", CK)
+    # the wheels are cheap: build them again so wheel settings can change without a full run
+    for o in [o for o in bpy.data.objects if o.name.startswith("Wheel")]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for mn in ("Rubber", "Alloy", "WheelDark"):
+        if bpy.data.materials.get(mn):
+            bpy.data.materials.remove(bpy.data.materials[mn])
+    for y in axles:
+        for sx in (-1, 1):
+            o = build_wheel("Wheel", R, tyre["width"], tyre["rim_in"] * 0.0254 / 2, tyre.get("spokes", 10), sx)
+            o.location = (sx * x_w, y, R)
 else:
     prepare()
     fit_all()
@@ -1074,6 +1087,88 @@ else:
                "axles": [float(y) for y in axles], "x_w": x_w, "x_in": x_in, "R": R, "gen_tyres": gen_tyres},
               open(CKJ, "w"))
 
+# the roof and bonnet catch the studio light: the generator's ripples there read as lumps, so smooth the
+# upward-facing skin harder (weighted by how much it faces up, so there is no seam)
+if CFG.get("smooth_top_iter", 0):
+    Nt = vertex_normals(car)
+    w = np.clip((Nt[:, 2] - 0.45) / 0.3, 0, 1) * (verts_np()[:, 2] > 0.5)
+    vg = car.vertex_groups.new(name="TopSkin")
+    for k in np.where(w > 0)[0]:
+        vg.add([int(k)], float(w[k]), "REPLACE")
+    m = car.modifiers.new("smooth_top", "LAPLACIANSMOOTH")
+    m.iterations = CFG["smooth_top_iter"]
+    m.lambda_factor = CFG.get("smooth_top_lambda", 2.0)
+    m.lambda_border = 0.0
+    m.use_volume_preserve = True
+    m.use_normalized = True
+    m.vertex_group = "TopSkin"
+    bpy.context.view_layer.objects.active = car
+    bpy.ops.object.modifier_apply(modifier="smooth_top")
+    car.vertex_groups.remove(car.vertex_groups["TopSkin"])
+    log("top skin smoothed (%d iterations, %d vertices)" % (CFG["smooth_top_iter"], int((w > 0).sum())))
+
+# big flat panels (roof, bonnet): pull the upward-facing skin onto a fitted smooth surface
+# z = sum a_ij y^i x^2j (even in x: the car is symmetric), fading out towards the box's edges
+for fb in CFG.get("flatten", []):
+    v = verts_np()
+    Nt = vertex_normals(car)
+    ax = np.abs(v[:, 0])
+    sel = (v[:, 1] > fb["y0"]) & (v[:, 1] < fb["y1"]) & (ax < fb["xmax"]) & (v[:, 2] > fb["zmin"]) & (Nt[:, 2] > 0.5)
+    if sel.sum() < 500:
+        log("flatten: too few points", fb)
+        continue
+    dy, dx = fb.get("deg", [4, 2])
+    yc, ys = (fb["y0"] + fb["y1"]) / 2, (fb["y1"] - fb["y0"]) / 2
+
+    def basis(y, x):
+        t = (y - yc) / ys
+        return np.stack([t ** i * (x / fb["xmax"]) ** (2 * j) for i in range(dy + 1) for j in range(dx + 1)], 1)
+
+    q = v[sel]
+    keep = np.ones(len(q), bool)
+    for _ in range(3):  # drop the lumps and the rails from the fit, then fit again
+        coef, *_ = np.linalg.lstsq(basis(q[keep, 1], q[keep, 0]), q[keep, 2], rcond=None)
+        res = q[:, 2] - basis(q[:, 1], q[:, 0]) @ coef
+        keep = np.abs(res) < max(0.006, 2.5 * np.std(res[keep]))
+    edge = np.minimum.reduce([v[sel, 1] - fb["y0"], fb["y1"] - v[sel, 1], fb["xmax"] - ax[sel]])
+    w = np.clip((Nt[sel, 2] - 0.5) / 0.3, 0, 1) * np.clip(edge / fb.get("fade", 0.08), 0, 1)
+    z = v[sel, 2]
+    v[sel, 2] = z + w * (basis(v[sel, 1], v[sel, 0]) @ coef - z)
+    set_verts(v)
+    log("flattened %d vertices (y %.2f..%.2f, |x| < %.2f): residual %.1f mm rms" % (
+        sel.sum(), fb["y0"], fb["y1"], fb["xmax"], 1000 * np.sqrt(np.mean(res[keep] ** 2))))
+# the same for the side glass: |x| = f(y, z) over the sideways-facing skin in a box
+for fb in CFG.get("flatten_side", []):
+    v = verts_np()
+    Nt = vertex_normals(car)
+    ax = np.abs(v[:, 0])
+    out = np.sign(v[:, 0]) * Nt[:, 0]  # how much the vertex faces away from the middle
+    sel = (v[:, 1] > fb["y0"]) & (v[:, 1] < fb["y1"]) & (v[:, 2] > fb["z0"]) & (v[:, 2] < fb["z1"]) & \
+        (out > 0.5) & (ax > fb.get("xmin", 0.4))
+    if sel.sum() < 500:
+        log("flatten_side: too few points", fb)
+        continue
+    dy, dz = fb.get("deg", [3, 2])
+    yc, ys = (fb["y0"] + fb["y1"]) / 2, (fb["y1"] - fb["y0"]) / 2
+    zc, zs = (fb["z0"] + fb["z1"]) / 2, (fb["z1"] - fb["z0"]) / 2
+
+    def basis(y, z):
+        return np.stack([((y - yc) / ys) ** i * ((z - zc) / zs) ** j for i in range(dy + 1) for j in range(dz + 1)], 1)
+
+    q = v[sel]
+    keep = np.ones(len(q), bool)
+    for _ in range(3):
+        coef, *_ = np.linalg.lstsq(basis(q[keep, 1], q[keep, 2]), np.abs(q[keep, 0]), rcond=None)
+        res = np.abs(q[:, 0]) - basis(q[:, 1], q[:, 2]) @ coef
+        keep = np.abs(res) < max(0.006, 2.5 * np.std(res[keep]))
+    edge = np.minimum.reduce([v[sel, 1] - fb["y0"], fb["y1"] - v[sel, 1], v[sel, 2] - fb["z0"], fb["z1"] - v[sel, 2]])
+    w = np.clip((out[sel] - 0.5) / 0.3, 0, 1) * np.clip(edge / fb.get("fade", 0.04), 0, 1)
+    xa = ax[sel]
+    v[sel, 0] = np.sign(v[sel, 0]) * (xa + w * (basis(v[sel, 1], v[sel, 2]) @ coef - xa))
+    set_verts(v)
+    log("side-flattened %d vertices (y %.2f..%.2f, z %.2f..%.2f): residual %.1f mm rms" % (
+        sel.sum(), fb["y0"], fb["y1"], fb["z0"], fb["z1"], 1000 * np.sqrt(np.mean(res[keep] ** 2))))
+
 # ---------------------------------------------------------------- colours
 P = verts_np()
 N = vertex_normals(car)
@@ -1108,10 +1203,10 @@ tolL, tolC = CFG.get("paint_tol_L", 16.0), CFG.get("paint_tol_C", 9.0)
 paintlike = (dL < tolL) & (dC < tolC)
 
 PAINT, GLASS, TRIM = 0, 1, 2
-LAMP_CLEAR, LAMP_RED, LAMP_AMBER, CHROME, GRILLE = 5, 6, 7, 8, 9
+LAMP_CLEAR, LAMP_RED, LAMP_AMBER, CHROME, GRILLE, CLAD = 5, 6, 7, 8, 9, 10
 CODES = {"paint": PAINT, "glass": GLASS, "trim": TRIM, "lamp_clear": LAMP_CLEAR, "lamp_red": LAMP_RED,
-         "lamp_amber": LAMP_AMBER, "chrome": CHROME, "grille": GRILLE}
-NLAB = 10
+         "lamp_amber": LAMP_AMBER, "chrome": CHROME, "grille": GRILLE, "clad": CLAD}
+NLAB = 11
 REG_PATH = os.path.join(HERE, "regions", args.id + ".json")
 REGIONS = json.load(open(REG_PATH)) if os.path.exists(REG_PATH) else None
 Ns = N.copy()  # marching-cubes normals are noisy: smooth them over the 1-ring a few times for the rules below
@@ -1226,7 +1321,9 @@ for m_, em, k_ in ((lamp_c, (0.85, 0.88, 0.95, 1), 0.35), (lamp_r, (0.9, 0.02, 0
     b_.inputs["Emission Strength"].default_value = k_
 chrome = new_mat("GenChrome", (0.9, 0.9, 0.92), rough=0.12, metal=1.0)
 grille = new_mat("GenGrille", (0.012, 0.012, 0.014), rough=0.3)
-for m in (gp, gg, gt, liner, cabin, lamp_c, lamp_r, lamp_a, chrome, grille):
+# two-tone lower body (Lancaster / Outback cladding): a fixed grey, not repainted by the app
+clad = new_mat("GenClad", tuple(CFG.get("clad_rgb", (0.12, 0.12, 0.125))), rough=0.45, metal=0.3, coat=0.25)
+for m in (gp, gg, gt, liner, cabin, lamp_c, lamp_r, lamp_a, chrome, grille, clad):
     car.data.materials.append(m)
 fv = np.empty(len(car.data.loops), int)
 car.data.loops.foreach_get("vertex_index", fv)

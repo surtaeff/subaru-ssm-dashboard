@@ -10,7 +10,7 @@ pre = sys.argv[1]
 meta = json.load(open(pre + ".json"))
 regs = json.load(open(sys.argv[2])).get("ortho", []) if len(sys.argv) > 2 else []
 cols = {"glass": (0, 170, 255), "trim": (255, 120, 0), "grille": (200, 200, 0), "chrome": (255, 0, 255),
-        "lamp_clear": (0, 200, 0), "lamp_red": (255, 0, 0), "lamp_amber": (255, 150, 0), "paint": (120, 0, 255)}
+        "lamp_clear": (0, 200, 0), "lamp_red": (255, 0, 0), "lamp_amber": (255, 150, 0), "paint": (120, 0, 255), "clad": (0, 120, 120)}
 for view, m in meta["views"].items():
     im = Image.open("%s_%s.png" % (pre, view)).convert("RGBA")
     bg = Image.new("RGBA", im.size, (255, 255, 255, 255))

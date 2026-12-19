@@ -56,7 +56,12 @@ fun car3dFor(car: String): String? {
             (year ?: 2010) <= 2014 -> "GV"
             else -> "VA"
         }
-        "LEGACY" in u || "LIBERTY" in u || "OUTBACK" in u -> "BM"
+        "LEGACY" in u || "LIBERTY" in u || "OUTBACK" in u || "LANCASTER" in u -> when {
+            // BH wagon / Lancaster 1998–2003 (USDM sold it as the 2004 model year too); the older Legacies are
+            // nearer to it than to the BM
+            (year ?: 2010) <= 2003 || (year == 2004 && "USDM" in u) -> "BH"
+            else -> "BM"
+        }
         else -> null
     }
 }
