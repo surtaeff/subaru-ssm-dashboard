@@ -967,7 +967,7 @@ fun RingGauge(
  * and the app goes back to looking for the car.
  */
 @Composable
-fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
+fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier, tiny: Boolean = false) {
     val on by kg.forester.sg.data.Repo.demoOn.collectAsState()
     if (!on) return
     var ask by remember { mutableStateOf(false) }
@@ -986,11 +986,16 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // [tiny]: the menu's top where a theme hides the header, the plate and its cross alone
+        if (tiny) Spacer(Modifier.weight(1f))
         Icon(Lucide.MonitorPlay, null, tint = if (calm) C.Sub else C.Violet, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        T(if (short) "Демо" else "Демо: не ваша машина", LocalCar.current.secondary, C.Text, FontWeight.SemiBold, maxLines = 1)
-        Spacer(Modifier.width(6.dp))
+        if (!tiny) {
+            T(if (short) "Демо" else "Демо: не ваша машина", LocalCar.current.secondary, C.Text, FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+        }
         Icon(Lucide.X, "Выключить демо", tint = C.Sub, modifier = Modifier.size(14.dp))
+        if (tiny) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -999,7 +1004,7 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
  * allowed; in brackets the satellites used in the fix (seen ones while there is none yet). A tap tells why.
  */
 @Composable
-fun GpsIcon(size: Dp) {
+fun GpsIcon(size: Dp, modifier: Modifier = Modifier, compact: Boolean = false) {
     // each fix is a new object: this recomposes with what is shown of it, not with every fix
     val fixState = kg.forester.sg.data.Repo.gps.collectAsState()
     val sats by kg.forester.sg.data.Repo.gnssSats.collectAsState()
@@ -1014,14 +1019,16 @@ fun GpsIcon(size: Dp) {
     val used = if (sats.first > 0) sats.first else fixSats?.takeIf { fresh } ?: 0
     val tint = if (off) C.Sub else if (fresh) C.Green else C.Orange
     // a slot of its own width: «(9)» to «(10)» or «(12/24)» doesn't move the buttons beside it
+    // [compact]: the menu's top where a theme hides the header, the satellite alone in the room [modifier] gives (its colour
+    // says how it is, a tap tells the count)
     Row(
-        Modifier.width(size + (size.value * 0.7f * 0.62f * 8).dp).heightIn(min = LocalCar.current.tap).clip(RoundedCornerShape(10.dp))
-            .clickable { ask = true },
+        (if (compact) modifier else modifier.width(size + (size.value * 0.7f * 0.62f * 8).dp).heightIn(min = LocalCar.current.tap))
+            .clip(RoundedCornerShape(10.dp)).clickable { ask = true },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         Icon(Lucide.Satellite, "Спутники GPS", tint = tint, modifier = Modifier.size(size))
-        if (!off) T(" (${if (fresh || sats.second == 0) used else "${used}/${sats.second}"})", (size.value * 0.7f).sp, tint, maxLines = 1)
+        if (!off && !compact) T(" (${if (fresh || sats.second == 0) used else "${used}/${sats.second}"})", (size.value * 0.7f).sp, tint, maxLines = 1)
     }
     if (ask) {
         CarAlertDialog(
@@ -1051,7 +1058,7 @@ fun GpsIcon(size: Dp) {
  * lets the adapter go for another diagnostic app (BTSSM…) and takes it back.
  */
 @Composable
-fun LinkIcon(size: Dp) {
+fun LinkIcon(size: Dp, modifier: Modifier = Modifier) {
     val link by kg.forester.sg.data.Repo.link.collectAsState()
     val found by kg.forester.sg.data.Repo.adapterFound.collectAsState()
     val released by kg.forester.sg.data.Repo.adapterReleased.collectAsState()
@@ -1075,7 +1082,7 @@ fun LinkIcon(size: Dp) {
     }
     IconTap(
         if (released) Lucide.Unplug else icon, "Связь с ЭБУ", { if (via != "demo") ask = true },
-        tint = if (released) C.Sub else if (via == "demo") C.Violet else if (ok) C.Green else C.Orange, iconSize = size,
+        modifier, tint = if (released) C.Sub else if (via == "demo") C.Violet else if (ok) C.Green else C.Orange, iconSize = size,
     )
     if (ask) {
         val ctx = androidx.compose.ui.platform.LocalContext.current

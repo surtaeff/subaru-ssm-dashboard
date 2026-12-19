@@ -34,9 +34,9 @@ fun exitApp(ctx: Context) {
 
 /** Power icon for the top bar; asks first, a stray tap while driving would stop the logging. */
 @Composable
-fun ExitButton(size: Dp) {
+fun ExitButton(size: Dp, modifier: Modifier = Modifier) {
     var ask by remember { mutableStateOf(false) }
-    IconTap(Lucide.Power, kg.forester.sg.data.I18n.pick("Выход", "Exit"), { ask = true }, tint = C.Sub, iconSize = size)
+    IconTap(Lucide.Power, kg.forester.sg.data.I18n.pick("Выход", "Exit"), { ask = true }, modifier, tint = C.Sub, iconSize = size)
     if (ask) ExitDialog { ask = false }
 }
 

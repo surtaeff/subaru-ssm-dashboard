@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.unit.dp
 import java.io.File
 
 /** A theme's header «скрыта на экранах с приборами» and its rail's width (design-v2 A3/B1). */
@@ -53,10 +54,26 @@ class ThemeHeaderRailTest {
         assertTrue(main.substringAfter("private fun rememberHeaderHidden(").substringBefore("\n\n").contains("!kg.forester.sg.ui.rememberCheckEngineShown()"))
         // the app and the editor's preview both
         assertEquals(2, Regex("if \\(!rememberHeaderHidden\\(screen, navPos\\)\\) \\{ TopBar").findAll(main).count())
-        // the clock goes to the rail
+        // the clock goes to the rail, and all the header's buttons with it: nothing needs the header (review follow-up)
         val rail = main.substringAfter("private fun NavRail(").substringBefore("\n}\n")
-        assertTrue(rail.contains("if (noHeader) RailClock()"))
+        assertTrue(rail.contains("if (noHeader) RailTop(railWidth(car))"))
+        assertTrue(rail.contains("if (noHeader) RailFoot(railWidth(car))"))
+        val top = main.substringAfter("private fun RailTop(").substringBefore("\n}\n")
+        assertTrue(top.contains("LinkIcon(") && top.contains("GpsIcon(") && top.contains("DemoPill(") && top.contains("tiny = true"))
+        val foot = main.substringAfter("private fun RailFoot(").substringBefore("\n}\n")
+        assertTrue(foot.contains("ThemeButton(") && foot.contains("ExitButton("))
+        // the exit stays out where the app is the unit's home, as in the header
+        assertTrue(foot.contains("if (homeApp)"))
         // the width: an own theme's factor, never under a tap
         assertTrue(main.contains("maxOf(railNatural(car) * k, car.tap + 4.dp)"))
+    }
+
+    @Test fun theRailsSmallButtonsPairOnlyWhereTheyFit() {
+        // the compact rail (a tap + 4 dp, 68 dp) one under the other; the usual (96 dp and more at labels) … the wide in pairs
+        assertFalse(railPairs(68.dp))
+        assertFalse(railPairs(100.dp))
+        assertTrue(railPairs(112.dp))
+        assertTrue(railPairs(140.dp))
+        assertEquals(52f, RAIL_TOOL_H.value)
     }
 }

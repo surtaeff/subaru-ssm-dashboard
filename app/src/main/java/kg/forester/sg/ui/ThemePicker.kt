@@ -59,9 +59,9 @@ import kg.forester.sg.data.ThemeStore
 
 /** Palette icon for the top bar: opens the [ThemeDialog]. */
 @Composable
-fun ThemeButton(size: Dp) {
+fun ThemeButton(size: Dp, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, tint = C.Sub, iconSize = size)
+    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, modifier, tint = C.Sub, iconSize = size)
     if (open) ThemeDialog { open = false }
 }
 
