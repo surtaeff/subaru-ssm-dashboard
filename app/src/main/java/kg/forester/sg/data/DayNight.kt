@@ -79,6 +79,21 @@ object DayNight {
     /** The middle of a time zone [offsetMs] east of UTC: what the place is taken as with no position known. */
     fun zoneLongitude(offsetMs: Int): Double = (offsetMs / 3_600_000.0 * 15.0).coerceIn(-180.0, 180.0)
 
+    /**
+     * The offset whose middle [zoneLongitude] stands for the place: the zone's standard one. Summer time left out — it
+     * moves the clocks, not the sun: with it the place would be 15° east and the theme an hour early all summer.
+     */
+    fun sunZoneOffset(tz: java.util.TimeZone): Int = tz.rawOffset
+
+    /**
+     * The unit's night mode is gone by while it was seen to change by itself within this long: one seen to change once and
+     * stuck since (a test of the switch, a phone's dark theme turned on for good) goes back to the sun.
+     */
+    const val TRUST_MS = 7L * 24 * 3600 * 1000
+
+    /** [seenAt] (the wall clock, 0 never) recent enough at [now]; a clock set back since (a unit without its time yet) counts as recent. */
+    fun trusted(seenAt: Long, now: Long): Boolean = seenAt > 1L && now - seenAt <= TRUST_MS
+
     private fun norm360(x: Double) = x - 360.0 * floor(x / 360.0)
     private fun rad(d: Double) = d * PI / 180.0
     private fun deg(r: Double) = r * 180.0 / PI
@@ -123,7 +138,7 @@ object DayNight {
 
     /**
      * The switch, step by step: [step] gets what is known now and says the phase. [SYSTEM]'s night counts once the unit
-     * has been seen to change it ([systemTrusted]): one that never does is stuck at one value and says nothing.
+     * has been seen to change it lately ([DayNight.trusted]): one that never does is stuck at one value and says nothing.
      */
     class Engine {
         var phase: Phase? = null
@@ -198,10 +213,16 @@ object DayNightPrefs {
         Repo.settings.setText(KEY, c.format())
     }
 
-    /** The unit changes its night mode by itself (seen once): from then on it is what «Авто» goes by. */
-    var systemTrusted: Boolean
-        get() = Repo.settings.text(TRUST_KEY) == "1"
-        set(v) = Repo.settings.setText(TRUST_KEY, if (v) "1" else "")
+    /**
+     * When the unit was last seen to change its night mode by itself (the wall clock; 0 never). The «1» of the first builds
+     * reads as long ago: such a unit is looked at again.
+     */
+    var systemSeenAt: Long
+        get() = Repo.settings.text(TRUST_KEY).toLongOrNull() ?: 0L
+        set(v) = Repo.settings.setText(TRUST_KEY, if (v > 0L) v.toString() else "")
+
+    /** The unit changes its night mode by itself (seen lately, [DayNight.trusted]): «Авто» goes by it. */
+    fun systemTrusted(now: Long = System.currentTimeMillis()): Boolean = DayNight.trusted(systemSeenAt, now)
 
     var place: Pair<Double, Double>?
         get() = DayNight.parsePlace(Repo.settings.text(PLACE_KEY))

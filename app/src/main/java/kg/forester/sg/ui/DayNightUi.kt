@@ -59,11 +59,11 @@ fun DayNightRunner() {
         android.content.res.Configuration.UI_MODE_NIGHT_NO -> false
         else -> null
     }
-    // the unit seen to change its night mode by itself (the lights, its own schedule): from then on «Авто» goes by it
+    // the unit seen to change its night mode by itself (the lights, its own schedule): for a week from then «Авто» goes by it
     val seen = remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(systemNight) {
         val was = seen.value
-        if (was != null && systemNight != null && was != systemNight && !DayNightPrefs.systemTrusted) DayNightPrefs.systemTrusted = true
+        if (was != null && systemNight != null && was != systemNight) DayNightPrefs.systemSeenAt = System.currentTimeMillis()
         seen.value = systemNight
     }
     // the night's text at 92 %: only while the pair is on and it is night by it
@@ -92,8 +92,9 @@ private fun dayNightTick(engine: DayNight.Engine, cfg: DayNight.Config, systemNi
         if (DayNight.placeMoved(place, lat, lon)) DayNightPrefs.place = lat to lon
         place = lat to lon
     }
-    val zone = java.util.TimeZone.getDefault().getOffset(utc)
-    val phase = engine.step(cfg.mode, android.os.SystemClock.elapsedRealtime(), utc, zone, systemNight, DayNightPrefs.systemTrusted,
+    // the zone's standard middle: summer time moves the clocks, not the sun
+    val zone = DayNight.sunZoneOffset(java.util.TimeZone.getDefault())
+    val phase = engine.step(cfg.mode, android.os.SystemClock.elapsedRealtime(), utc, zone, systemNight, DayNightPrefs.systemTrusted(utc),
         place?.first, place?.second)
     DayNightLive.phase = phase
     DayNightLive.source = engine.source
