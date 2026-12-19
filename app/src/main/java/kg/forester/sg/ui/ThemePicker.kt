@@ -243,12 +243,26 @@ internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
             // the bar
             drawRoundRect(accent.main, Offset(x + cw * 0.14f, y + ch * 0.75f), Size(cw * 0.6f, ch * 0.07f), androidx.compose.ui.geometry.CornerRadius(ch * 0.03f))
         }
-        p.navBar?.let { drawRect(it, Offset.Zero, Size(w * 0.17f, h)) }
-        // the active item of the rail
-        drawRoundRect(p.activeFill.takeIf { p.solidSmall } ?: accent.deep.copy(alpha = 0.5f), Offset(w * 0.025f, h * 0.08f), Size(w * 0.13f, h * 0.2f), androidx.compose.ui.geometry.CornerRadius(h * 0.04f))
-        for (i in 1..3) drawCircle((p.navText ?: p.sub).copy(alpha = 0.7f), h * 0.03f, Offset(w * 0.09f, h * (0.18f + 0.24f * i)))
-        card(w * 0.19f, h * 0.08f, w * 0.37f, h * 0.84f)
-        card(w * 0.6f, h * 0.08f, w * 0.37f, h * 0.84f)
+        // the rail as the theme has it: narrower without names, as wide as its «Ширина меню»
+        val rail = w * 0.17f * (if (p.railLabels) 1f else 0.78f) * p.railScale
+        val mid = rail * 0.53f
+        p.navBar?.let { drawRect(it, Offset.Zero, Size(rail, h)) }
+        // the active item of the rail; on plates, the idle ones too
+        val item = Size(rail * 0.76f, h * 0.2f)
+        val corner = androidx.compose.ui.geometry.CornerRadius(h * 0.04f)
+        if (p.railPlates) for (i in 1..3) drawRoundRect(p.card, Offset(mid - item.width / 2, h * (0.08f + 0.24f * i)), item, corner)
+        drawRoundRect(p.activeFill.takeIf { p.solidSmall } ?: accent.deep.copy(alpha = 0.5f), Offset(mid - item.width / 2, h * 0.08f), item, corner)
+        for (i in 1..3) drawCircle((p.navText ?: p.sub).copy(alpha = 0.7f), h * 0.03f, Offset(mid, h * (0.18f + 0.24f * i)))
+        // the header, a line of the name and the clock over the cards; hidden on the gauge screens, the cards go up
+        val x0 = rail + w * 0.02f
+        val top = if (p.headerHidden) h * 0.08f else h * 0.22f
+        if (!p.headerHidden) {
+            drawRoundRect(p.ink.copy(alpha = 0.85f), Offset(x0, h * 0.08f), Size(w * 0.2f, h * 0.06f), androidx.compose.ui.geometry.CornerRadius(h * 0.03f))
+            drawRoundRect(p.sub.copy(alpha = 0.8f), Offset(w * 0.86f, h * 0.08f), Size(w * 0.11f, h * 0.06f), androidx.compose.ui.geometry.CornerRadius(h * 0.03f))
+        }
+        val cw = (w * 0.97f - x0 - w * 0.04f) / 2
+        card(x0, top, cw, h * 0.92f - top)
+        card(x0 + cw + w * 0.04f, top, cw, h * 0.92f - top)
     }
 }
 

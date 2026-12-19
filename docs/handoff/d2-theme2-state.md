@@ -9,9 +9,9 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 3 | Rail width option | done | eb2a60c (2+3) |
 | 1 | Settings rows 72 dp / 20 sp | done | 9bed39a |
 | 4 | Day/night theme pair | done | dcd3721 |
-| 5 | LOW-tier snapshot preview | done | (next) |
+| 5 | LOW-tier snapshot preview | done | 6ebabaf |
 | 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | 60952f2 |
-| 8 | Theme sheet thumbnails via the preset renderer | todo | |
+| 8 | Theme sheet thumbnails via the preset renderer | not cheap: sketches kept, improved | (next) |
 
 ## 7. Ids and the draft
 
@@ -108,3 +108,13 @@ the files.
   some old Androids) keeps it live. The line under the preview says «Снимок, обновляется после изменения».
 - During a slider drag the preview is live (the key changes every frame), as before; the saving is while idle.
 - Tests: ThemeSnapshotTest (2, source wiring; the capture itself is Android).
+
+## 8. Theme sheet thumbnails
+
+- Not done with the preset renderer, on purpose: Thumbs draws a board with the palette that is on — `C.palette` is one
+  global state for the whole app, not a CompositionLocal — so a picture of the board in another theme would mean putting
+  that theme on for the frames it takes (the visible app recomposes in it, a flash per card). Making the palette a
+  CompositionLocal is a sweep through every component; not for this release.
+- The sketches stay and now show what a theme changes in the layout: the rail's width (`railScale`, narrower without
+  names), plates under every item (`railPlates`), the header line and clock or none (`headerHidden`, the cards go up).
+- Tests: ThemeSketchTest (2).
