@@ -315,6 +315,8 @@ class Analyzer(
     private val fuelDp = ArrayDeque<Pair<Long, Float>>()
     /** The car's fuel regulator as the samples tell it: the «over the manifold» norm is a referenced regulator's. */
     private val regulator = FuelRegulator()
+    private val railSteady = Hold()
+    private var railGauge: Float? = null
     private val trafficEct = ArrayDeque<Pair<Long, Int>>()
     private var diagDirty = false
     private var diagSentMs = 0L
@@ -346,7 +348,8 @@ class Analyzer(
         gearSense = GearSense.fromJson(store.gears); spool = SpoolTrend.fromJson(store.spool); allKnock = KnockMap.fromJson(store.knockMap)
         boostNorm = kg.forester.sg.data.BoostNorm.parse(store.boostNorm)
         lastPull = null; mapPull = null; diagDirty = true
-        pnSeen = null
+        // another car or the demo (EngineGuard.reset): its regulator isn't this one's
+        regulator.reset(); railGauge = null; pnSeen = null
     }
     private fun say(id: String, text: String, level: Alerts.Level, cooldownMs: Long) = sink.raise(id, text, level, cooldownMs)
 
@@ -1367,7 +1370,12 @@ class Analyzer(
         val fuel = b.fuelBar
         // the rail over the manifold on vacuum (idle, cruise), the last 20 s
         val dp = Derived.fuelDiffBar(fuel, gauge)
-        if (fuel != null && gauge != null && warm) regulator.feed(gauge / 100f, fuel)
+        // steady samples only: the box's rail and the ECU's manifold are read apart, at a tip-in the rail may be the idle one
+        if (fuel != null && gauge != null && warm) {
+            val still = railGauge?.let { abs(gauge - it) <= 3f } == true
+            railGauge = gauge
+            if (railSteady.ms(still, now) >= 500L) regulator.feed(gauge / 100f, fuel)
+        } else railGauge = null
         val reg = regulator.kind
         if (dp != null && warm && (gauge ?: 0f) < -20f) {
             fuelDp.addLast(now to dp)

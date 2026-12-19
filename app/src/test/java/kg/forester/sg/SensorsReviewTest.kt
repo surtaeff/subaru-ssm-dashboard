@@ -3,6 +3,7 @@ package kg.forester.sg
 import kg.forester.sg.data.SensorBox
 import kg.forester.sg.service.Alerts
 import kg.forester.sg.service.Analyzer
+import kg.forester.sg.service.BoxInput
 import kg.forester.sg.service.MemoryRuleStore
 import kg.forester.sg.service.RuleInput
 import kg.forester.sg.ssm.EcuSnapshot
@@ -59,5 +60,37 @@ class SensorsReviewTest {
         r.feed(120) { RuleInput(idle(it, map = 46f).copy(rpm = 657, mafGs = 5.48f), t = t(it), automatic = true, displacementL = 3.0f) }
         assertFalse(r.ids().contains("idleMap"))
         assertFalse(r.ids().contains("idleMaf"))
+    }
+
+    // ---- the fuel regulator: a referenced rail taken for a fixed one by the first tip-in after a long idle
+
+    @Test fun aLaggingRailSampleAtTheFirstTipInDoesNotMakeTheRegulatorFixed() {
+        val r = Run()
+        r.feed(6 * 60) { RuleInput(cruise(it)) }
+        // a referenced regulator: 3.0 bar over the manifold; a minute of idle at −0.6 bar
+        r.feed(60) { RuleInput(idle(it), box = BoxInput(fuelBar = 2.4f)) }
+        // the tip-in: the ECU's MAP is up 30 kPa, the box's rail sample still the idle one (box and ECU are read apart)
+        r.now += 500; r.a.process(RuleInput(cruise(r.now, map = 65f), box = BoxInput(fuelBar = 2.4f)))
+        r.feed(30) { RuleInput(cruise(it, map = 65f), box = BoxInput(fuelBar = 2.7f)) }
+        // later the pump weakens: 2.2 bar over the manifold at idle
+        r.feed(40) { RuleInput(idle(it), box = BoxInput(fuelBar = 1.6f)) }
+        assertTrue(r.ids().contains("fuelDp"))
+        assertTrue(r.text("fuelDp").contains("ниже"))
+    }
+
+    @Test fun anotherCarOrTheDemoStartsTheRegulatorOver() {
+        val r = Run()
+        r.feed(6 * 60) { RuleInput(cruise(it)) }
+        // a returnless car (or the demo's box): the rail fixed whatever the manifold does
+        var k = 0
+        r.feed(60) { t -> val map = if (k++ % 20 < 10) 85f else 30f; RuleInput(cruise(t, map), box = BoxInput(fuelBar = 3.0f)) }
+        // guard.reset(): another ROM, the demo started or ended
+        r.a.reset()
+        r.now += 3600_000L
+        r.feed(6 * 60) { RuleInput(cruise(it)) }
+        // this car's referenced rail with a weak pump: 1.6 bar at −0.6 bar of manifold is 2.2 over it
+        r.feed(40) { RuleInput(idle(it), box = BoxInput(fuelBar = 1.6f)) }
+        assertTrue(r.ids().contains("fuelDp"))
+        assertTrue(r.text("fuelDp").contains("ниже"))
     }
 }
