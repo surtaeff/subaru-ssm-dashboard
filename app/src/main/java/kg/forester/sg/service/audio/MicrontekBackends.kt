@@ -52,7 +52,7 @@ class MicrontekBt(ctx: Context) : GenericBt(ctx) {
         val now = SystemClock.elapsedRealtime()
         // the launcher list and its labels: off the main thread (enter() may run there until its first suspension;
         // Z259PJUQ's ANR of 2026-12-16 was loadLabel on main)
-        val stock = withContext(Dispatchers.IO) { BtAudio.stockBtMusic(ctx) }
+        val stock = BtAudio.lookOffMain { BtAudio.stockBtMusic(ctx) }
         val step = microntekSound(byUser, code != null, stock != null && now - stockOpenedAt > 60_000)
         SsmTrace.log("bt: microntek route $step" + (code?.let { " (transaction $it)" } ?: ""), keep = true)
         when (step) {

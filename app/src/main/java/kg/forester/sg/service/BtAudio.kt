@@ -73,6 +73,14 @@ object BtAudio {
 
     private var launchersLogged = false
 
+    /**
+     * [look] at the launcher list ([stockBtMusic], [stockBtApp]) on [io], never on the caller's thread: the package
+     * manager's list and its labels take seconds on a busy unit, and on the main thread that was Z259PJUQ's ANR of
+     * 2026-12-16 (loadLabel). Every caller outside this file goes through here (BtAudioOffMainTest).
+     */
+    internal suspend fun <T> lookOffMain(io: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO, look: () -> T): T =
+        kotlinx.coroutines.withContext(io) { look() }
+
     private val toldMain = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     /** The package manager's launcher list and labels take seconds on a busy unit: never on the main thread (logged once if they are). */

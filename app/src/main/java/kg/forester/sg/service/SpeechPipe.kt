@@ -147,3 +147,12 @@ object SpeechPipeline {
         }
     }
 }
+
+/** When memory is short (MemoryTrim, the service's onTrimMemory): whether the voice model goes. */
+object SpeechMemory {
+    /**
+     * [loaded] a model in memory, [unused] no phrase for a few seconds (SpeechIdle, pressure), [critical] Android about to
+     * kill, [linkUp] the ECU connected (warnings may come any moment: the model stays then, unless [critical]).
+     */
+    fun unloads(loaded: Boolean, unused: Boolean, critical: Boolean, linkUp: Boolean): Boolean = loaded && unused && (critical || !linkUp)
+}

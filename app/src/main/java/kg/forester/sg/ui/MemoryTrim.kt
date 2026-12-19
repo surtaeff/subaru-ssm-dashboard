@@ -20,16 +20,42 @@ object MemoryTrim {
     /** The app's window is not seen ([level] UI_HIDDEN and above): what only the screen needs can go whole. */
     fun hidden(level: Int): Boolean = level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
 
+    /** What a trim gives back (see [plan]). */
+    enum class Part {
+        /** osmdroid's pool of tile bitmaps kept for reuse, none of them drawn. */
+        MAP_POOL,
+        /** The tiles a map has drawn: read from the disk cache again when it is seen. */
+        MAP_TILES,
+        /** The screens' background pictures held in memory (Wallpapers). */
+        PICTURES,
+        /** The voice model, when no phrase is on its way (see SpeechMemory). */
+        VOICE,
+        /** ... even while the ECU is connected (the next phrase loads it again, seconds late). */
+        VOICE_EVEN_LINKED,
+    }
+
+    /**
+     * What goes at [level]: nothing below RUNNING_LOW (the activity calls no trim there); the pools, the pictures and an
+     * unused voice from it on; the tiles drawn when the window is not seen or Android is about to kill; the voice even
+     * with the ECU connected only then ([critical]).
+     */
+    fun plan(level: Int): Set<Part> {
+        if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return emptySet()
+        val p = mutableSetOf(Part.MAP_POOL, Part.PICTURES, Part.VOICE)
+        if (critical(level) || hidden(level)) p += Part.MAP_TILES
+        if (critical(level)) p += Part.VOICE_EVEN_LINKED
+        return p
+    }
+
     /** Off the main thread: the pools and caches that are only copies of what the disk or the code can make again. */
     fun trim(level: Int) {
-        // tile bitmaps kept for reuse, none of them drawn
-        runCatching { org.osmdroid.tileprovider.BitmapPool.getInstance().clearBitmapPool() }
-        // the tiles drawn: from the disk cache again when the map is seen
-        if (critical(level) || hidden(level)) {
+        val p = plan(level)
+        if (Part.MAP_POOL in p) runCatching { org.osmdroid.tileprovider.BitmapPool.getInstance().clearBitmapPool() }
+        if (Part.MAP_TILES in p) {
             val live = synchronized(maps) { maps.toList() }
             live.forEach { m -> runCatching { m.post { runCatching { m.tileProvider.clearTileCache() } } } }
         }
-        runCatching { Wallpapers.trim() }
-        kg.forester.sg.service.Speech.trim(critical = critical(level))
+        if (Part.PICTURES in p) runCatching { Wallpapers.trim() }
+        if (Part.VOICE in p) kg.forester.sg.service.Speech.trim(critical = Part.VOICE_EVEN_LINKED in p)
     }
 }
