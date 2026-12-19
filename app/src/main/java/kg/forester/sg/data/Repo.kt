@@ -28,6 +28,8 @@ data class GpsFix(
     val arrivedMs: Long = 0L,
     /** From the network provider, not GPS: good for the map only, passed over when poor soon after a good fix. */
     val network: Boolean = false,
+    /** False when the receiver gave no accuracy: [accuracyM] is then a stand-in (99). */
+    val accuracyKnown: Boolean = true,
 ) {
     companion object {
         /** A network fix: a place and no speed ([speedKnown] false), never better than 50 m. */

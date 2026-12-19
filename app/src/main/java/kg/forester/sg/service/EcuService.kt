@@ -3274,7 +3274,7 @@ class EcuService : Service() {
                 timeMs = now - age.coerceIn(0L, 3000L),
                 bearing = if (l.hasBearing()) l.bearing else null,
                 lat = l.latitude, lon = l.longitude, cn0 = gpsCn0, speedKnown = l.hasSpeed(),
-                arrivedMs = android.os.SystemClock.elapsedRealtime(),
+                arrivedMs = android.os.SystemClock.elapsedRealtime(), accuracyKnown = l.hasAccuracy(),
             )
             // every fix to the run timer; the screens a couple of times a second (a 10 Hz receiver would redraw them
             // ten times a second)
