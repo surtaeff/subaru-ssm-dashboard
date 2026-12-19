@@ -155,8 +155,9 @@ class ObdRound2Test {
     }
 
     @Test fun obdSnapshotsCarryTheOpeningAndTheChecksTakeIt() {
-        val car = Car(setOf(0x0C, 0x0D, 0x11))
-        car.data[0x0C] = rpm(3000); car.data[0x0D] = b(80); car.data[0x11] = b(40)
+        // a car by wire (it has the pedal's PID 49): the span is taken there only (the review: a cable car's own figure)
+        val car = Car(setOf(0x0C, 0x0D, 0x11, 0x49))
+        car.data[0x0C] = rpm(3000); car.data[0x0D] = b(80); car.data[0x11] = b(40); car.data[0x49] = b(40)
         val obd = Obd2(car)
         obd.init()
         obd.poll(0); obd.poll(200)

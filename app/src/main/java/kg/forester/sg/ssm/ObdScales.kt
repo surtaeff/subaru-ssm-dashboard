@@ -129,6 +129,11 @@ object ObdScaleMemo {
  * so a «90 % = full throttle» never came. Shut is the least seen and floored the most seen, each over two readings
  * in a row (one bad frame moves neither); until the driver has floored it, floored is taken [MIN_SPAN] points above
  * shut (a cable car's 10–95 % passes it at once).
+ *
+ * A unit whose reading is about 0 shut ([MIN_SHUT]) gives the opening already: its figure stays as it is (the review:
+ * with floored taken 60 points up, such a car's first 55 % in a connection read 92 %, full throttle for the fuel
+ * count's enrichment and the turbo check). Obd2 takes the span only on a car by wire (it has a pedal PID): a cable
+ * car's absolute reading spans more than the 60 taken, and its part throttle read full before it was ever floored.
  */
 class ThrottleSpan {
     private var lo = Float.NaN
@@ -145,6 +150,7 @@ class ThrottleSpan {
         }
         prev = v
         if (lo.isNaN()) return null
+        if (lo < MIN_SHUT) return v
         val shut = minOf(lo, MAX_SHUT)
         val span = maxOf(hi - shut, MIN_SPAN)
         return ((v - shut) / span * 100f).coerceIn(0f, 100f)
@@ -155,5 +161,7 @@ class ThrottleSpan {
         const val MIN_SPAN = 60f
         /** A «shut» reading over this is no shut throttle (a unit that started with the pedal down): capped. */
         const val MAX_SHUT = 40f
+        /** A shut reading under this is the opening already (0 % shut, 100 % floored): left as it is. */
+        const val MIN_SHUT = 5f
     }
 }

@@ -120,4 +120,43 @@ class Sensors2ReviewTest {
         assertEquals(ObdMapScale.Verdict.STANDARD, plain.verdict)
         assertFalse(plain.needsEvidence)
     }
+
+    // ---- O-07: full throttle by the span only where the throttle has an offset at shut
+
+    @Test fun aThrottleThatSpansZeroToHundredIsNoFullThrottleAtHalfOpening() {
+        // by wire (pedal PID 49), but the unit gives PID 11 from 0 % shut
+        val car = Car(setOf(0x0C, 0x0D, 0x11, 0x49))
+        car.data[0x0C] = rpm(3000); car.data[0x0D] = b(80); car.data[0x11] = b(0); car.data[0x49] = b(40)
+        val obd = Obd2(car)
+        obd.init()
+        obd.poll(0); obd.poll(200)
+        car.data[0x11] = b(140) // 55 %: the first time the pedal goes past half in this connection
+        obd.poll(400)
+        val s = obd.poll(600)!!
+        assertTrue("opening ${s.openingPct}", (s.openingPct ?: s.throttlePct!!) < 90f)
+    }
+
+    @Test fun aCableThrottleKeepsItsOwnFigure() {
+        // no pedal PID: a cable, 12 % shut, 90 % floored; 70 % now before it was ever floored in this connection
+        val car = Car(setOf(0x0C, 0x0D, 0x11))
+        car.data[0x0C] = rpm(3000); car.data[0x0D] = b(80); car.data[0x11] = b(31)
+        val obd = Obd2(car)
+        obd.init()
+        obd.poll(0); obd.poll(200)
+        car.data[0x11] = b(179) // 70 %
+        obd.poll(400)
+        val s = obd.poll(600)!!
+        assertTrue("opening ${s.openingPct}", (s.openingPct ?: s.throttlePct!!) < 90f)
+    }
+
+    @Test fun aDriveByWireThrottleStillReachesFullOpening() {
+        val car = Car(setOf(0x0C, 0x0D, 0x11, 0x49))
+        car.data[0x0C] = rpm(3000); car.data[0x0D] = b(80); car.data[0x11] = b(40); car.data[0x49] = b(40)
+        val obd = Obd2(car)
+        obd.init()
+        obd.poll(0); obd.poll(200)
+        car.data[0x11] = b(204) // 80 % absolute, floored
+        obd.poll(400)
+        assertEquals(100f, obd.poll(600)!!.openingPct!!, 0.1f)
+    }
 }

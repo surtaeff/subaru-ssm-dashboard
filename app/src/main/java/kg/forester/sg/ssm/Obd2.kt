@@ -211,6 +211,8 @@ class Obd2(val link: ObdLink) {
         private set
     private val throttleSpan = ThrottleSpan()
     private val pedalSpan = ThrottleSpan()
+    /** The unit has an accelerator pedal PID (49, 4A): a throttle by wire, whose PID 11 stops well short of 100 %. */
+    private val byWire: Boolean get() = 0x49 in supported || 0x4A in supported
 
     /**
      * 0B's scale as a past connection of this car settled it ([ObdScaleMemo]), for 4F's same MAP maximum: taken until
@@ -405,8 +407,9 @@ class Obd2(val link: ObdLink) {
             fuelSystem = a(0x03),
             fuelRateLh = ab(0x5E)?.let { it / 20f },
             engineLoadPct = a(0x04)?.let { it * 100f / 255f },
-            // both spans learn from every reading; the throttle's is the one taken where the unit has PID 11
-            openingPct = throttleSpan.opening(throttle).let { t -> pedalSpan.opening(pedal).let { p -> if (throttle != null) t else p } },
+            // both spans learn from every reading; the throttle's is the one taken where the unit has PID 11, and only
+            // on a car by wire (a cable car's absolute throttle spans more than the span assumes: see ThrottleSpan)
+            openingPct = throttleSpan.opening(throttle).let { t -> pedalSpan.opening(pedal).let { p -> if (throttle != null) t?.takeIf { byWire } else p } },
         )
     }
 
