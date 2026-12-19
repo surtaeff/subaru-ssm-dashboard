@@ -220,8 +220,10 @@ private fun OwnThemeActions(t: ThemeSpec, onEdit: () -> Unit, onShare: () -> Uni
 internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val version = ThemeThumbs.version
-    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id), p.id, version) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id) }
+    // a built-in theme that follows the driver's hue: its violet picture in that hue (C.theme read for the change)
+    val tint = remember(p, C.theme) { ThemeThumbs.tint(p, C.chosen) }
+    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id, tint), p.id, version, tint) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id, tint) }
     }
     val img = shot
     if (img != null) androidx.compose.foundation.Image(img, p.title, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop,

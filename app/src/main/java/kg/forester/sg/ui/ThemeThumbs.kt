@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import kg.forester.sg.data.ThumbTint
 import kg.forester.sg.data.ThemeSpec
 import kg.forester.sg.data.ThemeStore
 import java.io.File
@@ -29,13 +31,18 @@ object ThemeThumbs {
     const val WIDTH = 320
     /** The own themes' pictures at this quality: 10–25 KB. */
     const val QUALITY = 80
+    /** The pictures kept in memory, decoded: the sheet's whole list at 320×180. */
+    const val CACHE_BYTES = 8 shl 20
 
     /** Bumped on each picture written or removed: the cards read theirs again. */
     var version by mutableIntStateOf(0)
         private set
 
     @Volatile private var root: File? = null
-    private val cache = LruCache<String, ImageBitmap>(48)
+    // by their size: the 14 built-ins and 20 own ones are 34 × 225 KB; a hue changed leaves the old ones to go first
+    private val cache = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
     private val missing = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** The folder, known from the first start; the pictures of themes no longer there go. */
@@ -53,20 +60,40 @@ object ThemeThumbs {
     fun asset(id: String) = "$ASSETS/$id.webp"
 
     /** The picture of [id] when it was read already: drawn at once, no blink of the sketch. */
-    fun cached(id: String): ImageBitmap? = cache.get(key(id))
+    fun cached(id: String, tint: Pair<Int, Int>? = null): ImageBitmap? = cache.get(key(id, tint))
 
-    /** The picture of [id]: an own theme's file, a built-in's asset; null when there is none. Off the main thread. */
-    fun load(ctx: Context, id: String): ImageBitmap? {
-        val k = key(id)
+    /**
+     * A built-in theme's picture was taken in the stock violet: where [p] follows the driver's hue and it isn't that one,
+     * the violet and the hue it shows now (ARGB), for [ThumbTint]; else null. An own theme's was taken as it was saved.
+     */
+    fun tint(p: Palette, chosen: UiTheme): Pair<Int, Int>? {
+        if (ThemeSpec.isOwnId(p.id)) return null
+        val from = p.accentFor(AccentTheme.VIOLET.theme).main.toArgb()
+        val to = p.accentFor(chosen).main.toArgb()
+        return if (from == to) null else from to to
+    }
+
+    /** The picture of [id]: an own theme's file, a built-in's asset ([tint]ed); null when there is none. Off the main thread. */
+    fun load(ctx: Context, id: String, tint: Pair<Int, Int>? = null): ImageBitmap? {
+        val k = key(id, tint)
         cache.get(k)?.let { return it }
         if (k in missing) return null
         val bmp = runCatching {
-            if (ThemeSpec.isOwnId(id)) file(id)?.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
-            else ctx.assets.open(asset(id)).use { BitmapFactory.decodeStream(it) }
+            val raw = if (ThemeSpec.isOwnId(id)) file(id)?.takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+                else ctx.assets.open(asset(id)).use { BitmapFactory.decodeStream(it) }
+            if (raw == null || tint == null) raw else {
+                val px = IntArray(raw.width * raw.height)
+                raw.getPixels(px, 0, raw.width, 0, 0, raw.width, raw.height)
+                ThumbTint.remap(px, tint.first, tint.second)
+                Bitmap.createBitmap(px, raw.width, raw.height, Bitmap.Config.ARGB_8888)
+            }
         }.getOrNull()
         if (bmp == null) { missing.add(k); return null }
         return bmp.asImageBitmap().also { cache.put(k, it) }
     }
+
+    /** Memory short (MemoryTrim): the pictures read so far go; the cards shown keep theirs, the next ones read them again. */
+    fun trim() = cache.evictAll()
 
     /** [shot] of the editor's preview as [id]'s picture: scaled to [WIDTH], webp. Off the main thread. */
     fun store(id: String, shot: Bitmap) {
@@ -103,7 +130,8 @@ object ThemeThumbs {
     }
 
     // an own theme's picture changes when it is saved again: its file's time in the key
-    private fun key(id: String): String = if (ThemeSpec.isOwnId(id)) "$id@${file(id)?.lastModified() ?: 0}" else id
+    private fun key(id: String, tint: Pair<Int, Int>? = null): String =
+        if (ThemeSpec.isOwnId(id)) "$id@${file(id)?.lastModified() ?: 0}" else if (tint == null) id else "$id~${tint.second}"
 
     @Suppress("DEPRECATION")
     private fun webp(): Bitmap.CompressFormat =

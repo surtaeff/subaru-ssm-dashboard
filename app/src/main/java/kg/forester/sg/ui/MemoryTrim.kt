@@ -77,7 +77,7 @@ object MemoryTrim {
                 }
             } } } }
         }
-        if (Part.PICTURES in p) runCatching { Wallpapers.trim() }
+        if (Part.PICTURES in p) { runCatching { Wallpapers.trim() }; runCatching { ThemeThumbs.trim() } }
         if (Part.VOICE in p) kg.forester.sg.service.Speech.trim(critical = Part.VOICE_EVEN_LINKED in p)
     }
 
