@@ -53,6 +53,15 @@ class UxPathsTest {
         assertEquals(listOf("Машина и адаптер → ГБО (газ)"), lpg.settings)
     }
 
+    /** #10: «Перейти к настройкам» goes to the tab the add-on's «Настройки:» line names first; the LPG card has one. */
+    @Test fun goToSettingsMatchesTheSettingsLine() {
+        AddonCatalog.list.forEach { a ->
+            val tab = a.settings.firstOrNull()?.substringBefore(" → ")?.let { t -> SETTINGS_TABS.firstOrNull { it.title == t }?.id }
+            if (tab != null) assertEquals(a.id, tab, kg.forester.sg.ui.settingsTabOf(a.id))
+        }
+        assertEquals("car", kg.forester.sg.ui.settingsTabOf(AddonCatalog.LPG))
+    }
+
     /** The empty screens name the button by what it says: «Добавить». */
     @Test fun emptyHintsNameTheAddButton() {
         val bad = sources.filter { (_, t) -> "«Добавить виджет»" in t }.keys
