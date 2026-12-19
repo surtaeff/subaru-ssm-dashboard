@@ -104,18 +104,7 @@ class ElmObd(private val elm: Elm327) : ObdLink {
     /** ATRV: the ELM's own reading of pin 16, for a car without PID 42 (an old ISO 9141 one). */
     override fun adapterVolts(): Float? = cmd("ATRV", 1500)?.let { parseVolts(it) }
 
-    /** The answer lines as frames; CAN multi-frame (ATCAF1) is a length line, then "0:…", "1:…". */
-    private fun frames(r: String): List<ByteArray>? {
-        val lines = r.split('\r', '\n').map { it.trim().replace(" ", "") }
-            .filter { it.isNotEmpty() && !it.startsWith("SEARCHING", true) }
-        if (lines.any { it.length > 2 && it[1] == ':' }) {
-            val len = lines.first().takeIf { !it.contains(':') }?.toIntOrNull(16) ?: return null
-            val b = Elm327.bytes(lines.filter { it.contains(':') }.joinToString("") { it.substringAfter(':') })
-            if (b.size < len) return null
-            return listOf(b.copyOf(len))
-        }
-        return lines.map { Elm327.bytes(it) }
-    }
+    private fun frames(r: String): List<ByteArray>? = Companion.frames(r)
 
     override fun close() {}
 
@@ -140,6 +129,41 @@ class ElmObd(private val elm: Elm327) : ObdLink {
             if (lines.any { l -> l.length >= 12 && l.contains("4100") && l.all { it in "0123456789ABCDEF" } }) return First.OK
             return First.AGAIN
         }
+
+        /**
+         * The answer lines as frames. CAN multi-frame (ATCAF1) is a length line (1–3 hex digits), then "0:…", "1:…";
+         * another unit's single frame may come before it or after it (the gearbox answers a functional 7DF too), and
+         * two long answers each have their own length line. Taken one by one: the old way read the first line as the
+         * length, and a 41 0D 00 of the gearbox in front made the whole answer null.
+         */
+        fun frames(r: String): List<ByteArray>? {
+            val lines = r.split('\r', '\n').map { it.trim().replace(" ", "") }
+                .filter { it.isNotEmpty() && !it.startsWith("SEARCHING", true) }
+            val out = ArrayList<ByteArray>()
+            var i = 0
+            while (i < lines.size) {
+                val l = lines[i]
+                if (segment(l) != null) { i++; continue } // a segment without its length line: not to be guessed at
+                val len = l.takeIf { it.length <= 3 }?.toIntOrNull(16)
+                if (len != null && lines.getOrNull(i + 1)?.let { segment(it) } == 0) {
+                    val data = StringBuilder()
+                    var j = i + 1
+                    var n = 0
+                    // "0:" to "F:" and round again: a segment out of turn belongs to another answer
+                    while (j < lines.size && segment(lines[j]) == n % 16) { data.append(lines[j].substringAfter(':')); n++; j++ }
+                    val b = Elm327.bytes(data.toString())
+                    if (b.size >= len) out += b.copyOf(len)
+                    i = j
+                    continue
+                }
+                out += Elm327.bytes(l)
+                i++
+            }
+            return out.ifEmpty { null }
+        }
+
+        /** The number of a multi-frame segment line ("0:…" to "F:…"), null for any other line. */
+        private fun segment(l: String): Int? = if (l.length > 2 && l[1] == ':') l[0].digitToIntOrNull(16) else null
 
         private fun oneLine(r: String?) = r.orEmpty().replace('\r', ' ').replace('\n', ' ').trim().ifEmpty { "nothing" }
 
@@ -194,8 +218,11 @@ class Obd2(val link: ObdLink) {
         val out = HashSet<Int>()
         var base = 0
         while (base <= 0xC0) {
-            val a = link.request(byteArrayOf(0x01, base.toByte()))?.firstOrNull { it.size >= 6 && it[1] == base.toByte() } ?: break
-            out += bitmap(a, 2, base)
+            // every unit's bitmap: on CAN the gearbox answers 7DF too, and when its answer came first the engine's PIDs
+            // were never asked for (and the next range not at all when the gearbox has none)
+            val all = link.request(byteArrayOf(0x01, base.toByte()))?.filter { it.size >= 6 && it[1] == base.toByte() }
+            if (all.isNullOrEmpty()) break
+            for (a in all) out += bitmap(a, 2, base)
             if (base + 0x20 !in out) break
             base += 0x20
         }
@@ -243,9 +270,15 @@ class Obd2(val link: ObdLink) {
         var got = 0
         if (multi) {
             for (group in ask.chunked(6)) got += readMany(group)
-            if (got == 0 && ask.isNotEmpty()) multi = false // ECU that only takes one PID per request
-        }
-        if (!multi) for (pid in ask) got += readMany(listOf(pid))
+            // an ECU that only takes one PID per request answers a single one; one silent altogether (cranking, a
+            // dropout) answers neither, and keeps the six at a time: it fell back for good at the first silent poll
+            if (got == 0 && ask.isNotEmpty()) {
+                got = readMany(listOf(ask.first()))
+                if (got == 0) return null
+                multi = false
+                for (pid in ask.drop(1)) got += readMany(listOf(pid))
+            }
+        } else for (pid in ask) got += readMany(listOf(pid))
         if (got == 0) return null
         readAdapterVolts(now)
         return decode(now)
@@ -290,7 +323,7 @@ class Obd2(val link: ObdLink) {
             throttlePct = a(0x11)?.let { it * 100f / 255f },
             batteryV = ab(0x42)?.let { it / 1000f } ?: adapterV,
             atmKpa = a(0x33)?.toFloat(),
-            mapKpa = a(0x0B)?.toFloat(),
+            mapKpa = map87(values[0x87]) ?: a(0x0B)?.toFloat(),
             afCorrPct = a(0x06)?.let { (it - 128) * 100f / 128f },
             afLearnPct = a(0x07)?.let { (it - 128) * 100f / 128f },
             lambda = (ab(0x34) ?: ab(0x24))?.takeIf { it != 0 }?.let { it * 2f / 65536f },
@@ -330,8 +363,9 @@ class Obd2(val link: ObdLink) {
 
     /** Mode 01 PID 01: the check engine light, the number of stored codes and the readiness monitors. */
     fun readiness(): ObdPids.Readiness? {
-        val f = link.request(byteArrayOf(0x01, 0x01))?.firstOrNull { it.size >= 6 && it[1] == 0x01.toByte() } ?: return null
-        return ObdPids.readiness(f.copyOfRange(2, 6))
+        val all = link.request(byteArrayOf(0x01, 0x01))?.filter { it.size >= 6 && it[1] == 0x01.toByte() }
+            ?.mapNotNull { ObdPids.readiness(it.copyOfRange(2, 6)) }
+        return ObdPids.merge(all.orEmpty())
     }
 
     /** The values the ECU kept when the first stored code was set (mode 02, frame 0). */
@@ -454,7 +488,18 @@ class Obd2(val link: ObdLink) {
          * does not list: on K-line every PID is a request of its own.
          */
         fun fastPids(supported: Set<Int>): List<Int> =
-            FAST.filter { it in supported } + listOfNotNull(if (0x5E in supported) 0x5E else 0x03.takeIf { it in supported })
+            FAST.map { if (it == 0x0B && 0x87 in supported) 0x87 else it }.filter { it in supported } +
+                listOfNotNull(if (0x5E in supported) 0x5E else 0x03.takeIf { it in supported })
+
+        /**
+         * PID 87's manifold pressure, kPa: sensor A at 1/32 kPa up to 2048 (J1979-DA), where the unit has it. PID 0B
+         * is one byte, 255 kPa at most (1.5 bar of boost), and a unit may scale it by PID 4F in a way that isn't
+         * settled; 87 says it as it is. Null when the bits say sensor A isn't there.
+         */
+        fun map87(d: ByteArray?): Float? {
+            if (d == null || d.size < 3 || d[0].toInt() and 0x01 == 0) return null
+            return (((d[1].toInt() and 0xFF) shl 8) or (d[2].toInt() and 0xFF)) / 32f
+        }
         /** One per cycle in turn. */
         private val SLOW = listOf(0x05, 0x0F, 0x42, 0x33, 0x07, 0x2F, 0x49, 0x34, 0x24, 0x04)
         /** What the freeze frame is asked for (when the unit kept it). */

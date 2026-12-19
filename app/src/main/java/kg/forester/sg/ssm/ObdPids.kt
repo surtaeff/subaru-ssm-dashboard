@@ -50,6 +50,8 @@ object ObdPids {
         // signal set has it; Wikipedia's table copies 67's three bytes there)
         put(0x70, 10); put(0x78, 9); put(0x79, 9); put(0x64, 5); put(0x65, 2); put(0x66, 5); put(0x67, 3)
         put(0x68, 7); put(0x6B, 5); put(0x6D, 11); put(0x6F, 3); put(0x71, 6); put(0x73, 5); put(0x74, 5); put(0x7C, 9)
+        // 87: support bits, then the manifold pressure of sensors A and B at 1/32 kPa (J1979-DA)
+        put(0x87, 5)
     }
 
     private val O2_NAMES = listOf("Б1 Д1", "Б1 Д2", "Б1 Д3", "Б1 Д4", "Б2 Д1", "Б2 Д2", "Б2 Д3", "Б2 Д4")
@@ -163,6 +165,14 @@ object ObdPids {
     data class Readiness(val mil: Boolean, val dtcCount: Int, val diesel: Boolean, val monitors: List<Monitor>) {
         val notReady get() = monitors.count { !it.ready }
     }
+
+    /**
+     * Several units' answers to 01 01 (the engine and the gearbox each send one on CAN): the light on when any has it
+     * on, their codes counted together, the monitors of the unit that lists the most (the engine). Only the first
+     * answer was taken, and a gearbox's answering first hid the engine's light.
+     */
+    fun merge(list: List<Readiness>): Readiness? =
+        list.maxByOrNull { it.monitors.size }?.copy(mil = list.any { it.mil }, dtcCount = list.sumOf { it.dtcCount })
 
     fun readiness(d: ByteArray): Readiness? {
         if (d.size < 4) return null
