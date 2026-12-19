@@ -106,6 +106,9 @@ class Indicator(
  * The catalogue of values: everything on the «Лог → Текущие значения» list, the transmission, trip and GPS, plus
  * any parameter ticked on «Датчики» (id "rr:<RomRaider id>") and the user's own ECU addresses.
  */
+/** After the oil's name while it is an estimate, not a sensor's reading (uxfix #16): «Масло, оценка». */
+const val OIL_ESTIMATE_MARK = ", оценка"
+
 object Metrics {
     val builtIn: List<Indicator> = listOf(
         // engine
@@ -114,9 +117,10 @@ object Metrics {
         Indicator("speed", "Скорость", "Скорость", Lucide.Car, "км/ч", "%.0f", 0f, 200f, "Двигатель", kind = DistanceUnits.Kind.SPEED) { it.e.speedKmh?.toFloat() },
         Indicator("coolant", "Темп. ОЖ", "Темп. ОЖ", Lucide.Thermometer, "°C", "%.0f", 40f, 110f, "Двигатель", warnAbove = Warn.of("coolant").above) { it.e.coolantC?.toFloat() },
         Indicator("intake", "Темп. впуска", "Впуск", Lucide.ThermometerSnowflake, "°C", "%.0f", -20f, 70f, "Двигатель", warnAbove = Warn.of("intake").above) { it.e.intakeC?.toFloat() },
-        // without an oil sensor (the EJ has none) the number is the guard's estimate from the coolant and load: "≈" says so
+        // without an oil sensor (the EJ has none) the number is the guard's estimate from the coolant and load: the name says
+        // so in words (uxfix #16: a lone "≈" in the header went unnoticed)
         Indicator("oil", "Темп. масла", "Масло", Lucide.Droplet, "°C", "%.0f", 0f, 140f, "Двигатель", warnAbove = 125f,
-            markNow = { Repo.guard.value.let { g -> if (g.oilC != null && g.oilEstimated) " ≈" else "" } }) { it.guard.oilC },
+            markNow = { Repo.guard.value.let { g -> if (g.oilC != null && g.oilEstimated) OIL_ESTIMATE_MARK else "" } }) { it.guard.oilC },
         Indicator("battery", "Напряжение", "Напряжение", Lucide.BatteryCharging, "В", "%.1f", 10f, 15f, "Двигатель", warnBelow = Warn.of("battery").below) { it.e.batteryV },
         Indicator("throttle", "Дроссель", "Дроссель", Lucide.Disc, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.throttlePct },
         Indicator("pedal", "Педаль газа", "Педаль", Lucide.ChevronsUp, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.pedalPct },
@@ -145,7 +149,7 @@ object Metrics {
         },
         Indicator("tripFuel", "Топливо за поездку", "За поездку", Lucide.Droplets, "л", "%.1f", 0f, 20f, "Топливо") { it.trip.trip?.fuelL?.toFloat() },
         Indicator("fuelLeft", "Топливо в баке", "В баке", Lucide.Fuel, "л", "%.0f", 0f, 60f, "Топливо") { it.trip.fuelLeftL?.toFloat() },
-        Indicator("range", "Запас хода", "Топливо", Lucide.Fuel, "км", "%.0f", 0f, 800f, "Топливо", warnBelow = Warn.of("range").below, kind = DistanceUnits.Kind.DISTANCE) { it.trip.rangeKm?.toFloat() },
+        Indicator("range", "Запас хода", "Запас хода", Lucide.Fuel, "км", "%.0f", 0f, 800f, "Топливо", warnBelow = Warn.of("range").below, kind = DistanceUnits.Kind.DISTANCE) { it.trip.rangeKm?.toFloat() },
         // ignition and knock
         Indicator("timing", "УОЗ", "УОЗ", Lucide.Zap, "°", "%.1f", -10f, 50f, "Зажигание") { it.e.timingDeg },
         Indicator("knock", "Откат по детонации", "Детонация", Lucide.AudioWaveform, "°", "%.1f", -10f, 2f, "Зажигание", warnBelow = Warn.of("knock").below) { it.e.knockDeg },

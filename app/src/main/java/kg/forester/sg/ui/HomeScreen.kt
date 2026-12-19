@@ -69,7 +69,7 @@ private val HomeTileBase: Map<String, Pair<String, androidx.compose.ui.graphics.
     "atm" to ("Атм. давление" to Lucide.Cloudy),
     "alt" to ("Генератор" to Lucide.Activity),
     "atf" to ("Темп. ATF" to Lucide.ThermometerSun),
-    "per100" to ("Расход, л/100" to Lucide.Fuel),
+    "per100" to ("Расход, л/100 км" to Lucide.Fuel),
     "range" to ("Запас хода" to Lucide.Milestone),
     "tach" to ("Тахометр" to Lucide.Gauge),
     "speedo" to ("Спидометр" to Lucide.Gauge),
@@ -302,10 +302,12 @@ private fun HomeTile(
         "afcorr" -> BarCard(st, "home.$id", icon, title, live.slot { it.afCorrPct }, -25f, 25f, "%", "%+.1f", m, rule = Warn.of("afcorr"))
         "aflearn" -> BarCard(st, "home.$id", icon, title, live.slot { it.afLearnPct }, -25f, 25f, "%", "%+.1f", m, rule = Warn.of("aflearn"))
         "timing" -> BarCard(st, "home.$id", icon, title, live.slot { it.timingDeg }, -10f, 50f, "°", "%.1f", m)
-        "knock" -> BarCard(st, "home.$id", icon, "Детонация", live.slot { it.knockDeg }, -10f, 2f, "°", "%.1f", m, rule = Warn.of("knock"))
+        // the card says what the menu says (uxfix #16): «Откат по детонации» in both, the card said «Детонация»
+        "knock" -> BarCard(st, "home.$id", icon, title, live.slot { it.knockDeg }, -10f, 2f, "°", "%.1f", m, rule = Warn.of("knock"))
         "inj" -> BarCard(st, "home.$id", icon, title, live.slot { it.injPwMs }, 0f, 20f, "мс", "%.2f", m)
         "wgdc" -> BarCard(st, "home.$id", icon, title, live.slot { it.wastegatePct }, 0f, 100f, "%", "%.0f", m)
-        "fuel" -> BarCard(st, "home.$id", icon, "Расход", trip.slot { it.lhNow?.toFloat() }, 0f, 40f, "л/ч", "%.1f", m)
+        // the two «Расход» cards told apart by the title (uxfix #16)
+        "fuel" -> BarCard(st, "home.$id", icon, title, trip.slot { it.lhNow?.toFloat() }, 0f, 40f, "л/ч", "%.1f", m)
         "boost" -> BarCard(st, "home.$id", icon, title, live.slot { it.boostBar }, 0f, boostTop, "бар", "%.2f", m)
         "gps" -> BarCard(st, "home.$id", icon, title, gps.slot { g -> g?.speedKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) } }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.SPEED, 200f), kg.forester.sg.data.DistanceUnits.speedUnit, "%.0f", m,
             extra = gps.pick { g -> g?.let { "спутников ${it.satellites}, ±${it.accuracyM.toInt()} м" } }
@@ -323,7 +325,7 @@ private fun HomeTile(
         "atm" -> BarCard(st, "home.$id", icon, title, live.slot { it.atmKpa }, 70f, 105f, "кПа", "%.0f", m)
         "alt" -> BarCard(st, "home.$id", icon, title, live.slot { it.altDutyPct }, 0f, 100f, "%", "%.0f", m)
         "atf" -> BarCard(st, "home.$id", icon, title, tcu.slot { it?.atfC?.toFloat() }, 0f, 130f, "°C", "%.0f", m, rule = Warn.of("atf"))
-        "per100" -> BarCard(st, "home.$id", icon, "Расход", trip.slot { t -> kg.forester.sg.data.DistanceUnits.consumption(t.instPer100)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f), kg.forester.sg.data.DistanceUnits.consumptionUnit, "%.1f", m)
+        "per100" -> BarCard(st, "home.$id", icon, kg.forester.sg.data.DistanceUnits.label(title), trip.slot { t -> kg.forester.sg.data.DistanceUnits.consumption(t.instPer100)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f), kg.forester.sg.data.DistanceUnits.consumptionUnit, "%.1f", m)
         "range" -> BarCard(st, "home.$id", icon, title, trip.slot { t -> kg.forester.sg.data.DistanceUnits.distance(t.rangeKm)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.DISTANCE, 800f), kg.forester.sg.data.DistanceUnits.distanceUnit, "%.0f", m, rule = Warn.ofShown("range", kg.forester.sg.data.DistanceUnits.Kind.DISTANCE))
         else -> {
             // any other value of the common catalogue
