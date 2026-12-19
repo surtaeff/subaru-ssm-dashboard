@@ -224,7 +224,7 @@ private fun RoleRow(
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(Ui.rS)).background(if (warn) ThemeBuild.color(fix!!.from) else shown).border(1.dp, Ui.hair(true), RoundedCornerShape(Ui.rS)))
         Spacer(Modifier.width(14.dp))
         T(title, 18.sp, C.Text, modifier = Modifier.width(132.dp), maxLines = 1)
-        T(if (warn) "#%06X".format(fix!!.from) else hex(shown), 16.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
+        T(if (warn) "#%06X".format(fix!!.from and 0xFFFFFF) else hex(shown), 16.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
         when {
             warn -> {
                 Icon(Lucide.TriangleAlert, null, tint = C.Warn, modifier = Modifier.size(20.dp))

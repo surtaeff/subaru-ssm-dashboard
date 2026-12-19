@@ -45,6 +45,14 @@ class ThemeReviewTest {
         assertReads("grey cards", colours(ThemeBuild.build(t)), button = false)
     }
 
+    @Test fun aFixedCardsRowShowsTheColourPicked() {
+        // the card's fix comes with its alpha (r06-editor-own-light-cards.png showed «#FF…» cut off): the row prints six digits
+        val fix = ContrastFix.fix(colours(Palette.GRAPHITE).copy(card = 0xFFC0C0C0.toInt())).fixes.first { it.role == ContrastFix.Role.CARD }
+        assertTrue(fix.from ushr 24 != 0)
+        val tabs = java.io.File("src/main/java/kg/forester/sg/ui/ThemeEditorTabs.kt").readText()
+        assertTrue(tabs.contains("\"#%06X\".format(fix!!.from and 0xFFFFFF)"))
+    }
+
     @Test fun darkTextOnADarkThemeIsTurnedLight() {
         assertReads("black text", ContrastFix.fix(colours(Palette.GRAPHITE).copy(text = 0x000000)).colours)
         assertReads("navy captions", ContrastFix.fix(colours(Palette.GRAPHITE).copy(sub = 0x0A1030)).colours)
