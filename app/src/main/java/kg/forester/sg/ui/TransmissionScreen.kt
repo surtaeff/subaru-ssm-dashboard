@@ -73,6 +73,9 @@ fun TransmissionScreen() {
     val t by tcuState()
     val live = liveState()
     val status by Repo.tcuStatus.collectAsState()
+    // «Сброс адаптаций» only where «Ошибки» has the «АКПП» side
+    val resetOffered = DtcRequest.offered(Repo.obdMode.collectAsState().value, kg.forester.sg.data.CarKind.other.collectAsState().value,
+        Repo.ssm1.collectAsState().value != null, Repo.carVersion.collectAsState().value.let { Repo.settings.gearbox })
 
     // read in the one card that shows it: the ECU's several readings a second don't compose the whole screen again
     val rpm by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.rpm ?: 0 } }
@@ -89,7 +92,14 @@ fun TransmissionScreen() {
             }
         when (cfg.id) {
             "range" -> Panel(m) {
-                CardHeader(Lucide.Cog, "Селектор", C.Violet, info)
+                // the adaptations' reset lives with the transmission's codes on «Ошибки»: a way there from here (uxfix #18)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { CardHeader(Lucide.Cog, "Селектор", C.Violet, info) }
+                    if (resetOffered) {
+                        Spacer(Modifier.width(8.dp))
+                        Chip(TCU_RESET_LINK, false, { DtcRequest.openTcu() }, Lucide.RotateCcw)
+                    }
+                }
                 val range = t?.range
                 // M: the SportShift manual gate (TcuParams.selector); no position at all still shows the gear
                 val driving = range == "D" || range == "3" || range == "2" || range == "1" || range == "M" || (range == null && t?.gear != null)

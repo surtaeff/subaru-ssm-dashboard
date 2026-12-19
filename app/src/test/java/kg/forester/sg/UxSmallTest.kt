@@ -55,4 +55,24 @@ class UxSmallTest {
         assertTrue(!kg.forester.sg.ui.compactShowsAtf("at", true))
         assertTrue(src("CompactScreen.kt").contains("Warn.of(\"atf\").hits(tcu.value?.atfC?.toFloat()) }).takeIf { atf },"))
     }
+
+    /** #18: «АКПП» leads to the adaptations' reset, which stays on «Ошибки» → «АКПП». */
+    @Test fun gearboxScreenLeadsToTheAdaptationsReset() {
+        val r = kg.forester.sg.ui.DtcRequest
+        assertTrue(r.offered(obd = false, other = false, ssm1 = false, gearbox = "at"))
+        assertTrue(!r.offered(obd = true, other = false, ssm1 = false, gearbox = "at"))
+        assertTrue(!r.offered(obd = false, other = true, ssm1 = false, gearbox = "at"))
+        assertTrue(!r.offered(obd = false, other = false, ssm1 = true, gearbox = "at"))
+        assertTrue(!r.offered(obd = false, other = false, ssm1 = false, gearbox = "mt"))
+        // asked once, taken once
+        assertTrue(!r.take())
+        val f = r.javaClass.getDeclaredField("tcu").apply { isAccessible = true }
+        f.setBoolean(r, true)
+        assertTrue(r.take())
+        assertTrue(!r.take())
+        assertTrue(src("TransmissionScreen.kt").contains("Chip(TCU_RESET_LINK, false, { DtcRequest.openTcu() }"))
+        val dtc = src("DtcScreen.kt")
+        assertTrue(dtc.contains("var unitTcu by remember { mutableStateOf(DtcRequest.take()) }"))
+        assertTrue("the reset stays on «Ошибки»", dtc.contains("TcuResetSection()"))
+    }
 }

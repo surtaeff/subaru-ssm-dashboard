@@ -284,7 +284,8 @@ fun DtcScreen() {
     val tcuInit by Repo.tcuInit.collectAsState()
     val obdMode by Repo.obdMode.collectAsState()
     val ssm1 by Repo.ssm1.collectAsState()
-    var unitTcu by remember { mutableStateOf(false) }
+    // opened from «АКПП» → «Сброс адаптаций»: the transmission's side straight away (uxfix #18)
+    var unitTcu by remember { mutableStateOf(DtcRequest.take()) }
     // another make: no Subaru transmission unit to ask, no SSM ids to show
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if ((obdMode || other || ssm1 != null) && unitTcu) unitTcu = false
@@ -604,3 +605,21 @@ private fun ObdDiagView(d: DtcRepo.ObdDiag) {
     }
 }
 
+/** The chip on «АКПП» that leads to the adaptations' reset on «Ошибки» → «АКПП» (uxfix #18). */
+internal const val TCU_RESET_LINK = "Сброс адаптаций"
+
+/** «Ошибки» opened on the transmission's side, asked for from another screen (uxfix #18). */
+internal object DtcRequest {
+    @Volatile private var tcu = false
+
+    /** The transmission's side asked for: once, the next «Ошибки» takes it. */
+    fun take(): Boolean = tcu.also { tcu = false }
+
+    fun openTcu() {
+        tcu = true
+        Repo.openScreen.value = System.nanoTime() to "Dtc"
+    }
+
+    /** Only where «Ошибки» has the «АКПП» side: a Subaru over SSM2 with an automatic, not OBD-II, another make or SSM1. */
+    fun offered(obd: Boolean, other: Boolean, ssm1: Boolean, gearbox: String): Boolean = !obd && !other && !ssm1 && gearbox != "mt"
+}
