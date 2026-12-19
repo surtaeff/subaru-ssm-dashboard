@@ -101,6 +101,8 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
         // a name on one line under a picture large enough to tell the themes apart
         val perRow = (maxWidth / (LocalCar.current.secondary.asDp() * 6f + 16.dp)).toInt().coerceIn(2, Palette.all.size)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // a theme the app was closed under, first: what the driver was last doing here
+            ThemeDraftRow(onEditor)
             Palette.all.chunked(perRow).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { p ->

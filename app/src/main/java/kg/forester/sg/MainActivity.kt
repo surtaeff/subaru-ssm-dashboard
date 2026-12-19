@@ -616,6 +616,8 @@ fun App() {
         owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { mini.run(ctx) }
     }
     val miniWhere by Repo.miniPlayer.collectAsState()
+    // a theme the app was closed under in «Конструктор темы»: offered back once, parked
+    kg.forester.sg.ui.ThemeDraftPrompt()
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat).windowInsetsPadding(WindowInsets.displayCutout) // the background under the cutout, the content beside it
     ) {

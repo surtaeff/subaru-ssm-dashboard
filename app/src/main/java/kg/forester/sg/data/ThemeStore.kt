@@ -46,13 +46,30 @@ object ThemeStore {
         Repo.settings.setText(KEY, formatList(list))
     }
 
-    /** Saves [t] (a new one, or over the one with its id). False when there is no room for a new one. */
+    /** Saves [t] over the theme with its id (an edit of it), or as a new one. False when there is no room for a new one. */
     fun save(t: ThemeSpec): Boolean {
         val list = own()
         val i = list.indexOfFirst { it.id == t.id }
         if (i < 0 && list.size >= MAX_OWN) return false
         write(if (i >= 0) list.toMutableList().also { it[i] = t } else list + t)
         return true
+    }
+
+    /**
+     * Saves [t] as a theme of its own (made, copied or taken from a code): never over another one, an id already taken
+     * gets a fresh one. What was saved, or null when there is no room.
+     */
+    fun saveNew(t: ThemeSpec): ThemeSpec? {
+        val list = added(own(), t) ?: return null
+        write(list)
+        return list.last()
+    }
+
+    /** [list] with [t] at its end under an id none of it has; null when [list] is full. */
+    fun added(list: List<ThemeSpec>, t: ThemeSpec): List<ThemeSpec>? {
+        if (list.size >= MAX_OWN) return null
+        val taken = list.mapTo(HashSet()) { it.id }
+        return list + if (t.id in taken) t.copy(id = ThemeSpec.freshId(taken)) else t
     }
 
     /** Takes [id] away; when it was the theme on, the base it was made from goes on in its place. */
@@ -65,8 +82,7 @@ object ThemeStore {
     /** A copy under a new id and name «… (копия)», or null with no room. */
     fun duplicate(id: String): ThemeSpec? {
         val t = get(id) ?: return null
-        val copy = t.copy(id = ThemeSpec.newId(), name = ThemeSpec.cleanName("${t.name} (копия)"))
-        return if (save(copy)) copy else null
+        return saveNew(t.copy(id = ThemeSpec.newId(), name = ThemeSpec.cleanName("${t.name} (копия)")))
     }
 
     /**

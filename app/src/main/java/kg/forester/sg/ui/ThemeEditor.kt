@@ -63,6 +63,8 @@ import kg.forester.sg.data.EditHistory
 import kg.forester.sg.data.LOOK_BOARDS
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.tr
+import kg.forester.sg.data.ThemeDraft
+import kg.forester.sg.data.ThemeDrafts
 import kg.forester.sg.data.ThemeSpec
 import kg.forester.sg.data.ThemeStore
 
@@ -73,8 +75,16 @@ import kg.forester.sg.data.ThemeStore
  * as it was. Editing is for a parked car: moving, the controls rest and the preview stays.
  */
 object ThemeEditor {
-    /** What is being edited: the theme as it started, and what was on before (put back on leaving without saving). */
-    class Session(val start: ThemeSpec, val isNew: Boolean, val before: String, val beforeLooks: Map<String, BoardLook>)
+    /**
+     * What is being edited: the theme as it started, and what was on before (put back on leaving without saving). [draft]
+     * and [name]: where the editing is, other than [start] when it goes on from a [ThemeDraft].
+     */
+    class Session(
+        val start: ThemeSpec, val isNew: Boolean, val before: String, val beforeLooks: Map<String, BoardLook>,
+        val draft: ThemeSpec = start, val name: String = draft.name,
+    ) {
+        fun draftOf(spec: ThemeSpec, typed: String, now: Long): ThemeDraft = ThemeDraft(spec, typed, isNew, start, before, beforeLooks, now)
+    }
 
     var session by mutableStateOf<Session?>(null)
         private set
@@ -87,6 +97,8 @@ object ThemeEditor {
 
     /** Opens the editor on [spec]; [isNew] for a theme not saved yet. The screens' looks it has none for are taken as they are now. */
     fun open(spec: ThemeSpec, isNew: Boolean) {
+        // a draft left from before is let go: what it left on the screens first, then the screens as they are
+        ThemeDrafts.discard()
         val now = LOOK_BOARDS.associateWith { BoardLooks.get(it) }
         val start = spec.copy(looks = LOOK_BOARDS.associateWith { spec.looks[it] ?: now.getValue(it) })
         session = Session(start, isNew, Repo.settings.uiTheme, now)
@@ -99,22 +111,40 @@ object ThemeEditor {
         if (own != null) open(own, isNew = false) else open(ThemeBuild.startFrom(p, tr("Моя тема")), isNew = true)
     }
 
+    /**
+     * Goes on with [d], the draft a closed app left: what is on now counts as «before» (the driver may have picked another
+     * look since), with the screens that still show the draft's looks as they were before it.
+     */
+    fun resume(d: ThemeDraft) {
+        val now = LOOK_BOARDS.associateWith { BoardLooks.get(it) }
+        session = Session(d.start, d.isNew, Repo.settings.uiTheme, now + d.looksToRestore(now), d.spec, d.name)
+    }
+
     /** Leaves without saving: the look and the screens' looks as they were. */
     fun cancel() {
         val s = session ?: return
         s.beforeLooks.forEach { (b, l) -> BoardLooks.set(b, l) }
         C.applyPalette(s.before)
+        ThemeDrafts.clear()
         session = null
     }
 
-    /** Saves and puts [t] on; false when there is no room for another theme. */
+    /**
+     * Saves and puts [t] on; false when there is no room for another theme. A new one never goes over another: an id
+     * already taken (an import of a theme saved here before) gets a fresh one.
+     */
     fun save(t: ThemeSpec): Boolean {
         val named = t.copy(name = ThemeSpec.cleanName(t.name))
-        if (!ThemeStore.save(named)) return false
-        ThemeStore.apply(named)
+        val saved = if (session?.isNew != false) ThemeStore.saveNew(named) ?: return false
+            else named.takeIf { ThemeStore.save(it) } ?: return false
+        ThemeStore.apply(saved)
+        ThemeDrafts.clear()
         session = null
         return true
     }
+
+    /** The draft is written this long after the last change: a slider's drag is one write. */
+    const val DRAFT_WRITE_MS = 400L
 
     /** Above this the car is moving: the controls rest. */
     const val MOVING_KMH = 5
@@ -129,10 +159,10 @@ private val TABS = listOf("Цвета", "Карточки", "Меню", "Фон"
 @Composable
 fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     val session = ThemeEditor.session ?: return
-    val history = remember(session) { EditHistory(session.start) }
-    var draft by remember(session) { mutableStateOf(session.start) }
+    val history = remember(session) { EditHistory(session.draft) }
+    var draft by remember(session) { mutableStateOf(session.draft) }
     // the name is typed, not tried: it stays out of undo
-    var name by remember(session) { mutableStateOf(session.start.name) }
+    var name by remember(session) { mutableStateOf(session.name) }
     fun push(t: ThemeSpec) { history.push(t); draft = history.current }
     fun replace(t: ThemeSpec) { history.replace(t); draft = t }
     fun named() = draft.copy(name = ThemeSpec.cleanName(name))
@@ -169,6 +199,13 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     var share by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
     val dirty = draft != session.start || name != session.start.name || session.isNew
+    // kept while it has changes, for a start after the app was closed under it; the session gone (saved, left), nothing
+    LaunchedEffect(draft, name) {
+        kotlinx.coroutines.delay(ThemeEditor.DRAFT_WRITE_MS)
+        if (ThemeEditor.session !== session) return@LaunchedEffect
+        if (draft != session.start || name != session.start.name) ThemeDrafts.write(session.draftOf(draft, name, System.currentTimeMillis()))
+        else ThemeDrafts.clear()
+    }
     androidx.activity.compose.BackHandler { if (dirty) confirmLeave = true else ThemeEditor.cancel() }
 
     Parked {

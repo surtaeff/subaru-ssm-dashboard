@@ -106,7 +106,26 @@ data class ThemeSpec(
 
         fun isOwnId(id: String?): Boolean = id != null && ID.matches(id)
 
-        fun newId(now: Long = System.currentTimeMillis()): String = OWN_PREFIX + now.toString(36)
+        private val ID_LOCK = Any()
+        private var lastStamp = 0L
+        private val RANDOM = java.util.Random()
+        /** The random part of an id: 4 characters of base 36. */
+        private const val SUFFIX_RANGE = 36 * 36 * 36 * 36
+
+        /**
+         * A new theme's id: the time in ms, past the last one given in this run (two themes made in one millisecond, or a
+         * clock set back, don't share it), and 4 random characters, so a theme made on another unit at the same moment
+         * doesn't either. 13 or 14 characters after «t-».
+         */
+        fun newId(now: Long = System.currentTimeMillis(), random: java.util.Random = RANDOM): String {
+            val stamp = synchronized(ID_LOCK) { maxOf(now, lastStamp + 1).also { lastStamp = it } }
+            return OWN_PREFIX + stamp.toString(36) + random.nextInt(SUFFIX_RANGE).toString(36).padStart(4, '0')
+        }
+
+        /** A new id none of [taken] has. */
+        fun freshId(taken: Set<String>, now: Long = System.currentTimeMillis(), random: java.util.Random = RANDOM): String {
+            while (true) newId(now, random).let { if (it !in taken) return it }
+        }
 
         /** A name as the theme keeps it: one line, no control characters, [NAME_MAX] at most, never empty. */
         fun cleanName(s: String?): String {
