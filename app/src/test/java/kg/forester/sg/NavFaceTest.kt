@@ -92,6 +92,19 @@ class NavFaceTest {
         assertEquals(5, NavFace.eta("5 минут").leftMin)
     }
 
+    @Test fun aHintWithNoArrowGetsOneFromItsWords() {
+        assertEquals("right", NavFace.kindOf("Поверните направо на Киевскую"))
+        assertEquals("left", NavFace.kindOf("Turn left onto Main St"))
+        assertEquals("slight_left", NavFace.kindOf("Держитесь левее, проспект Чуй"))
+        assertEquals("slight_right", NavFace.kindOf("Keep right at the fork"))
+        assertEquals("sharp_right", NavFace.kindOf("Резко направо"))
+        assertEquals("uturn_left", NavFace.kindOf("Развернитесь"))
+        assertEquals("round", NavFace.kindOf("На круговом движении 2-й съезд"))
+        assertEquals("straight", NavFace.kindOf("Продолжайте движение прямо"))
+        assertEquals("finish", NavFace.kindOf("Вы прибыли"))
+        assertNull(NavFace.kindOf("Улица Киевская"))
+    }
+
     @Test fun progressAndDurations() {
         assertEquals(0.25f, NavFace.progress(4000.0, 3000.0)!!, 1e-5f)
         assertEquals(0f, NavFace.progress(4000.0, 5000.0)!!, 0f)

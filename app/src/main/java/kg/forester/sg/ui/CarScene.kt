@@ -198,7 +198,7 @@ internal class NightBackdrop(private val size: Size, private val c: SceneColours
                 val up = seg[3] < hz
                 val base = streakHues[SceneMath.streakHue(i)]
                 // born faint at the vanishing point, the sky's ones dimmer than the floor's
-                val a = amount * (if (up) 0.5f else 1f) * (ph / 0.12f).coerceAtMost(1f)
+                val a = amount * (if (up) 0.35f else 1f) * (ph / 0.12f).coerceAtMost(1f)
                 val dx = (seg[2] - seg[0]) / 3f
                 val dy = (seg[3] - seg[1]) / 3f
                 val width = unit * (0.9f + 3.4f * ph * ph)

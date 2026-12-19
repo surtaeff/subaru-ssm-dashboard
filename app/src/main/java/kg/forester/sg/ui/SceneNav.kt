@@ -78,7 +78,7 @@ private val Ink = Color(0xFFE2E6EE)
 private class FaceRoute(val turn: Shown?, val eta: NavFace.Eta, val source: String?, val pkg: String?)
 
 @Composable
-internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, m: Modifier) {
+internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, speedShown: Boolean, m: Modifier) {
     val ctx = LocalContext.current
     val accent = C.Violet
     val hint by NavGuidance.hint.collectAsState()
@@ -97,7 +97,8 @@ internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, m: Modifier) {
             NavFace.eta(listOf(dg.total, dg.remaining, dg.arrival).joinToString(" · ")), NavFace.appName(DgisDashboard.PKG), DgisDashboard.PKG,
         )
         n != null -> FaceRoute(
-            Shown(DistanceUnits.navText(n.title), n.text, n.icon, null),
+            // the navigator's own arrow picture; with none, one from its words
+            Shown(DistanceUnits.navText(n.title), n.text, n.icon, if (n.icon == null) NavFace.kindOf(n.text) else null),
             // the arrival is in the sub-text (Yandex's own layout, Google); the manoeuvre's distance in the title is not the route's
             NavFace.eta(n.sub), NavFace.appName(n.pkg), n.pkg,
         )
@@ -143,12 +144,12 @@ internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, m: Modifier) {
         // the manoeuvre: on an accent card, top left
         route?.turn?.let { t -> ManoeuvreCard(t, accent, big, Modifier.align(Alignment.TopStart).then(clear).padding(edge).widthIn(max = clearW * 0.55f)) }
         // the speed, and the limit where 2GIS gives one (Yandex gives none: it is left out rather than guessed)
-        SpeedAndLimit(dg?.speedLimit?.takeIf { it > 0.0 }, dg?.overLimit == true, big, Modifier.align(Alignment.TopEnd).then(clear).padding(edge))
+        SpeedAndLimit(dg?.speedLimit?.takeIf { it > 0.0 }, dg?.overLimit == true, big, speedShown, Modifier.align(Alignment.TopEnd).then(clear).padding(edge))
 
+        // no notification access: no navigator's hint can come; the bar says so, with the way to allow it
         val allowed = remember { kg.forester.sg.service.MediaSessions.allowed(ctx) }
-        if (route == null && !allowed) AccessCard(Modifier.align(Alignment.Center).then(clear).padding(horizontal = edge).widthIn(max = clearW * 0.8f))
 
-        EtaBar(route, startM, accent, onCar, Modifier.align(Alignment.BottomCenter).then(clear).fillMaxWidth().padding(edge))
+        EtaBar(route, startM, accent, !allowed, onCar, Modifier.align(Alignment.BottomCenter).then(clear).fillMaxWidth().padding(edge))
     }
 }
 
@@ -196,7 +197,8 @@ private fun FaceMapOn(map: MapView, accent: Color, m: Modifier) {
         val d = LocalDensity.current
         val wPx = with(d) { maxWidth.toPx() }
         val hPx = with(d) { maxHeight.toPx() }
-        val carY = hPx * 0.66f
+        // a short card (the band between the dials): the car higher, clear of the arrival bar
+        val carY = hPx * if (maxHeight < 260.dp) 0.46f else 0.64f
         val fit = remember(wPx, hPx) { CameraAnchor(wPx.toInt(), hPx.toInt(), wPx / 2f, carY) }
         DisposableEffect(fit) {
             if (map.zoomLevelDouble != 16.5) map.controller.setZoom(16.5)
@@ -243,12 +245,19 @@ private fun lerpColor(a: Color, b: Color, k: Float) = androidx.compose.ui.graphi
 
 /** The car's speed in big digits; the road's limit beside it in a red ring, when 2GIS gives one. */
 @Composable
-private fun SpeedAndLimit(limitKmh: Double?, over: Boolean, big: Boolean, m: Modifier) {
+private fun SpeedAndLimit(limitKmh: Double?, over: Boolean, big: Boolean, speedShown: Boolean, m: Modifier) {
     val v by Repo.live.collectAsState()
     val speed = v.speedKmh?.let { DistanceUnits.speed(it) }
     Row(m, verticalAlignment = Alignment.CenterVertically) {
-        T(speed?.toString() ?: "—", if (big) 32.sp else 24.sp, if (over) Color(0xFFFF5252) else Color.White, FontWeight.SemiBold, maxLines = 1,
-            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Glass.copy(alpha = 0.6f)).padding(horizontal = 8.dp))
+        // a speedometer card lying over this one shows the speed already
+        if (speedShown) Column(
+            Modifier.clip(RoundedCornerShape(14.dp)).background(Glass).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            T(speed?.toString() ?: "—", if (big) 30.sp else 22.sp, if (over) Color(0xFFFF5252) else Color.White, FontWeight.Bold, maxLines = 1)
+            T(DistanceUnits.speedUnit, 11.sp, Ink.copy(alpha = 0.6f), maxLines = 1)
+        }
         if (limitKmh != null) {
             Spacer(Modifier.width(8.dp))
             val r = if (big) 48.dp else 38.dp
@@ -265,7 +274,7 @@ private fun SpeedAndLimit(limitKmh: Double?, over: Boolean, big: Boolean, m: Mod
  * way back to the car. With no route, how to get one.
  */
 @Composable
-private fun EtaBar(route: FaceRoute?, startM: Double?, accent: Color, onCar: () -> Unit, m: Modifier) {
+private fun EtaBar(route: FaceRoute?, startM: Double?, accent: Color, needAccess: Boolean, onCar: () -> Unit, m: Modifier) {
     val ctx = LocalContext.current
     Row(
         m.clip(RoundedCornerShape(14.dp)).background(Glass).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
@@ -273,7 +282,17 @@ private fun EtaBar(route: FaceRoute?, startM: Double?, accent: Color, onCar: () 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val e = route?.eta
-        if (route == null) {
+        if (route == null && needAccess) {
+            Icon(Lucide.BellRing, null, tint = accent, modifier = Modifier.size(20.dp))
+            T("Разрешите доступ к уведомлениям, чтобы видеть подсказки навигатора", 14.sp, Ink.copy(alpha = 0.85f), maxLines = 2, modifier = Modifier.weight(1f))
+            Box(
+                Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(accent)
+                    .tapClickable(onClick = {
+                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    }).padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { T("Разрешить", 14.sp, C.OnAccent, FontWeight.SemiBold, maxLines = 1) }
+        } else if (route == null) {
             T("Маршрута нет: нажмите на карту или откройте навигатор", 14.sp, Ink.copy(alpha = 0.75f), maxLines = 1, modifier = Modifier.weight(1f))
         } else {
             e?.leftM?.let { T(distanceLeft(it), 18.sp, Color.White, FontWeight.Bold, maxLines = 1) }
@@ -304,23 +323,4 @@ private fun BarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, wha
         Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.08f)).tapClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, what, tint = Ink, modifier = Modifier.size(22.dp)) }
-}
-
-/** No notification access: no navigator's hint can reach the face; one button to the system's screen for it. */
-@Composable
-private fun AccessCard(m: Modifier) {
-    val ctx = LocalContext.current
-    Column(
-        m.clip(RoundedCornerShape(16.dp)).background(Glass).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp)).padding(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Lucide.BellRing, null, tint = C.Violet, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(6.dp))
-        T("Разрешите доступ к уведомлениям, чтобы видеть подсказки навигатора", 14.sp, Ink, maxLines = 3,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Chip("Разрешить", true, {
-            runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        })
-    }
 }

@@ -92,6 +92,30 @@ object NavFace {
         return Eta(dist, minutes, clock)
     }
 
+    /**
+     * A manoeuvre's kind from its words, for a navigator that sends no arrow picture (or one we can't read): the ids of
+     * ClusterNav's turnIcon. Null when the words say nothing of a direction.
+     */
+    fun kindOf(text: String): String? {
+        val t = text.lowercase()
+        fun has(vararg w: String) = w.any { it in t }
+        val left = has("лев", "left")
+        val right = has("прав", "right")
+        return when {
+            has("разворот", "развернитесь", "u-turn", "make a u") -> if (right && !left) "uturn_right" else "uturn_left"
+            has("кругов", "по кругу", "roundabout", "rotary") -> "round"
+            has("финиш", "прибыли", "вы на месте", "destination", "arrive") -> "finish"
+            has("резко", "sharp") && left -> "sharp_left"
+            has("резко", "sharp") && right -> "sharp_right"
+            has("левее", "плавно налево", "keep left", "slight left", "bear left") -> "slight_left"
+            has("правее", "плавно направо", "keep right", "slight right", "bear right") -> "slight_right"
+            has("налево", "turn left") || (left && !right && has("поверн", "turn")) -> "left"
+            has("направо", "turn right") || (right && !left && has("поверн", "turn")) -> "right"
+            has("прямо", "straight", "continue") -> "straight"
+            else -> null
+        }
+    }
+
     /** The route's progress 0..1 from what was left when guidance began ([startM]) and what is left now. */
     fun progress(startM: Double?, leftM: Double?): Float? {
         if (startM == null || leftM == null || startM <= 0.0) return null

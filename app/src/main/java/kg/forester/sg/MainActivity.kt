@@ -180,6 +180,8 @@ class MainActivity : ComponentActivity() {
         intent?.let(::pretendCodes)
         intent?.let(::lookTest)
         if (intent?.getBooleanExtra("skipSetup", false) == true) Repo.settings.setupDone = true
+        // debug builds, for screenshots: … --ez splashStay true keeps the start-up picture until a tap
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) kg.forester.sg.ui.SplashHold.stay = intent?.getBooleanExtra("splashStay", false) == true
         window.dragsLikeFinger()
         testVin(intent)
         testAlert(intent)
@@ -241,7 +243,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Android 12+: its own splash hands over to the start-up picture, not to a black frame (at most 400 ms more)
-        if (kg.forester.sg.ui.splashComesFirst(this)) kg.forester.sg.ui.SplashHold.hold(findViewById(android.R.id.content))
+        if (kg.forester.sg.ui.splashComesFirst(this)) { kg.forester.sg.ui.splashPrefetch(this); kg.forester.sg.ui.SplashHold.hold(findViewById(android.R.id.content)) }
     }
 
     private var lastCfg: android.content.res.Configuration? = null

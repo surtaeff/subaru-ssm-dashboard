@@ -180,6 +180,13 @@ private fun splashPick(ctx: android.content.Context): SplashPick = picked ?: run
 /** This start's pick. */
 private var picked: SplashPick? = null
 
+/** For «Случайная»: the picture of this start decoded while the activity is still being made (see SplashPrefetch). */
+fun splashPrefetch(ctx: android.content.Context) {
+    val p = splashPick(ctx) as? SplashPick.Art ?: return
+    val dm = ctx.resources.displayMetrics
+    SplashPrefetch.start(ctx, p.id, dm.widthPixels, dm.heightPixels)
+}
+
 /** The picture that goes up before the app is composed, so it covers the real loading; only once per process. */
 fun splashComesFirst(ctx: android.content.Context): Boolean = !splashShown && splashPick(ctx).let { it == SplashPick.CarPulse || it is SplashPick.Art }
 
@@ -215,6 +222,7 @@ fun StartSplash(appOn: Boolean = true, onPicture: () -> Unit = {}) {
             done = 2
             if (StartSteps.carAsked) withTimeoutOrNull(OWN_SPLASH_CAR_MS) { StartSteps.carShown.first { it } }
             done = 3
+            if (SplashHold.stay) kotlinx.coroutines.awaitCancellation()
         } else {
             delay(400)
             withTimeoutOrNull(600) { Repo.live.first { it.rpm != null } }

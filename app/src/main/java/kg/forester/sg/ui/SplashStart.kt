@@ -96,6 +96,8 @@ internal fun splashId(p: SplashPick): String? = when (p) {
 object SplashHold {
     const val MAX_MS = 400L
     @Volatile var decoded = false
+    /** Debug builds only (see MainActivity): the picture stays until a tap, to be looked at. */
+    @Volatile var stay = false
 
     fun hold(content: android.view.View) {
         if (android.os.Build.VERSION.SDK_INT < 31) return
@@ -117,6 +119,38 @@ object SplashHold {
         android.util.Log.i("CarPulseSplash", "$what shown $since ms after the process start")
     }
 }
+
+/**
+ * The picture decoded on its own thread while the activity is still being made (started from MainActivity right after
+ * setContent, before anything is composed): by the first frame it is usually there, so the hold above rarely waits.
+ */
+object SplashPrefetch {
+    private class Got(val id: String, val pic: Bitmap, val small: Bitmap?)
+    @Volatile private var got: Got? = null
+    @Volatile private var thread: Thread? = null
+
+    fun start(ctx: Context, id: String, w: Int, h: Int) {
+        if (thread != null || w <= 0 || h <= 0) return
+        val app = ctx.applicationContext
+        thread = Thread({
+            val src = if (id == SplashArt.OWN) ownSize(app) else SplashArt.W to SplashArt.H
+            val placed = SplashFrame.place(artOf(id, src.first, src.second), w.toFloat(), h.toFloat())
+            decodeArt(app, id, Math.round(placed.drawnW), Math.round(placed.drawnH))?.let { b -> got = Got(id, b, ambientOf(b, placed)) }
+        }, "splash-decode").apply { priority = Thread.NORM_PRIORITY + 2; start() }
+    }
+
+    /** The prefetched picture of [id] and its glow, waiting for the decode at most [waitMs]; null if there is none. */
+    fun take(id: String, waitMs: Long): Pair<Bitmap, Bitmap?>? {
+        runCatching { thread?.join(waitMs) }
+        val g = got ?: return null
+        got = null
+        return if (g.id == id) g.pic to g.small else null
+    }
+}
+
+/** The sides of a wide screen: the same picture at 1/16, stretched (a blur for free). */
+private fun ambientOf(b: Bitmap, placed: SplashFrame.Placed): Bitmap? =
+    if (placed.ambient) Bitmap.createScaledBitmap(b, (b.width / 16).coerceAtLeast(2), (b.height / 16).coerceAtLeast(2), true) else null
 
 /** Reads picture [id] at about the size it is drawn ([drawnW]×[drawnH]): half-size decode where that is enough, 565 on a weak unit. */
 private fun decodeArt(ctx: Context, id: String, drawnW: Int, drawnH: Int): Bitmap? = runCatching {
@@ -169,11 +203,10 @@ internal fun ArtSplash(id: String, done: Int, onDecoded: () -> Unit, onPicture: 
         var tried by remember { mutableStateOf(false) }
         val pics by produceState<Pair<ImageBitmap, ImageBitmap?>?>(null, id, drawnW, drawnH) {
             value = withContext(Dispatchers.IO) {
-                decodeArt(ctx, id, drawnW, drawnH)?.let { b ->
-                    // the sides of a wide screen: the same picture at 1/16, stretched (a blur for free)
-                    val small = if (placed.ambient) Bitmap.createScaledBitmap(b, (b.width / 16).coerceAtLeast(2), (b.height / 16).coerceAtLeast(2), true) else null
-                    b.asImageBitmap() to small?.asImageBitmap()
-                }
+                // made while the activity was (MainActivity), else here; the glow made for a window as wide
+                val pre = SplashPrefetch.take(id, 1_500)?.takeIf { (pic, small) -> (small != null) == placed.ambient && kotlin.math.abs(pic.width - drawnW) <= drawnW / 8 }
+                val b = pre?.first ?: decodeArt(ctx, id, drawnW, drawnH)
+                b?.let { it.asImageBitmap() to (pre?.second ?: ambientOf(it, placed))?.asImageBitmap() }
             }
             tried = true
         }

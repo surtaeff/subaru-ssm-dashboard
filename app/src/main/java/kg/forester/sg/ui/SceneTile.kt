@@ -90,7 +90,7 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
     }
     Panel(m, padding = 0.dp) {
         AnimatedContent(nav, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) }, label = "face") { onMap ->
-            if (onMap) SceneNavFace(onCar = toggle, span, Modifier.fillMaxSize())
+            if (onMap) SceneNavFace(onCar = toggle, span, !dialSpeed, Modifier.fillMaxSize())
             else Box(Modifier.fillMaxSize()) {
                 CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = 1f, carScale = carScale)
                 SceneOverlay(live, if (mode != NavFace.Mode.NEVER) toggle else null, guiding, span, !dialSpeed)
