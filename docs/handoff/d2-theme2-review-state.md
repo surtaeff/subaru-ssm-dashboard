@@ -10,10 +10,22 @@ wip/d2-theme2 after 4008518, one commit per finding group, each with its test. N
 | 59cf036 | Day/night with no place: the time zone's standard offset (summer time out); the unit's night mode trusted for a week after a change seen, not for ever |
 | 8cae127 | A light theme saved in the editor at night: the night's theme and looks back on, not the draft's; an own night theme edited into a light one leaves the night to Графит |
 | be3692d | Built-in theme pictures tinted to the driver's hue (Графит, Неон, Светлая); the picture cache by bytes, emptied at a memory trim |
-| (this file) | review state |
+| 8a5bdf0 | review state, round 1 |
+| ec697c4 | Round 2 (coordinator): `Settings.over` + ThemeTestSettings — the theme stores, the editor's save and deletes run over real settings in tests (#16) |
+| 98be5c1 | «Авто» by the sun; the unit's night mode only as the driver's pick «По магнитоле» (#7) |
+| 7b5c860 | Opening another theme with an unsaved one waiting asks first (#9) |
+| a20343d | Theme cards' picture look-up touches no file on the main thread (#14) |
 
-Tests added: D2Theme2ReviewDayNightTest (2), D2Theme2ReviewPairTest (3), D2Theme2ReviewThumbsTest (2). ThemeThumbsTest's
-wiring line follows the load's new signature (same claim). No user-visible strings were added, so en.tsv is unchanged.
+Tests added, round 1: D2Theme2ReviewDayNightTest (2), D2Theme2ReviewPairTest (3), D2Theme2ReviewThumbsTest (2).
+Round 2: D2Theme2StoresTest (5), D2Theme2DayNightSourceTest (2), D2Theme2EditorAskTest (5), D2Theme2ReviewThumbsTest +1;
+the source-text checks they replace were removed (DayNightTest.aSavedOrDeletedThemeKeepsThePairRight, the save check in
+D2Theme2ReviewPairTest, ThemeDraftTest's open/cancel/save lines). Checked: with the round-1 save fix or the ask taken out,
+4 of the new tests fail. en.tsv: a `// wip/d2-theme2 review` block (5 lines, round 2's strings).
+
+**Test infrastructure.** `Settings` has a private primary constructor over a SharedPreferences and `internal
+Settings.over(p)` for tests; `Settings(ctx)` is unchanged for the app. `ThemeTestSettings` (test sources) puts a map
+behind `Repo.settings`, `restart()` makes ThemeStore, ThemeDrafts, DayNightPrefs and BoardLooks read again (a process
+death), `done()` unsets `Repo.settings` for the other tests.
 
 ## Findings
 
@@ -49,14 +61,16 @@ wiring line follows the load's new signature (same claim). No user-visible strin
 
 ### PLAUSIBLE (documented, not changed)
 
-7. **Headlights always on.** Where a unit drives its night mode from the illumination wire and the driver keeps dipped
-   beams on by day (law in RU/KG), the unit says night all day; once trusted the pair follows it. Point 5 helps only when
-   no change is seen for a week. A real fix (e.g. the unit's night accepted only with the sun below some height) changes
-   the meaning of «по ночному режиму магнитолы» — owner's call.
+7. **Headlights always on — FIXED in round 2 (owner's decision).** A unit taking night mode from the illumination wire
+   says night all day where dipped beams are mandatory. «Авто» now goes by the sun; the unit's night mode is an opt-in,
+   «По солнцу | По магнитоле» under Авто (`Config.unit`, JSON «u», off by default, no migration — the pair is new), with
+   the hint «Магнитола, подключённая к фарам, видит ночь всегда, когда горит ближний свет». Picked, it still needs the
+   unit seen to change within the week (point 5); until then «…пока по солнцу». (98be5c1)
 8. **No place in the southern hemisphere.** `ZONE_LAT` is +45° for every zone, so with no GPS place ever kept the seasons
    are mirrored (Sydney in December: night some hours early). Head units have GPS and the place is kept, so rare.
-9. **The draft has one slot.** `ThemeEditor.open` discards a pending draft without asking when the editor is opened for
-   another theme. The draft row sits at the top of «Тема и цвет», so it is visible; asking first would be the safer UX.
+9. **The draft was let go unasked — FIXED in round 2.** `ThemeEditor.open` with a draft waiting now returns false and
+   holds the theme in `pending`; `ThemeOpenAsk` in App() offers «Продолжить редактирование» / «Отбросить» / «Отмена».
+   (7b5c860)
 10. **An expired draft (> 14 days) stays in the settings text** and `Wallpapers.prune` keeps its picture. Not cleared on
     purpose: head-unit clocks jump (a clock ahead at boot would delete a live draft for good).
 11. **Restore merges `theme-thumbs`.** `Backup.restoreFiles` copies over the folder; a theme id present now and in an
@@ -66,12 +80,15 @@ wiring line follows the load's new signature (same claim). No user-visible strin
     change until it is saved again.
 13. **Status line time moves.** `DayNightLive.next` is the first 5-minute step from now past the threshold, recomputed
     every 15 s, so «закат около …» shifts by a few minutes between ticks (only the sheet recomposes).
-14. **`ThemeThumbs.cached/key` stat the own theme's file on the main thread** per card composition; small (one stat).
+14. **The cards stat a file on the main thread — FIXED in round 2.** The cache key is the id and the `version` the card
+    read (every write empties the cache and bumps it), no file. (a20343d)
 15. **A stale `presetImportAsked`.** If the presets window does not open after `openPresetImport`, the code waits and the
     next «Пресеты» opens with «Импорт» and it.
-16. **Source-string tests.** NightTextTest's second test, ThemeSnapshotTest, the wiring halves of ThemeDraftTest,
-    ThemeThumbsTest and DayNightTest check text in the source, not behaviour. DayNightTest's
-    `aSavedOrDeletedThemeKeepsThePairRight` passed while finding 2 was live. The new `Config.chosen` tests are behavioural.
+16. **Source-string tests — the important ones converted in round 2.** Draft save/restore through a process death,
+    the editor's ask, save with the pair on (day/night, light/dark), deletes with the pair, the source setting: all run
+    over real settings now (ec697c4, 98be5c1, 7b5c860). Still source-text only (Compose wiring, not cheap without a UI
+    test runner): NightTextTest's second test, ThemeSnapshotTest, the LaunchedEffect lines of ThemeDraftTest, the
+    wiring halves of ThemeThumbsTest and DayNightTest.
 
 ### REFUTED
 
@@ -97,7 +114,15 @@ wiring line follows the load's new signature (same claim). No user-visible strin
 Full `:app:testDebugUnitTest :app:assembleDebug` at be3692d: green, 2519 tests (2512 + 7 new), 0 failures, 0 errors;
 debug APK built.
 
+Round 2: full `:app:testDebugUnitTest :app:assembleDebug` at 957e208: green, 2530 tests, 0 failures, 0 errors; debug APK
+built. (The first try failed 3 source checks of Settings' constructor text — DisplayTest, GraphiteTest,
+ThemeSceneDefaultTest — moved to the new constructor with the same claims in 957e208.)
+
 ## Emulator
 
 One session (emu.sh): settings.xml backed up, debug APK installed, accent «Зелёный» + Графит written, theme sheet
 screenshot, settings restored and compared with `cmp`: identical. No APK copies kept.
+
+Round 2: three short sessions at `wm size 1024x600` (reset after), the pair written on with «По магнитоле»: Настройки →
+Внешний вид shows «Авто | День | Ночь», «По солнцу | По магнитоле» and both hints in two lines, nothing cut. Settings
+restored byte for byte each time (cmp).
