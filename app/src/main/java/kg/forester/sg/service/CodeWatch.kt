@@ -34,6 +34,11 @@ class CodeWatch {
     /** The look to come is a fragile ECU's first, made before its start-up checks are over (see [found]). */
     private var firstLook = false
     private var holdUntil = Long.MIN_VALUE
+    /**
+     * When a look made after an ECU's start-up checks last found codes (the same clock as [found]); MIN_VALUE: none,
+     * or the last such look found none. Kept across connections: see [found].
+     */
+    private var settledCodesMs = Long.MIN_VALUE
 
     /** [fragile]: the first look right away, before any stream (see the class). */
     fun newConnection(now: Long, fragile: Boolean = false) {
@@ -54,7 +59,14 @@ class CodeWatch {
     fun found(now: Long, codes: Boolean) {
         val first = firstLook
         firstLook = false
-        if (first && codes && now < connectedMs + FIRST_MS) {
+        if (!first || now >= connectedMs + FIRST_MS) {
+            settledCodesMs = if (codes) now else Long.MIN_VALUE
+            return
+        }
+        // a reconnect within the drive after a settled look found codes (a code lit for good, the ECU mute a moment):
+        // the codes are real, the ECU's start-up long over; no 8 s of plain requests at every reconnect (wip/logs2 review)
+        val settled = settledCodesMs != Long.MIN_VALUE && now - settledCodesMs in 0..SETTLED_MS
+        if (codes && !settled) {
             nextMs = connectedMs + FIRST_MS
             holdUntil = nextMs
         }
@@ -79,6 +91,8 @@ class CodeWatch {
     companion object {
         const val FIRST_MS = 8_000L
         const val EVERY_MS = 300_000L
+        /** A settled look's codes stand for a reconnect's first look this long (a drive's reconnects, not the next one). */
+        const val SETTLED_MS = 10 * 60_000L
 
         @Volatile private var asked = false
 
