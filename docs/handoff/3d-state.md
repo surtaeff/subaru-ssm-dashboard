@@ -45,8 +45,16 @@ credits in the existing format. Photos only CC0 / public domain / CC BY (record 
   - `render/render_turntable.py` — `.blend` import + `fix_gen_model()` for any id listed in bodies.json
     (plates at `render.plate_front_z/plate_rear_z`, exhausts at `render.exhausts`).
 
-## IN PROGRESS (exact next step) — updated 2026-12-19 (late)
+## IN PROGRESS (exact next step) — updated 2026-12-19 (morning)
 Nothing running. All four passing bodies are packed and committed; see «Merge notes» for what the merge must do.
+Waiting for the owner: approval to download any of the free models in `cpwt-3d-work/candidates/shortlist.md`
+(SF and BR candidates only; nothing usable for BH/GH/BP/BL/SJ). Nothing has been downloaded.
+
+Selection (owner's decision, commit 3e4d1a3): bodies made from photos are listed in «Машина на экране» as
+«… (из фото, бета)». `car3dFor()` picks only the **BH** automatically (Legacy/Outback/Lancaster ≤2003, USDM 2004: no
+modelled BH exists, and the owner accepted the generated one). GH, BP and SF are opt-in only: cars of those years
+keep the beta19 choice (GV/GG, BM, SG/SGNA). Tests: `Car3dChoiceTest.theBhMadeFromPhotosIsTheDefaultForItsYears`,
+`theOtherBodiesMadeFromPhotosAreOnlyPickedByHand`, `theBodiesMadeFromPhotosArePacks`.
 
 Owner/coordinator decisions: bodies must be GENERATED (TripoSG), quality bar high ("not children's drawings"); compare
 stills side by side with a shipped body; don't ship toy-like ones (record them + stills in
@@ -71,8 +79,8 @@ Pipeline as it stands (all in `render/gen3d/`):
   front photo; seeds 7/123 had broken window pillars, the rear-photo mesh had closed windows and a short nose.
   Materials from `regions/gh.json` (ortho outlines). Review stills: `cpwt-3d-work/review/gh/` (vs shipped SH at app
   size, tinted like the app's `tint()`). Honest: reads as a GH hatch at turntable size; softer/less detailed than the
-  CAD-like Sketchfab bodies (front lamps are flat patches, rear is plain). Mapping: Impreza/WRX 2008–2011 non-STI → GH
-  (`car3dFor`), list entry "Impreza GH (2007–2011)", test `theBodiesMadeFromPhotosHaveTheirYears`.
+  CAD-like Sketchfab bodies (front lamps are flat patches, rear is plain). Opt-in only: list entry "Impreza GH 2007–2011 (из фото, бета)"; Impreza/WRX
+  of those years keep GV/GG.
   Final render: `render/gen3d/render_gen.sh <work> gh` (~35 min while the GPU is shared).
 - GE — REJECTED both ways: from the front photo a hatchback, from the rear photo (`ger`) a fastback with a roof
   wing (`review/ge/`). TripoSG does not keep a sedan's boot (BL went the same way). GH stands in for the GE years.
@@ -92,7 +100,13 @@ Pipeline as it stands (all in `render/gen3d/`):
   pulled onto fitted surfaces (`flatten`), side glass too (`flatten_side`), 10-spoke alloys. Review stills in
   `cpwt-3d-work/review/bh/` (packed frames, comparison with the shipped BM/SH, clay, outlines, inputs).
   Honest: reads clearly as a BH Lancaster wagon at turntable size; softer than the CAD bodies (lumpy cladding,
-  opaque glass, simple wheels). Mapping: Legacy/Outback/Lancaster ≤2003 (and USDM 2004) → BH.
+  opaque glass, simple wheels). Mapping (DEFAULT): Legacy/Outback/Lancaster ≤2003 (and USDM 2004) → BH.
+  v2 (commit 833d09b, owner's notes; the continuous red tail bar is right and was kept): roof rails end on the
+  roof with rounded ends (outline y 0.02..1.76, `zmin` 1.43; they ran down the tailgate glass); the windscreen is one
+  dark pane: narrower outline with min_cos 0.3 (the A-pillars stay paint), a black wiper line at its foot, the bonnet
+  flatten stops at the cowl and the windscreen has its own, and `pane_ymin` -0.30 (in front of it no hull pane
+  floats over the closed windscreen and it is not taken for cabin: the lower half had turned black). 2.37 MB.
+  Before/after with the input photos: `cpwt-3d-work/review/bh/rails_windscreen_before_after.jpg`.
 - SJ — REJECTED both ways: from the front photo a blobby crossover, from the rear photo a wedge with the roof
   rising to the tail; neither reads as the boxy SJ.
 - BR — REJECTED: from the rear photo (`brr`) the wagon is a people carrier (windscreen base ahead of the front axle,
@@ -104,14 +118,14 @@ Pipeline as it stands (all in `render/gen3d/`):
   lower intake, fog lamps, big tail lamps, chrome strip, roof rails. Nose/tail fascia pulled onto fitted surfaces
   (`flatten_end`), tyre-ring clean (crescents of the generator's own tyres). Stills `review/bp/` (packed frames, vs
   BM + generated BH/GH, clay, outlines, inputs). Honest: a recognisable BP Legacy wagon, on a par with GH/BH; the
-  front is plainer than the real one (headlights are flat patches). Mapping: Legacy/Outback/Liberty 2003–2009
-  (USDM 2005–2009) → BP; the BL sedan of those years gets the wagon.
+  front is plainer than the real one (headlights are flat patches). Opt-in only ("Legacy BP / Outback 2003–2009 (из фото,
+  бета)"); cars of those years keep the BM.
 - SF — SHIPPED to `packs-src/car_sf/` (2.8 MB; meta driveFrame 43). Generated from the REAR photo (seed 42;
   "sf" = rear variant, "sf_front" the rejected generic-SUV try). Outlines `regions/sf.json`: side glass + B/C
   pillars, windscreen, back window, mesh grille + square headlights, bumper slot, fog lamps, corner tail lamps,
   roof rails. `flatten_side.xmin` 0.55 (open quarter windows), `glass_alpha` 0.85. Stills `review/sf/`. Honest: a
   boxy SF Forester at turntable size, on a par with GH/BH; front grille lumpy, the tail lamps have a dark dent.
-  Mapping: Forester ≤2001, and 2002 outside JDM → SF.
+  Opt-in only ("Forester SF 1997–2002 (из фото, бета)"); those cars keep SG/SGNA.
 - BL — REJECTED: only a front photo on Commons under CC0/PD; the mesh is a fastback, not the B4 sedan
   (`review/bl/`). BP stands in.
 - First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
@@ -139,15 +153,12 @@ Pipeline as it stands (all in `render/gen3d/`):
   `car3dFor()` + `CarModels3d` + `Car3dChoiceTest` (incl. `theBodiesMadeFromPhotosArePacks`), README credits.
 - If the owner wants SJ/BR/BL/GE anyway: the CC BY Sketchfab models below (need the owner's login), rendered with
   `render_models.sh` like the other CAD bodies.
-- Alternative worth telling the owner: Sketchfab has CC BY artist models of most of these bodies (much better than
-  generated ones; need the owner's Sketchfab login to download): GH `462192e741974d6c8fae4dcf74bd7e20` (szymonpasterczyk,
-  Impreza MK3 GH 2007-2013), `ced2b84aeeb940389efa085508aec231` (niev, Impreza Wagon 2009); BP
-  `c76f2409dc6246c59fcaa54c1cb91f99` (szymonpasterczyk, Legacy MK4 Wagon 2003-2009), `4b823445adaf428e8582125b0fc33643`
-  (niev, 2008 Legacy Wagon), `eb8599f127af496ea415648f45e2249b` (niev, 2008 Outback); BL `088cd4cc1b104133b404e2729ca73dae`
-  (szymonpasterczyk, Legacy B4 2003-2009), `9667a67a339c4664bcc899a30bc19fb9` (supercarmodels, 2005 Legacy B4);
-  SF `24c934fdef954cb189930cf809ef7b01` (goldenblack4, Forester 1997); BR `4f04dd3e5618443f8798608d132b9103` (niev,
-  2010 Legacy Wagon and Sedan), `30717700c75b4fcf8fcf9a6beec80432` (teenlin3, 2011 Legacy Wagon); Outback MK5
-  `6d1badf2a3124ebabcfe08077474739e`. All CC BY per the Sketchfab search API (re-check on each page). None found for BH/SJ.
+- Free models (research 2026-12-19, thumbnails only): `cpwt-3d-work/candidates/shortlist.md` + `shortlist.jpg`.
+  Usable CC BY with clean provenance only for SF (goldenblack4 «Subaru Forester 1997», own model; spiiiiicy 2000 SF
+  photoscan) and BR (spiiiiicy 2014 Outback photoscan). BH: none (spiiiiicy's «1999 Legacy Outback» scan is a BG;
+  dmastero's BH is 5.7k faces with unclear provenance). The earlier list here (szymonpasterczyk, niev, supercarmodels,
+  teenlin3 …) is withdrawn: BeamNG imports, bulk re-uploads, AI output. The shortlist also notes a provenance
+  risk for the shipped SH (niev, SketchUp material names) and SG (szymonpasterczyk, BeamNG).
 
 ## Known issues
 - Memory: 24 GB Mac shared with other agents' Gradle; Modly's API process keeps ~11 GB after the HF download
