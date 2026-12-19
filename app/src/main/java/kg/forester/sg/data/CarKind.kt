@@ -110,6 +110,8 @@ object CarKind {
         object Subaru : SplashPick()
         object Name : SplashPick()
         data class Logo(val logo: LogoPick) : SplashPick()
+        /** One picture of «Случайная» other than CarPulse's own (ui/SplashArt.kt), or the driver's own one ("own"). */
+        data class Art(val id: String) : SplashPick()
     }
 
     /** [mode] "carpulse" / "route" / "subaru" / "car" / "custom" / "name"; [carLogo] the last car's logo by [chooseLogo] in "auto". */
