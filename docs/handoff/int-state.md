@@ -91,3 +91,78 @@ Helper scripts (scratchpad, re-runnable on a re-merge; exact-text, they stop if 
   limit within 60 s–10 min. Probe samples cut by a mute recovery count as no answer (ecu's < 3 of 4 rule → no finding).
 - Nothing here was run on a device: the merged app is only unit-tested + assembled.
 - Scratch worktrees prep/prep2 under the scratchpad were used for trial merges; removed.
+
+# Round 2 (phase-2 branches on 6c18398)
+
+Rules: carpulse-handoff/specs/phase2-rules.md. Round 3 (d2-theme, d2-presets, d2-scene, addons) follows.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 7 | wip/logs@1dc9370 | b212141 | none | OK (1m15s) |
+| 8 | wip/sensors@8c4c19d | ca0ba51 | en.tsv (tails) | OK (11m12s) |
+| 9 | misfire counters → slow round (integration fix) | 670a6db | — | full run below |
+
+## Conflict resolutions / checks
+- sensors: only en.tsv — both tail blocks kept (`// wip/logs`, then `// wip/sensors` and `// wip/sensors (review)`),
+  tsv_resolve.py: 0 duplicate keys, 0 differing values.
+- EcuService, AlertKinds (changed by both) merged cleanly; checked by hand: sensors' `Fuel.diesel = engine?.diesel`
+  (car setup) and `EcuParams.basePoll(init)` (chooseBaseAddresses) sit beside logs' poll-loop changes (StreamCare,
+  WakePolicy, Mono intervals, TraceRing) without touching the same code; AlertKinds has logs' voiceMissing and
+  sensors' misfire/mafMax/bankSplit. Every `Alerts.raise` id / Analyzer `say` id resolves (AlertMuteTest logic).
+- logs' debug-only gate: every adb test extra MainActivity reads (TEST_EXTRAS list, plus lookTest's
+  preset/look/lookPicture and pretendCodes' openscreen/demohot/pretendcodes, each behind its own FLAG_DEBUGGABLE
+  check) is ignored in a release build. Other intent extras in the app (Fyt track/artist, USB device, BtAudio,
+  Updater EXTRA_INTENT, GPS location) are system/vendor broadcasts, not test extras.
+- i18n: logs added two journal-only strings in ssm/SsmTrace.kt («--- обмен с адаптером при подключении (последние {})
+  ---», «{} [обмен ×{}]»), not in en.tsv and not allowlisted like the journal's other headers → added to
+  app/src/test/resources/i18n_allowlist.txt beside them. scan.py stats: pending back to beta19's 3717 chars.
+
+## Integration fix: misfire counters in the slow round
+The sensors review: MisfireWatch's counters (roles mf1..mf6 = P63/P64/P69/P70/P151/P152, internal watch → read with
+the ticked parameters) were in every plain round: +4 addresses (+6 on an H6) × 4 bytes on the K-line, ~13–16 % longer
+round. Existing periodic mechanisms looked at: SlowPoll (one-address cables: PRIORITY every round, the rest in turn),
+the TCU's `cycle % tcuEvery`, DynoPoll.fullDue (time-based full read), fastWatchMs (10 s). None fits a K-line plain
+round as is, so a small DynoPoll-style time gate was added, used only in the plain round:
+- service/SlowRound.kt: `later(slow, now)` → the addresses to leave out of this round (all of them until EVERY_MS =
+  1000 ms after the START of the last round that read them; then none, and that round is noted); `answered()` /
+  `lost()`. Gap between two reads ≤ EVERY_MS + one round (< 2 s with rounds < 1 s); a lost round leaves them due.
+- EngineGuard.slowRoles() / SLOW_ROLES (= mf1…mf6 only: the code has no wider notion of «optional diagnostic extras»;
+  afCorr2/mafV/injQty are taken as they happen by their rules, so they stay in every round).
+- EcuService.Watch.onlyOf(list): the addresses only those roles need (not shared with another watched parameter, not
+  a parameter the driver ticked), cached per params/list.
+- Plain round: `later` left out of the joined extras and of pollAlongside (new `later` parameter); `answered()` after a
+  round that read them (joined, or apart with ecuWatch.answers), `lost()` on no answer. One-address cables (slow):
+  untouched — SlowPoll already asks them in turn with the rest.
+- Stream (A8 01): untouched on purpose. A stream can't leave an address out of some frames, and stopping it to read
+  them apart is what fragile ECUs fall silent on (StreamCare); there they cost 1 byte a frame (written in SlowRound's
+  doc). Risk/decision noted below.
+- MisfireWatch: a null (not read this time) no longer drops a cylinder's base; the last read stays the base for
+  HOLD_MS = 10 s, so a rise across a gap counts. Between slow rounds the guard feeds the last value (Repo.rrValues
+  keeps it), which adds no rise: the minute's count doesn't depend on the read rate. Existing MisfireTest /
+  SensorsReviewTest cases unchanged.
+- Test app/src/test/java/kg/forester/sg/SlowRoundTest.kt: first round asks them; rounds in between leave them out and
+  keep the rest in order; lost round keeps them due; rounds of 150–950 ms → read ≤ 2 s apart and (≤ 400 ms rounds)
+  in under half of the rounds; SLOW_ROLES = mf1..mf6; source check of the plain round's wiring; Analyzer gives the
+  same «цилиндре 2» WARN with the counters read every 250 ms or every 1.75 s; a dead cylinder read 2 s apart (capped
+  steps) is still «one cylinder».
+
+## Build / test status (round 2)
+- After each merge: `:app:compileDebugKotlin` green (logs 1m15s, sensors 11m12s).
+- FINAL (670a6db + allowlist): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL
+  (5m32s) — 197 classes, 2023 tests, 0 failures, 0 errors, 0 skipped (all result files fresh; 1884 round 1 + logs'
+  + sensors' 62 + SlowRoundTest 9); debug APK built (still named …beta19, version untouched on purpose).
+  MisfireTest 7, SensorsReviewTest 10, AlertMuteTest 11, I18nCoverageTest 4, SlowRoundTest 9: green.
+  i18n scan.py stats: unique 5876, done 5814, chars left 3717 (= beta19's), nothing new pending.
+
+## Status (round 2): DONE — logs + sensors merged, slow round in, green. beta20-int = this commit.
+
+## Open problems / for a human to double-check (round 2)
+- Stream mode still carries the misfire counters in every frame (+4/6 bytes on a ~40-byte frame, ~10–15 % fewer
+  frames/s on 2005+ ECUs that list them). Options if that matters: leave them out of the stream where it stops for
+  the transmission anyway (AT, non-fragile: every ≥3 s) and read them apart then; MT/fragile ROMs would then read
+  them rarely or never. Not done: untestable here and it touches the stream restart path StreamCare protects.
+- From the sensors review (PLAUSIBLE, unchanged): MT cars left at the default «at» gearbox setting get the AT idle
+  MAP limit; FuelRegulator FIXED ambiguity; afCorr2/mafV/injQty roles every round (1–2 bytes each, only on H6 /
+  turbo / diesel).
+- Nothing was run on a device.
