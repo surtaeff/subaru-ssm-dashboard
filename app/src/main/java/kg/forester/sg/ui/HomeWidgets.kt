@@ -152,8 +152,8 @@ object GearSlots {
 
 @Composable
 fun GearSelectorCard(info: String, m: Modifier) {
-    val tcu by Repo.tcu.collectAsState()
-    val live = Repo.live.collectAsState()
+    val tcu by tcuState()
+    val live = liveState()
     val other by CarKind.other.collectAsState()
     val t = tcu
     val automatic = Repo.settings.gearbox == "at"
@@ -311,7 +311,7 @@ fun NavMapCard(info: String, m: Modifier) {
 private fun NavMapOn(map: MapView, info: String, m: Modifier) {
     val ctx = LocalContext.current
     val accent = C.Violet
-    val gps by Repo.gps.collectAsState()
+    val gps by gpsState()
     var zoom by remember { mutableFloatStateOf(Repo.settings.mapCardZoom) }
     var northUp by remember { mutableStateOf(Repo.settings.mapCardNorth) }
     // the route ahead: a wide soft line and a sharp one on top, in the accent colour

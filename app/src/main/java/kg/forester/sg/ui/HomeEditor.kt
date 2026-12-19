@@ -447,7 +447,7 @@ fun BoardScreen(
     factoryKey: Any? = null,
     card: @Composable (TileCfg, Modifier) -> Unit,
 ) {
-    val saved by Repo.boardFlow(edit.board.key).collectAsState()
+    val saved by boardLayoutState(edit.board.key)
     val small = LocalCar.current.small
     val carTurbo by Repo.carTurbo.collectAsState()
     val layout = remember(saved, small, factoryKey, carTurbo) { edit.shown(saved, small) }
@@ -457,6 +457,7 @@ fun BoardScreen(
     val longPress = Modifier.onLongPressBuzz { editing = true }
     // Back ends the editing before it leaves the screen
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
+    if (editing && onTrial(edit.board.key)) editing = false
     PresetUndoBar(edit.board.key)
     if (edit.board.isFree(layout)) {
         FreeFrame(if (editing) ({ BoardEditBar(edit, names, { editing = false }, leading) }) else null, Modifier.fillMaxSize()) { m ->

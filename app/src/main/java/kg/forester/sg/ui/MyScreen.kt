@@ -15,7 +15,7 @@ import kg.forester.sg.data.TileCfg
 
 /** Every value «Мой экран» can show (gaugeable), the extra cards, the SensorBox inputs set up in the settings. */
 @Composable
-private fun myCards(): CardNames {
+internal fun myCards(): CardNames {
     val slots by SensorBox.slots.collectAsState()
     Repo.customVersion.collectAsState().value // the own CAN channels
     return Metrics.builtIn.associate { it.id to (it.title to it.icon) } +

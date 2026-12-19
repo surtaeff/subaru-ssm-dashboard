@@ -97,7 +97,7 @@ internal fun driveRowWeight(t: TileCfg) = when {
 @Composable
 fun DriveScreen() {
     // each card reads its own value (see [pick]): a reading recomposes the cards whose number changed
-    val live = Repo.live.collectAsState()
+    val live = liveState()
     val engine by Repo.engineProfile.collectAsState()
     val knock by Repo.knock.collectAsState()
 

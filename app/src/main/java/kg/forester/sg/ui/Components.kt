@@ -760,6 +760,8 @@ fun <T : Any> rememberChart(
     log: kg.forester.sg.data.SampleLog<T>, vararg lines: ChartLine<T>, capacity: Int = 300, windowMs: Long = 60_000L, lagMs: Long = 600L,
     breakMs: Long = ChartRing.BREAK_MS,
 ): ChartLines {
+    // a preview charts the minute before its moment
+    val log = LocalFrozen.current?.logFor(log) ?: log
     val read = remember(log) { lines.map { it.read } }
     // by the colours too: a new theme paints the lines anew. What the log has is taken at once, so the first frame has it
     val chart = remember(log, lines.map { it.color }) {

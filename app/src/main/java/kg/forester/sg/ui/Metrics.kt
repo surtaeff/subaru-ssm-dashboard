@@ -362,6 +362,7 @@ object Metrics {
  */
 @Composable
 fun rememberMetricCtx(): State<MetricCtx> {
+    LocalFrozen.current?.let { f -> return remember(f) { androidx.compose.runtime.mutableStateOf(f.metric) } }
     val e = Repo.live.collectAsState()
     val t = Repo.tcu.collectAsState()
     val trip = Repo.trip.collectAsState()

@@ -230,8 +230,8 @@ private val NoBadge: State<Boolean> = mutableStateOf(false)
 @Composable
 private fun warmBadge(key: String): State<Boolean> {
     if (key != "coolant" && key != "oil") return NoBadge
-    val guard = Repo.guard.collectAsState()
-    val live = Repo.live.collectAsState()
+    val guard = guardState()
+    val live = liveState()
     return remember(key) {
         derivedStateOf { warmBadgeOn(key, (live.value.rpm ?: 0) >= 400, guard.value.cold, guard.value.oilC) }
     }

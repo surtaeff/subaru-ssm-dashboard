@@ -52,6 +52,7 @@ import com.composables.icons.lucide.Timer
 import com.composables.icons.lucide.TrendingUp
 import com.composables.icons.lucide.Wrench
 import com.composables.icons.lucide.Disc3
+import com.composables.icons.lucide.Flag
 import com.composables.icons.lucide.ListChecks
 import com.composables.icons.lucide.Navigation
 import kg.forester.sg.data.Repo
@@ -70,6 +71,7 @@ val ExtraCards: Map<String, Pair<String, ImageVector>> = linkedMapOf(
     "btarget" to ("Наддув: цель / факт" to Lucide.Fan),
     "peaks" to ("Пики поездки" to Lucide.TrendingUp),
     "run" to ("Разгон" to Lucide.Timer),
+    "lap" to ("Круг" to Lucide.Flag),
     "turbo" to ("Турбина и масло" to Lucide.Activity),
     "tyres" to ("Давление в шинах" to Lucide.Disc3),
     "service" to ("Ближайшее ТО" to Lucide.Wrench),
@@ -82,18 +84,19 @@ val ExtraCards: Map<String, Pair<String, ImageVector>> = linkedMapOf(
 fun ExtraCard(id: String, info: String, m: Modifier, style: String = ""): Boolean {
     when (id) {
         "defi" -> SportDisplayCard(info, m, style)
-        "navcluster" -> NavClusterCard(info, m, style)
+        "navcluster" -> if (LocalFrozen.current != null) FrozenMap(m) else NavClusterCard(info, m, style)
         "gmeter" -> GMeterCard(info, m)
         "incline" -> InclineCard(info, m)
         "iam" -> IamCard(info, m)
         "btarget" -> BoostTargetCard(info, m)
         "peaks" -> PeaksCard(info, m)
         "run" -> RunCard(info, m)
+        "lap" -> LapCard(info, m)
         "turbo" -> TurboCard(info, m)
         "tyres" -> TyresCard(info, m)
         "service" -> ServiceCard(info, m)
         in GaugePanelCards -> GaugePanel(id, m)
-        "navmap" -> NavMapCard(info, m)
+        "navmap" -> if (LocalFrozen.current != null) FrozenMap(m) else NavMapCard(info, m)
         "player" -> PlayerCard(info, m)
         "gearsel" -> GearSelectorCard(info, m)
         kg.forester.sg.data.LPG_CARD -> LpgCard(m)
@@ -212,9 +215,9 @@ private fun Tilt(label: String, deg: Float, rear: Boolean, modifier: Modifier) {
 
 @Composable
 fun IamCard(info: String, m: Modifier) {
-    val g by Repo.guard.collectAsState()
+    val g by guardState()
     // the knock correction alone: the ECU's other readings (several a second) don't compose the card again
-    val live = Repo.live.collectAsState()
+    val live = liveState()
     val knock by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.knockDeg } }
     Card(m, Lucide.Flame, "IAM и детонация", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
@@ -241,9 +244,9 @@ fun IamCard(info: String, m: Modifier) {
 
 @Composable
 fun BoostTargetCard(info: String, m: Modifier) {
-    val g by Repo.guard.collectAsState()
+    val g by guardState()
     // the boost alone: the ECU's other readings don't compose the card again
-    val live = Repo.live.collectAsState()
+    val live = liveState()
     val boost by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.boostBar } }
     Card(m, Lucide.Fan, "Наддув: цель / факт", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
@@ -271,7 +274,7 @@ private fun Bar(label: String, v: Float?, max: Float, col: Color, fmt: String = 
 @Composable
 fun PeaksCard(info: String, m: Modifier) {
     val p by Repo.peaks.collectAsState()
-    val tcu by Repo.tcu.collectAsState()
+    val tcu by tcuState()
     Panel(m, padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { CardTitle(Lucide.TrendingUp, "Пики поездки", info) }
@@ -331,9 +334,30 @@ fun RunCard(info: String, m: Modifier) {
     }
 }
 
+/** The lap timer of «Замеры» on a board: the lap being driven, under it the last and the best. */
+@Composable
+fun LapCard(info: String, m: Modifier) {
+    val p by Repo.perf.collectAsState()
+    // a preset's picture: a lap under way, as it looks on a track day
+    val lap = if (LocalFrozen.current != null) kg.forester.sg.service.LapState(true, true, 63.42f,
+        listOf(kg.forester.sg.service.Lap(98.71f, 0L), kg.forester.sg.service.Lap(97.36f, 1L))) else p.lap
+    fun time(sec: Float) = "%d:%05.2f".format((sec / 60).toInt(), sec % 60)
+    Card(m, Lucide.Flag, "Круг", info) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            FitValue(if (lap.running) time(lap.currentSec) else "—", "", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f),
+                C.Violet, widest = "8:88.88", everyMs = 0L)
+            FitText(when {
+                !lap.lineSet -> "старт/финиш ставится в «Замеры» → «Круги»"
+                lap.laps.isEmpty() -> "первый круг"
+                else -> "последний ${time(lap.laps.last().sec)}" + (lap.best?.let { " · лучший ${time(it)}" } ?: "")
+            }, LocalCar.current.secondary, Modifier.fillMaxWidth(), if (lap.lineSet) C.Sub else C.Orange)
+        }
+    }
+}
+
 @Composable
 fun TurboCard(info: String, m: Modifier) {
-    val g by Repo.guard.collectAsState()
+    val g by guardState()
     Card(m, Lucide.Activity, "Турбина и масло", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             if (g.turbo) {

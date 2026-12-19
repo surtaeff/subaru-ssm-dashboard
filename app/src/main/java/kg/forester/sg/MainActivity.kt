@@ -142,6 +142,8 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
         val f = listOfNotNull(getExternalFilesDir(null), filesDir).map { java.io.File(it, name) }.firstOrNull { it.isFile }
         if (f != null) kg.forester.sg.ui.Wallpapers.onPicked(this, v.substringBefore('='), android.net.Uri.fromFile(f))
     }
+    // … --es presets myTiles: the presets page over that screen; --ez thumbsView true: its pictures drawn the old Androids' way
+    kg.forester.sg.ui.presetsDebug(i)
 }
 
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */

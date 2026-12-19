@@ -156,7 +156,7 @@ fun SportDisplayCard(info: String, m: Modifier, style: String = "") {
     val redline = Repo.engineProfile.collectAsState().value.redlineRpm
     val cfg = remember(style, redline) { SportCfg.parse(style, redline) }
     val p = cfg.look
-    val live = Repo.live.collectAsState()
+    val live = liveState()
     var page by remember(info) { mutableIntStateOf(Repo.settings.sportPage(info)) }
     val shown = cfg.pages[page.coerceIn(0, cfg.pages.size - 1)]
     // the bar of a real gauge does not jump between the ECU's updates: read only while drawing, its frames recompose nothing.
@@ -534,7 +534,7 @@ private fun GForcePage(m: Modifier) {
     val st by motion
     val latDot = rememberSmooth(motion.slot { (it.latG ?: 0f).coerceIn(-1.2f, 1.2f) }, 2.4f)
     val lonDot = rememberSmooth(motion.slot { (it.lonG ?: 0f).coerceIn(-1.2f, 1.2f) }, 2.4f)
-    val gps by Repo.gps.collectAsState()
+    val gps by gpsState()
     var points by remember { mutableIntStateOf(Locus.lat.size) }
     LaunchedEffect(gps) {
         val g = gps ?: return@LaunchedEffect
@@ -671,7 +671,7 @@ private fun BigNumber(value: String, color: Color, m: Modifier, align: Alignment
 @Composable
 private fun TimeRow(m: Modifier) {
     val p = LocalSport.current
-    val ts by Repo.trip.collectAsState()
+    val ts by tripState()
     val sec = ts.trip?.durationS ?: 0L
     val text = if (sec >= 3600) "%d:%02d:%02d".format(sec / 3600, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
     BoxWithConstraints(m.padding(top = 3.dp)) {

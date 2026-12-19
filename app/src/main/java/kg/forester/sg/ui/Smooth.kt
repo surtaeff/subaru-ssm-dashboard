@@ -202,6 +202,8 @@ private const val RETURN_NS = 500_000_000L
  */
 @Composable
 fun rememberLater(frames: Int = 1): Boolean {
+    // a preview is drawn whole, in one go
+    if (LocalFrozen.current != null) return true
     var on by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         repeat(frames) { withFrameNanos { } }

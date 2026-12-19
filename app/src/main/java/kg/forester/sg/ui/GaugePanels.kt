@@ -176,8 +176,8 @@ private enum class TachoLook(val arc: List<Color>, val track: Color, val digits:
 
 @Composable
 private fun TachoPanel(look: TachoLook, m: Modifier) {
-    val e = Repo.live.collectAsState()
-    val trip = Repo.trip.collectAsState()
+    val e = liveState()
+    val trip = tripState()
     val engine = Repo.engineProfile.collectAsState()
     val low = kg.forester.sg.data.DeviceTier.current.collectAsState().value == kg.forester.sg.data.Tier.LOW
     val top = engine.value.rpmTop
@@ -289,8 +289,8 @@ private fun TachoPanel(look: TachoLook, m: Modifier) {
 
 @Composable
 private fun TurboPanel(m: Modifier) {
-    val e = Repo.live.collectAsState()
-    val trip = Repo.trip.collectAsState()
+    val e = liveState()
+    val trip = tripState()
     val (lo, hi) = GaugeMath.boostScale(boostTop)
     val boost = remember(lo, hi) { derivedStateOf { ((e.value.gaugeKpa ?: 0f) / 100f).coerceIn(lo, hi) } }
     val anim = rememberSmooth(boost, hi - lo) { e.value.gaugeKpa != null }
@@ -402,7 +402,7 @@ private fun rearCar(k: Float) = Path().apply {
 @Composable
 private fun TiltPanel(m: Modifier) {
     val motion = Repo.motion.collectAsState()
-    val e = Repo.live.collectAsState()
+    val e = liveState()
     val pitch = rememberSmooth(motion.slot { (it.pitchDeg ?: 0f).coerceIn(-GaugeMath.TILT_LIMIT, GaugeMath.TILT_LIMIT) }, 2 * GaugeMath.TILT_LIMIT) { motion.value.pitchDeg != null }
     val roll = rememberSmooth(motion.slot { (it.rollDeg ?: 0f).coerceIn(-GaugeMath.TILT_LIMIT, GaugeMath.TILT_LIMIT) }, 2 * GaugeMath.TILT_LIMIT) { motion.value.rollDeg != null }
     val pText = rememberDigits { motion.value.pitchDeg?.let { if (abs(it) < 0.5f) "0°" else "%+.0f°".format(it) } ?: "—" }
@@ -476,7 +476,7 @@ private const val RADAR_FULL_G = 1.2f
 @Composable
 private fun RadarPanel(m: Modifier) {
     val motion = Repo.motion.collectAsState()
-    val e = Repo.live.collectAsState()
+    val e = liveState()
     val g = rememberDigits {
         val s = motion.value
         if (s.latG == null && s.lonG == null) "—" else "%.2f".format(sqrt((s.latG ?: 0f).let { it * it } + (s.lonG ?: 0f).let { it * it }))
@@ -587,7 +587,7 @@ private class Spoke(val text: String, val label: String, val warn: Boolean)
 
 @Composable
 private fun WebPanel(m: Modifier) {
-    val e = Repo.live.collectAsState()
+    val e = liveState()
     val turbo = Repo.carTurbo.collectAsState()
     val ctx = rememberMetricCtx()
     val altitude = metricSlot(ctx, "altitude") { Metrics.of("altitude", emptyList())?.read(it) }

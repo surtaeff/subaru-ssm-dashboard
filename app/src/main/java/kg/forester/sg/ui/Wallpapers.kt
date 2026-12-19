@@ -257,7 +257,7 @@ object Wallpapers {
 @Composable
 fun ScreenWallpaper(board: String?, modifier: Modifier) {
     val looks by BoardLooks.flow().collectAsState()
-    val look = board?.let { looks[it] }?.takeIf { it.hasBg } ?: return
+    val look = (previewLook(board) ?: board?.let { looks[it] })?.takeIf { it.hasBg } ?: return
     val ctx = LocalContext.current
     val flat = C.flat
     val density = androidx.compose.ui.platform.LocalDensity.current.density

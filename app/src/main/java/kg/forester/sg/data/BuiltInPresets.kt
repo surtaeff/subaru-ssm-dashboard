@@ -45,8 +45,9 @@ private val ATF_FOR_INTAKE = listOf(Upgrade("intake", Need.TCU, "atf"))
 private fun my(
     id: String, name: String, about: String, group: String, tiles: List<TileCfg>, free: Boolean = false, small: List<TileCfg>? = null,
     needs: Set<Need> = emptySet(), reserve: List<String> = emptyList(), swaps: Map<String, List<String>> = emptyMap(),
-    upgrades: List<Upgrade> = emptyList(), extras: Map<String, String> = emptyMap(),
-) = BoardPreset("myTiles", name, about, free, tiles, extras, small, reserve, needs, "myTiles/$id", group, swaps, upgrades)
+    upgrades: List<Upgrade> = emptyList(), extras: Map<String, String> = emptyMap(), short: String = "", parked: Boolean = false, since: Int = 0,
+) = BoardPreset("myTiles", name, about, free, tiles, extras, small, reserve, needs, "myTiles/$id", group, swaps, upgrades,
+    short = short, parkedOnly = parked, since = since)
 
 private fun panel(id: String, name: String, about: String, needs: Set<Need> = emptySet()) =
     my(id, name, about, G_PANELS, listOf(t(id, 12)), needs = needs)
@@ -169,15 +170,69 @@ private val MY = listOf(
     panel("p_web", "Паутина", "Скорость в центре, вокруг шесть значений: что есть из ОЖ, напряжения, оборотов, наддува, времени, высоты"),
     panel("p_accel", "Разгон: график", "Кривая последнего разгона 0–100: время и путь"),
     panel("p_brake", "Торможение: график", "Кривая последнего торможения 100–0: время и путь"),
+    // 1.0-beta20
+    my(
+        "city", "Город", "Для пробок: расход в час и средний за поездку, ОЖ крупно, внизу впуск, напряжение, запас хода и скорость", G_DRIVE,
+        listOf(t("fuel", 4), t("tripAvg", 4), t("coolant", 4)) + row(3, "intake", "battery", "range", "speed"),
+        upgrades = ATF_FOR_INTAKE, short = "Пробки: расход и температуры", since = 20,
+    ),
+    my(
+        "na", "Атмо", "Мотор без турбины: обороты и нагрузка крупно, зажигание, смесь и дроссель, ниже MAF, наполнение и температуры", G_ENGINE,
+        listOf(t("rpm", 6), t("load", 6)) + row(3, "timing", "afr", "throttle", "coolant") + row(3, "maf", "ve", "intake", "oil"),
+        small = listOf(t("rpm", 6), t("load", 6)) + row(3, "timing", "afr", "throttle", "coolant"),
+        needs = setOf(Need.NA), short = "Без турбины: нагрузка и УОЗ", since = 20,
+    ),
+    my(
+        "diesel", "Дизель EE20", "Наддув, давление в рампе и сажа в фильтре крупно, ниже выхлоп перед фильтром, ОЖ, масло и пробег после регенерации. Параметры ЭБУ включаются в опрос сами",
+        G_ENGINE,
+        listOf(t("gaugeKpa", 4), t("s1", 4), t("s2", 4)) + row(3, "s3", "coolant", "oil", "s4"),
+        needs = setOf(Need.DIESEL, Need.SSM), short = "Сажевый фильтр и рампа", since = 20,
+        extras = mapOf("slot1" to "rr:P165", "slot2" to "rr:P192", "slot3" to "rr:P189", "slot4" to "rr:P206"),
+    ),
+    my(
+        "lpg", "ГБО", "Коррекции смеси крупно: на газу они уходят первыми. Смесь, ОЖ, впуск, расход и температура редуктора с SensorBox", G_ENGINE,
+        listOf(t("afcorr", 4), t("aflearn", 4), t("afr", 4)) + row(3, "coolant", "intake", "per100", "@lpgT"),
+        reserve = listOf("maf"), extras = look(TileStyle.ICE, null), short = "Коррекции на газу", since = 20,
+    ),
+    my(
+        "knock", "Детонация", "Откат, обучение и IAM крупно, ниже зажигание, детонация, наддув и смесь, внизу обороты, нагрузка, форсунки и впуск", G_ENGINE,
+        listOf(t("fbkc", 4), t("flkc", 4), t("iamV", 4)) + row(3, "timing", "knock", "boost", "wideband_afr") + row(3, "rpm", "load", "injDuty", "intake"),
+        small = listOf(t("fbkc", 4), t("flkc", 4), t("iamV", 4)) + row(3, "timing", "knock", "boost", "wideband_afr"),
+        needs = setOf(Need.SSM), swaps = mapOf("boost" to listOf("load", "maf"), "wideband_afr" to listOf("afr")),
+        extras = look(TileStyle.RED, null), short = "Откат, IAM и зажигание", since = 20,
+    ),
+    my(
+        "tow", "Буксир", "С прицепом: ATF и ОЖ крупно со стрелкой и тревогой, ниже блокировка, передача, нагрузка и скорость", G_OFFROAD,
+        listOf(t("atf", 6, "sti|a"), t("coolant", 6, "sti|a")) + row(3, "lockupPct", "gear", "load", "speed"),
+        needs = setOf(Need.TCU), extras = look(TileStyle.COCKPIT, null), short = "Прицеп: ATF и ОЖ крупно", since = 20,
+    ),
+    my(
+        "sakura", "Сакура", "Шесть чисел в розовых сегментах со шкалой и мин/макс, фон «Лепестки»", G_LOOKS,
+        row(4, "boost", "afr", "coolant", "oil", "battery", "intake"),
+        swaps = mapOf("boost" to listOf("rpm")), extras = look(TileStyle.NEON, BuiltInBg.PETALS, 45),
+        short = "Розовые сегменты, лепестки", since = 20,
+    ),
+    my(
+        "carbon", "Карбон", "На стоянке: двенадцать чисел в плотной сетке с полоской уровня, фон «Карбон»", G_LOOKS,
+        row(3, "afr", "afcorr", "aflearn", "timing", "boost", "knock", "iamV", "battery", "coolant", "intake", "oil", "load"),
+        small = row(3, "afr", "afcorr", "aflearn", "timing", "boost", "knock", "iamV", "battery"),
+        swaps = mapOf("boost" to listOf("map")), extras = look(TileStyle.LED, BuiltInBg.CARBON, 30),
+        short = "Плотная сетка на карбоне", parked = true, since = 20,
+    ),
+    my(
+        "graphite", "Графит", "Обычные карточки темы без фона: скорость и температуры крупно, внизу напряжение, расход, запас хода и наддув", G_LOOKS,
+        listOf(t("speed", 4), t("coolant", 4), t("oil", 4)) + row(3, "battery", "per100", "range", "boost"),
+        swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.CLASSIC, null), short = "Спокойно, без фона", since = 20,
+    ),
 )
 
 private fun home(
     id: String, name: String, about: String, group: String, cluster: Int?, tiles: List<TileCfg>, free: Boolean = false,
     small: List<TileCfg>? = null, needs: Set<Need> = emptySet(), swaps: Map<String, List<String>> = emptyMap(),
-    upgrades: List<Upgrade> = emptyList(), extras: Map<String, String> = emptyMap(),
+    upgrades: List<Upgrade> = emptyList(), extras: Map<String, String> = emptyMap(), short: String = "", parked: Boolean = false, since: Int = 0,
 ) = BoardPreset(
     "homeTiles", name, about, free, tiles, (if (cluster != null) mapOf("clusterSize" to "$cluster") else emptyMap()) + extras,
-    small, emptyList(), needs, "homeTiles/$id", group, swaps, upgrades,
+    small, emptyList(), needs, "homeTiles/$id", group, swaps, upgrades, short = short, parkedOnly = parked, since = since,
 )
 
 private val HOME = listOf(
@@ -252,12 +307,47 @@ private val HOME = listOf(
         "diag", "Диагностика", "На стоянке: пятнадцать чисел без машины, температуры, смесь, коррекции, зажигание, давление", G_DIAG, 0,
         row(1, "coolant", "intake", "battery", "alt", "throttle", "maf", "afr", "afcorr", "aflearn", "inj", "timing", "knock", "avcs", "map", "atm"),
     ),
+    // 1.0-beta20
+    home(
+        "city", "Город", "Машина и приборы, под ними расход на 100 км и в час, ОЖ, запас хода и напряжение", G_DRIVE, 1,
+        row(1, "per100", "fuel", "coolant", "range", "battery"),
+        upgrades = listOf(Upgrade("range", Need.TCU, "atf")), short = "Сцена и расход в пробке", since = 20,
+    ),
+    home(
+        "eco", "Экономия", "Без машины: расход крупно, средний за поездку, запас хода, расход в час, дроссель и скорость", G_DRIVE, 0,
+        listOf(t("per100", 2)) + row(1, "tripAvg", "range", "fuel", "throttle", "speed"),
+        short = "Мгновенный и средний расход", since = 20,
+    ),
+    home(
+        "pass", "Перевал", "Машина и приборы, высота и атмосферное давление, наддув, ОЖ, ATF и крен", G_DRIVE, 1,
+        row(1, "altitude", "atm", "boost", "coolant", "atf", "incline"),
+        swaps = mapOf("boost" to listOf("load"), "atf" to listOf("oil"), "incline" to listOf("gear", "intake")),
+        short = "Высота, наддув, температуры", since = 20,
+    ),
+    home(
+        "nightscene", "Ночная сцена", "Машина на две трети экрана, справа три числа: ОЖ, запас хода и напряжение", G_LOOKS, null,
+        free = true,
+        tiles = listOf(
+            f("car3d", 0f, 0f, 0.66f, 1f),
+            f("coolant", 0.67f, 0f, 0.33f, 0.32f),
+            f("range", 0.67f, 0.34f, 0.33f, 0.32f),
+            f("battery", 0.67f, 0.68f, 0.33f, 0.32f),
+        ),
+        extras = look(TileStyle.CLASSIC, null), short = "Сцена на 2/3, три числа", since = 20,
+    ),
+    home(
+        "na", "Атмо", "Большие приборы, под ними нагрузка, зажигание, смесь, ОЖ и масло: для мотора без турбины", G_ENGINE, 2,
+        row(1, "load", "timing", "afr", "coolant", "oil"),
+        needs = setOf(Need.NA), short = "Тахометр, нагрузка, УОЗ", since = 20,
+    ),
 )
 
 private fun drive(
     id: String, name: String, about: String, group: String, tiles: List<TileCfg>, small: List<TileCfg>? = null,
     needs: Set<Need> = emptySet(), swaps: Map<String, List<String>> = emptyMap(), reserve: List<String> = emptyList(),
-) = BoardPreset("driveTiles", name, about, false, tiles, emptyMap(), small, reserve, needs, "driveTiles/$id", group, swaps)
+    short: String = "", parked: Boolean = false, since: Int = 0,
+) = BoardPreset("driveTiles", name, about, false, tiles, emptyMap(), small, reserve, needs, "driveTiles/$id", group, swaps,
+    short = short, parkedOnly = parked, since = since)
 
 private val DRIVE = listOf(
     drive(
@@ -298,10 +388,32 @@ private val DRIVE = listOf(
         row(6, "chartAfr", "chartTrims", "chartMaf", "chartTiming") + row(4, "maf", "load", "injDuty"),
         small = row(6, "chartAfr", "chartTrims") + row(4, "maf", "load", "injDuty"),
     ),
+    // 1.0-beta20
+    drive(
+        "na", "Атмо: отклик", "Мотор без турбины: дроссель, педаль и нагрузка, графики зажигания и MAF, внизу обороты, MAF и AVCS", G_ENGINE,
+        row(4, "throttle", "pedal", "load") + row(6, "chartTiming", "chartMaf") + row(4, "rpm", "maf", "avcs"),
+        small = row(4, "throttle", "pedal", "load") + row(6, "chartTiming", "chartMaf"),
+        needs = setOf(Need.NA), short = "Дроссель, MAF и зажигание", since = 20,
+    ),
+    drive(
+        "lpg", "ГБО: коррекции", "График коррекций смеси во всю ширину, под ним смесь и MAF, внизу MAF, нагрузка и форсунки", G_DIAG,
+        listOf(t("chartTrims", 12)) + row(6, "chartAfr", "chartMaf") + row(4, "maf", "load", "injDuty"),
+        small = listOf(t("chartTrims", 12)) + row(6, "chartAfr", "chartMaf"),
+        short = "Графики коррекций смеси", since = 20,
+    ),
+    drive(
+        "lap", "Круг", "Время текущего круга, последний и лучший, пики поездки, ниже перегрузки, обороты и детонация, график оборотов", G_DRIVE,
+        row(6, "lap", "peaks") + row(4, "gmeter", "rpm", "knock") + listOf(t("chartRpm", 12)),
+        small = row(6, "lap", "peaks") + row(4, "gmeter", "rpm", "knock"),
+        swaps = mapOf("gmeter" to listOf("load", "throttle")), short = "Время круга и пики", since = 20,
+    ),
 )
 
-private fun tcu(id: String, name: String, about: String, group: String, tiles: List<TileCfg>, small: List<TileCfg>? = null, factory: Boolean = false) =
-    BoardPreset("tcuTiles", name, about, false, tiles, small = small, id = "tcuTiles/$id", group = group, factory = factory)
+private fun tcu(
+    id: String, name: String, about: String, group: String, tiles: List<TileCfg>, small: List<TileCfg>? = null, factory: Boolean = false,
+    short: String = "", parked: Boolean = false, since: Int = 0,
+) = BoardPreset("tcuTiles", name, about, false, tiles, small = small, id = "tcuTiles/$id", group = group, factory = factory,
+    short = short, parkedOnly = parked, since = since)
 
 private val TCU = listOf(
     tcu("factory", "Как было", "Селектор, ATF и гидротрансформатор, блокировка, давление, муфта, колёса и два графика", G_DRIVE,
@@ -317,10 +429,17 @@ private val TCU = listOf(
     tcu("diag", "Диагностика АКПП", "На стоянке: селектор, ATF, гидротрансформатор, давление, муфта, колёса и графики турбины и колёс", G_DIAG,
         listOf(t("range", 3), t("atf", 3), t("converter", 6)) + row(3, "lockup", "line", "awd", "wheels") + row(6, "chartTurbine", "chartWheels"),
         small = listOf(t("range", 3), t("atf", 3), t("converter", 6)) + row(3, "lockup", "line", "awd", "wheels")),
+    // 1.0-beta20
+    tcu("tow", "Буксир", "С прицепом: ATF крупно со стрелкой и тревогой, рядом её график, ниже блокировка, гидротрансформатор и селектор", G_OFFROAD,
+        listOf(t("atf", 6, "sti|a"), t("chartAtf", 6)) + row(4, "lockup", "converter", "range"),
+        short = "ATF с тревогой и график", since = 20),
+    tcu("fresh", "После замены ATF", "Прогрев и давление после замены жидкости: ATF, давление в магистрали, блокировка и их графики", G_DIAG,
+        row(4, "atf", "line", "lockup") + row(6, "chartAtf", "chartLock"),
+        short = "Прогрев и давление", since = 20),
 )
 
-private fun fuel(id: String, name: String, about: String, tiles: List<TileCfg>, factory: Boolean = false) =
-    BoardPreset("fuelTiles", name, about, false, tiles, id = "fuelTiles/$id", factory = factory)
+private fun fuel(id: String, name: String, about: String, tiles: List<TileCfg>, factory: Boolean = false, group: String = "", short: String = "", since: Int = 0) =
+    BoardPreset("fuelTiles", name, about, false, tiles, id = "fuelTiles/$id", group = group, factory = factory, short = short, since = since)
 
 private val FUEL = listOf(
     fuel("factory", "Как было", "Текущий расход, бак, график, поездка, режимы и последние поездки", FuelBoard.defaults.filter { it.on }, factory = true),
@@ -328,10 +447,86 @@ private val FUEL = listOf(
     fuel("trip", "Поездка", "Текущий расход и поездка, ниже график и расход по режимам", listOf(t("inst", 4), t("trip", 8)) + row(6, "chart", "modes")),
     fuel("eco", "Экономия", "Текущий расход и режимы крупно, ниже график и бак", row(6, "inst", "modes") + listOf(t("chart", 8), t("tank", 4))),
     fuel("history", "История", "Бак и последние поездки, график расхода во всю ширину", row(6, "tank", "recent") + listOf(t("chart", 12))),
+    // 1.0-beta20
+    fuel("refuel", "Перед заправкой", "Бак и последние поездки рядом, ниже текущая поездка во всю ширину", row(6, "tank", "recent") + listOf(t("trip", 12)),
+        short = "Бак и последние поездки", since = 20),
 )
 
+/**
+ * The cards' line of the presets that came before 1.0-beta20 (what they are for, at most [BoardPreset.SHORT_MAX]
+ * characters), and the dense ones among them, read parked. Kept apart so the presets above stay as they were written.
+ */
+private val SHORTS = mapOf(
+    "myTiles/everyday" to "Скорость и температуры крупно",
+    "myTiles/trip" to "Расход и запас хода в дороге",
+    "myTiles/cluster" to "Тахометр и спидометр по краям",
+    "myTiles/nav" to "Карта с приборами и 4 числа",
+    "myTiles/warmup" to "ОЖ и масло крупно в мороз",
+    "myTiles/sport" to "Спорт-дисплей и G-метр",
+    "myTiles/track" to "Масло, ОЖ, перегрузки, пики",
+    "myTiles/cockpit" to "Круглый наддув, плитки по бокам",
+    "myTiles/neon" to "Шесть чисел, шкалы и мин/макс",
+    "myTiles/ice" to "12 чисел для стоянки",
+    "myTiles/redneon" to "Светящиеся рамки, крупно",
+    "myTiles/blueled" to "16 чисел в плотной сетке",
+    "myTiles/turbo" to "Наддув и обороты крупно",
+    "myTiles/sensorbox" to "Масло и выхлоп с ваших датчиков",
+    "myTiles/offroad" to "ATF, крен и муфта привода",
+    "myTiles/night" to "Мягкие ЖК-цифры для ночи",
+    "myTiles/minimal" to "Скорость, ОЖ и напряжение",
+    "myTiles/diag" to "16 чисел мотора для стоянки",
+    "myTiles/p_tacho_blue" to "Арка оборотов, скорость крупно",
+    "myTiles/p_tacho_orange" to "Та же арка, оранжевая",
+    "myTiles/p_tacho_teal" to "Та же арка, бирюзовая",
+    "myTiles/p_turbo" to "Наддув и разрежение, бар и PSI",
+    "myTiles/p_tilt" to "Крен и тангаж машины",
+    "myTiles/p_gradar" to "Перегрузка по секторам",
+    "myTiles/gforce" to "Точка перегрузки и максимумы",
+    "myTiles/p_web" to "Скорость и шесть значений",
+    "myTiles/p_accel" to "Кривая разгона 0–100",
+    "myTiles/p_brake" to "Кривая торможения 100–0",
+    "homeTiles/simple" to "Машина, приборы и 5 чисел",
+    "homeTiles/everyday" to "Машина, приборы и 10 чисел",
+    "homeTiles/trip" to "Большие приборы и расход",
+    "homeTiles/warmup" to "ОЖ, масло и подсказка прогрева",
+    "homeTiles/nav" to "Карта на две трети экрана",
+    "homeTiles/cockpit" to "Круглый наддув, плитки по бокам",
+    "homeTiles/neon" to "Пять чисел в розовых сегментах",
+    "homeTiles/redneon" to "Пять чисел в красных рамках",
+    "homeTiles/turbo" to "Наддув, смесь, детонация, IAM",
+    "homeTiles/offroad" to "ATF, крен и муфта привода",
+    "homeTiles/night" to "Мягкие ЖК-приборы и 3 числа",
+    "homeTiles/diag" to "15 чисел без машины",
+    "driveTiles/response" to "Педаль, дроссель и графики",
+    "driveTiles/track" to "Спорт-дисплей и графики",
+    "driveTiles/runs" to "Разгон, торможение и пики",
+    "driveTiles/accel" to "Наддув и смесь на графиках",
+    "driveTiles/target" to "Цель и факт наддува",
+    "driveTiles/knock" to "Откат и зажигание на графике",
+    "driveTiles/minimal" to "Две стрелки и график смеси",
+    "driveTiles/mixture" to "AFR и коррекции на графиках",
+    "tcuTiles/factory" to "Экран АКПП как был",
+    "tcuTiles/atf" to "ATF крупно и её график",
+    "tcuTiles/awd" to "Муфта и колёса: пробуксовка",
+    "tcuTiles/minimal" to "Селектор, ATF и график",
+    "tcuTiles/lockup" to "Гидротрансформатор и графики",
+    "tcuTiles/diag" to "Всё об АКПП для стоянки",
+    "fuelTiles/factory" to "Экран расхода как был",
+    "fuelTiles/compact" to "Расход и бак крупно",
+    "fuelTiles/trip" to "Поездка и расход по режимам",
+    "fuelTiles/eco" to "Режимы и мгновенный расход",
+    "fuelTiles/history" to "Бак, поездки и график расхода",
+)
+
+/** The dense presets of before 1.0-beta20: «На стоянке» on their cards. */
+private val PARKED = setOf("myTiles/ice", "myTiles/blueled", "myTiles/diag", "homeTiles/diag", "tcuTiles/diag")
+
 object BuiltInPresets {
-    val all: List<BoardPreset> by lazy { HOME + MY + DRIVE + TCU + FUEL }
+    val all: List<BoardPreset> by lazy {
+        (HOME + MY + DRIVE + TCU + FUEL).map { p ->
+            if (p.short.isNotEmpty()) p else p.copy(short = SHORTS[p.id] ?: "", parkedOnly = p.id in PARKED)
+        }
+    }
 
     fun of(board: String): List<BoardPreset> = all.filter { it.board == board }
 }
