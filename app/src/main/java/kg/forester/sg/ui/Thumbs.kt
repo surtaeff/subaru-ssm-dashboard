@@ -116,9 +116,9 @@ object Thumbs {
         runCatching {
             val dir = dir(ctx)
             val tmp = File(dir, "$key.tmp")
-            val bmp = img.asAndroidBitmap().let { b ->
-                if (DeviceTier.current.value == Tier.LOW && b.config != Bitmap.Config.RGB_565) b.copy(Bitmap.Config.RGB_565, false) ?: b else b
-            }
+            // a layer's picture is a hardware bitmap: a copy in memory is written (RGB_565 on a weak unit)
+            val want = if (DeviceTier.current.value == Tier.LOW) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            val bmp = img.asAndroidBitmap().let { b -> if (b.config != want) b.copy(want, false) ?: b else b }
             @Suppress("DEPRECATION")
             val format = if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
             tmp.outputStream().use { bmp.compress(format, 80, it) }
@@ -136,18 +136,27 @@ object Thumbs {
         }
     }
 
-    /** A picture that came out empty: 64 pixels over it, all see-through or all one colour. */
-    fun isBlank(b: Bitmap): Boolean {
-        if (b.width < 2 || b.height < 2) return true
-        var first = 0
-        for (i in 0 until 64) {
-            val x = (i % 8 * 2 + 1) * b.width / 16
-            val y = (i / 8 * 2 + 1) * b.height / 16
-            val p = b.getPixel(x.coerceIn(0, b.width - 1), y.coerceIn(0, b.height - 1))
-            if (i == 0) first = p
-            if ((p ushr 24) != 0 && p != first) return false
+    /**
+     * A picture that came out empty: 64 pixels over it, all see-through or all one colour. A layer's picture is a
+     * hardware bitmap on Android 9+ (no pixel access): its copy is looked at.
+     */
+    fun isBlank(src: Bitmap): Boolean {
+        if (src.width < 2 || src.height < 2) return true
+        val hw = android.os.Build.VERSION.SDK_INT >= 26 && src.config == Bitmap.Config.HARDWARE
+        val b = if (hw) src.copy(Bitmap.Config.ARGB_8888, false) ?: return false else src
+        try {
+            var first = 0
+            for (i in 0 until 64) {
+                val x = (i % 8 * 2 + 1) * b.width / 16
+                val y = (i / 8 * 2 + 1) * b.height / 16
+                val p = b.getPixel(x.coerceIn(0, b.width - 1), y.coerceIn(0, b.height - 1))
+                if (i == 0) first = p
+                if ((p ushr 24) != 0 && p != first) return false
+            }
+            return true
+        } finally {
+            if (b !== src) b.recycle()
         }
-        return true
     }
 }
 
@@ -218,18 +227,26 @@ fun ThumbWorks(jobs: Map<String, ThumbJob>, order: Triple<List<String>, List<Str
             if (job == null || Thumbs.loaded[k] != null) { queue.finished(k); continue }
             val kept = Thumbs.fromDisk(ctx, k)
             if (kept != null) { Thumbs.remember(k, kept); queue.finished(k); continue }
-            val data = withContext(Dispatchers.Default) { prepare(ctx, job) }
-            val img = if (Thumbs.viewCapturer || Thumbs.forceView) captureView(view, car, job, data) else {
-                val st = Stage(job, data, kotlinx.coroutines.CompletableDeferred())
-                running = st
-                val r = try { st.done.await() } finally { running = null }
-                val b = r?.asAndroidBitmap()
-                if (b == null || Thumbs.isBlank(b)) {
-                    // the layer gave nothing: this Android draws the rest the other way
-                    android.util.Log.w("CarPulse", "thumbs: fallback capturer")
-                    Thumbs.viewCapturer = true
-                    captureView(view, car, job, data)
-                } else r
+            // a picture that fails stays schematic: never the window, never the app
+            val img = try {
+                val data = withContext(Dispatchers.Default) { prepare(ctx, job) }
+                if (Thumbs.viewCapturer || Thumbs.forceView) captureView(view, car, job, data) else {
+                    val st = Stage(job, data, kotlinx.coroutines.CompletableDeferred())
+                    running = st
+                    val r = try { st.done.await() } finally { running = null }
+                    val b = r?.asAndroidBitmap()
+                    if (b == null || runCatching { Thumbs.isBlank(b) }.getOrDefault(false)) {
+                        // the layer gave nothing: this Android draws the rest the other way
+                        android.util.Log.w("CarPulse", "thumbs: fallback capturer")
+                        Thumbs.viewCapturer = true
+                        captureView(view, car, job, data)
+                    } else r
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.w("CarPulse", "thumbs: ${job.key.take(8)} failed: $e")
+                null
             }
             if (img != null) {
                 Thumbs.remember(k, img)
@@ -302,11 +319,12 @@ private tailrec fun Context.activity(): android.app.Activity? = when (this) {
  * activity's content, drawn by the processor into a bitmap. Slower, the same picture.
  */
 private suspend fun captureView(anchor: View, car: CarTokens, job: ThumbJob, data: PreviewData): ImageBitmap? {
-    val act = anchor.context.activity() ?: return null
-    val root = act.findViewById<ViewGroup>(android.R.id.content) ?: return null
-    val density = act.resources.displayMetrics.density
-    val outerDensity = Density(density)
-    val composeView = ComposeView(act)
+    // hosted in the window that is drawing now (the page's own dialog, not the app under it)
+    val root = (anchor.rootView as? ViewGroup)
+        ?: anchor.context.activity()?.findViewById<ViewGroup>(android.R.id.content)
+        ?: return null
+    val outerDensity = Density(anchor.resources.displayMetrics.density)
+    val composeView = ComposeView(anchor.context)
     composeView.translationX = -100_000f
     var img: ImageBitmap? = null
     try {
@@ -319,13 +337,49 @@ private suspend fun captureView(anchor: View, car: CarTokens, job: ThumbJob, dat
         repeat(STAGE_FRAMES + 2) { withFrameNanos { } }
         composeView.measure(View.MeasureSpec.makeMeasureSpec(job.outW, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(job.outH, View.MeasureSpec.EXACTLY))
         composeView.layout(0, 0, job.outW, job.outH)
-        val bmp = Bitmap.createBitmap(job.outW, job.outH, Bitmap.Config.ARGB_8888)
-        composeView.draw(android.graphics.Canvas(bmp))
-        img = if (Thumbs.isBlank(bmp)) null else bmp.asImageBitmap()
-    } catch (_: Throwable) {
+        // Android 10+: drawn through the GPU (the board's layers are render nodes, which a plain bitmap canvas
+        // refuses); older ones draw into a bitmap canvas
+        val bmp = if (android.os.Build.VERSION.SDK_INT >= 29) drawOnGpu(composeView, job.outW, job.outH) ?: return null
+        else Bitmap.createBitmap(job.outW, job.outH, Bitmap.Config.ARGB_8888).also { composeView.draw(android.graphics.Canvas(it)) }
+        img = if (Thumbs.isBlank(bmp)) {
+            android.util.Log.w("CarPulse", "thumbs: ${job.key.take(8)} blank from the view")
+            null
+        } else bmp.asImageBitmap()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        android.util.Log.w("CarPulse", "thumbs: ${job.key.take(8)} view capture failed: $e")
     } finally {
         runCatching { root.removeView(composeView) }
         runCatching { composeView.disposeComposition() }
     }
     return img
+}
+
+/** [view] drawn into a render node and rendered off screen by its own renderer into a picture in memory. */
+@androidx.annotation.RequiresApi(29)
+private fun drawOnGpu(view: View, w: Int, h: Int): Bitmap? {
+    val reader = android.media.ImageReader.newInstance(w, h, android.graphics.PixelFormat.RGBA_8888, 1,
+        android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
+    val node = android.graphics.RenderNode("thumb").apply { setPosition(0, 0, w, h) }
+    val renderer = android.graphics.HardwareRenderer()
+    try {
+        val canvas = node.beginRecording(w, h)
+        try { view.draw(canvas) } finally { node.endRecording() }
+        renderer.setSurface(reader.surface)
+        renderer.setContentRoot(node)
+        renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+        val image = reader.acquireLatestImage() ?: return null
+        try {
+            val buffer = image.hardwareBuffer ?: return null
+            try {
+                val hw = Bitmap.wrapHardwareBuffer(buffer, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) ?: return null
+                return hw.copy(Bitmap.Config.ARGB_8888, false)
+            } finally { buffer.close() }
+        } finally { image.close() }
+    } finally {
+        renderer.destroy()
+        node.discardDisplayList()
+        reader.close()
+    }
 }

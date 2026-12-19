@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -177,8 +178,71 @@ fun presetsDebug(i: android.content.Intent) {
  */
 @Composable
 fun PresetsPage(start: String, onClose: () -> Unit) {
-    FullScreen(onClose) {
-        Box(Modifier.fillMaxSize().background(PresetTone.bg)) { PageBody(start, onClose) }
+    PageWindow(onClose) {
+        // the page's own sizes (24 sp names, 18 sp lines): read parked, nothing is made larger on top of them
+        androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
+            Box(Modifier.fillMaxSize().background(PresetTone.bg)) { PageBody(start, onClose) }
+        }
+    }
+}
+
+/**
+ * A dialog over the whole display, the bars hidden. Compose's dialog sets its window back to its own size whenever it
+ * updates (the page came out 1280×640, the app's header and bottom bar showing round it): the window is made whole again
+ * on each layout of it, and on Android 11+ it no longer keeps clear of the (hidden) bars.
+ */
+@Composable
+private fun PageWindow(onClose: () -> Unit, content: @Composable () -> Unit) {
+    val activity = LocalContext.current
+    val bg = PresetTone.bg
+    CarDialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        DisposableEffect(view) {
+            val w = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            fun whole() {
+                val win = w ?: return
+                val lp = win.attributes
+                var changed = false
+                if (lp.width != android.view.ViewGroup.LayoutParams.MATCH_PARENT || lp.height != android.view.ViewGroup.LayoutParams.MATCH_PARENT) {
+                    lp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    lp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    changed = true
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 30 && lp.fitInsetsTypes != 0) { lp.fitInsetsTypes = 0; changed = true }
+                if (changed) win.attributes = lp
+            }
+            w?.let { win ->
+                win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg.toArgb()))
+                win.decorView.setPadding(0, 0, 0, 0)
+                win.setDimAmount(0f)
+                @Suppress("DEPRECATION")
+                win.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+                if (android.os.Build.VERSION.SDK_INT >= 28) win.attributes = win.attributes.apply {
+                    layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
+                androidx.core.view.WindowCompat.getInsetsController(win, view).apply {
+                    hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
+            whole()
+            val again = android.view.ViewTreeObserver.OnGlobalLayoutListener { whole() }
+            view.viewTreeObserver.addOnGlobalLayoutListener(again)
+            onDispose {
+                view.viewTreeObserver.removeOnGlobalLayoutListener(again)
+                // the app's own window hides its bars again
+                (activity as? android.app.Activity)?.window?.let { aw ->
+                    androidx.core.view.WindowCompat.getInsetsController(aw, aw.decorView).apply {
+                        hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                        systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    }
+                }
+            }
+        }
+        content()
     }
 }
 
@@ -400,7 +464,7 @@ private fun SideColumn(
             if (misfits > 0) CatRow("Не для этой машины", misfits, cat == CAT_MISFIT, faint = true) { onCat(CAT_MISFIT) }
         }
         if (canUndo) {
-            PresetButton("Вернуть как было", Lucide.Undo2, Modifier.fillMaxWidth().padding(bottom = 6.dp), Btn.GHOST, onUndo)
+            PresetButton("Вернуть", Lucide.Undo2, Modifier.fillMaxWidth().padding(bottom = 6.dp), Btn.GHOST, onUndo)
         }
         Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp))
@@ -424,8 +488,8 @@ private fun CatRow(text: String, count: Int, on: Boolean, icon: ImageVector? = n
             Icon(icon, null, tint = if (on) C.Text else PresetTone.muted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
         }
-        T(text, 20.sp, when { on -> C.Text; faint -> PresetTone.faint; else -> PresetTone.muted }, if (on) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 2, modifier = Modifier.weight(1f))
+        T(text, if (faint) 18.sp else 20.sp, when { on -> C.Text; faint -> PresetTone.faint; else -> PresetTone.muted },
+            if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(8.dp))
         T("$count", 18.sp, if (on) PresetTone.muted else PresetTone.faint, maxLines = 1)
     }

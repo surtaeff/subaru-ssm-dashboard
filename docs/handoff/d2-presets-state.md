@@ -15,8 +15,10 @@ Branch `wip/d2-presets` (worktree `cpwt-d2-presets`, base `beta20-int` @ 6c18398
   `navcluster`) → `FrozenMap`. `PresetUndoBar`/`PresetHint`/Home tip are off in a preview.
 - `ThumbStage`: the real board composed off screen at its real dp size, `Density(outW / areaWidthDp)` so it renders straight at
   thumbnail pixels, recorded with `drawWithContent { layer.record { … } }` and read with `GraphicsLayer.toImageBitmap()` after 4 frames.
-- Blank check (64 samples) → View fallback (`captureView`: own ComposeView beside the content, `view.draw(Canvas(bitmap))`),
-  logged `thumbs: fallback capturer`; debug `--ez thumbsView true` forces it.
+- Blank check (64 samples; a hardware bitmap is copied first) → View fallback (`captureView`: own ComposeView in the page's
+  window, off screen; Android 10+ draws it through a `RenderNode` + `HardwareRenderer` into an `ImageReader`, older ones
+  `view.draw(Canvas(bitmap))`), logged `thumbs: fallback capturer`; debug `--ez thumbsView true` forces it. A picture that
+  fails is logged (`thumbs: <key> failed …`) and the card keeps its schematic; it never takes the page down.
 - `ThumbWorks`: one picture at a time, `ThumbQueue` order visible → rest of the list → board's other presets, paced 2/4/8 frames
   by tier, paused while the grid scrolls; kept pictures are read from disk unpaced. Memory `LruCache` 16 MB (6 MB LOW),
   disk `cacheDir/thumbs/<sha1>.webp` q80 (`WEBP` <30, `WEBP_LOSSY` ≥30), tmp + rename, RGB_565 on LOW, prune LRU >250 files /
@@ -25,9 +27,10 @@ Branch `wip/d2-presets` (worktree `cpwt-d2-presets`, base `beta20-int` @ 6c18398
 - Board area for the picture's shape: measured on each board by a zero-size node in `PresetUndoBar` (`Thumbs.areas`).
 
 ### C2 — the page (`ui/PresetsPage.kt`, `ui/PresetsUi.kt`, `ui/PresetSketch.kt`)
-- Full screen (`FullScreen` of VideoPlayer.kt): 84 dp top bar ✕ | «Пресеты» | board switcher | «Импорт» | «+ Сохранить»
+- Full screen: own dialog window (`PageWindow`; the bars hidden, the window made whole again on each layout — Compose's
+  dialog shrank it to 1280×640 and the app showed round it). 84 dp top bar ✕ | «Пресеты» | board switcher | «Импорт» | «+ Сохранить»
   (title hidden under 1180 dp so it fits 1024); left column 248/220 dp: «Все», groups in `PRESET_GROUPS` order with counts,
-  «Мои», «Не для этой машины» (faint, only when there are some), «Вернуть как было» when there is an undo, «Правый руль».
+  «Мои», «Не для этой машины» (faint, only when there are some), «Вернуть» when there is an undo, «Правый руль».
 - Grid 3 columns ≥1100 dp, else 2; group headers under «Все». Card: real picture in the board's shape (radius 12, hairline),
   one badge (✓ На экране › ⚠ На стоянке › Ваш фон › Новый), ⇄ when adapted, dot in the look's colour, name 24 sp, line 18 sp
   (`short`; the reason in orange for a misfit), selected = 3 dp accent outline 2 dp off. Tap = try-on; «⋯»/long press = sheet
@@ -35,7 +38,8 @@ Branch `wip/d2-presets` (worktree `cpwt-d2-presets`, base `beta20-int` @ 6c18398
 - Empty «Мои»: dashed ghost card with «Сохранить». Clipboard hint: neutral s3 row + ghost «Посмотреть». Import dialog shows
   the incoming preset's real picture. Colours via `PresetTone` (all from `C.*` tokens: d2-theme applies by itself).
 - Schematic `drawLayout` kept as the placeholder (moved to `PresetSketch.kt`), 150 ms fade to the picture.
-- «Новый» until first tried/applied (`PresetNews`, pref `presetSeen`).
+- «Новый» until first tried/applied (`PresetNews`, pref `presetSeen`). That pref is the only thing a try-on writes (checked on
+  the emulator: settings.xml identical before the page, after ‹ › and after «Отмена», except `presetSeen`).
 
 ### C2b — try-on
 - `PresetHost.show(key, layout?, extras)` (default no-op) + `PresetTryOn` (start / commit / cancel, one at a time; another
