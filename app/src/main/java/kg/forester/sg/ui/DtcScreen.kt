@@ -308,6 +308,13 @@ fun DtcScreen() {
     var testsStatus by remember { mutableStateOf("") }
 
     fun readNow() {
+        // the demo (uxfix #24): its own made-up codes, nothing asked of a unit
+        if (Repo.demoOn.value) {
+            val r = DtcDemo.hits(unitTcu)
+            hits = r
+            status = DtcDemo.status(r)
+            return
+        }
         // a sports ECU keeps its codes to its own software: say how many it reports, nothing to read here
         if (kg.forester.sg.data.CanEcu.active) {
             val n = kg.forester.sg.data.CanEcu.values()["${kg.forester.sg.data.CanEcu.PREFIX}FAULTS"]?.toInt()
@@ -513,7 +520,13 @@ fun DtcScreen() {
             },
             confirmButton = {
                 TextButton({
-                    confirmClear = false; busy = true; status = "Сброс…"
+                    confirmClear = false
+                    // the demo forgets its own codes: nothing is sent to a car (uxfix #24)
+                    if (Repo.demoOn.value) {
+                        DtcDemo.clear(unitTcu); hits = null; status = DtcDemo.CLEARED
+                        return@TextButton
+                    }
+                    busy = true; status = "Сброс…"
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.clearObd() else DtcRepo.clear(dest) }
                         hits = null
@@ -622,4 +635,29 @@ internal object DtcRequest {
 
     /** Only where «Ошибки» has the «АКПП» side: a Subaru over SSM2 with an automatic, not OBD-II, another make or SSM1. */
     fun offered(obd: Boolean, other: Boolean, ssm1: Boolean, gearbox: String): Boolean = !obd && !other && !ssm1 && gearbox != "mt"
+}
+
+/**
+ * «Ошибки» in the demo (uxfix #24): two made-up engine codes, one current (pending) and one in memory (stored), from
+ * the Subaru table, so the list, its hints and «Сбросить ошибки» can be tried with no car. The transmission has none.
+ * «Сбросить ошибки» forgets them until the demo is started again; nothing is ever sent to a unit.
+ */
+internal object DtcDemo {
+    const val CLEARED = "Демо: коды стёрты, в машину ничего не отправлялось. Прочитайте ошибки снова"
+
+    private val ENGINE = listOf(
+        DtcHit(DtcDef("P0171", "SYSTEM TOO LEAN", 0xA0, 0xC0, 6, "Слишком бедная смесь"), current = true, memorized = false),
+        DtcHit(DtcDef("P0420", "CAT EFFICIENCY BELOW THRESHOLD", 0xA0, 0xC0, 0, "Эффективность катализатора ниже порога"), current = false, memorized = true),
+    )
+
+    @Volatile private var cleared = false
+
+    fun hits(tcu: Boolean): List<DtcHit> = if (tcu || cleared) emptyList() else ENGINE
+
+    fun status(hits: List<DtcHit>): String = if (hits.isEmpty()) "Демо: ошибок нет" else "Демо: найдено ${hits.size}, коды выдуманы"
+
+    fun clear(tcu: Boolean) { if (!tcu) cleared = true }
+
+    /** The demo started again: its codes are back. */
+    fun reset() { cleared = false }
 }

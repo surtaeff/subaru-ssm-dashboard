@@ -6967,3 +6967,8 @@ Multitronics Bluetooth · экспериментально	Multitronics Bluetoot
 _обогрев	_обогрев
 Демо: обычные параметры ЭБУ Forester, значения выдуманы. Отметки в демо не сохраняются. С машиной список зависит от её ЭБУ и прошивки.	Demo: a Forester ECU's usual parameters, the values are made up. Ticks are not kept in the demo. With a car the list depends on its ECU and firmware.
 Список зависит от ЭБУ и его прошивки: подключитесь к машине.	The list depends on the ECU and its firmware: connect to the car.
+Демо: коды стёрты, в машину ничего не отправлялось. Прочитайте ошибки снова	Demo: codes cleared, nothing was sent to a car. Read the codes again
+Слишком бедная смесь	System too lean
+Эффективность катализатора ниже порога	Catalyst efficiency below threshold
+Демо: ошибок нет	Demo: no codes
+Демо: найдено {}, коды выдуманы	Demo: {} found, the codes are made up

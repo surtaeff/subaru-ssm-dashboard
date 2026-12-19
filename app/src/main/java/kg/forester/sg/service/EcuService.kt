@@ -888,7 +888,8 @@ class EcuService : Service() {
     private suspend fun demoLoop() {
         // nothing learned from the car carries into the demo, nothing from the demo into the car (see the end)
         guard.reset()
-        Repo.checkEngine.value = null // the demo has no codes
+        Repo.checkEngine.value = null // no check-engine lamp in the demo: its codes are only on «Ошибки» (DtcDemo)
+        kg.forester.sg.ui.DtcDemo.reset()
         Repo.link.value = LinkState.CONNECTED
         Repo.linkMessage.value = "Демо-данные (без машины)"
         knock.reset(System.currentTimeMillis(), record = false)
