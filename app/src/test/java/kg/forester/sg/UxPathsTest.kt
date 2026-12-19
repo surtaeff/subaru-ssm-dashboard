@@ -13,8 +13,13 @@ import java.io.File
  */
 class UxPathsTest {
     private val main = File("src/main/java/kg/forester/sg")
+    /** The string literals of each source, one per line: what the person reads, not the comments. */
     private val sources: Map<String, String> by lazy {
-        main.walkTopDown().filter { it.extension == "kt" }.associate { it.relativeTo(main).path to it.readText() }
+        val lit = Regex("\"((?:[^\"\\\\\n]|\\\\.)*)\"")
+        main.walkTopDown().filter { it.extension == "kt" }.associate { f ->
+            f.relativeTo(main).path to f.readLines().filter { l -> l.trimStart().let { !it.startsWith("//") && !it.startsWith("*") && !it.startsWith("/**") } }
+                .flatMap { l -> lit.findAll(l.substringBefore(" // ")).map { it.groupValues[1] } }.joinToString("\n")
+        }
     }
     private val tabs = SETTINGS_TABS.map { it.title }.toSet()
     private val screens = Screen.entries.map { it.title }.toSet()
@@ -26,7 +31,7 @@ class UxPathsTest {
     /** Every "Настройки → X" in the sources: X is a settings tab. */
     @Test fun settingsPathsStartAtATab() {
         val bad = mutableListOf<String>()
-        val re = Regex("Настройк(?:и|ах) → «?([^»→\"(.,]+?)»?\\s*(?:→|\"|[.,)]|$)")
+        val re = Regex("(?m)Настройк(?:и|ах) → «?([^»→\"(.,\\n]+?)»?\\s*(?:→|[.,)]|$)")
         sources.forEach { (f, t) -> re.findAll(t).forEach { m -> if (m.groupValues[1].trim() !in tabs) bad += "$f: ${m.value}" } }
         assertEquals(emptyList<String>(), bad)
     }
@@ -40,7 +45,7 @@ class UxPathsTest {
         val bad = mutableListOf<String>()
         sources.forEach { (f, t) ->
             Regex("«?Замеры»? → «([^»]+)»").findAll(t).forEach { if (it.groupValues[1] !in perf) bad += "$f: ${it.value}" }
-            Regex("«?Мониторинг»? → «?([А-Яа-яЁё ]+?)»?(?=[\".,)]|$)").findAll(t).forEach { if (it.groupValues[1].trim() !in health) bad += "$f: ${it.value}" }
+            Regex("(?m)«?Мониторинг»? → «?([А-Яа-яЁё ]+?)»?(?=[.,)]|$)").findAll(t).forEach { if (it.groupValues[1].trim() !in health) bad += "$f: ${it.value}" }
         }
         assertEquals(emptyList<String>(), bad)
     }

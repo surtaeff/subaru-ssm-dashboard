@@ -37,4 +37,14 @@ class UxSmallTest {
         assertTrue(kg.forester.sg.addons.AddonCatalog.list.first { it.id == kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT }.title == "Голосовой помощник")
         assertTrue(src("InfoTexts.kt").contains("what = \"Подробный лог всех параметров"))
     }
+
+    /** #11: the SSM1 wiring text is an info box (icon, tinted card), not a settings title with a hint. */
+    @Test fun ssm1IsInfoNotASetting() {
+        val car = src("CarSetup.kt")
+        assertTrue(!car.contains("SettingTitle(\"Subaru до 1999 года (SSM1)\")"))
+        val i = car.indexOf("\"Справка: Subaru до 1999 года (SSM1)\"")
+        assertTrue(i > 0)
+        val box = car.substring(car.lastIndexOf("Row(", i), i)
+        assertTrue(box.contains("C.Violet.copy(alpha = 0.10f)") && box.contains("Icon(Lucide.Info"))
+    }
 }

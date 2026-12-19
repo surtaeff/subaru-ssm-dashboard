@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Car
+import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Usb
 import kg.forester.sg.data.Repo
@@ -260,7 +261,12 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             // the pre-1999 cars: another protocol on other pins, a plain KKL does not reach them
             if (!otherCar && (adapter == "kkl" || adapter == "auto")) {
                 Spacer(Modifier.height(10.dp))
-                SettingTitle("Subaru до 1999 года (SSM1)")
+                // nothing to set here, only how such a car is wired: an info box, not a settings row (uxfix #11)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Violet.copy(alpha = 0.10f)).padding(10.dp)) {
+                Icon(Lucide.Info, null, tint = C.Violet, modifier = Modifier.size(18.dp).padding(top = 1.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                T("Справка: Subaru до 1999 года (SSM1)", 13.sp, C.Text, FontWeight.Medium)
                 SettingHint("Impreza GC/GF и Forester SF5 по 1998 год, ранние Legacy, SVX: старый протокол SSM1, приложение узнаёт его само. " +
                     "Он идёт по контактам 12 и 13 разъёма OBD сигналом 5 В, а линия K у таких машин не подключена, поэтому обычный " +
                     "KKL-кабель (и VAG KKL с переключателем) их не видит. Нужен USB-UART на FT232R или CH340 с уровнем 5 В: TX адаптера " +
@@ -269,6 +275,8 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                     "grove-design-service.com/ssm")
                 val rom = remember(msg) { s.ssm1Rom }
                 if (rom.isNotEmpty()) T("Найден старый ЭБУ, ROM $rom", 12.sp, C.Green)
+                }
+                }
             }
             // the poll's own settings live in «Функции» (uxfix #3): a way there, SSM only
             if (!otherCar && adapter != "canable" && adapter != "mt_bt") {
