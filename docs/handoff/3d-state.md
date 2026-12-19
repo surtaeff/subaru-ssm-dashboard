@@ -65,12 +65,17 @@ Pipeline as it stands (all in `render/gen3d/`):
    lamp_amber). Projecting outlines drawn on the PHOTOS (`"photos"` entries) was tried: photo/mesh mismatch smears
    them (kept as an option). With regions present, everything else is one clean paint (no vertex colours).
 4. Preview: `render_turntable.py -- --model gen_<id>.blend --fix <id> --frames 72 --only 0,18,43,54 --paintmode chameleon`.
-- GH (`gen/gh`, seed 42 from the front photo): best candidate so far; regions in `regions/gh.json`; being re-run at
-  1 M faces. Also generated: GH from the rear photo (`gen/ghb`, closed windows, short front overhang — worse), seeds 7
-  and 123 from the front photo (running/check `gen/gh/raw_s7.glb`, `raw_s123.glb`).
-- SF (`gen/sf/raw.glb`, front photo): generic-SUV shape, not recognisable → needs a more side-on photo / other seeds.
-- Honest status: GH reads as an Impreza hatch at turntable size but is softer/less detailed than the shipped CAD-like
-  bodies (see `cpwt-3d-work/review/gh/`).
+- GH — SHIPPED to `packs-src/car_gh/` (2.6 MB, 72× car/white/mask + plates/meta; driveFrame 43). Seed 42 from the
+  front photo; seeds 7/123 had broken window pillars, the rear-photo mesh had closed windows and a short nose.
+  Materials from `regions/gh.json` (ortho outlines). Review stills: `cpwt-3d-work/review/gh/` (vs shipped SH at app
+  size, tinted like the app's `tint()`). Honest: reads as a GH hatch at turntable size; softer/less detailed than the
+  CAD-like Sketchfab bodies (front lamps are flat patches, rear is plain). Mapping: Impreza/WRX 2008–2011 non-STI → GH
+  (`car3dFor`), list entry "Impreza GH (2007–2011)", test `theBodiesMadeFromPhotosHaveTheirYears`.
+  Final render: `render/gen3d/render_gen.sh <work> gh` (~35 min while the GPU is shared).
+- GE — REJECTED: TripoSG made a hatchback out of the sedan photo (`review/ge/`). GH stands in for the GE years.
+- SF — first try generic SUV (front-heavy photo); not retried yet.
+- BP, BH, BR, SJ, BL — raw meshes generated (seed 42, front photos) in `gen/<id>/raw.glb`; configs in bodies.json;
+  next: `FACES=1000000 scripts/gen_clean.sh <id>` → `render_ortho.py` → outlines → preview → gate → render_gen.sh.
 
 ## REMAINS
 - Every body: prep boxes (badge/plate positions; grids in `prep/<id>/grid{0,1}.jpg`), generate, clean, quality gate.
