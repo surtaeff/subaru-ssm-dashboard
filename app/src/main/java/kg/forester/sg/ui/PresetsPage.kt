@@ -182,6 +182,8 @@ fun presetsDebug(i: android.content.Intent) {
  */
 @Composable
 fun PresetsPage(start: String, onClose: () -> Unit) {
+    // a theme imported here opens «Конструктор темы» in place of the app: this window over it goes
+    androidx.compose.runtime.LaunchedEffect(ThemeEditor.session) { if (ThemeEditor.session != null) onClose() }
     PageWindow(onClose) {
         // the page's own sizes (24 sp names, 18 sp lines): read parked, nothing is made larger on top of them
         androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {

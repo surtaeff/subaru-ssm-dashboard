@@ -46,6 +46,7 @@ import com.composables.icons.lucide.FolderOpen
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Send
 import kg.forester.sg.data.PresetFile
+import kg.forester.sg.data.SharedImport
 import kg.forester.sg.data.ThemeCode
 import kg.forester.sg.data.ThemeSpec
 import kg.forester.sg.data.tr
@@ -127,16 +128,21 @@ private fun sendFile(ctx: Context, t: ThemeSpec) {
 
 /**
  * A theme from a code or a .cptheme: pasted, from the clipboard or a file; shown by name before anything changes, then
- * opened in the editor as a new theme (nothing is kept until «Сохранить» there).
+ * opened in the editor as a new theme (nothing is kept until «Сохранить» there). [initial]: what the presets window's
+ * «Импорт» was given and found to be a theme (SharedImport), a code or a whole file.
  */
 @Composable
-fun ThemeImportDialog(onClose: () -> Unit) {
+fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { ThemeCode.isTheme(it) } }
-    var text by remember { mutableStateOf(fromClip ?: "") }
-    var fromFile by remember { mutableStateOf<ThemeCode.FromFile?>(null) }
-    var note by remember { mutableStateOf("") }
+    // a file with its picture is read as a file, a code as a code
+    val given = remember { initial?.let { if (PresetFile.IMAGE_PREFIX in it) ThemeCode.readFile(it) else null } }
+    var text by remember { mutableStateOf(initial?.let { PresetFile.read(it).text } ?: fromClip ?: "") }
+    var fromFile by remember { mutableStateOf(given) }
+    var note by remember { mutableStateOf(if (given?.pictureDamaged == true) "Картинка фона в файле повреждена: тема встанет без неё" else "") }
+    // a preset's code or file brought here: it has its own «Импорт», in «Пресеты»
+    var presetFile by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -147,12 +153,13 @@ fun ThemeImportDialog(onClose: () -> Unit) {
                         val buf = ByteArray(PresetFile.MAX_FILE)
                         var n = 0
                         while (n < buf.size) { val r = s.read(buf, n, buf.size - n); if (r < 0) break; n += r }
-                        ThemeCode.readFile(String(buf, 0, n, Charsets.UTF_8))
+                        String(buf, 0, n, Charsets.UTF_8).let { raw -> raw to ThemeCode.readFile(raw) }
                     }
                 }.getOrNull()
-            }
+            }?.let { (raw, theme) -> presetFile = theme == null && SharedImport.kind(raw) == SharedImport.Kind.PRESET; theme }
             fromFile = read
             note = when {
+                read == null && presetFile -> "Это файл пресета экрана: откройте его в «Пресеты» → «Импорт» на нужном экране"
                 read == null -> "В файле нет темы CarPulse"
                 read.pictureDamaged -> "Картинка фона в файле повреждена: тема встанет без неё"
                 else -> ""
@@ -189,6 +196,8 @@ fun ThemeImportDialog(onClose: () -> Unit) {
                 }
                 fromFile != null -> {}
                 decoded == null -> T("Вставьте код, который вам прислали, или откройте файл .cptheme", 15.sp, C.Sub)
+                decoded == ThemeCode.Decoded.NoCode && SharedImport.kind(text) == SharedImport.Kind.PRESET ->
+                    T("Это код пресета экрана: откройте «Пресеты» → «Импорт» на нужном экране", 15.sp, C.Warn)
                 decoded == ThemeCode.Decoded.NoCode -> T("Здесь нет кода темы: он начинается с CPT1:", 15.sp, C.Warn)
                 else -> T("Код повреждён или обрезан", 15.sp, C.Warn)
             }

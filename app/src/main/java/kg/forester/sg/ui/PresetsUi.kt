@@ -587,11 +587,17 @@ internal fun ImportDialog(
     val clip = LocalClipboardManager.current
     val car = LocalCar.current
     val kit = boardKit(key)
-    val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { PresetCodec.PREFIX in it } }
+    // a theme's code in the clipboard too: one «Импорт» for both (d2-theme2, see below)
+    val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { kg.forester.sg.data.SharedImport.kind(it) != kg.forester.sg.data.SharedImport.Kind.NONE } }
     var text by remember { mutableStateOf(fromClip ?: "") }
     var fileNote by remember { mutableStateOf("") }
     // the background picture that came in the file: kept as one of this unit's when the preset goes on or is saved
     var picture by remember { mutableStateOf<ByteArray?>(null) }
+    // a theme's code or .cptheme read here goes to the theme's own import, its picture with it (the file put back together)
+    if (kg.forester.sg.data.SharedImport.kind(text) == kg.forester.sg.data.SharedImport.Kind.THEME) {
+        ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onClose = onClose)
+        return
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult

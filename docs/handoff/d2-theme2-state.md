@@ -8,9 +8,9 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 2 | Header «скрыта на экранах с приборами» | done | eb2a60c (2+3) |
 | 3 | Rail width option | done | eb2a60c (2+3) |
 | 1 | Settings rows 72 dp / 20 sp | done | 9bed39a |
-| 4 | Day/night theme pair | done | (next) |
+| 4 | Day/night theme pair | done | dcd3721 |
 | 5 | LOW-tier snapshot preview | todo | |
-| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | todo | |
+| 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | done | (next) |
 | 8 | Theme sheet thumbnails via the preset renderer | todo | |
 
 ## 7. Ids and the draft
@@ -86,3 +86,15 @@ the files.
 - Not done: «text at 92 % at night» and «no white fills > 20 % at night» (spec A2) — the night slot only offers dark
   themes, which covers the second. Debug: `--es dayNight auto|day|night|off`, `--es ownTheme '<ThemeSpec JSON>'`.
 - Tests: DayNightTest (11).
+
+## 6. One «Импорт» for presets and themes
+
+- `data/SharedImport.kt`: `kind(text)` = PRESET / THEME / NONE by what is in the message part (the CPPBG1 picture after it
+  left aside; both codes: the first). Files are told by content, not by name.
+- Presets window (d2-presets' PresetsUi.ImportDialog, a call point of 5 lines): the clipboard prefill takes a theme's code
+  too; when the text (pasted, from the clipboard or read from a file) is a theme, the theme's own `ThemeImportDialog`
+  takes over with `initial = PresetFile.write(text, picture)` — the file put back together, so a .cptheme's picture comes
+  along. PresetsPage closes itself when «Конструктор темы» opens (1 line).
+- `ThemeImportDialog(initial)`: reads a whole file (with picture) or a code; given a preset's code or file it says where it
+  goes («Пресеты» → «Импорт» on that screen) instead of «нет кода темы».
+- Tests: SharedImportTest (4: codes, files by content, a theme file through the presets window whole, wiring).
