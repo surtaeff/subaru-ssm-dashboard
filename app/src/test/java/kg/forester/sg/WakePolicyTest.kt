@@ -1,6 +1,10 @@
 package kg.forester.sg
 
+import kg.forester.sg.service.HeadUnitSign
 import kg.forester.sg.service.IdlePolicy
+import kg.forester.sg.service.audio.GENERIC
+import kg.forester.sg.service.audio.PlatformSignals
+import kg.forester.sg.service.audio.detectFamily
 import kg.forester.sg.service.WakePolicy
 import kg.forester.sg.service.WakePolicy.Why
 import org.junit.Assert.assertEquals
@@ -47,6 +51,22 @@ class WakePolicyTest {
         repeat(334) { assertFalse(WakePolicy.shouldOpen(WakePolicy.why("deep sleep ${300 + it} s"), false, false, false, false)) }
         // in the car: the screen on, the charger on with the ignition, the cable on USB
         assertTrue(WakePolicy.shouldOpen(WakePolicy.why("android.intent.action.USER_PRESENT"), false, true, true, true))
+    }
+
+    /**
+     * B73CBUF9 and Q5255HMQ (Topway, no ACC broadcast ever) opened the app after a sleep gap 29 times in beta19, as their
+     * ACC on. The quick look sees TWUtil's class but not its open, so the audio code's family is «generic» there; a
+     * head unit all the same, kept on the head unit's rule, not the phone's (charging, and its FTDI back on USB within the
+     * 3 s after the wake: 2.4 s on B73CBUF9 12-01).
+     */
+    @Test fun headUnitSignsOfTheQuickLook() {
+        val topway = PlatformSignals(classes = setOf("android.tw.john.TWUtil"))
+        assertEquals("the audio family can't tell it", GENERIC, detectFamily(topway).id)
+        assertTrue(HeadUnitSign.of(topway))
+        assertTrue("TS without its binder", HeadUnitSign.of(PlatformSignals(packages = setOf("com.ts.MainUI"))))
+        assertTrue("NWD with one of its two packages", HeadUnitSign.of(PlatformSignals(packages = setOf("com.nwd.kernel"))))
+        assertTrue("FYT", HeadUnitSign.of(PlatformSignals(packages = setOf("com.syu.ms"))))
+        assertFalse("a phone or tablet shows none", HeadUnitSign.of(PlatformSignals()))
     }
 
     @Test fun whyNotForTheLog() {

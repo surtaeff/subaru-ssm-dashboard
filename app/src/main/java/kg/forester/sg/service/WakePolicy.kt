@@ -52,14 +52,23 @@ object WakePolicy {
  * rule (its screen on, its «battery» charging, the cable on USB).
  */
 object HeadUnitSign {
-    @Volatile private var family: String? = null
+    @Volatile private var signs: Boolean? = null
 
     fun headUnit(ctx: Context): Boolean {
         if (kg.forester.sg.data.Repo.settings.accSeen) return true
-        val f = family ?: runCatching { kg.forester.sg.service.audio.quickFamily(ctx.applicationContext) }
-            .getOrDefault(kg.forester.sg.service.audio.GENERIC).also { family = it }
-        return f != kg.forester.sg.service.audio.GENERIC
+        return signs ?: runCatching { of(kg.forester.sg.service.audio.PlatformProbe.quick(ctx.applicationContext, launchers = false)) }
+            .getOrDefault(false).also { signs = it }
     }
+
+    /**
+     * Any head-unit family's own package or class, not only a family the audio code would drive: a Topway unit is told
+     * apart there by TWUtil's open answering (B73CBUF9 and Q5255HMQ: «platform topway classes=android.tw.john.TWUtil
+     * tw_open=0», never an ACC broadcast), which the quick look doesn't try, and TS by its binder. No phone or tablet
+     * has any of them.
+     */
+    internal fun of(s: kg.forester.sg.service.audio.PlatformSignals): Boolean =
+        s.packages.isNotEmpty() || s.classes.isNotEmpty() ||
+            kg.forester.sg.service.audio.detectFamily(s).id != kg.forester.sg.service.audio.GENERIC
 
     /** An ACC on/off broadcast came: a head unit, from now on. */
     fun accSeen() {
