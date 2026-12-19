@@ -312,7 +312,11 @@ private fun PageBody(start: String, onClose: () -> Unit) {
     val env = thumbEnv(board)
     DisposableEffect(Unit) {
         val app = ctx.applicationContext
-        onDispose { Thread({ Thumbs.prune(app) }, "thumbs-prune").start() }
+        onDispose {
+            // the pictures leave memory with the window (a head unit runs the dashboard for hours after it)
+            Thumbs.release()
+            Thread({ Thumbs.prune(app) }, "thumbs-prune").start()
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -616,7 +620,8 @@ internal fun ThumbFrame(e: Entry, job: ThumbJob?, kit: BoardKit, selected: Boole
     val shape = RoundedCornerShape(12.dp)
     val accent = PresetTone.accent
     val fade = remember(job?.key) { Animatable(if (img != null) 1f else 0f) }
-    LaunchedEffect(img) { if (img != null) fade.animateTo(1f, tween(150)) }
+    // a picture memory let go (or not drawn yet) leaves the sketch, never an empty frame; the next one fades in again
+    LaunchedEffect(img) { if (img != null) fade.animateTo(1f, tween(150)) else fade.snapTo(0f) }
     Box(
         Modifier.fillMaxWidth().aspectRatio((area.width / area.height).coerceIn(1.2f, 3.2f))
             .drawBehind {
@@ -628,7 +633,7 @@ internal fun ThumbFrame(e: Entry, job: ThumbJob?, kit: BoardKit, selected: Boole
             }
             .clip(shape).background(PresetTone.s1),
     ) {
-        if (fade.value < 1f) Sketch(e, kit, job?.show?.look)
+        if (img == null || fade.value < 1f) Sketch(e, kit, job?.show?.look)
         if (img != null) androidx.compose.foundation.Image(
             img, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, alpha = fade.value,
         )

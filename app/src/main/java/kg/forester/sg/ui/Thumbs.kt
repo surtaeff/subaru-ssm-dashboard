@@ -3,7 +3,6 @@ package kg.forester.sg.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
@@ -28,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import kg.forester.sg.data.BoardLook
 import kg.forester.sg.data.DeviceTier
 import kg.forester.sg.data.LOOK_BOARDS
+import kg.forester.sg.data.ThumbMemory
 import kg.forester.sg.data.ThumbQueue
 import kg.forester.sg.data.Tier
 import kotlinx.coroutines.Dispatchers
@@ -73,14 +74,11 @@ object Thumbs {
     /** What is in memory, for the cards to show at once. */
     val loaded = mutableStateMapOf<String, ImageBitmap>()
 
-    private var memBytes = 0
-    private val mem: LruCache<String, ImageBitmap> by lazy {
-        memBytes = ThumbQueue.memoryBytes(DeviceTier.current.value)
-        object : LruCache<String, ImageBitmap>(memBytes) {
-            override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * if (DeviceTier.current.value == Tier.LOW) 2 else 4
-            override fun entryRemoved(evicted: Boolean, key: String, oldValue: ImageBitmap, newValue: ImageBitmap?) {
-                if (newValue == null) loaded.remove(key)
-            }
+    // what a picture really holds: a layer's is a full-colour hardware bitmap even on a weak unit, only one read off the
+    // disk there is RGB_565
+    private val mem: ThumbMemory<String, ImageBitmap> by lazy {
+        ThumbMemory(ThumbQueue.memoryBytes(DeviceTier.current.value).toLong()) {
+            it.width.toLong() * it.height * if (it.config == ImageBitmapConfig.Rgb565) 2 else 4
         }
     }
 
@@ -92,9 +90,20 @@ object Thumbs {
 
     fun dir(ctx: Context) = File(ctx.cacheDir, "thumbs").apply { mkdirs() }
 
-    fun remember(key: String, img: ImageBitmap) {
-        mem.put(key, img)
+    /** Keeps [img] in memory; the pictures of [inSight] (the cards on the screen) are never the ones let go for it. */
+    fun remember(key: String, img: ImageBitmap, inSight: Collection<String> = emptyList()) {
+        mem.put(key, img, inSight).forEach { loaded.remove(it) }
         loaded[key] = img
+    }
+
+    /**
+     * The window closed: its pictures leave memory (on Android 6–7 they are on the app's Java heap) and the Home car's
+     * still with them. The disk has them for the next time, read in a moment.
+     */
+    fun release() {
+        mem.clear()
+        loaded.clear()
+        PreviewCar.clear()
     }
 
     /** The kept picture, read off the main thread; null when there's none (or it can't be read). */
@@ -118,10 +127,16 @@ object Thumbs {
             val tmp = File(dir, "$key.tmp")
             // a layer's picture is a hardware bitmap: a copy in memory is written (RGB_565 on a weak unit)
             val want = if (DeviceTier.current.value == Tier.LOW) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
-            val bmp = img.asAndroidBitmap().let { b -> if (b.config != want) b.copy(want, false) ?: b else b }
+            val src = img.asAndroidBitmap()
+            val bmp = if (src.config != want) src.copy(want, false) ?: src else src
             @Suppress("DEPRECATION")
             val format = if (android.os.Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-            tmp.outputStream().use { bmp.compress(format, 80, it) }
+            try {
+                tmp.outputStream().use { bmp.compress(format, 80, it) }
+            } finally {
+                // the copy goes at once, not at the next collection (the shown picture is [img] itself)
+                if (bmp !== src) bmp.recycle()
+            }
             tmp.renameTo(File(dir, "$key.webp"))
         }
     }
@@ -208,8 +223,10 @@ fun ThumbWorks(jobs: Map<String, ThumbJob>, order: Triple<List<String>, List<Str
     val queue = remember { ThumbQueue<String>() }
     val jobsNow by rememberUpdatedState(jobs)
     val pausedNow by rememberUpdatedState(paused)
+    val orderNow by rememberUpdatedState(order)
     var turn by remember { mutableStateOf(0) }
-    LaunchedEffect(order) { queue.plan(order.first, order.second, order.third); turn++ }
+    // a card scrolled back into sight whose picture memory let go meanwhile comes again (off the disk)
+    LaunchedEffect(order) { queue.plan(order.first, order.second, order.third) { Thumbs.loaded[it] != null }; turn++ }
     var running by remember { mutableStateOf<Stage?>(null) }
     LaunchedEffect(Unit) {
         val tier = DeviceTier.current.value
@@ -226,7 +243,7 @@ fun ThumbWorks(jobs: Map<String, ThumbJob>, order: Triple<List<String>, List<Str
             val job = jobsNow[k]
             if (job == null || Thumbs.loaded[k] != null) { queue.finished(k); continue }
             val kept = Thumbs.fromDisk(ctx, k)
-            if (kept != null) { Thumbs.remember(k, kept); queue.finished(k); continue }
+            if (kept != null) { Thumbs.remember(k, kept, orderNow.first); queue.finished(k); continue }
             // a picture that fails stays schematic: never the window, never the app
             val img = try {
                 val data = withContext(Dispatchers.Default) { prepare(ctx, job) }
@@ -249,11 +266,12 @@ fun ThumbWorks(jobs: Map<String, ThumbJob>, order: Triple<List<String>, List<Str
                 null
             }
             if (img != null) {
-                Thumbs.remember(k, img)
+                // the cards in sight keep theirs: the pictures drawn ahead for the rest of the list don't push them out
+                Thumbs.remember(k, img, orderNow.first)
                 val app = ctx.applicationContext
                 scope.launch(kotlinx.coroutines.NonCancellable) { Thumbs.store(app, k, img) }
             }
-            queue.finished(k)
+            queue.finished(k, ok = img != null)
             // the window's own frames come first
             repeat(ThumbQueue.framesBetween(tier)) { withFrameNanos { } }
         }
@@ -374,7 +392,7 @@ private fun drawOnGpu(view: View, w: Int, h: Int): Bitmap? {
             val buffer = image.hardwareBuffer ?: return null
             try {
                 val hw = Bitmap.wrapHardwareBuffer(buffer, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)) ?: return null
-                return hw.copy(Bitmap.Config.ARGB_8888, false)
+                return try { hw.copy(Bitmap.Config.ARGB_8888, false) } finally { hw.recycle() }
             } finally { buffer.close() }
         } finally { image.close() }
     } finally {

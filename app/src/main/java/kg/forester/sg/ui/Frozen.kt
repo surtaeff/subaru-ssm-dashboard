@@ -212,4 +212,9 @@ object PreviewCar {
         kept = k to img
         return img
     }
+
+    /** The presets window closed: the still goes (made again from its frames next time). */
+    fun clear() {
+        kept = null
+    }
 }

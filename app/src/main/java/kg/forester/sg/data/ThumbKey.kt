@@ -60,11 +60,17 @@ object ThumbKey {
 class ThumbQueue<K> {
     private var order: List<K> = emptyList()
     private val done = HashSet<K>()
+    private val failed = HashSet<K>()
     /** While the list scrolls (or a try-on is on) nothing new starts: a frame of the board costs what a frame of the scroll needs. */
     var paused = false
 
-    /** What waits, best first: [visible] (in sight), then [shown] (this list), then [others]; each once, the drawn ones left out. */
-    fun plan(visible: List<K>, shown: List<K>, others: List<K>) {
+    /**
+     * What waits, best first: [visible] (in sight), then [shown] (this list), then [others]; each once, the drawn ones left out.
+     * A card in sight whose picture memory let go meanwhile ([have] false: the memory keeps only so many) comes again (from
+     * the disk, at once); one that failed doesn't.
+     */
+    fun plan(visible: List<K>, shown: List<K>, others: List<K>, have: (K) -> Boolean = { true }) {
+        for (k in visible) if (k in done && k !in failed && !have(k)) done -= k
         val seen = LinkedHashSet<K>()
         for (k in visible) if (k !in done) seen += k
         for (k in shown) if (k !in done) seen += k
@@ -75,9 +81,10 @@ class ThumbQueue<K> {
     /** The next to draw, null when paused or nothing waits. */
     fun next(): K? = if (paused) null else order.firstOrNull()
 
-    /** [k] is drawn (or has failed for good): it doesn't come again. */
-    fun finished(k: K) {
+    /** [k] is drawn, or has failed ([ok] false): then it isn't tried again while this window is open. */
+    fun finished(k: K, ok: Boolean = true) {
         done += k
+        if (!ok) failed += k
         order = order.filter { it != k }
     }
 
@@ -115,4 +122,42 @@ class ThumbQueue<K> {
             return out
         }
     }
+}
+
+/**
+ * The pictures kept in memory: at most [maxBytes], the least recently used let go first, but never one of the cards in
+ * sight (put's keep). An LruCache alone let the first pictures go while the rest of the board's were drawn behind them:
+ * the cards on the screen went back to their sketches and stayed so. Main thread only.
+ */
+class ThumbMemory<K, V>(private val maxBytes: Long, private val sizeOf: (V) -> Long) {
+    private val map = LinkedHashMap<K, V>(16, 0.75f, true)
+
+    var bytes = 0L
+        private set
+
+    val size: Int get() = map.size
+
+    operator fun get(k: K): V? = map[k]
+
+    /** Keeps [v] as [k], [keep] as just used; returns the keys let go to stay within [maxBytes]. */
+    fun put(k: K, v: V, keep: Collection<K> = emptyList()): List<K> {
+        map.remove(k)?.let { bytes -= sizeOf(it) }
+        for (c in keep) map[c]
+        map[k] = v
+        bytes += sizeOf(v)
+        if (bytes <= maxBytes) return emptyList()
+        val gone = ArrayList<K>()
+        val it = map.entries.iterator()
+        while (bytes > maxBytes && it.hasNext()) {
+            val e = it.next()
+            if (e.key == k || e.key in keep) continue
+            bytes -= sizeOf(e.value)
+            gone += e.key
+            it.remove()
+        }
+        return gone
+    }
+
+    /** Lets everything go (the window closed): returns the keys. */
+    fun clear(): List<K> = map.keys.toList().also { map.clear(); bytes = 0L }
 }
