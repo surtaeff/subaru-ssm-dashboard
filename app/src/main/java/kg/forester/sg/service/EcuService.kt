@@ -428,6 +428,7 @@ class EcuService : Service() {
             if (Repo.linkDemo.value) {
                 Repo.adapterFound.value = "Демо Link: CANable не нужен"
                 kg.forester.sg.ssm.LinkDemo().use { canSession(it, 500) { Repo.linkDemo.value } }
+                linkDemoLpgOff()
                 continue
             }
             SsmTrace.enabled = s.traceEnabled
@@ -882,6 +883,8 @@ class EcuService : Service() {
         val demoStart = System.currentTimeMillis()
         var demoTrip = kg.forester.sg.data.Trip(startMs = demoStart, endMs = demoStart, distanceKm = 0.0, fuelL = 0.0)
         var lastDemo = demoStart
+        // the gas system (ГБО) switched as on a drive, its gas counted in memory only like the trip above
+        val demoLpg = LpgDemo()
         val demoDyno = DynoPoll()
         while (scope.isActive && Repo.settings.demo) {
             val now = System.currentTimeMillis()
@@ -912,18 +915,23 @@ class EcuService : Service() {
             val dtH = (now - lastDemo) / 3_600_000.0
             lastDemo = now
             val km = v * dtH; val l = lh * dtH
+            val lpgCfg = LpgCfg.of(Repo.settings)
+            val gas = demoLpg.step(now, snap, l, lpgCfg)
             demoTrip = demoTrip.copy(
                 endMs = now, distanceKm = demoTrip.distanceKm + km, fuelL = demoTrip.fuelL + l,
                 cityKm = demoTrip.cityKm + if (v in 3..59) km else 0.0, cityL = demoTrip.cityL + if (v in 3..59) l else 0.0,
                 hwyKm = demoTrip.hwyKm + if (v >= 60) km else 0.0, hwyL = demoTrip.hwyL + if (v >= 60) l else 0.0,
                 idleS = demoTrip.idleS + if (v < 3) dtH * 3600 else 0.0, idleL = demoTrip.idleL + if (v < 3) l else 0.0,
                 maxRpm = maxOf(demoTrip.maxRpm, snap.rpm ?: 0),
+                gasL = demoTrip.gasL + gas.gasL, gasKm = demoTrip.gasKm + if (demoLpg.mode == FuelMode.GAS) km else 0.0, gasEqL = demoTrip.gasEqL + gas.gasEqL,
             )
             val left = tank * 0.62
+            val petrolPer100 = FuelCalc.rangePer100(demoTrip, emptyList())
             Repo.trip.value = Repo.trip.value.copy(
                 trip = demoTrip, instLh = lh, instKnown = true, instPer100 = if (v >= 5) lh / v * 100 else null, fuelLeftL = left,
                 // as with the car: the trip's first minutes (a jam, a hard pull) must not swing the range
-                rangeKm = left / FuelCalc.rangePer100(demoTrip, emptyList()) * 100,
+                rangeKm = left / petrolPer100 * 100,
+                lpg = demoLpg.now(now, lpgCfg, lh, v.toDouble(), demoTrip, petrolPer100),
             )
             delay(if (dynoFast) 33 else 250)
         }
@@ -2127,6 +2135,33 @@ class EcuService : Service() {
         delay(250)
     }
 
+    /** The Link demo's gas system (ГБО), see [LpgDemo]; null outside the Link demo. */
+    private var linkLpg: LpgDemo? = null
+    private var linkLpgMs = 0L
+
+    /**
+     * The Link demo has no trip (it is no drive of this car), but with the gas system on its header mark and gas cards
+     * show the switch going over as on a drive. Only [TripState.lpg] is set, from the made-up level: nothing is counted.
+     */
+    private fun linkDemoLpg(snap: EcuSnapshot, now: Long) {
+        val cfg = LpgCfg.of(Repo.settings)
+        val d = linkLpg ?: LpgDemo().also { linkLpg = it }
+        val lh = if ((snap.rpm ?: 0) > 300) FuelCalc.litersPerHour(snap, Repo.settings.fuelK) else 0.0
+        val dt = FuelCalc.sampleDt(linkLpgMs, now)
+        linkLpgMs = now
+        d.step(now, snap, lh * dt / 3600.0, cfg)
+        val speed = (snap.speedKmh ?: 0).toDouble()
+        Repo.trip.value = Repo.trip.value.copy(lpg = d.now(now, cfg, lh, speed, null, FuelCalc.rangePer100(null, emptyList())))
+    }
+
+    /** The Link demo ended: its gas goes with it (a drive's tracker sets its own again with the next sample). */
+    private fun linkDemoLpgOff() {
+        if (linkLpg == null) return
+        linkLpg = null
+        linkLpgMs = 0L
+        Repo.trip.value = Repo.trip.value.copy(lpg = null)
+    }
+
     /** Everything a fresh sample feeds: live values, charts, battery, trip and fuel, knock, CSV log. */
     private var historyMs = 0L
 
@@ -2177,6 +2212,7 @@ class EcuService : Service() {
         if (route.rules) battery.process(snap)
         // the Link demo's made-up drive is no trip of this car (as the regular demo's isn't)
         if (!Repo.linkDemo.value) tracker.process(snap, Repo.gps.value) // first: a new trip clears the knock events
+        else linkDemoLpg(snap, now) // its gas system (ГБО) switches as a drive's would, counted in memory only
         if (route.scales) kg.forester.sg.data.Scales.process(snap)
         // a merged frame's MAF and timing are from the last full read: a load from them with the fresh rpm would put a
         // full-throttle knock down as part throttle
