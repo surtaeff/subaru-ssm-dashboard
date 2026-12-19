@@ -3269,7 +3269,9 @@ class EcuService : Service() {
      * the GPS module comes back, but the old subscription often stays dead) and refreshes the status text.
      */
     private fun gpsWatchdog() {
-        if (Repo.settings.demo) return
+        // idle (a phone out of the car, see IdlePolicy): GPS stopped on purpose, no «gps silent, re-subscribing» every few
+        // minutes in the log (startGps refuses while idle); it comes back with idleOver
+        if (Repo.settings.demo || idle.on) return
         val now = System.currentTimeMillis()
         val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val enabled = runCatching { lm.getProviders(true).isNotEmpty() }.getOrDefault(true)

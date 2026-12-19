@@ -85,4 +85,12 @@ class Logs2FixesTest {
         val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         assertTrue(src.contains("modeScore.at(init.romId, if (EcuLink.sideReads === client || dynoShort != null"))
     }
+
+    // ---- gpsWatchdog: quiet while idle
+
+    @Test fun theGpsWatchdogLeavesAnIdlePhoneAlone() {
+        val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        val body = src.substringAfter("private fun gpsWatchdog() {").substringBefore("GpsRetry.Act.SUBSCRIBE")
+        assertTrue(body.contains("if (Repo.settings.demo || idle.on) return"))
+    }
 }
