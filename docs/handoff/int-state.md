@@ -166,3 +166,53 @@ round as is, so a small DynoPoll-style time gate was added, used only in the pla
   MAP limit; FuelRegulator FIXED ambiguity; afCorr2/mafV/injQty roles every round (1–2 bytes each, only on H6 /
   turbo / diesel).
 - Nothing was run on a device.
+
+# Round 3 (part 1: wip/d2-scene)
+
+Still to come: d2-theme, d2-presets (in review), then wip/addons LAST — it moves car_*/meta.json to packs-src/:
+carry the scene's `tail` (+ `bar` on GT3R) fields over into the moved files (or re-run `tools/car_tails.py --write`
+there) and re-run build_packs.py; FrameSource treats missing fields as «no lamps», so a loss would be silent.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 10 | wip/d2-scene@86934de | 51be69c | en.tsv, MainActivity | OK (1m48s) |
+| 11 | nav hint cleared on listener disconnect (review suggestion) | 321ce29 | — | full run below |
+
+## Conflict resolutions / checks
+- en.tsv: both tails kept (tsv_resolve.py: 0 duplicate keys, 0 differing values).
+- MainActivity onCreate: the scene re-added `skipSetup` and `splashStay` inline next to the adb block that wip/logs
+  had moved into `testExtras()` (debug builds only). Resolution: the scene's `skipSetup` line dropped (testExtras
+  reads it already); `splashStay` moved into `testExtras()` and added to TEST_EXTRAS (a release build logs it as
+  ignored), keeping its own FLAG_DEBUGGABLE check on the same line (D2SceneReviewTest checks that line). It runs
+  before `SplashHold.hold`/the splash composable read it; it now also runs on onNewIntent (debug only, harmless).
+  `navHint`: already in TEST_EXTRAS, read in voiceTest(), which only testExtras() calls, plus the scene's own inline
+  FLAG_DEBUGGABLE check → behind both.
+- Repo.kt auto-merged: the scene's settings (splashMode default "random", splashPool, splashLast, car3dScene,
+  navFace); no pref key read by two properties.
+- i18n_allowlist.txt auto-merged (round 2's SsmTrace lines + the scene's NavFace stems). Added NavFace's distance-unit
+  regex `(км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])` beside the scene's stems (a regex, never shown): scan.py stats
+  back to 3717 pending chars (beta19's).
+- No new Alerts.raise ids in the scene.
+
+## Fix: nav hint frozen after notification access is revoked (pre-existing, scene review)
+- service/NavGuidance.kt: `disconnected() = onWorker(::forget)` (on the hints' worker thread, after any read still
+  queued, so a queued read can't bring the turn back); `internal fun forget() = clear()`.
+- service/MediaSessions.kt MediaListener: `override fun onListenerDisconnected() { NavGuidance.disconnected() }`
+  (API 24+; on API 23 the callback doesn't exist, as before). onListenerConnected re-reads active notifications.
+- Test app/src/test/java/kg/forester/sg/NavAccessTest.kt: forget() clears a set hint; source check of the wiring
+  (Handler is a stub in JVM tests, so the posted path itself can't run there).
+
+## Build / test status (round 3, part 1)
+- Merge: `:app:compileDebugKotlin` green (1m48s).
+- FINAL (321ce29): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m59s) —
+  202 classes, 2071 tests, 0 failures, 0 errors, 0 skipped (all result files fresh; 2023 round 2 + the scene's 46 +
+  NavAccessTest 2); debug APK built (still …beta19). D2SceneReviewTest 2, SplashFrameTest 17, SplashPickerTest 12,
+  TestExtrasTest 3, I18nCoverageTest 4, KeepScreenOnTest 3: green. scan.py stats: 3717 pending chars (beta19's).
+
+## Status (round 3, part 1): DONE — d2-scene merged, nav-hint fix in, green. Waiting for d2-theme, d2-presets, addons.
+
+## Open (round 3)
+- Nothing run on a device; the Android 12 splash hand-over (values-v31/themes.xml + SplashHold, ≤400 ms) and the
+  night scene's lamps need a look on a real unit.
+- addons merge: keep `tail`/`bar` in the moved meta.json files (see top of this section).
