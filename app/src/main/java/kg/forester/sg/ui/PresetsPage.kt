@@ -696,10 +696,14 @@ internal fun thumbEnv(board: String): ThumbEnv {
     val engine by Repo.engineProfile.collectAsState()
     val miles = kg.forester.sg.data.DistanceUnits.miles
     val lambda = kg.forester.sg.data.Mixture.lambda
-    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda, themeSig) {
+    // the gearbox (and the rest of the car's set-up) bumps the car's version; the language recreates the window
+    val carVersion by Repo.carVersion.collectAsState()
+    val english = kg.forester.sg.data.I18n.english
+    val gearbox = remember(carVersion) { Repo.settings.gearbox }
+    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda, themeSig, english, gearbox) {
         ThumbEnv(
             board, area, small, palette, accent, flat, look, pictureMtime(ctx, look), cluster, dials, model, paint, turbo,
-            thumbExtras(turbo, obd, other, kg.forester.sg.data.I18n.english, flat, Repo.settings.gearbox, text, inches, miles, lambda, engine.key, themeSig),
+            thumbExtras(turbo, obd, other, english, flat, gearbox, text, inches, miles, lambda, engine.key, themeSig),
         )
     }
 }
