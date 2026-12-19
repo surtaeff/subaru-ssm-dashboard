@@ -55,13 +55,21 @@ class GraphiteTest {
     }
 
     @Test fun theVioletIsRetunedOffTheStockPurple() {
-        val v = AccentTheme.VIOLET
+        // coordinator's decision after the review: the retuned violet is Графит's alone; «Фиолетовый» itself stays as in
+        // beta19, so every look from before shows exactly what it showed (this test asserted the retune on AccentTheme)
+        val stock = AccentTheme.VIOLET
+        assertEquals(Color(0xFFA855F7), stock.main)
+        assertEquals(Color(0xFF8B5CF6), stock.deep)
+        assertEquals(Color(0xFF3B82F6), stock.second)
+        assertEquals("the ids stay, saved settings keep working", "violet", stock.id)
+        val v = p.accentFor(stock.theme)
         assertEquals(Color(0xFFA898FF), v.main)
         assertEquals(Color(0xFF6F57F2), v.deep)
         assertEquals(Color(0xFF4E7CFF), v.second)
         assertTrue("8:1 as text", ratio(v.main, p.card) >= 7f)
-        assertEquals("already 4.86:1 under white: the fill is the deep shade itself", v.deep, v.theme.fill)
-        assertEquals("the ids stay, saved settings keep working", "violet", v.id)
+        assertEquals("already 4.86:1 under white: the fill is the deep shade itself", v.deep, v.fill)
+        // a hue of one's own that happens to be close keeps being itself
+        assertEquals(UiTheme.of(0xA855F7), p.accentFor(UiTheme.of(0xA855F7)))
     }
 
     @Test fun aFillIsOnlyAsDarkAsItMustBe() {

@@ -149,7 +149,9 @@ object ThemeBuild {
             headerCompact = t.header.compact,
             headerValues = t.header.values,
             // own cards or ground with the driver's hue followed: that hue is lifted where it wouldn't read on them
-            accentLift = !accentSet && (t.surface != null || t.bg != null),
+            // the driver's hue lifted where it doesn't read on the cards: an own theme reads in every hue, also the stock
+            // violet on a copy of Неон (4.2:1 there, as in beta19; Неон itself keeps it)
+            accentLift = !accentSet,
         )
     }
 

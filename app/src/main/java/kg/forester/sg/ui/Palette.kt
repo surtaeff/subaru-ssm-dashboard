@@ -152,6 +152,11 @@ data class Palette(
      * until it reads as text on the theme's cards (4.5:1), its hue kept. The built-in looks were measured with every hue.
      */
     val accentLift: Boolean = false,
+    /**
+     * The stock «Фиолетовый» as this look shows it, or null to show it as it is. «Графит» has a lavender that reads as text
+     * (8:1 on its card) and a deep violet white reads on (4.9:1), specs/design-v2.md A2; the looks from before keep theirs.
+     */
+    val violet: UiTheme? = null,
 ) {
     /** The accent as given by this theme itself, or null where it follows the driver's hue. */
     val ownTheme: UiTheme? get() = ownAccent
@@ -200,10 +205,13 @@ data class Palette(
     }
 
     /** The accent shown for the driver's [chosen] one. Over a light surface it goes as deep as it takes to be read. */
-    fun accentFor(chosen: UiTheme): UiTheme = ownAccent ?: if (dark) (if (accentLift) lifted(chosen) else chosen) else UiTheme(
-        // main is text and icons, also on a selected item's tinted fill
-        deepen(chosen.main, 5.5f), deepen(chosen.deep, 4.5f), deepen(chosen.second, 4.5f),
-    )
+    fun accentFor(chosen: UiTheme): UiTheme {
+        val hue = if (violet != null && chosen == AccentTheme.VIOLET.theme) violet else chosen
+        return ownAccent ?: if (dark) (if (accentLift) lifted(hue) else hue) else UiTheme(
+            // main is text and icons, also on a selected item's tinted fill
+            deepen(hue.main, 5.5f), deepen(hue.deep, 4.5f), deepen(hue.second, 4.5f),
+        )
+    }
 
     private val dark get() = hair == Color.White
 
@@ -457,6 +465,9 @@ data class Palette(
             ownAccent = UiTheme(Color(0xFFFF6066), Color(0xFFE01A24), Color(0xFFC8141E)),
         )
 
+        /** «Фиолетовый» in «Графит»: lavender for text and bars, a deep violet under white, a blue for the other end. */
+        val GRAPHITE_VIOLET = UiTheme(Color(0xFFA898FF), Color(0xFF6F57F2), Color(0xFF4E7CFF))
+
         /**
          * «Графит», the «Приборная панель» look of beta20 and what a new install starts in: built from black and graphite,
          * surfaces apart by their tone, not by frames; one accent, used sparingly, and solid where something is filled.
@@ -470,7 +481,7 @@ data class Palette(
             red = Color(0xFFFF5A5F), yellow = Color(0xFFF2D04B), ink = Color(0xFFF5F7FA), hair = Color.White, onAccent = Color.White,
             overlay = Color(0xF2141720), veil = Color(0xF00A0C10), railTop = Color(0xFF0A0C10), railFoot = Color(0xFF0A0C10),
             stageTop = Color(0xFF171B23), stageFoot = Color(0xFF0A0C10),
-            corner = 14.dp, cornerSmall = 12.dp, solidAccent = true, calm = true,
+            corner = 14.dp, cornerSmall = 12.dp, solidAccent = true, calm = true, violet = GRAPHITE_VIOLET,
         )
 
         val all = listOf(GRAPHITE, NEON, LIGHT, STUDIO, MIDNIGHT, NIGHT_RACE, MINT, NOIR, LAGOON, SHOWROOM, PURSUIT, CANYON, RALLY, WANTED)

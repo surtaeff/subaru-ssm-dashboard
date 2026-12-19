@@ -91,8 +91,8 @@ class ThemeReviewTest {
             val main = rgb(p.accentFor(t.theme).main)
             assertTrue("${t.id} %.2f".format(ContrastFix.ratio(main, rgb(p.card))), ContrastFix.ratio(main, rgb(p.card)) >= 4.5f)
         }
-        // the built-in looks are left as they were measured
-        org.junit.Assert.assertEquals(kg.forester.sg.ui.AccentTheme.VIOLET.theme, Palette.GRAPHITE.accentFor(kg.forester.sg.ui.AccentTheme.VIOLET.theme))
+        // the built-in looks are left as they were measured: Графит shows «Фиолетовый» as its own lavender
+        org.junit.Assert.assertEquals(Palette.GRAPHITE_VIOLET, Palette.GRAPHITE.accentFor(kg.forester.sg.ui.AccentTheme.VIOLET.theme))
     }
 
     @Test fun aCopyKeepsTheWordsOnItsBasesButtons() {

@@ -69,8 +69,8 @@ import kotlin.math.sin
  * [deep] the selection (C.Purple), [second] the other end of the accent gradient. Ids are stored in the settings.
  */
 enum class AccentTheme(val id: String, val title: String, val main: Color, val deep: Color, val second: Color) {
-    // beta20: a lavender that reads as text (8:1 on a card) and a deep violet white reads on (4.9:1), off the stock purple
-    VIOLET("violet", "Фиолетовый", Color(0xFFA898FF), Color(0xFF6F57F2), Color(0xFF4E7CFF)),
+    // as in beta19 for every look that had it; «Графит» shows it as its own lavender (Palette.violet)
+    VIOLET("violet", "Фиолетовый", Color(0xFFA855F7), Color(0xFF8B5CF6), Color(0xFF3B82F6)),
     GREEN("green", "Зелёный", Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF0D9488)),
     RED("red", "Красный", Color(0xFFFF4D5E), Color(0xFFE11D48), Color(0xFFF97316)),
     BLUE("blue", "Синий", Color(0xFF60A5FA), Color(0xFF2563EB), Color(0xFF06B6D4)),

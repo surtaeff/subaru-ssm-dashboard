@@ -262,7 +262,9 @@ fun ThemeChooser() {
     DisposableEffect(Unit) { onDispose { C.applyTheme(s.accentTheme) } }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         AccentTheme.entries.forEach { t ->
-            Swatch(Brush.horizontalGradient(listOf(t.second, t.main)), t.title, id == t.id && !picker) {
+            // «Фиолетовый» as the look shows it (Графит's lavender); every other swatch as it always was
+            val v = if (t == AccentTheme.VIOLET) C.palette.violet else null
+            Swatch(Brush.horizontalGradient(listOf(v?.second ?: t.second, v?.main ?: t.main)), t.title, id == t.id && !picker) {
                 picker = false
                 s.accentTheme = t.id
             }
