@@ -150,7 +150,7 @@ object AddonCatalog {
             loads = listOf("Память: 60–150 МБ при просмотре торрента"), weight = 1,
             settings = listOf("Функции → Останавливать видео на ходу", "Функции → Регион видео"),
             stops = listOf("TorrServer"),
-            lead = "Фильмы и сериалы: ts.kg, oc.kg, YouTube, торренты; на ходу — пауза по выбору",
+            lead = "Фильмы и сериалы: ts.kg, oc.kg, YouTube, торренты",
         ),
         Addon(
             MAPS, "Карты и навигация",
