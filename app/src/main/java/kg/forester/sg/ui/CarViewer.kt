@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
  * meta.json may set driveFrame (straight rear view), carX (car centre in that frame) and the exhaust spot.
  */
 val CarModels3d = listOf(
-    "SF" to "Forester SF 1997–2002 (из фото, бета)",
+    "SF" to "Forester SF 1997–2002",
     "SG" to "Forester SG5",
     "SGNA" to "Forester SG5 (атмо)",
     "SH" to "Forester SH",

@@ -1202,5 +1202,94 @@
         ]
       ]
     }
+  },
+  "brs": {
+    "name": "Outback BR 2009-2014 (photoscan)",
+    "_note": "spiiiiicy's «Photoscanned Subaru Outback» (2014, CC BY 4.0), repaired by scan_repair.py; REJECTED (below the shipped bodies: ragged greenhouse, scan noise), kept to reproduce the attempt; stills in cpwt-3d-work/review/br/",
+    "scan": {
+      "belt": 1.0,
+      "roof_z": 1.45,
+      "ground": 0.03,
+      "depth": 0.05,
+      "gap": 0.015,
+      "cowl_y": -1.22,
+      "skirt": {
+        "z": 0.24,
+        "z_ends": 0.32,
+        "y_ends": 1.75,
+        "axles": [
+          -1.42,
+          1.33
+        ],
+        "r": 0.36,
+        "x_in": 0.55
+      },
+      "glass": {
+        "side": [
+          [
+            -1.12,
+            1.06
+          ],
+          [
+            -0.3,
+            1.57
+          ],
+          [
+            1.55,
+            1.58
+          ],
+          [
+            2.0,
+            1.14
+          ],
+          [
+            2.0,
+            1.06
+          ]
+        ],
+        "front": [
+          [
+            0.0,
+            1.06
+          ],
+          [
+            0.62,
+            1.06
+          ],
+          [
+            0.52,
+            1.58
+          ],
+          [
+            0.0,
+            1.6
+          ]
+        ],
+        "rear": [
+          [
+            0.0,
+            1.18
+          ],
+          [
+            0.58,
+            1.18
+          ],
+          [
+            0.52,
+            1.6
+          ],
+          [
+            0.0,
+            1.6
+          ]
+        ]
+      }
+    },
+    "render": {
+      "plate_front_z": 0.5,
+      "plate_rear_z": 0.9,
+      "plate_w": 0.5,
+      "exhausts": []
+    }
   }
 }

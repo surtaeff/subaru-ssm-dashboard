@@ -8,6 +8,7 @@ render/gen3d/ortho_grid.py draws the grid. Image axes: side u = +Y (rear to the 
 rear u = -X; v = height (up)."""
 import json
 import math
+import os
 import sys
 
 import bpy
@@ -35,7 +36,7 @@ zc = (max(zs) + min(zs)) / 2
 sc.render.engine = "BLENDER_WORKBENCH"
 sh = sc.display.shading
 sh.light = "STUDIO"
-sh.color_type = "SINGLE"
+sh.color_type = os.environ.get("ORTHO_COLOR", "SINGLE")  # TEXTURE for a textured scan
 sh.single_color = (0.8, 0.8, 0.8)
 sh.show_cavity = True
 sh.cavity_type = "BOTH"

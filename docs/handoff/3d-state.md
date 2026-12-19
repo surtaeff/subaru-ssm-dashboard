@@ -45,16 +45,45 @@ credits in the existing format. Photos only CC0 / public domain / CC BY (record 
   - `render/render_turntable.py` — `.blend` import + `fix_gen_model()` for any id listed in bodies.json
     (plates at `render.plate_front_z/plate_rear_z`, exhausts at `render.exhausts`).
 
-## IN PROGRESS (exact next step) — updated 2026-12-19 (morning)
-Nothing running. All four passing bodies are packed and committed; see «Merge notes» for what the merge must do.
-Waiting for the owner: approval to download any of the free models in `cpwt-3d-work/candidates/shortlist.md`
-(SF and BR candidates only; nothing usable for BH/GH/BP/BL/SJ). Nothing has been downloaded.
+## IN PROGRESS (exact next step) — updated 2026-12-19 (evening)
+Nothing running. Everything is packed and committed; see «Merge notes» for what the merge must do.
+Owner-approved downloads done (Chrome, his Sketchfab login, Download button only; tab closed):
+`cpwt-3d-work/downloads/sf/Subaru_Forester_1997.usdz` (5.2 MB, goldenblack4, CC BY 4.0) and
+`cpwt-3d-work/downloads/br/photoscanned_subaru_outback.glb` (11.4 MB, spiiiiicy, CC BY 4.0). Untrusted data: only
+imported into Blender. Nothing else downloaded.
 
-Selection (owner's decision, commit 3e4d1a3): bodies made from photos are listed in «Машина на экране» as
-«… (из фото, бета)». `car3dFor()` picks only the **BH** automatically (Legacy/Outback/Lancaster ≤2003, USDM 2004: no
-modelled BH exists, and the owner accepted the generated one). GH, BP and SF are opt-in only: cars of those years
-keep the beta19 choice (GV/GG, BM, SG/SGNA). Tests: `Car3dChoiceTest.theBhMadeFromPhotosIsTheDefaultForItsYears`,
-`theOtherBodiesMadeFromPhotosAreOnlyPickedByHand`, `theBodiesMadeFromPhotosArePacks`.
+Selection: bodies made from photos are listed in «Машина на экране» as «… (из фото, бета)» (owner, 3e4d1a3).
+`car3dFor()` picks automatically:
+- **SF (modelled, not from photos)** for Foresters ≤2001 and 2002 outside JDM (the JDM SG came out Feb 2002; no year
+  in the ROM name → SG/SGNA as before). List entry "Forester SF 1997–2002" (no beta label).
+- **BH (from photos)** for Legacy/Outback/Lancaster ≤2003, USDM 2004 (no modelled BH exists; owner accepted it).
+- GH and BP stay opt-in only: cars of those years keep GV/GG and BM.
+Tests: `Car3dChoiceTest.theModelledSfIsTheDefaultForItsYears`, `theBhMadeFromPhotosIsTheDefaultForItsYears`,
+`theOtherBodiesMadeFromPhotosAreOnlyPickedByHand`, `theBodiesMadeFromPhotosAndTheSfArePacks`.
+
+- SF modelled — SHIPPED, replaces the generated SF in `packs-src/car_sf/` (2.47 MB; meta driveFrame 43,
+  exhaustX 0.3898). goldenblack4's «Subaru Forester 1997» USDZ (USD import works in Blender 4.5) through
+  `render_turntable.py --fix sfm` (id `sfm` because `sf` is the generated body in bodies.json and would route to
+  `fix_gen_model`): `apply_world_transforms` (USD nests meshes under rotated/scaled empties → loose bboxes),
+  scaled to 4.45 m (wheelbase ≈2.56, width ≈1.78, height 1.53 — matches the real SF), paint split out of the
+  shared texture atlas by sampling the base-colour texture per face (`split_by_texture`, majority vote of centre + 4
+  pulled-in corners; green → SFPaint) then grown over dark baked-shading slivers (`grow_into`); the beige two-tone
+  bumpers/cladding stay as in the original; white JDM plate patches → dark recess + our 0.48 m plates on them;
+  Windows → tinted glass, Interior darkened; the model's own tailpipe marked (one, +x = car's left). Stills:
+  `cpwt-3d-work/review/sf/before_after_blue_vs_SG_SH.jpg`, `before_after_silver_vs_SG_SH.jpg` (rows: modelled /
+  old generated / shipped SG5 / shipped SH, app tint), `chameleon_and_mask.jpg`, `tail_detector_overlay.png`; the
+  old generated pack kept in `review/sf/generated_v1_pack/`. Honest: CAD quality on a par with SG/SH — real glass
+  and cabin, crisp panel lines, proper lamps; the alloys are an aftermarket-looking dark 5-spoke (the model's own) and
+  the lower body is two-tone like a Forester S/STB. The generated SF ("sf"/"sf_front" in bodies.json) stays only as
+  a record.
+- BR photoscan — REJECTED (`cpwt-3d-work/review/br/REJECTED_photoscan_repair.jpg`: raw scan / repair labels /
+  white pass). New `render/gen3d/scan_repair.py` (config: bodies.json "brs" → "scan"): drops the ground patch and
+  the under-car "skirt" (scan merged sills with their shadow; wheel discs kept), convex-hull greenhouse over the
+  missing/caved roof (hull triangles on the scan's own surface dropped, top → roof paint, rest → glass panes),
+  scanned window areas (outlines in metres) → dark glass, paint by light unsaturated texture, cabin seen deep in the
+  hull → dark. Result: proportions right, but the greenhouse edges are ragged (glass/paint boundary follows the scan
+  texture), A/C pillars blotchy, doors wavy, roof rails gone, badges/lettering scanned in. Clearly below the CAD and
+  generated bodies; the BM stays the stand-in for BR years.
 
 Owner/coordinator decisions: bodies must be GENERATED (TripoSG), quality bar high ("not children's drawings"); compare
 stills side by side with a shipped body; don't ship toy-like ones (record them + stills in
@@ -120,12 +149,12 @@ Pipeline as it stands (all in `render/gen3d/`):
   BM + generated BH/GH, clay, outlines, inputs). Honest: a recognisable BP Legacy wagon, on a par with GH/BH; the
   front is plainer than the real one (headlights are flat patches). Opt-in only ("Legacy BP / Outback 2003–2009 (из фото,
   бета)"); cars of those years keep the BM.
-- SF — SHIPPED to `packs-src/car_sf/` (2.8 MB; meta driveFrame 43). Generated from the REAR photo (seed 42;
+- SF (generated) — REPLACED by the modelled SF (above); was in `packs-src/car_sf/` (2.8 MB). From the REAR photo (seed 42;
   "sf" = rear variant, "sf_front" the rejected generic-SUV try). Outlines `regions/sf.json`: side glass + B/C
   pillars, windscreen, back window, mesh grille + square headlights, bumper slot, fog lamps, corner tail lamps,
   roof rails. `flatten_side.xmin` 0.55 (open quarter windows), `glass_alpha` 0.85. Stills `review/sf/`. Honest: a
   boxy SF Forester at turntable size, on a par with GH/BH; front grille lumpy, the tail lamps have a dark dent.
-  Opt-in only ("Forester SF 1997–2002 (из фото, бета)"); those cars keep SG/SGNA.
+  Was opt-in only ("Forester SF 1997–2002 (из фото, бета)"); pack kept in `cpwt-3d-work/review/sf/generated_v1_pack/`.
 - BL — REJECTED: only a front photo on Commons under CC0/PD; the mesh is a fastback, not the B4 sedan
   (`review/bl/`). BP stands in.
 - First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
@@ -136,7 +165,8 @@ Pipeline as it stands (all in `render/gen3d/`):
 
 ## Merge notes (wip/addons, wip/d2-scene)
 - Layout matches wip/addons' `tools/packs/build_packs.py`: `packs-src/car_<id>/` = 72× car_/white_/mask_ webp +
-  plates.json + meta.json; build_packs wants each id in `CarModels3d` (GH, BH, BP, SF added). After the merge run
+  plates.json + meta.json; build_packs wants each id in `CarModels3d` (GH, BH, BP, SF added; SF is now the
+  modelled body, the folder name is unchanged). After the merge run
   `python3 tools/packs/build_packs.py` (catalog + `assets/car_thumbs/<id>.webp`) and commit the catalog.
   `car3dDir` here still checks assets only: take wip/addons' PackFs version at the merge (until the pack is there
   the SG5 stands in, AutoPacks fetches it).
@@ -145,14 +175,19 @@ Pipeline as it stands (all in `render/gen3d/`):
   red edge of GH's grey-and-red lenses, and does not make bars). At the merge add to `REVIEWED` in
   tools/car_tails.py, or a later `--write` puts the detector's guesses back:
   `"car_gh": {"tail": [[0.288, 0.472, 0.375, 0.556], [0.625, 0.472, 0.712, 0.556]]}`,
-  `"car_bh": {"tail": [[0.312, 0.49, 0.39, 0.60], [0.61, 0.49, 0.688, 0.60]], "bar": [0.33, 0.505, 0.67, 0.567]}`.
-  Boxes drawn: `cpwt-3d-work/review/tail_lamp_boxes_gh_bh_bp_sf.jpg`.
+  `"car_bh": {"tail": [[0.312, 0.49, 0.39, 0.60], [0.61, 0.49, 0.688, 0.60]], "bar": [0.33, 0.505, 0.67, 0.567]}`,
+  `"car_sf": {"tail": [[0.289, 0.509, 0.321, 0.681], [0.679, 0.509, 0.711, 0.681]]}` (modelled SF: the detector
+  caught only the red lower half of the red-over-clear corner lenses).
+  Boxes drawn: `cpwt-3d-work/review/tail_lamp_boxes_gh_bh_bp_sf.jpg` (generated SF) and
+  `review/sf/tail_detector_overlay.png` (modelled SF, detector box). All four metas also carry d2-scene's `ground`
+  (from `car_tails.py packs-src`, read-only run); a later `--write` recomputes it identically.
 
 ## REMAINS
-- Done: GH, BH, BP, SF shipped; GE, BL, BR, SJ rejected (stills in `cpwt-3d-work/review/<id>/`). Mapping in
-  `car3dFor()` + `CarModels3d` + `Car3dChoiceTest` (incl. `theBodiesMadeFromPhotosArePacks`), README credits.
-- If the owner wants SJ/BR/BL/GE anyway: the CC BY Sketchfab models below (need the owner's login), rendered with
-  `render_models.sh` like the other CAD bodies.
+- Done: GH, BH, BP generated and shipped; SF shipped as the modelled goldenblack4 body (default for SF years);
+  GE, BL, BR (generated and photoscan), SJ rejected (stills in `cpwt-3d-work/review/<id>/`). Mapping in
+  `car3dFor()` + `CarModels3d` + `Car3dChoiceTest`, README credits (SF under the modelled bodies, CC BY 4.0).
+- Owner's call on SH/SG provenance (shortlist risk note): keep them as they are for now.
+- If the owner wants SJ/BL/GE anyway: no clean CC BY model was found (see the shortlist).
 - Free models (research 2026-12-19, thumbnails only): `cpwt-3d-work/candidates/shortlist.md` + `shortlist.jpg`.
   Usable CC BY with clean provenance only for SF (goldenblack4 «Subaru Forester 1997», own model; spiiiiicy 2000 SF
   photoscan) and BR (spiiiiicy 2014 Outback photoscan). BH: none (spiiiiicy's «1999 Legacy Outback» scan is a BG;
@@ -177,7 +212,7 @@ Pipeline as it stands (all in `render/gen3d/`):
 | ge | 2009 Subaru Impreza (GE7 MY09) RS sedan (2015-07-06) 01.jpg / 02.jpg | OSX | public domain |
 | bp | Subaru Legacy (39143648180).jpg / Subaru Legacy (40244075464).jpg | Guillaume Vachey | CC0 |
 | bh | Subaru LEGACY Lancaster6 (BH) front.JPG / rear.JPG | Tokumeigakarinoaoshima | CC0 |
-| sf | 2000 Subaru Forester (SF5 MY00) GT wagon (2015-07-10) 01.jpg / 02.jpg | OSX | public domain |
+| sf | 2000 Subaru Forester (SF5 MY00) GT wagon (2015-07-10) 01.jpg / 02.jpg | OSX | public domain (generated SF, replaced) |
 | sj | 2013 Subaru Forester (SJ MY13) 2.0D-S wagon (2015-06-18) 01.jpg / 02.jpg | OSX | public domain |
 | br | 2011 Subaru Outback (BR9 MY11) 2.5i Premium station wagon (2015-11-11) 01.jpg / 02.jpg | OSX | public domain |
 | bl | Subaru LEGACY B4 2.0GT (BL5) front.JPG | Tokumeigakarinoaoshima | CC0 |

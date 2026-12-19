@@ -44,9 +44,11 @@ fun car3dFor(car: String): String? {
     val u = car.uppercase()
     val year = u.split(' ').mapNotNull { it.toIntOrNull() }.firstOrNull { it in 1990..2030 }
     // of the bodies generated from photos («из фото, бета») only the BH is chosen here (no modelled BH exists);
-    // GH, BP and SF are only ever picked by hand, a car of their years gets the nearest modelled body
+    // GH and BP are only ever picked by hand, a car of their years gets the nearest modelled body
     return when {
         "FORESTER" in u -> when {
+            // SF 1997–2002 (a modelled body); the JDM SG came out in February 2002, so a JDM 2002 stays an SG
+            year != null && (year <= 2001 || (year == 2002 && "JDM" !in u)) -> "SF"
             (year ?: 2005) <= 2007 -> if (e.turbo) "SG" else "SGNA"
             (year ?: 2010) <= 2012 -> if (e.turbo) "SH" else "SHNA"
             else -> "SK"
