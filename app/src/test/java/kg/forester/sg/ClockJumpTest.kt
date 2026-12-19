@@ -71,6 +71,25 @@ class ClockJumpTest {
         assertTrue(loss.lost(LinkState.NO_ECU, Mono.ms()))
     }
 
+    /**
+     * The device's clock is elapsedRealtime, which runs on through deep sleep like UnitPower's: the silence it gives
+     * UnitPower.keyOff then lines up with the screen going off. By System.nanoTime a 60 s suspend after the key turned
+     * the screen off (silent at 1 s, screen off at 2 s) made the silence end up 60 s after the screen, not 1 s before it.
+     */
+    @Test fun theDevicesClockCountsTheSleep() {
+        assertEquals(42L, Mono.pick({ 42L }, { 7L })())
+        assertEquals("the JVM's SystemClock stub gives 0", 7L, Mono.pick({ 0L }, { 7L })())
+        assertEquals(7L, Mono.pick({ throw RuntimeException("Stub!") }, { 7L })())
+        // the case itself: elapsed 1 s silent, 2 s screen off, a 60 s suspend, now at 70 s
+        var elapsed = 70_000L
+        val power = kg.forester.sg.service.UnitPower { elapsed }
+        elapsed = 2_000L; power.screenOff(); elapsed = 70_000L
+        val silentByElapsed = 70_000L - 1_000L
+        val silentByNano = silentByElapsed - 60_000L
+        assertTrue("silence by the clock that counts the sleep: the key", power.keyOff(silentByElapsed))
+        assertFalse("by nanoTime the screen was no longer next to it", power.keyOff(silentByNano))
+    }
+
     @Test fun theIntervalsInTheServiceGoByIt() {
         val svc = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         fun body(name: String): String { val i = svc.indexOf(name); return svc.substring(i, svc.indexOf("\n    }\n", i)) }
