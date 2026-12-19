@@ -30,6 +30,16 @@ object AutoPacks {
     fun due(addonOn: Boolean, present: Boolean, size: Long, byUser: Boolean, failures: Int, lastFailMs: Long, now: Long): Boolean =
         addonOn && !present && (byUser || size <= AUTO_MAX) && (byUser || now - lastFailMs >= backoffMs(failures))
 
+    /**
+     * Pure: nothing to fetch for pack [group] in [state]. Any version of a body or a model works; a screen's firmware
+     * only as this version's catalog has it (the flasher refuses another), so an older one is fetched again. [byUser]:
+     * the driver pressed «Обновить» on an older version: that one is fetched too.
+     */
+    fun present(group: String, state: PackInstaller.State, bundled: Boolean, byUser: Boolean = false): Boolean =
+        if (group == UsbFirmware.GROUP || (byUser && state == PackInstaller.State.OUTDATED))
+            state == PackInstaller.State.INSTALLED || (state == PackInstaller.State.MISSING && bundled)
+        else state != PackInstaller.State.MISSING || bundled
+
     /** The body pack of 3D model [model] ("SH" → car_sh); null for the two built into the APK. */
     fun bodyPack(model: String): String? =
         if (model == "SG" || model == kg.forester.sg.ui.CAR3D_UNKNOWN || kg.forester.sg.ui.CarModels3d.none { it.first == model }) null
@@ -41,7 +51,8 @@ object AutoPacks {
     fun want(ctx: Context, id: String, byUser: Boolean = false) {
         val p = PackManager.catalog(ctx)[id] ?: return
         val (n, at) = synchronized(failures) { failures[id] ?: (0 to 0L) }
-        if (!due(Addons.isOn(p.addon), PackManager.usable(ctx, id), p.size, byUser, n, at, System.currentTimeMillis())) return
+        val present = present(p.group, PackManager.state(ctx, id), PackFs.bundled(ctx, p), byUser)
+        if (!due(Addons.isOn(p.addon), present, p.size, byUser, n, at, System.currentTimeMillis())) return
         if (PackManager.jobs.value[id]?.running == true) return
         PackManager.install(ctx, id, byUser) { ok ->
             synchronized(failures) { if (ok) failures.remove(id) else failures[id] = (n + 1) to System.currentTimeMillis() }

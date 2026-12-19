@@ -6846,3 +6846,8 @@ TripoSG (VAST-AI, MIT) в Modly (MIT)	TripoSG (VAST-AI, MIT) in Modly (MIT)
 Мотор EJ турбо	EJ turbo engine
 Мотор EJ атмо	EJ naturally aspirated engine
 Мотор FA/FB	FA/FB engine
+// wip/addons2 review
+Жду очереди: сначала скачивается другой пакет	Waiting in the queue: another pack is downloading first
+Жду сеть: скачаю, когда она появится	Waiting for the network: the download starts when it is back
+Жду сеть: скачано {} %, продолжу, когда она появится	Waiting for the network: {} % downloaded, it goes on when the network is back
+Вышла новая прошивка для этой версии приложения: скачайте её	There is new firmware for this app version: download it

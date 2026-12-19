@@ -13,8 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A pack being fetched: [done] of [total] bytes; [error] when the last try failed. */
-data class PackJob(val id: String, val done: Long = 0, val total: Long = 0, val error: String? = null, val running: Boolean = true) {
+/** A pack being fetched: [done] of [total] bytes; [error] when the last try failed; [queued]: waiting behind another. */
+data class PackJob(val id: String, val done: Long = 0, val total: Long = 0, val error: String? = null, val running: Boolean = true,
+                   val queued: Boolean = false) {
     val percent: Int get() = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
 }
 
@@ -71,11 +72,16 @@ object PackManager {
         synchronized(running) {
             if (running[id]?.isActive == true) return
             stopped -= id
-            _jobs.update { it + (id to PackJob(id, 0, p.size)) }
+            _jobs.update { it + (id to PackJob(id, 0, p.size, queued = true)) }
             running[id] = scope.launch {
                 val ok = queue.withLock {
                     busy++
                     try {
+                        // stopped while it waited its turn: nothing to fetch (the job was taken off by cancel)
+                        if (id in stopped) return@withLock false
+                        // fetched meanwhile by the one before it in the queue (the speech model a start waited for)
+                        if (!fetchDue(installer(app).state(p))) { _jobs.update { it - id }; return@withLock true }
+                        _jobs.update { it + (id to PackJob(id, 0, p.size)) }
                         log("pack $id: fetching ${p.size} B" + if (byUser) " (by user)" else " (auto)")
                         installer(app).install(p, urls(app, p), { id in stopped }) { done, total ->
                             _jobs.update { it + (id to PackJob(id, done, if (total > 0) total else p.size)) }
@@ -96,6 +102,9 @@ object PackManager {
             }
         }
     }
+
+    /** Pure: a queued fetch still has something to do when its turn comes; this version's copy is there already. */
+    fun fetchDue(state: PackInstaller.State): Boolean = state != PackInstaller.State.INSTALLED
 
     /**
      * Fetch [id] now and wait for it, in the caller's coroutine but in the same queue as [install] (so never twice at

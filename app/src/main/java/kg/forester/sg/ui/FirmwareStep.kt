@@ -42,12 +42,20 @@ internal object FirmwareStepText {
 
     data class Line(val look: Look, val sub: String, val action: String?)
 
-    fun of(statuses: List<UsbFirmware.Status>?, percent: Int?, error: String?): Line = when {
+    /**
+     * [queued]: the fetch waits behind another pack (the speech model, a body); [offline]: no network Android has
+     * checked, so the fetch is between its retries. Both said as they are, not as «Скачиваю: 0 %».
+     */
+    fun of(statuses: List<UsbFirmware.Status>?, percent: Int?, error: String?, queued: Boolean = false, offline: Boolean = false): Line = when {
+        percent != null && queued -> Line(Look.WORKING, "Жду очереди: сначала скачивается другой пакет", "Остановить")
+        percent != null && offline -> Line(Look.WORKING, if (percent == 0) "Жду сеть: скачаю, когда она появится" else "Жду сеть: скачано $percent %, продолжу, когда она появится", "Остановить")
         percent != null -> Line(Look.WORKING, "Скачиваю: $percent %", "Остановить")
         statuses == null -> Line(Look.WORKING, "Проверяю файл…", null)
         statuses.all { it == UsbFirmware.Status.READY } -> Line(Look.READY, "Скачана и проверена (SHA-256): прошивается без интернета", null)
         error != null -> Line(Look.PROBLEM, error, "Повторить")
         statuses.any { it == UsbFirmware.Status.DAMAGED } -> Line(Look.PROBLEM, "Файл повреждён, прошивать его нельзя: скачайте заново", "Скачать заново")
+        // an older app's image: whole, but this version's screens need the new one
+        statuses.any { it == UsbFirmware.Status.OUTDATED } -> Line(Look.TODO, "Вышла новая прошивка для этой версии приложения: скачайте её", "Обновить")
         else -> Line(Look.TODO, "Нужна один раз: дальше прошивается без интернета", "Скачать")
     }
 }
@@ -71,7 +79,17 @@ fun FirmwareStep(m: ScreenModel): Boolean {
     val mine = ids.mapNotNull { jobs[it] }
     val running = mine.filter { it.running }
     val percent = if (running.isEmpty()) null else (running.sumOf { it.done } * 100 / running.sumOf { it.total }.coerceAtLeast(1)).toInt().coerceIn(0, 100)
-    val line = FirmwareStepText.of(statuses, percent, mine.firstOrNull { !it.running && it.error != null }?.error)
+    // while a fetch is on: is there a network at all (looked at every 2 s, a binder call off the main thread)
+    val fetching = percent != null
+    val offline by produceState(false, fetching) {
+        if (!fetching) { value = false; return@produceState }
+        while (true) {
+            value = withContext(Dispatchers.IO) { !networkValidated(ctx) }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    val line = FirmwareStepText.of(statuses, percent, mine.firstOrNull { !it.running && it.error != null }?.error,
+        queued = running.isNotEmpty() && running.all { it.queued }, offline = offline)
     val tint = when (line.look) {
         FirmwareStepText.Look.READY -> C.Green
         FirmwareStepText.Look.WORKING -> C.Violet
@@ -110,9 +128,16 @@ fun FirmwareStep(m: ScreenModel): Boolean {
                 Chip(a, a != "Остановить", {
                     if (a == "Остановить") ids.forEach { PackManager.cancel(it) }
                     else ctx.applicationContext.let { app -> kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { UsbFirmware.fetch(app, m) } }
-                }, if (a == "Остановить") Lucide.X else if (a == "Скачать") Lucide.Download else Lucide.RotateCw)
+                }, if (a == "Остановить") Lucide.X else if (a == "Скачать" || a == "Обновить") Lucide.Download else Lucide.RotateCw)
             }
         }
     }
     return statuses?.all { it == UsbFirmware.Status.READY } == true
 }
+
+/** A network Android has checked reaches the internet (true when it can't tell: the fetch's own text then). */
+private fun networkValidated(ctx: android.content.Context): Boolean = runCatching {
+    val cm = ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return@runCatching false) ?: return@runCatching false
+    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+}.getOrDefault(true)

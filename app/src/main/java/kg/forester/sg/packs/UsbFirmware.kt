@@ -11,8 +11,13 @@ import java.security.MessageDigest
  * image goes onto a board only when its SHA-256 is the one in the catalog the APK carries, read again at every flash.
  */
 object UsbFirmware {
-    /** Why an image can or can't be flashed. */
-    enum class Status { READY, MISSING, DAMAGED }
+    /**
+     * Why an image can or can't be flashed. OUTDATED: the copy an older app version fetched (its mark holds another
+     * sha): whole, but not the image this version's screens speak to, so it is not flashed either, and fetched anew.
+     */
+    enum class Status { READY, MISSING, DAMAGED, OUTDATED }
+
+    const val GROUP = "usbscreen_fw"
 
     fun packId(model: ScreenModel, pre3: Boolean = false): String = "usbfw_" + model.id + if (pre3) "_pre3" else ""
 
@@ -21,10 +26,14 @@ object UsbFirmware {
 
     fun sha256(b: ByteArray): String = Updater.hex(MessageDigest.getInstance("SHA-256").digest(b))
 
-    /** Pure, for the test: nothing there, there and as the catalog says, or there but not that. */
-    fun status(bytes: ByteArray?, sha: String): Status = when {
+    /**
+     * Pure, for the test: nothing there, there and as the catalog says, or there but not that. [outdated]: the
+     * installer counts the copy as an older version's (its mark's sha is not the catalog's).
+     */
+    fun status(bytes: ByteArray?, sha: String, outdated: Boolean = false): Status = when {
         bytes == null -> Status.MISSING
         sha.isNotEmpty() && sha256(bytes).equals(sha, ignoreCase = true) -> Status.READY
+        outdated -> Status.OUTDATED
         else -> Status.DAMAGED
     }
 
@@ -34,7 +43,7 @@ object UsbFirmware {
 
     fun check(ctx: Context, model: ScreenModel, pre3: Boolean = false): Status {
         val p = PackManager.catalog(ctx)[packId(model, pre3)] ?: return Status.MISSING
-        return status(read(ctx, p), p.sha256)
+        return status(read(ctx, p), p.sha256, PackManager.installer(ctx).state(p) == PackInstaller.State.OUTDATED)
     }
 
     /** The image for [model], only when its SHA-256 is the catalog's: what the flasher writes and «Сохранить .bin» saves. */
@@ -43,7 +52,7 @@ object UsbFirmware {
         return read(ctx, p)?.takeIf { status(it, p.sha256) == Status.READY }
     }
 
-    /** The driver asked: a damaged copy goes first, then whatever is not ready is fetched. */
+    /** The driver asked: a damaged copy goes first, then whatever is not ready is fetched (an older one is swapped). */
     fun fetch(ctx: Context, model: ScreenModel) {
         packIds(model).forEach { id ->
             val pre3 = id.endsWith("_pre3")
