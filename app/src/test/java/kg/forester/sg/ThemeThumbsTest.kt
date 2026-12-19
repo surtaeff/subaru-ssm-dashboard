@@ -53,7 +53,7 @@ class ThemeThumbsTest {
         assertTrue(src("data/Backup.kt").contains("\"${ThemeThumbs.DIR}\")"))
         // the sheet: the picture, else the sketch
         val sheet = src("ui/ThemePicker.kt").substringAfter("internal fun ThemeThumbnail(").substringBefore("\n}\n")
-        assertTrue(sheet.contains("ThemeThumbs.load(ctx, p.id, tint)"))
+        assertTrue(sheet.contains("ThemeThumbs.load(ctx, p.id, tint, version)"))
         assertTrue(sheet.contains("else ThemeSketch(p, modifier)"))
     }
 

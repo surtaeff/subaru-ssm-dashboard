@@ -59,8 +59,21 @@ class D2Theme2ReviewThumbsTest {
         // the sheet reads it with the hue and keys the picture by it
         val card = src("ui/ThemePicker.kt").substringAfter("internal fun ThemeThumbnail(").substringBefore("\n}\n")
         assertTrue(card.contains("remember(p, C.theme) { ThemeThumbs.tint(p, C.chosen) }"))
-        assertTrue(card.contains("ThemeThumbs.load(ctx, p.id, tint)"))
+        assertTrue(card.contains("ThemeThumbs.load(ctx, p.id, tint, version)"))
         // memory short: the pictures read go with the backgrounds'
         assertTrue(src("ui/MemoryTrim.kt").contains("runCatching { ThemeThumbs.trim() }"))
+    }
+
+    @Test fun theCardsLookUpTouchesNoFile() {
+        // own themes by the version the card read (store/copy/forget bump it and empty the cache): no file's time asked
+        assertEquals("t-abc#3", ThemeThumbs.key("t-abc", null, 3))
+        assertTrue(ThemeThumbs.key("t-abc", null, 3) != ThemeThumbs.key("t-abc", null, 4))
+        // built-ins by their tint
+        assertEquals("graphite", ThemeThumbs.key("graphite", null, 7))
+        assertEquals("graphite~${0xFF00FF00.toInt()}", ThemeThumbs.key("graphite", 1 to 0xFF00FF00.toInt(), 7))
+        // the main thread's look-up with no folder known yet: nothing, no disk
+        assertNull(ThemeThumbs.cached("t-abc", null, 0))
+        val keyFun = src("ui/ThemeThumbs.kt").substringAfter("internal fun key(").substringBefore("\n\n")
+        assertTrue(keyFun, !keyFun.contains("file(") && !keyFun.contains("lastModified"))
     }
 }

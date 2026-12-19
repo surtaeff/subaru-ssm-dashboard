@@ -222,8 +222,9 @@ internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
     val version = ThemeThumbs.version
     // a built-in theme that follows the driver's hue: its violet picture in that hue (C.theme read for the change)
     val tint = remember(p, C.theme) { ThemeThumbs.tint(p, C.chosen) }
-    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id, tint), p.id, version, tint) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id, tint) }
+    // the cache looked up here (no file touched), the picture read off the main thread
+    val shot by androidx.compose.runtime.produceState(ThemeThumbs.cached(p.id, tint, version), p.id, version, tint) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThemeThumbs.load(ctx, p.id, tint, version) }
     }
     val img = shot
     if (img != null) androidx.compose.foundation.Image(img, p.title, modifier, contentScale = androidx.compose.ui.layout.ContentScale.Crop,

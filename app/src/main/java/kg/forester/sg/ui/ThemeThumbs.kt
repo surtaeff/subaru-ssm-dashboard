@@ -59,8 +59,11 @@ object ThemeThumbs {
     /** The asset of a built-in theme [id]. */
     fun asset(id: String) = "$ASSETS/$id.webp"
 
-    /** The picture of [id] when it was read already: drawn at once, no blink of the sketch. */
-    fun cached(id: String, tint: Pair<Int, Int>? = null): ImageBitmap? = cache.get(key(id, tint))
+    /**
+     * The picture of [id] when it was read already: drawn at once, no blink of the sketch. On the main thread: touches no
+     * file ([key]); [v] the [version] the card read.
+     */
+    fun cached(id: String, tint: Pair<Int, Int>? = null, v: Int = version): ImageBitmap? = cache.get(key(id, tint, v))
 
     /**
      * A built-in theme's picture was taken in the stock violet: where [p] follows the driver's hue and it isn't that one,
@@ -74,8 +77,8 @@ object ThemeThumbs {
     }
 
     /** The picture of [id]: an own theme's file, a built-in's asset ([tint]ed); null when there is none. Off the main thread. */
-    fun load(ctx: Context, id: String, tint: Pair<Int, Int>? = null): ImageBitmap? {
-        val k = key(id, tint)
+    fun load(ctx: Context, id: String, tint: Pair<Int, Int>? = null, v: Int = version): ImageBitmap? {
+        val k = key(id, tint, v)
         cache.get(k)?.let { return it }
         if (k in missing) return null
         val bmp = runCatching {
@@ -129,9 +132,13 @@ object ThemeThumbs {
         version++
     }
 
-    // an own theme's picture changes when it is saved again: its file's time in the key
-    private fun key(id: String, tint: Pair<Int, Int>? = null): String =
-        if (ThemeSpec.isOwnId(id)) "$id@${file(id)?.lastModified() ?: 0}" else if (tint == null) id else "$id~${tint.second}"
+    /**
+     * The cache's key, read on the main thread by the cards: no file is looked at. An own theme's picture changes only by
+     * [store], [copy] and [forget], each of which empties the cache and bumps [version] — the version the card read is in
+     * the key, so a picture read just before a new one was written is never taken for it.
+     */
+    internal fun key(id: String, tint: Pair<Int, Int>?, v: Int): String =
+        if (ThemeSpec.isOwnId(id)) "$id#$v" else if (tint == null) id else "$id~${tint.second}"
 
     @Suppress("DEPRECATION")
     private fun webp(): Bitmap.CompressFormat =
