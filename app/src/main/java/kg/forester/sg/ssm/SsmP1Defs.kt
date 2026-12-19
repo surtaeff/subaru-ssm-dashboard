@@ -143,6 +143,9 @@ object SsmP1Defs {
         "MB_COADJ" to "Подстройка CO",
         "MB_ALT" to "Отключение генератора",
         "MB_BARO.P" to "Атмосферное давление",
+        // values the sources doubt: shown as they are, kept out of the common snapshot (see tools/ssm1/build_ssm1.py)
+        "MB_ADVSRAW" to "Угол зажигания (сырое значение, не градусы)",
+        "MB_ALPHAU" to "Коррекция смеси (адрес не подтверждён)",
     )
 
     private val UNITS = mapOf("V" to "В", "km/h" to "км/ч", "rpm" to "об/мин", "ms" to "мс", "kg/h" to "кг/ч")
@@ -164,7 +167,8 @@ object SsmP1Defs {
      * for g/s or % would make the fuel and load figures up).
      */
     fun snapshot(values: Map<String, Double>, now: Long): EcuSnapshot {
-        fun v(base: String) = values.entries.firstOrNull { baseKey(it.key) == base }?.value
+        // two banks (the SVX's right and left trims): their mean, not whichever the map gives first
+        fun v(base: String) = values.entries.filter { baseKey(it.key) == base }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
         return EcuSnapshot(
             timeMs = now,
             rpm = v("MB_EREV")?.toInt(),
