@@ -7,7 +7,10 @@ import kotlinx.coroutines.flow.StateFlow
 /** SharedPreferences under the store: every write is one edit, so the file holds a whole state or the one before. */
 class SharedAddonPrefs(private val p: SharedPreferences) : AddonPrefs {
     override fun all(): Map<String, Any?> = p.all
-    override fun write(values: Map<String, Any?>) {
+    override fun write(values: Map<String, Any?>) = edit(values).apply()
+    override fun writeNow(values: Map<String, Any?>) { edit(values).commit() }
+
+    private fun edit(values: Map<String, Any?>): SharedPreferences.Editor {
         val e = p.edit()
         values.forEach { (k, v) ->
             when (v) {
@@ -18,7 +21,7 @@ class SharedAddonPrefs(private val p: SharedPreferences) : AddonPrefs {
                 else -> e.putString(k, v.toString())
             }
         }
-        e.apply()
+        return e
     }
 }
 

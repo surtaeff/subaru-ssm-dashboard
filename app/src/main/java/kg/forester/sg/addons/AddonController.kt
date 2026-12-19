@@ -39,7 +39,7 @@ class AddonController(val reg: AddonRegistry, private val now: () -> Long = Syst
             return
         }
         val r = AddonMigration.run(saved, reg, kind, legacy, now(), versionCode)
-        if (r.save) save(r.state)
+        if (r.save) save(r.state, now = true)
         log(r.log)
         _state.value = r.state
     }
@@ -109,9 +109,9 @@ class AddonController(val reg: AddonRegistry, private val now: () -> Long = Syst
         if (notify) onChange(s)
     }
 
-    private fun save(s: AddonState) {
+    private fun save(s: AddonState, now: Boolean = false) {
         try {
-            store?.save(s)
+            store?.save(s, now)
         } catch (e: Exception) {
             log("addons: not saved ($e)")
         }

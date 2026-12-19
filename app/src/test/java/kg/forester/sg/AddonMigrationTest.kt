@@ -128,6 +128,20 @@ class AddonMigrationTest {
         assertTrue(start(prefs, InstallKind.EXISTING).state.value.seen)
     }
 
+    /** The migration's save is on the disk at once: lost, a new install's next start would take itself for an update. */
+    @Test fun theFirstSaveIsDurableTheOthersNeedNotBe() {
+        val prefs = MemoryAddonPrefs()
+        val c = start(prefs, InstallKind.NEW)
+        assertEquals(1, prefs.durable)
+        assertEquals("new", prefs.map["kind"])
+        assertEquals(true, prefs.map["profilePending"])
+        c.set("media", false)
+        assertEquals(1, prefs.durable)
+        // a second start with nothing to migrate writes nothing
+        start(prefs, InstallKind.EXISTING)
+        assertEquals(1, prefs.durable)
+    }
+
     /** A new install doesn't fetch the 64 MB natural voice before it has picked its profile. */
     @Test fun theNaturalVoiceWaitsForTheFirstRunsChoice() {
         val n = start(MemoryAddonPrefs(), InstallKind.NEW)

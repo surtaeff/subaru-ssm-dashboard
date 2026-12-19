@@ -5,11 +5,16 @@ interface AddonPrefs {
     fun all(): Map<String, Any?>
     /** All of [values] in one commit; a null value removes the key. */
     fun write(values: Map<String, Any?>)
+    /** The same, on the disk before it returns (the first start's migration, see [AddonStore.save]). */
+    fun writeNow(values: Map<String, Any?>) = write(values)
 }
 
 /** In memory: the tests, and the fallback when the file can't be opened. */
 class MemoryAddonPrefs(initial: Map<String, Any?> = emptyMap()) : AddonPrefs {
     val map = LinkedHashMap(initial)
+    /** How many writes had to be on the disk at once ([writeNow]). */
+    var durable = 0
+    override fun writeNow(values: Map<String, Any?>) { durable++; write(values) }
     override fun all(): Map<String, Any?> = LinkedHashMap(map)
     override fun write(values: Map<String, Any?>) {
         values.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }
@@ -51,12 +56,15 @@ class AddonStore(private val prefs: AddonPrefs, private val reg: AddonRegistry) 
         )
     }
 
-    fun save(s: AddonState) = prefs.write(
-        mapOf(
-            SCHEMA to 1, KIND to s.kind.key, ON to AddonCsv.format(s.on, reg), KNOWN to AddonCsv.format(s.known, reg),
-            UNDO to s.undo.toJson(), SEEN to s.seen, PROFILE_PENDING to s.profilePending, MIGRATED_AT to s.migratedAt,
-        ),
-    )
+    /**
+     * [now]: on the disk before this returns. The migration's save is: written in the background and lost to a death
+     * of the process right after, a NEW install's next start would find the settings its first start wrote, take
+     * itself for an update (EXISTING) and never ask for its profile.
+     */
+    fun save(s: AddonState, now: Boolean = false) = mapOf(
+        SCHEMA to 1, KIND to s.kind.key, ON to AddonCsv.format(s.on, reg), KNOWN to AddonCsv.format(s.known, reg),
+        UNDO to s.undo.toJson(), SEEN to s.seen, PROFILE_PENDING to s.profilePending, MIGRATED_AT to s.migratedAt,
+    ).let { if (now) prefs.writeNow(it) else prefs.write(it) }
 
     companion object {
         const val FILE = "addons"
