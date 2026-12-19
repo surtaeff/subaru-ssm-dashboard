@@ -27,9 +27,14 @@ its search snippet.
 |---|---|---|---|
 | `RES` | Resistive senders whose resistance **rises** with the value (VDO 10–184 Ω pressure). `ntc()` assumes falling resistance and clamps wrongly. | `ohm = pull·x/(1−x)`, then linear interpolation in `res` = [[value, ohm]…], ascending in both. Fault: x < 0.01 short (below about 2 Ω with 220 Ω); x > 0.6 open (about 330 Ω, well above 184 Ω). The NTC open threshold of 0.985 is too high here. | `oil_p_vdo5`, `oil_p_vdo10` |
 | `RATIO` (suggested) | Ratiometric sensors (GM/Bosch MAP, ACS758) are read as `VOLT`, i.e. `U = x·vcc`. Their output scales with the supply, so a 4.8 V USB rail gives about a 4 % error. For ACS758 the zero moves by about 5 A on the 100 A part. | `value = a + b·(x·5.0)`. Keep `a`/`b` as now; only use 5.0 in place of the measured `vcc`. | `map_gm3`, `map_gm2`, `map_bosch_pst4`, `map_bosch_3bar`, `batt_i_acs758_100`, `batt_i_acs758_200` |
-| `PW` (optional) | Flex-fuel fuel temperature is encoded as pulse width. | °C = 41.5·ms − 81.25 (1 ms = −40 °C, 5 ms = 125 °C). This needs firmware to report the low or high time on F0 as well as the frequency. | (no preset yet) |
+| `PW` (optional) | Flex-fuel fuel temperature is encoded as pulse width. | °C = 41.25·ms − 81.25 (1 ms = −40 °C, 5 ms = 125 °C). This needs firmware to report the low or high time on F0 as well as the frequency. | (no preset yet) |
 
 `RES` presets also carry `pull` and `pullUp`, like NTC.
+
+`VOLT` presets may carry `uMin` and `uMax` (volts): the controller's working window. A reading outside it is shown
+as «контроллер не готов или ошибка» and gives no value (a wideband warming up or reporting an error sits at its
+0 V or 5 V end, which the linear formula would turn into a plausible AFR). `afr_aem_x` has 0.5–4.5 V; any other
+preset with the role `afr` gets 0.05–4.95 V by default (`SensorBox.voltWindow`).
 
 ### 0.2 Suggested roles (field `suggestedRole`)
 
@@ -412,7 +417,7 @@ outside −40…125 °C. Firmware ≤6 sent 8 for both all-ones and all-zeros. T
 **GM/Continental 13577429** (short body, 3/8" quick-connect) ([Racetronix][flex_rt]):
 - **Supply:** 12 V battery feed. Output is a frequency signal that needs a pull-up to 5 V: 2.2–10 kΩ (Racetronix), about 3 kΩ (rusEFI, [wiki][flex_rusefi]).
 - **Ethanol:** % = f − 50 over 50–150 Hz, ±5 % accuracy. 180–190 Hz means contaminated fuel or water ([MoTeC forum][flex_motec]).
-- **Fuel temperature:** °C = 41.5·ms − 81.25 from the pulse width.
+- **Fuel temperature:** °C = 41.25·ms − 81.25 from the pulse width.
 - **Pinout:** A = 12 V, B = GND, C = signal (Racetronix). This differs from other summaries, so check the body markings.
 - **Behaviour:** one user reports it does not read without fuel flow.
 - **Part numbers:** 13577379 is the short-tube version and 13577394 the long-tube version (rusEFI). The Racetronix listing marks it obsolete ($72; Exoracing £124).

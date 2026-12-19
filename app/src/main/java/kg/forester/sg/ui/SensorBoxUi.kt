@@ -1021,6 +1021,9 @@ private fun LiveValue(s: BoxSlot, r: kg.forester.sg.data.BoxReading?) {
     }
 }
 
+/** Sensors whose signal pin is better held down by 100 kΩ: an open wire then reads 0 V, not a leftover charge. */
+private val PULL_DOWN_KINDS = setOf(BoxKind.PRESSURE, BoxKind.VOLT, BoxKind.RATIO)
+
 @Composable
 internal fun WiringSteps(board: BoxBoard, input: String, p: BoxPreset, others: List<BoxSlot>) {
     var n = 0
@@ -1042,11 +1045,19 @@ internal fun WiringSteps(board: BoxBoard, input: String, p: BoxPreset, others: L
         WireStep(++n, Color(w.color), "${w.label} → $target")
         if (w.to == "SIG" && divided) WireStep(++n, C.Orange, "Делитель на $sigPin: резистор 100 кОм от сигнального провода к пину, 150 кОм " +
             "от пина на GND, рядом конденсатор 100 нФ на GND. Пины ESP32-S3 на 3,3 В: 5 В напрямую их сожгут")
+        // a broken signal wire on a bare analog pin reads the charge left by the previous channel: a believable pressure
+        // or AFR. A weak pull-down makes it read 0 V, and the box says «обрыв»
+        if (w.to == "SIG" && !divided && p.kind in PULL_DOWN_KINDS) WireStep(++n, C.Sub, "Желательно: резистор 100 кОм от $sigPin на GND. " +
+            "Тогда при обрыве сигнального провода вход покажет «обрыв», а не случайное правдоподобное значение")
     }
     if (board.lowVolt && input == "F0") WireStep(++n, C.Orange, "Датчик с открытым коллектором (flex fuel, датчик Холла) прямо на пин ${board.freqPin}: " +
         "плата сама подтягивает его к 3,3 В. Датчик с выходом 5 В только через делитель 100k/150k")
     p.pullUp?.let {
-        WireStep(++n, Color(WIRE_RED), "Резистор ${it}: одной ногой в " + (if (divided) "сигнальный провод датчика (до делителя)" else board.pinOf(input)) + ", другой в " +
+        // a pin straight on a 3.3 V board (no divider: the frequency input) must not be pulled to 5 V: the ESP32-S3's pins
+        // aren't 5 V tolerant, the ESD diode would carry the current
+        if (board.lowVolt && !divided) WireStep(++n, Color(WIRE_RED), "Резистор ${it}: одной ногой в ${board.pinOf(input)}, другой в " +
+            "${board.v33 ?: "3V3"} платы (3,3 В, не 5 В: пин ESP32-S3 рассчитан только на 3,3 В)")
+        else WireStep(++n, Color(WIRE_RED), "Резистор ${it}: одной ногой в " + (if (divided) "сигнальный провод датчика (до делителя)" else board.pinOf(input)) + ", другой в " +
             if (power.isNotEmpty()) "клеммник +5V" else "${board.v5} (к тому же пину можно подпаять провод питания)")
     }
     if (needs5 && power.isNotEmpty() || ground.isNotEmpty()) WireStep(++n, C.Violet,

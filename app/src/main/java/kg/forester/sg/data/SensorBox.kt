@@ -189,7 +189,16 @@ data class BoxPreset(
     val sources: List<String> = emptyList(),
     /** "high", "medium", "low": how sure the catalogue is of the numbers. */
     val confidence: String = "",
+    /**
+     * VOLT: the controller's valid output window, volts. Outside it the controller is warming up or reports an
+     * error (AEM X: under 0.5 V while it heats, over 4.5 V on a fault), not a mixture. Null: [VOLT_WINDOW] for an AFR.
+     */
+    val uMin: Float? = null,
+    val uMax: Float? = null,
 )
+
+/** The window a wideband's analog output is taken in when its preset gives none: 0 V and full 5 V are no mixture. */
+val VOLT_WINDOW = 0.05f..4.95f
 
 object BoxRoles {
     val all = listOf(
@@ -269,6 +278,7 @@ object BoxPresets {
                 warnAbove = o.f("warnAbove"), warnBelow = o.f("warnBelow"), pullUp = o.optString("pullUp").takeIf { it.isNotBlank() && it != "null" },
                 res = o.pairs("res"), partNumbers = o.strings("partNumbers"), thread = o.text("thread"), priceRub = o.text("priceRub"),
                 buy = o.text("buy"), sources = o.strings("sources"), confidence = o.text("confidence"),
+                uMin = o.f("uMin"), uMax = o.f("uMax"),
             )
         }
     }
@@ -593,7 +603,16 @@ object SensorBox {
     fun role(role: String): Float? = roleWithUnit(role)?.first
 
     /** A pressure role ([BoxRoles.PRESSURE]) in bar, whatever unit its sensor or CAN channel gives. */
-    fun roleBar(role: String): Float? = roleWithUnit(role)?.let { Derived.bar(it.first, it.second) }
+    fun roleBar(role: String): Float? = roleWithUnit(role)?.let { (v, unit) ->
+        val bar = Derived.bar(v, unit)
+        // an absolute sensor (a GM/Bosch MAP on the exhaust, a unit marked «абс»): the rules and cards count over the
+        // atmosphere, as the ECU's boost; 250 kPa at 1 bar of boost read as a ratio of 2.5 instead of 1.5
+        if (absoluteRole(role, unit)) bar - (Repo.live.value.atmKpa?.takeIf { it in 50f..110f } ?: 101.3f) / 100f else bar
+    }
+
+    /** [role] comes from an absolute pressure sensor: a MAP preset on the box, or a unit marked absolute. */
+    fun absoluteRole(role: String, unit: String): Boolean =
+        Derived.isAbsolute(unit) || ((enabled.value || Repo.demoOn.value) && slots.value.any { it.role == role && it.preset.startsWith("map_") })
 
     /** [role]'s value and the unit it is in, from the first source that has it (see [role]). */
     fun roleWithUnit(role: String): Pair<Float, String>? {
@@ -651,7 +670,7 @@ object SensorBox {
                         x > 0.985f -> BoxReading(null, "обрыв: датчик не подключён", rawText)
                         x < 0.01f -> BoxReading(null, "замыкание на массу", rawText)
                         else -> {
-                            val ohm = p.pull * x / (1 - x)
+                            val ohm = unloaded(p.pull * x / (1 - x), divided(s.input))
                             BoxReading(ntc(ohm, p.ntc), null, "$rawText · ${num(ohm, 0)} Ом")
                         }
                     }
@@ -659,16 +678,62 @@ object SensorBox {
                         x < 0.01f -> BoxReading(null, "замыкание на массу", rawText)
                         x > 0.6f -> BoxReading(null, "обрыв: датчик не подключён", rawText)
                         else -> {
-                            val ohm = p.pull * x / (1 - x)
+                            val ohm = unloaded(p.pull * x / (1 - x), divided(s.input))
                             BoxReading(rising(ohm, p.res), null, "$rawText · ${num(ohm, 0)} Ом")
                         }
                     }
                     // the sensor and the ADC share the box's 5 V: the ratio is what counts, not the volts
                     BoxKind.RATIO -> BoxReading(s.a + s.b * x * 5f, null, rawText)
-                    else -> BoxReading(s.a + s.b * u, null, rawText)
+                    else -> voltWindow(s)?.let { w -> if (u in w) null else BoxReading(null, VOLT_OUT, rawText, VOLT_OUT_HINT) }
+                        ?: BoxReading(s.a + s.b * u, null, rawText)
                 }
             }
         }
+    }
+
+    /**
+     * Where a VOLT input's reading counts: the preset's window, or [VOLT_WINDOW] for a wideband (the AFR role or an
+     * AFR preset); null = any voltage. A wideband's warm-up and error outputs read as believable AFRs (LC-2 at 0 V is
+     * 7.35, AEM X warming up at 0.15 V is 7.67, a loose wire floats near 14.9): they stood in for the ECU's mixture.
+     */
+    fun voltWindow(s: BoxSlot): ClosedFloatingPointRange<Float>? {
+        val p = s.p
+        if (p.kind != BoxKind.VOLT) return null
+        if (p.uMin != null || p.uMax != null) return (p.uMin ?: 0f)..(p.uMax ?: 5.1f)
+        return if (s.role == "afr" || p.role == "afr") VOLT_WINDOW else null
+    }
+
+    /** The 100k + 150k divider in front of a 3.3 V board's analog pin: 250 kΩ to ground beside the sensor. */
+    const val DIVIDER_OHM = 250_000f
+
+    /** [input] comes in through the divider (the ESP32-S3's analog pins, see the wiring steps). */
+    private fun divided(input: String): Boolean = BoxBoard.of(board.value.id).let { it.lowVolt && input in it.analog }
+
+    /**
+     * A resistive sensor's own resistance from what the pull-up sees ([ohm]): on a [divided] input the divider's 250 kΩ
+     * sits in parallel with it (an AEM 30-2012 at 0 °C read 2.75 °C, at −20 °C read −13.4 °C).
+     */
+    fun unloaded(ohm: Float, divided: Boolean): Float {
+        if (!divided) return ohm
+        val g = 1f / ohm - 1f / DIVIDER_OHM
+        return if (g > 0f) 1f / g else ohm
+    }
+
+    const val VOLT_OUT = "контроллер не готов или ошибка"
+    const val VOLT_OUT_HINT = "Напряжение вне рабочего окна контроллера: он прогревается, сообщает ошибку или провод сигнала отошёл. Значение не используется"
+
+    private val heldSince = HashMap<String, Long>()
+
+    /**
+     * [role]'s value once it has been there without a break for [ms] (a wideband that has just come out of its
+     * warm-up or an error does not take over the ECU's mixture at its first sample); null before that.
+     */
+    @Synchronized fun roleHeld(role: String, now: Long, ms: Long): Float? {
+        val v = role(role)
+        if (v == null) { heldSince.remove(role); return null }
+        val since = heldSince.getOrPut(role) { now }
+        if (now < since) { heldSince[role] = now; return null }
+        return v.takeIf { now - since >= ms }
     }
 
     /** 0.5 V (x 0.1) is zero, 4.5 V (x 0.9) the full scale. */
