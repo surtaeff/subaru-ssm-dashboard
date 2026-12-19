@@ -6549,3 +6549,196 @@ ATF крупно и её график	ATF large and its chart
 Режимы и мгновенный расход	Modes and instant fuel use
 Бак, поездки и график расхода	Tank, trips and a fuel chart
 Подогнан	Fitted
+// wip/addons
+Мультимедиа	Multimedia
+Оборудование	Hardware
+Стандарт	Standard
+Всё	Everything
+3D-автомобиль	3D car
+Вращающаяся 3D-модель вашей машины на главном экране: окраска, номер, 3D-мотор в «Мониторинге». Кузова и моторы скачиваются отдельно (2,5–4,5 МБ). На слабой магнитоле выключите: освободится 7–15 МБ памяти.	A rotating 3D model of your car on the home screen: paint, plate, the 3D engine in «Monitoring». Bodies and engines are downloaded separately (2.5–4.5 MB). Turn it off on a weak head unit to free 7–15 MB of memory.
+Память: 7–15 МБ	Memory: 7–15 MB
+Скачать: кузов 2,5–4,5 МБ	Download: body 2.5–4.5 MB
+Внешний вид → Машина на экране	Appearance → Car on screen
+Мониторинг → 3D-мотор	Monitoring → 3D engine
+3D-машина на «Главной»	the 3D car on «Home»
+3D-мотор в «Мониторинге»	the 3D engine in «Monitoring»
+Экран «Медиа», мини-плеер и виджет «Плеер»: радио магнитолы, музыка с флешки и из памяти, Яндекс Музыка, Zaycev, Bluetooth, эквалайзер, музыка при запуске. Выключите, если музыкой управляете в другой программе.	The «Media» screen, the mini player and the «Player» widget: the head unit's radio, music from a USB stick and the memory, Yandex Music, Zaycev, Bluetooth, the equalizer, music on start. Turn it off if another app handles your music.
+Память: 5–15 МБ	Memory: 5–15 MB
+Фон: связь с радио магнитолы	Background: link to the head unit's radio
+Звук и голос → Музыка при запуске	Sound & voice → Music on start
+мини-плеер	mini player
+связь с радио магнитолы	link to the head unit's radio
+музыка при запуске	music on start
+Фильмы и сериалы на стоянке: ts.kg и oc.kg, YouTube, торренты (TorrServer).	Films and series while parked: ts.kg and oc.kg, YouTube, torrents (TorrServer).
+Память: 60–150 МБ при просмотре торрента	Memory: 60–150 MB while watching a torrent
+Функции → Область видео	Features → Video area
+Карты и навигация	Maps & navigation
+Мини-карта, виджет «Карта с маршрутом», подсказки Яндекс Навигатора и 2ГИС на приборке. Карта OpenStreetMap сохраняется для работы без сети.	The mini map, the «Map with route» widget, Yandex Navigator and 2GIS hints on the cluster. The OpenStreetMap map is kept for use offline.
+Память: 5–20 МБ, пока видна карта	Memory: 5–20 MB while a map is shown
+GPS 10 раз в секунду	GPS 10 times a second
+подсказки навигатора на приборке	navigator hints on the cluster
+связь с 2ГИС	link to 2GIS
+Голоса предупреждений	Alert voices
+Естественные голоса без интернета (Ирина, Дмитрий, Supertonic) для голосовых предупреждений. Голос скачивается один раз, 20–123 МБ. Если выключить, предупреждения произносит голос Android или звучит сигнал.	Natural offline voices (Irina, Dmitry, Supertonic) for spoken alerts. A voice is downloaded once, 20–123 MB. Turned off, the alerts are spoken by the Android voice or a tone sounds.
+Память: 60–200 МБ на минуту после предупреждения	Memory: 60–200 MB for a minute after an alert
+Скачать: голос 20–123 МБ	Download: voice 20–123 MB
+Звук и голос → Голос предупреждений	Sound & voice → Alert voice
+естественные голоса (останется голос Android)	natural voices (the Android voice stays)
+Голосовой помощник	Voice assistant
+Управление голосом без интернета по слову-активатору: экраны, музыка, навигатор, вопросы о машине. Постоянно слушает микрофон и занимает около 300 МБ памяти: включайте на магнитолах с 3 ГБ и больше.	Offline voice control after a wake word: screens, music, the navigator, questions about the car. It listens to the microphone all the time and takes about 300 MB of memory: turn it on for head units with 3 GB or more.
+Память: около 300 МБ	Memory: about 300 MB
+Фон: микрофон постоянно	Background: microphone always on
+Скачать: 41–46 МБ	Download: 41–46 MB
+Звук и голос → Голосовой помощник	Sound & voice → Voice assistant
+слово-активатор и голосовые команды	the wake word and voice commands
+Замеры и трек	Performance & track
+Экран «Замеры»: 0–100, 402 м, диностенд, круги и карта трека, виджеты «Разгон» и «Пики». GPS опрашивается с максимальной частотой.	The «Performance» screen: 0–100, 402 m, the dyno, laps and the track map, the «Acceleration» and «Peaks» widgets. GPS is read at its highest rate.
+запись замеров и трека	recording runs and the track
+Перегрузки и наклон по акселерометру магнитолы: виджеты G-метр и Крен, панели «G-радар» и «Крен и тангаж». Помогает отличать удар на яме от детонации. Датчик опрашивается 50 раз в секунду.	G-forces and tilt from the head unit's accelerometer: the G-meter and Roll widgets, the «G-radar» and «Roll and pitch» panels. It helps tell a pothole from knock. The sensor is read 50 times a second.
+Фон: датчик 50 раз в секунду	Background: sensor 50 times a second
+акселерометр (журнал детонации перестанет отличать ямы)	the accelerometer (the knock log stops telling potholes apart)
+Своя плата с датчиками: давление и температура масла, ЕГТ (MAX31855), реле и кнопки, дисплеи, CAN. Плата прошивается из приложения, схемы подключения в 3D скачиваются.	Your own sensor board: oil pressure and temperature, EGT (MAX31855), relays and buttons, displays, CAN. The board is flashed from the app; the 3D wiring diagrams are downloaded.
+Фон: опрос платы раз в секунду	Background: board polled once a second
+Скачать: схемы 3D 5,9 МБ	Download: 3D diagrams 5.9 MB
+Датчики и экраны → SensorBox	Sensors & screens → SensorBox
+связь с платой	link to the board
+реле и кнопки	relays and buttons
+дисплеи платы	the board's displays
+Выходы платы перейдут в своё аварийное состояние, как при отключении кабеля.	The board's outputs go to their fail-safe state, as when the cable is unplugged.
+ШДК Innovate по USB	Innovate wideband over USB
+Широкополосный лямбда-зонд Innovate LC-2, LC-1, MTX-L через USB-адаптер: AFR и λ на экранах и в логе.	An Innovate LC-2, LC-1, MTX-L wideband lambda sensor through a USB adapter: AFR and λ on the screens and in the log.
+Фон: раз в секунду	Background: once a second
+Датчики и экраны → ШДК по USB	Sensors & screens → USB wideband
+чтение ШДК	reading the wideband
+Цветной USB-экран	Colour USB screen
+Отдельный экран на ESP32 (Waveshare, LilyGO) по USB с вашими приборами. Прошивка скачивается под вашу плату.	A separate ESP32 screen (Waveshare, LilyGO) over USB with your gauges. The firmware is downloaded for your board.
+Фон: поиск экрана на USB	Background: looking for the screen on USB
+Скачать: прошивка 0,3 МБ	Download: firmware 0.3 MB
+Датчики и экраны → Цветной экран	Sensors & screens → Colour screen
+вывод на USB-экран	output to the USB screen
+Bluetooth-датчики давления и температуры в шинах: виджет «Шины», вкладка в «Мониторинге», предупреждения.	Bluetooth tyre pressure and temperature sensors: the «Tyres» widget, a tab in «Monitoring», alerts.
+Фон: поиск датчиков по Bluetooth	Background: Bluetooth sensor scan
+Функции → Давление в шинах	Features → Tyre pressure
+Мониторинг → Шины	Monitoring → Tyres
+приём датчиков шин и их предупреждения	tyre sensor reception and its alerts
+Учёт газа и бензина: переключение с бензина на газ, расход и запас газа, заправки по видам топлива.	Gas and petrol accounting: switching from petrol to gas, gas consumption and range, refills by fuel type.
+Нагрузки почти нет	Almost no load
+Расход → ГБО	Consumption → LPG
+учёт газа	gas accounting
+Пропадёт из меню: {}.	Gone from the menu: {}.
+Скроются виджеты: {}.	Widgets hidden: {}.
+Скроются настройки: {}.	Settings hidden: {}.
+Перестанет работать: {}.	Stops working: {}.
+Ничего не удаляется: настройки, виджеты на экранах и пресеты останутся и вернутся на свои места, когда вы снова включите дополнение.	Nothing is deleted: settings, widgets on the screens and presets stay and come back to their places when you turn the add-on on again.
+после обновления	after the update
+после первой настройки	after the first setup
+Лёгкая	Light
+Высокая	High
+Включено вместе с ним: {}	Turned on along with it: {}
+Включите только то, чем пользуетесь: выключенное не работает в фоне и не занимает память. Ничего не удаляется	Turn on only what you use: what is off doesn't run in the background and takes no memory. Nothing is deleted
+Включено {} из {}	{} of {} on
+Включить всё	Turn everything on
+Остановитесь, чтобы менять дополнения	Stop the car to change add-ons
+Включено всё	Everything is on
+Профиль «{}»?	Profile «{}»?
+Вернуть как было?	Put it back as it was?
+К состоянию после обновления	To the state after the update
+К состоянию после первой настройки	To the state after the first setup
+К предыдущему набору	To the previous set
+Место на устройстве	Space on the device
+Скачанные пакеты: {}	Downloaded packs: {}
+Управлять	Manage
+Включено · плата выключена в настройках	On · the board is off in settings
+Используется: {}	In use: {}
+Скачивается: {} %	Downloading: {} %
+Установлен	Installed
+Есть новая версия	A new version is available
+Встроен в приложение	Built into the app
+Не скачан	Not downloaded
+Удалить «{}»?	Delete «{}»?
+Освободится {}. Пакет можно будет скачать снова: здесь или когда он понадобится.	This frees {}. The pack can be downloaded again: here or when it is needed.
+Виджеты: {}	Widgets: {}
+Что входит	What it includes
+Что работает в фоне	What runs in the background
+Работает вместе с	Works together with
+Работает лучше вместе с	Works better with
+Пакеты	Packs
+Скачиваются, когда нужны; выключение дополнения их не удаляет	Downloaded when needed; turning the add-on off doesn't delete them
+Перейти к настройкам	Go to settings
+Кузова, схемы и прошивки скачиваются, когда понадобятся. Удалить можно только здесь: приложение само ничего не удаляет	Bodies, diagrams and firmware are downloaded when needed. They can be deleted only here: the app never deletes anything by itself
+В этой сборке всё уже внутри приложения	In this build everything is already inside the app
+Экраны «Замеры», «Видео» и G-метр теперь включаются в «Дополнениях»	The «Performance» and «Video» screens and the G-meter are now turned on in «Add-ons»
+Дополнения	Add-ons
+Выключено в «Дополнениях»	Turned off in «Add-ons»
+Все дополнения	All add-ons
+выключено в «Дополнениях»	turned off in «Add-ons»
+Ещё {} в выключенных дополнениях	{} more in add-ons that are off
+Выключены в «Дополнениях»: {}	Turned off in «Add-ons»: {}
+Включится: {}.	Turns on: {}.
+Выключится: {}.	Turns off: {}.
+Выключить «{}»?	Turn off «{}»?
+Выключить дополнения: {}?	Turn off add-ons: {}?
+Нужно: {}	Needs: {}
+Нужны дополнения	Add-ons needed
+Этому пресету нужны дополнения: {}	This preset needs add-ons: {}
+Без них эти карточки сохранятся в раскладке, но будут скрыты, пока дополнения выключены	Without them these cards stay in the layout but are hidden while the add-ons are off
+Включить и применить	Turn on and apply
+Применить без них	Apply without them
+Только приборы, расход и диагностика. Без 3D-машины, медиа и карт. Для магнитол с 1–2 ГБ памяти.	Only gauges, consumption and diagnostics. No 3D car, media or maps. For head units with 1–2 GB of memory.
+3D-машина, медиа, карты, голоса предупреждений, замеры и G-метр. Подходит большинству.	The 3D car, media, maps, alert voices, performance and the G-meter. Suits most.
+Все дополнения, включая SensorBox, ШДК, TPMS, ГБО, видео и голосового помощника. Лишнее можно выключить потом.	All add-ons, including SensorBox, the wideband, TPMS, LPG, video and the voice assistant. Turn off what you don't need later.
+Что включить	What to turn on
+Выключенное не работает в фоне и не занимает память. Всё можно поменять в Настройки → Дополнения.	What is off doesn't run in the background and takes no memory. You can change it all in Settings → Add-ons.
+Рекомендуем для этой магнитолы ({} ГБ)	Recommended for this head unit ({} GB)
+Выбрать по пунктам	Pick one by one
+По пунктам	One by one
+Дополнений: {}	Add-ons: {}
+Мало места: нужно {} МБ	Not enough space: {} MB needed
+Загрузка остановлена	Download stopped
+Файл пришёл повреждённым	The file arrived damaged
+В пакете чужой путь: {}	A foreign path in the pack: {}
+В пакете больше файлов, чем должно быть	The pack has more files than it should
+Пакет больше, чем должен быть	The pack is bigger than it should be
+Не удалось заменить старую версию	Could not replace the old version
+Не удалось установить пакет	Could not install the pack
+Говорит голос Android: естественные голоса выключены в «Дополнениях»	The Android voice speaks: natural voices are turned off in «Add-ons»
+Медиа выключено в дополнениях	Media is turned off in add-ons
+Кузов Forester SG5 (атмо)	Forester SG5 (NA) body
+Кузов Forester SH	Forester SH body
+Кузов Forester SH (атмо)	Forester SH (NA) body
+Кузов Forester SK 2020	Forester SK 2020 body
+Кузов WRX STI GRC	WRX STI GRC body
+Кузов Legacy 2.5GT tS (BM9)	Legacy 2.5GT tS (BM9) body
+Кузов WRX STI 2018 (VA)	WRX STI 2018 (VA) body
+Кузов Impreza WRX Wagon (GG)	Impreza WRX Wagon (GG) body
+Кузов Impreza WRX STI (GD)	Impreza WRX STI (GD) body
+Кузов Impreza WRX STI (GV)	Impreza WRX STI (GV) body
+Кузов Impreza 22B STi	Impreza 22B STi body
+Кузов Impreza Coupe WRX Type R (GC)	Impreza Coupe WRX Type R (GC) body
+Мотор EJ турбо в 3D	3D EJ turbo engine
+Мотор EJ атмосферный в 3D	3D EJ NA engine
+Мотор FA/FB в 3D	3D FA/FB engine
+Платы SensorBox в 3D	SensorBox boards in 3D
+// wip/addons review
+Выходы платы выключатся: реле и вентиляторы платы останутся выключенными, пока SensorBox снова не включат.	The board's outputs switch off: its relays and fans stay off until SensorBox is turned on again.
+небольшая	light
+средняя	medium
+полная	full
+Нагрузка на магнитолу:	Load on the head unit:
+Свой набор	Custom set
+Выключенное не работает в фоне и не занимает память. Ничего не удаляется	What is off doesn't run in the background or take memory. Nothing is deleted
+3D-модель вашей машины на «Главной» и 3D-мотор в «Мониторинге»	A 3D model of your car on «Home» and the 3D engine in «Monitoring»
+Экран «Медиа», мини-плеер и виджет «Плеер»: радио, флешка, Bluetooth	The «Media» screen, the mini player and the «Player» widget: radio, USB stick, Bluetooth
+Фильмы и сериалы на стоянке: ts.kg, oc.kg, YouTube, торренты	Films and series while parked: ts.kg, oc.kg, YouTube, torrents
+Мини-карта, карта с маршрутом и подсказки навигатора на приборке	Mini map, the route map and the navigator's hints on the dashboard
+Естественные голоса без интернета для голосовых предупреждений	Natural offline voices for the spoken warnings
+Управление голосом без интернета: экраны, музыка, навигатор	Offline voice control: screens, music, navigator
+Экран «Замеры»: 0–100, 402 м, диностенд, круги и карта трека	The «Measure» screen: 0–100, 402 m, dyno, laps and the track map
+Перегрузки и наклон по акселерометру: G-метр, крен, G-радар	G-forces and tilt from the accelerometer: G-meter, roll, G-radar
+Своя плата с датчиками: масло, ЕГТ, реле и кнопки, дисплеи, CAN	Your own sensor board: oil, EGT, relays and buttons, displays, CAN
+Лямбда-зонд Innovate по USB: AFR и λ на экранах и в логе	Innovate wideband over USB: AFR and λ on the screens and in the log
+Отдельный экран на ESP32 по USB с вашими приборами	A separate ESP32 screen over USB with your gauges
+Bluetooth-датчики давления и температуры в шинах, предупреждения	Bluetooth tyre pressure and temperature sensors, warnings
+Учёт газа и бензина: расход и запас газа, заправки по видам топлива	Gas and petrol accounting: gas consumption and range, refills by fuel
+Загружается: {} %	Downloading: {} %
+Скачается, когда будет сеть	Downloads when there is a network

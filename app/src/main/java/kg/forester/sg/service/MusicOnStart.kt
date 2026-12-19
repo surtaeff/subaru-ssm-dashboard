@@ -86,7 +86,7 @@ object MusicOnStart {
     }
 
     fun start(ctx: Context, scope: CoroutineScope, why: String) {
-        if (!Repo.settings.musicOnStart) return
+        if (!Repo.settings.musicOnStart || !kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.MEDIA)) return
         job?.cancel()
         val app = ctx.applicationContext
         job = scope.launch {

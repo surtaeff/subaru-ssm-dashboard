@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.sin
@@ -93,6 +94,9 @@ object SensorBoxLink {
     /** Arduino, arduino.org and SparkFun boards with their own USB (Uno R3, Mega, Leonardo, Micro, Pro Micro): never an ECU cable. */
     fun isArduino(vid: Int) = vid == 0x2341 || vid == 0x2A03 || vid == 0x1B4F
 
+    /** The box is switched on in its settings and «SensorBox» in «Дополнениях»: only then does this loop ask anything. */
+    fun boxOn() = SensorBox.enabled.value && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
+
     /** What the ECU loop may use: the box and boards still being asked are left out (only with the box switched on). */
     fun forEcu(all: List<UsbSerialDriver>): List<UsbSerialDriver> {
         // the colour screen (an ESP32-S3) is never an ECU cable
@@ -100,8 +104,8 @@ object SensorBoxLink {
         // probe) holds for a few seconds is still plugged in, and is no new arrival when it is let go
         val present = all.filter { !ScreenLink.isScreen(it.device.vendorId) }
         val drivers = present.filter { UsbDeviceRegistry.available(it.device, UsbDeviceRegistry.ECU) }
-        flashDevice?.let { f -> if (!SensorBox.enabled.value) return drivers.filter { it.device.deviceName != f } }
-        if (!SensorBox.enabled.value) return drivers
+        flashDevice?.let { f -> if (!boxOn()) return drivers.filter { it.device.deviceName != f } }
+        if (!boxOn()) return drivers
         val now = System.currentTimeMillis()
         synchronized(lock) {
             arrivals(ecuSeen, present, now)
@@ -126,7 +130,7 @@ object SensorBoxLink {
             kept != null && kept != UsbDeviceRegistry.ECU -> "kept for $kept"
             holder != null -> "open by $holder"
             n == flashDevice -> "being flashed"
-            !SensorBox.enabled.value -> null
+            !boxOn() -> null
             isArduino(d.device.vendorId) -> "an Arduino board"
             n == lastBoxDevice -> "it answered as the SensorBox"
             synchronized(lock) { n in busy } -> "the SensorBox loop is asking it"
@@ -161,7 +165,7 @@ object SensorBoxLink {
      * box on the same chip. True: let the device go, this loop asks it first (once per wake, see [BoxFirst.ecuYields]).
      */
     fun ecuNoEcho(rounds: Int): Boolean {
-        if (!SensorBox.enabled.value) return false
+        if (!boxOn()) return false
         val n = ecuDevice ?: return false
         synchronized(lock) {
             if (!first.ecuYields(n, rounds, ecuBoxMayAsk)) return false
@@ -190,7 +194,7 @@ object SensorBoxLink {
 
     /** This loop would ask [d] whether it is the box. */
     // with «Доп датчики» off the box loop asks nothing, so the ECU loop must not wait for it
-    private fun boxMayAsk(d: UsbSerialDriver) = SensorBox.enabled.value && notBox?.invoke(d) == false && d.device.deviceName !in ScreenLink.knownScreens
+    private fun boxMayAsk(d: UsbSerialDriver) = boxOn() && notBox?.invoke(d) == false && d.device.deviceName !in ScreenLink.knownScreens
 
     /** "VID:PID", with "/serial" when Android lets us read one. */
     private fun boxId(d: android.hardware.usb.UsbDevice) = BoxFirst.id(d.vendorId, d.productId, UsbDeviceRegistry.serial(d))
@@ -217,7 +221,13 @@ object SensorBoxLink {
             }
             if (SensorBox.info.value?.via == "демо") { SensorBox.info.value = null; SensorBox.readings.value = emptyMap() }
             if (paused) { delay(300); continue }
-            if (!SensorBox.enabled.value) { delay(1000); continue }
+            // L4 («Дополнения»): switched off, the loop waits for the switch instead of looking every second
+            if (kg.forester.sg.addons.IdleRules.linkIdle(boxOn(), Repo.demoOn.value)) {
+                kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                    kotlinx.coroutines.flow.combine(SensorBox.enabled, Repo.demoOn, kg.forester.sg.addons.Addons.state) { _, d, _ -> boxOn() || d }.first { it }
+                }
+                continue
+            }
             val drivers = runCatching { list() }.getOrDefault(emptyList())
             val names = drivers.map { it.device.deviceName }.toSet()
             synchronized(lock) {
@@ -338,6 +348,10 @@ object SensorBoxLink {
                 }
             }
         } finally {
+            // «SensorBox» switched off in «Дополнениях»: every output off and the failsafe disarmed, or a fan whose «если
+            // связи нет» is «включить» would run for good (see BoxRelease)
+            kg.forester.sg.addons.BoxRelease.lines(known, kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX))
+                .forEach { l -> runCatching { port.write("$l\n".toByteArray(Charsets.ISO_8859_1), 300) } }
             if (SensorBox.info.value?.via == "USB $id") { SensorBox.info.value = null; SensorBox.readings.value = emptyMap(); kg.forester.sg.data.BoxCan.status.value = null }
             runCatching { port.close() }
             runCatching { conn.close() }

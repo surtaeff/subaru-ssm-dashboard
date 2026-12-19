@@ -370,7 +370,8 @@ private fun BoardStep(onNext: () -> Unit) {
                     }.padding(10.dp),
             ) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                val hasModel by androidx.compose.runtime.produceState<Boolean?>(null, b) {
+                val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
+                val hasModel by androidx.compose.runtime.produceState<Boolean?>(null, b, packs) {
                     value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { hasModel3D(ctx, board3d(b)) }
                 }
                 if (hasModel == null) Box(Modifier.fillMaxWidth().height(120.dp))

@@ -94,6 +94,8 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
             else Box(Modifier.fillMaxSize()) {
                 CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = 1f, carScale = carScale)
                 SceneOverlay(live, if (mode != NavFace.Mode.NEVER) toggle else null, guiding, span, !dialSpeed)
+                // the body still on its way after the update (a pack, «Дополнения»): which, how far, a retry
+                CarPackStatus(Modifier.align(Alignment.BottomCenter))
             }
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,7 +51,7 @@ private class Turntable(val dir: String, val count: Int, val w: Int, val h: Int)
     /** How many models on screen show this one: the frames (23 MB a board) stay only while one does. */
     private var users = 0
     fun bitmap(ctx: android.content.Context, i: Int): android.graphics.Bitmap? = cache.get(i) ?: runCatching {
-        ctx.assets.open("$dir/board_%03d.webp".format(i)).use { android.graphics.BitmapFactory.decodeStream(it) }
+        kg.forester.sg.packs.PackFs.open(ctx, "$dir/board_%03d.webp".format(i)).use { android.graphics.BitmapFactory.decodeStream(it) }
     }.getOrNull()?.also { b -> synchronized(this) { if (users > 0) cache.put(i, b) } }
 
     @Synchronized fun enter() { users++ }
@@ -60,14 +61,16 @@ private class Turntable(val dir: String, val count: Int, val w: Int, val h: Int)
     companion object {
         private val loaded = HashMap<String, Turntable?>()
         fun clearAll() { synchronized(loaded) { loaded.values.toList() }.forEach { it?.clear() } }
+        /** The boards' 3D views come as the «boards3d» pack: asked for here (AutoPacks), read again once it is in. */
         fun of(ctx: android.content.Context, id: String): Turntable? = synchronized(loaded) {
-            loaded.getOrPut(id) {
-                runCatching {
-                    val m = org.json.JSONObject(ctx.assets.open("boards3d/$id/meta.json").bufferedReader().readText())
-                    val s = m.getJSONArray("size")
-                    Turntable("boards3d/$id", m.getInt("frames"), s.getInt(0), s.getInt(1))
-                }.getOrNull()
-            }
+            loaded[id]?.let { return it }
+            val base = kg.forester.sg.packs.PackFs.locate(ctx, "boards3d")
+            if (base == null) kg.forester.sg.packs.AutoPacks.want(ctx, "boards3d")
+            runCatching {
+                val m = org.json.JSONObject(kg.forester.sg.packs.PackFs.open(ctx, "$base/$id/meta.json").bufferedReader().use { it.readText() })
+                val s = m.getJSONArray("size")
+                Turntable("$base/$id", m.getInt("frames"), s.getInt(0), s.getInt(1))
+            }.getOrNull()?.also { loaded[id] = it }
         }
     }
 }
@@ -83,7 +86,8 @@ fun trimBoardFrames() = Turntable.clearAll()
 fun Model3D(id: String, modifier: Modifier) {
     val ctx = LocalContext.current
     // the model's JSON off the main thread; its room stands empty until then
-    val read by androidx.compose.runtime.produceState<Pair<String, Turntable?>?>(null, id) {
+    val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
+    val read by androidx.compose.runtime.produceState<Pair<String, Turntable?>?>(null, id, packs) {
         value = id to withContext(Dispatchers.IO) { Turntable.of(ctx, id) }
     }
     val loaded = read

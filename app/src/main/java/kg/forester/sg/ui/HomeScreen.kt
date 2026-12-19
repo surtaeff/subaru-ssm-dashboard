@@ -96,8 +96,13 @@ fun HomeScreen() {
     val obd by Repo.obdMode.collectAsState()
     val layout = remember(saved, car.small, carTurbo, otherObd, obd) { kg.forester.sg.data.HomeLayout.effective(saved, car.small) }
     // the night road is another make's card: on a Subaru it waits, switched off, in a layout saved with it
-    val cards = remember(layout, otherObd) {
-        kg.forester.sg.data.HomeLayout.parse(layout).map { if (it.id == kg.forester.sg.data.HomeLayout.ROAD && !otherObd) it.copy(on = false) else it }
+    // and the cards of switched-off add-ons (Настройки → «Дополнения») the same way: hidden here, kept in the layout
+    val addons by kg.forester.sg.addons.Addons.state.collectAsState()
+    val cards = remember(layout, otherObd, addons.on) {
+        kg.forester.sg.addons.CardOwners.hide(
+            kg.forester.sg.data.HomeLayout.parse(layout).map { if (it.id == kg.forester.sg.data.HomeLayout.ROAD && !otherObd) it.copy(on = false) else it },
+            kg.forester.sg.addons.Addons::cardAllowed,
+        )
     }
     val columns = remember(cards, car.small) { kg.forester.sg.data.HomeLayout.columnsFor(cards, car.small) }
     val rows = remember(cards, columns) { kg.forester.sg.data.HomeLayout.rows(cards, columns) }
@@ -197,8 +202,10 @@ private fun HomeCluster(
             val d = minOf(maxHeight - 20.dp, (maxWidth - 28.dp) * 0.27f)
             val carShare = ((maxWidth - (d + 14.dp) * 2) / maxWidth).coerceIn(0.3f, 1f)
             // the car in 3D between the dials (a car nobody can name gets the stand-in, see car3dShown)
-            // in a layer of its own: the car's frames (road, flames) redraw the car, not the dials and the cards
-            LiveCar(live, carShare, 1f, Modifier.fillMaxSize().graphicsLayer())
+            // in a layer of its own: the car's frames (road, flames) redraw the car, not the dials and the cards;
+            // with «3D-автомобиль» off in «Дополнениях» the band keeps the dials and no frame is read
+            if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.CAR3D))
+                LiveCar(live, carShare, 1f, Modifier.fillMaxSize().graphicsLayer())
             val gap = 14.dp
             // long press on a gauge: pick its design (NFS Underground style custom gauges)
             if (!tachCard) Box(Modifier.align(Alignment.CenterStart).padding(start = gap).size(d)
@@ -230,7 +237,11 @@ private fun HomeCluster(
 @Composable
 private fun LiveCar(live: State<kg.forester.sg.ssm.EcuSnapshot>, carShare: Float, carScale: Float, modifier: Modifier) {
     LocalFrozen.current?.let { f -> FrozenCar(f.car, carShare, carScale, modifier); return }
-    CarViewer(live, modifier, carShare = carShare, carScale = carScale)
+    Box(modifier) {
+        CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = carShare, carScale = carScale)
+        // the body still on its way after the update (a pack, «Дополнения»): which, how far, a retry
+        CarPackStatus(Modifier.align(Alignment.BottomCenter))
+    }
 }
 
 /** The tachometer ([tach]) or the speedometer in the design [style], reading only its own value. */

@@ -63,7 +63,7 @@ object Tpms {
     @SuppressLint("MissingPermission")
     private fun begin() {
         val ctx = app ?: return
-        if (cb != null || !Repo.settings.tpms || !permitted(ctx)) return
+        if (cb != null || !Repo.settings.tpms || !kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.TPMS) || !permitted(ctx)) return
         retry?.let { main.removeCallbacks(it) }; retry = null
         val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter == null) {

@@ -153,7 +153,7 @@ class Settings(ctx: Context) {
 
     var lpgEnabled: Boolean
         get() = p.getBoolean("lpg", false)
-        set(v) { p.edit().putBoolean("lpg", v).apply(); Repo.lpgOn.value = v }
+        set(v) { p.edit().putBoolean("lpg", v).apply(); Repo.lpgOn.value = v && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.LPG) }
 
     /** Methane (CNG, counted in m³) rather than propane-butane (litres). */
     var lpgMethane: Boolean
@@ -420,8 +420,12 @@ class Settings(ctx: Context) {
      * (maintenance reminders), "perf" (acceleration/laps, «Замеры» screen), "motion" (G-meter, tilt),
      * "sensors" and "health" (those screens in the menu).
      */
-    fun feature(id: String) = p.getBoolean("f_$id", true)
-    fun setFeature(id: String, on: Boolean) { p.edit().putBoolean("f_$id", on).apply(); Repo.featureVersion.value++ }
+    /** «Функции» switches; video, perf and motion are add-ons now (Настройки → «Дополнения»), their old keys stay as they were. */
+    fun feature(id: String) = kg.forester.sg.addons.Addons.controller.legacy(id) ?: p.getBoolean("f_$id", true)
+    fun setFeature(id: String, on: Boolean) {
+        if (kg.forester.sg.addons.Addons.controller.setLegacy(id, on)) return
+        p.edit().putBoolean("f_$id", on).apply(); Repo.featureVersion.value++
+    }
 
     /** K-line: the ECU sends the values by itself (SSM continuous mode, RomRaider's «fast poll»), where it can. */
     var fastPoll: Boolean
@@ -1317,10 +1321,18 @@ object Repo {
 
     fun init(ctx: Context) {
         if (!::db.isInitialized) {
+            // first: what tells an update from a new install, before anything below writes the settings or opens the base
+            val addonSignals = kg.forester.sg.addons.Addons.signals(ctx)
             perfFiles = java.io.File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "perf")
             perfDemoFiles = java.io.File(ctx.cacheDir, "perf-demo").also { it.deleteRecursively() }
             db = Db(ctx.applicationContext)
             settings = Settings(ctx.applicationContext)
+            kg.forester.sg.addons.Addons.init(ctx, addonSignals) { kg.forester.sg.ssm.SsmTrace.log(it, keep = true) }
+            kg.forester.sg.addons.Addons.listen {
+                featureVersion.value++
+                // the gas count is the «ГБО» add-on's: off with it, back with it, the setting itself untouched
+                lpgOn.value = settings.lpgEnabled && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.LPG)
+            }
             I18n.init(ctx, settings.language)
             DeviceTier.init(ctx.applicationContext)
             // made at the first launch, whether the log upload is on or not
@@ -1369,7 +1381,7 @@ object Repo {
             dialStyles.value = settings.tachStyle to settings.speedoStyle
             clusterSize.value = settings.clusterSize
             keepScreenOn.value = settings.keepScreenOn
-            lpgOn.value = settings.lpgEnabled
+            lpgOn.value = settings.lpgEnabled && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.LPG)
             topIcons.value = settings.topIcons
             alertMute.value = settings.alertMute
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)

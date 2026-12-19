@@ -42,7 +42,11 @@ class SettingsMapTest {
 
     @Test fun everyFeatureSwitchStays() {
         val f = Regex("\\bF\\(\"(\\w+)\"").findAll(reachable).map { it.groupValues[1] }.toSet()
-        assertEquals(emptySet<String>(), BEFORE_FEATURES - f)
+        // «Замеры» and the G-meter moved to Настройки → «Дополнения» (spec addons.md): their old f_ switch is now the
+        // add-on's own (legacyKey), switched on that screen, which must be reachable
+        val moved = kg.forester.sg.addons.AddonCatalog.registry.all.mapNotNull { it.legacyKey }.toSet()
+        assertTrue(Regex("\\bAddonsScreen\\b").containsMatchIn(reachable))
+        assertEquals(emptySet<String>(), BEFORE_FEATURES - f - moved)
     }
 
     @Test fun everySwitchRowStays() {
@@ -57,7 +61,8 @@ class SettingsMapTest {
     }
 
     @Test fun tabsAreFewEnoughAndEachHasItsPanel() {
-        assertTrue("about 6-8", SETTINGS_TABS.size in 6..8)
+        // «Дополнения» is a tab of its own (spec addons.md §9); «Датчики и экраны» goes when its add-ons are off
+        assertTrue("about 6-9", SETTINGS_TABS.size in 6..9)
         assertEquals(SETTINGS_TABS.size, SETTINGS_TABS.map { it.id }.toSet().size)
         val src = File(ui, "LogSettingsScreens.kt").readText()
         val screen = src.substring(src.indexOf("fun SettingsScreen"), src.indexOf("class SettingsTab"))

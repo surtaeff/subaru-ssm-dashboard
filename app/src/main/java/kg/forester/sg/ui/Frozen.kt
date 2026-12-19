@@ -205,7 +205,8 @@ object PreviewCar {
     @Volatile private var kept: Pair<String, ImageBitmap?>? = null
 
     fun get(ctx: android.content.Context, model: String, paint: String): ImageBitmap? {
-        val k = "$model|$paint"
+        // a pack arriving (the body itself instead of the SG5 stand-in) makes it read again, as CarFrames does
+        val k = "$model|$paint|${kg.forester.sg.packs.PackFs.version.value}"
         kept?.takeIf { it.first == k }?.let { return it.second }
         val b: Bitmap? = runCatching { carStill(ctx, model, paint, side = false) }.getOrNull()
         val img = b?.asImageBitmap()

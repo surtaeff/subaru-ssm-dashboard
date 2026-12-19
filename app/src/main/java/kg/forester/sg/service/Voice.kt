@@ -98,6 +98,9 @@ object Voice {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("voice", Context.MODE_PRIVATE)
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("enabled", false)
+
+    /** «Голосовой помощник» in «Дополнениях»: off, nothing listens whatever the switch above says. */
+    private fun addonOn() = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT)
     fun wakeWord(ctx: Context) = prefs(ctx).getString("wake", if (kg.forester.sg.data.I18n.english) CommandsEn.WAKE_WORD else "форестер")!!
     fun setWakeWord(ctx: Context, w: String) = prefs(ctx).edit().putString("wake", w.trim().lowercase()).apply()
 
@@ -177,7 +180,7 @@ object Voice {
     fun start(ctx: Context) {
         app = ctx.applicationContext
         android.util.Log.i("Voice", "start: enabled=${enabled(app)} running=${service != null} model=${modelReady(app)}")
-        if (!enabled(app)) return
+        if (!enabled(app) || !addonOn()) return
         synchronized(life) {
             run.started() // before the checks: stop(); start() with a start on its way means that one carries on for this
             if (service?.isAlive == true || !starting.compareAndSet(false, true)) return
@@ -245,6 +248,7 @@ object Voice {
      */
     fun ensure(ctx: Context) {
         app = ctx.applicationContext
+        if (!addonOn()) return
         // the language was changed: its own model and grammar, and off the main thread as a stop may wait for the capture
         if (enabled(app) && service?.isAlive == true && openModel.let { it != null && it !== currentModel }) {
             android.util.Log.i("Voice", "language changed, starting again")
@@ -920,6 +924,11 @@ object Voice {
     }
 
     private fun go(t: VoiceTarget, label: String) {
+        // a screen of an add-on that is off: said, not opened (Настройки → «Дополнения» brings it back)
+        if (t == VoiceTarget.MEDIA && !kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.MEDIA)) {
+            say("Медиа выключено в дополнениях")
+            return
+        }
         say(label)
         navigate.value = SystemClock.elapsedRealtime() to t
         val i = app.packageManager.getLaunchIntentForPackage(app.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
