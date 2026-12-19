@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Download
@@ -68,6 +69,9 @@ fun ThemeButton(size: Dp, modifier: Modifier = Modifier) {
 @Composable
 fun ThemeDialog(onClose: () -> Unit) {
     var importing by remember { mutableStateOf(false) }
+    // a preset's code given to the theme's import went on to the presets window: the sheet goes
+    val presetsOpen by presetsAsked.collectAsState()
+    LaunchedEffect(presetsOpen) { if (presetsOpen != null) onClose() }
     CarSheet(onClose, 620.dp, 600.dp, head = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Тема и цвет", Ui.title(LocalCar.current), weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))

@@ -1,6 +1,7 @@
 package kg.forester.sg
 
 import kg.forester.sg.data.BoardLook
+import kg.forester.sg.data.PresetCodec
 import kg.forester.sg.data.PresetFile
 import kg.forester.sg.data.SharedImport
 import kg.forester.sg.data.SharedImport.Kind
@@ -8,6 +9,7 @@ import kg.forester.sg.data.ThemeCode
 import kg.forester.sg.data.ThemeSpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -53,7 +55,8 @@ class SharedImportTest {
         val ui = File("src/main/java/kg/forester/sg/ui/PresetsUi.kt").readText()
         val dialog = ui.substringAfter("internal fun ImportDialog(").substringBefore("CarDialog(")
         assertTrue(dialog.contains("SharedImport.kind(text) != kg.forester.sg.data.SharedImport.Kind.THEME"))
-        assertTrue(dialog.contains("ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onClose = onClose)"))
+        assertTrue(dialog.contains("ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onPreset = { t ->"))
+        assertTrue(dialog.contains("}, onClose = onClose)"))
         // a whole code goes at once, one still being typed waits for a pause
         assertTrue(dialog.contains("ThemeCode.decode(text) !is kg.forester.sg.data.ThemeCode.Decoded.Ok) kotlinx.coroutines.delay(THEME_HANDOVER_MS)"))
         // the page goes when the editor opens over the app
@@ -73,5 +76,25 @@ class SharedImportTest {
         assertTrue(dialog.contains("ThemeCode.decode(start) !is ThemeCode.Decoded.Ok"))
         assertTrue(dialog.contains("focus.requestFocus()"))
         assertTrue(share.contains(".focusRequester(focus)"))
+    }
+
+    @Test fun aPresetCodeGivenToTheThemesImportOpensThePresetsImport() {
+        val share = File("src/main/java/kg/forester/sg/ui/ThemeShare.kt").readText()
+        val dialog = share.substringAfter("fun ThemeImportDialog(").substringBefore("CarDialog(")
+        // a whole preset code, or a preset file: on, from the theme sheet to the presets window; from that window back to it
+        assertTrue(dialog.contains("text.takeIf { presetCodeWhole(it) }"))
+        assertTrue(dialog.contains("if (onPreset != null) onPreset(given) else { onClose(); openPresetImport(given) }"))
+        val open = share.substringAfter("fun openPresetImport(").substringBefore("\n}\n")
+        assertTrue(open.contains("presetImportAsked.value = text"))
+        assertTrue(open.contains("presetsAsked.value = board"))
+        // the presets window opens with «Импорт» and the code in it, the theme sheet goes
+        assertTrue(File("src/main/java/kg/forester/sg/ui/PresetsPage.kt").readText().contains("var importing by remember { mutableStateOf(presetImportAsked.value != null) }"))
+        assertTrue(File("src/main/java/kg/forester/sg/ui/PresetsUi.kt").readText().contains("presetImportAsked.value?.also { presetImportAsked.value = null }"))
+        assertTrue(File("src/main/java/kg/forester/sg/ui/ThemePicker.kt").readText().contains("LaunchedEffect(presetsOpen) { if (presetsOpen != null) onClose() }"))
+        // only a whole code is handed on: a damaged one stays and says what it is
+        val code = PresetCodec.encode(kg.forester.sg.data.BuiltInPresets.all.first())
+        assertTrue(kg.forester.sg.ui.presetCodeWhole(code))
+        assertFalse(kg.forester.sg.ui.presetCodeWhole(code.dropLast(6)))
+        assertFalse(kg.forester.sg.ui.presetCodeWhole(ThemeCode.encode(theme)))
     }
 }

@@ -138,7 +138,7 @@ private fun sendFile(ctx: Context, t: ThemeSpec) {
  * «Импорт» was given and found to be a theme (SharedImport), a code or a whole file.
  */
 @Composable
-fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
+fun ThemeImportDialog(initial: String? = null, onPreset: ((String) -> Unit)? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { ThemeCode.isTheme(it) } }
@@ -159,8 +159,9 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
     }
     var fromFile by remember { mutableStateOf(given) }
     var note by remember { mutableStateOf(if (given?.pictureDamaged == true) "Картинка фона в файле повреждена: тема встанет без неё" else "") }
-    // a preset's code or file brought here: it has its own «Импорт», in «Пресеты»
+    // a preset's code or file brought here: it has its own «Импорт», in «Пресеты», which it is handed to
     var presetFile by remember { mutableStateOf(false) }
+    var presetRaw by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -174,7 +175,11 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
                         String(buf, 0, n, Charsets.UTF_8).let { raw -> raw to ThemeCode.readFile(raw) }
                     }
                 }.getOrNull()
-            }?.let { (raw, theme) -> presetFile = theme == null && SharedImport.kind(raw) == SharedImport.Kind.PRESET; theme }
+            }?.let { (raw, theme) ->
+                presetFile = theme == null && SharedImport.kind(raw) == SharedImport.Kind.PRESET
+                presetRaw = raw.takeIf { presetFile }
+                theme
+            }
             fromFile = read
             note = when {
                 read == null && presetFile -> "Это файл пресета экрана: откройте его в «Пресеты» → «Импорт» на нужном экране"
@@ -185,6 +190,13 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
         }
     }
     val decoded = remember(text) { if (text.isBlank()) null else ThemeCode.decode(text) }
+    // a whole preset code typed or pasted, or a preset file opened: on to the presets window's «Импорт» with it
+    val presetCode = remember(text) { text.takeIf { presetCodeWhole(it) } }
+    LaunchedEffect(presetCode, presetRaw) {
+        val given = presetRaw ?: presetCode ?: return@LaunchedEffect
+        // [onPreset]: opened from the presets window, back there; else that window opens with it
+        if (onPreset != null) onPreset(given) else { onClose(); openPresetImport(given) }
+    }
     val theme = fromFile?.theme ?: (decoded as? ThemeCode.Decoded.Ok)?.theme
     val shape = RoundedCornerShape(Ui.rL)
     CarDialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -236,4 +248,20 @@ fun ThemeImportDialog(initial: String? = null, onClose: () -> Unit) {
             Spacer(Modifier.height(2.dp))
         }
     }
+}
+
+/** A whole preset code in [text]: the theme's import hands it on (a damaged one stays here and says what it is). */
+internal fun presetCodeWhole(text: String): Boolean =
+    SharedImport.kind(text) == SharedImport.Kind.PRESET && kg.forester.sg.data.PresetCodec.decode(PresetFile.read(text).text) is kg.forester.sg.data.PresetCodec.Decoded.Ok
+
+/** A preset's code or file for the presets window's «Импорт», picked up when it opens ([presetsAsked]). */
+internal val presetImportAsked = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+/** The presets window over the screen the preset in [text] is for (the home screen when it doesn't say), its «Импорт» open with it. */
+fun openPresetImport(text: String) {
+    val board = (kg.forester.sg.data.PresetCodec.decode(PresetFile.read(text).text) as? kg.forester.sg.data.PresetCodec.Decoded.Ok)?.raw?.board
+        ?.takeIf { it in presetBoards() } ?: "homeTiles"
+    presetImportAsked.value = text
+    kg.forester.sg.data.Repo.openScreen.value = System.nanoTime() to boardScreen(board)
+    presetsAsked.value = board
 }

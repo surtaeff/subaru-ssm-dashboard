@@ -271,7 +271,8 @@ private fun PageBody(start: String, onClose: () -> Unit) {
     var mirror by remember { mutableStateOf(Repo.settings.text("presetMirror") == "1") }
     var ownVersion by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf<BoardPreset?>(null) }
-    var importing by remember { mutableStateOf(false) }
+    // a preset's code handed on by the theme's import (openPresetImport): «Импорт» open with it
+    var importing by remember { mutableStateOf(presetImportAsked.value != null) }
     var sharing by remember { mutableStateOf<BoardPreset?>(null) }
     var acting by remember { mutableStateOf<Entry?>(null) }
     // whether the engine is the diesel: found off the main thread (the first time reads the ECUs' list), the last answer

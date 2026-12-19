@@ -592,10 +592,12 @@ internal fun ImportDialog(
     val kit = boardKit(key)
     // a theme's code in the clipboard too: one «Импорт» for both (d2-theme2, see below)
     val fromClip = remember { runCatching { clip.getText()?.text }.getOrNull()?.takeIf { kg.forester.sg.data.SharedImport.kind(it) != kg.forester.sg.data.SharedImport.Kind.NONE } }
-    var text by remember { mutableStateOf(fromClip ?: "") }
+    // a preset's code or file handed on by the theme's import (openPresetImport), taken once
+    val handed = remember { presetImportAsked.value?.also { presetImportAsked.value = null }?.let { kg.forester.sg.data.PresetFile.read(it) } }
+    var text by remember { mutableStateOf(handed?.text ?: fromClip ?: "") }
     var fileNote by remember { mutableStateOf("") }
     // the background picture that came in the file: kept as one of this unit's when the preset goes on or is saved
-    var picture by remember { mutableStateOf<ByteArray?>(null) }
+    var picture by remember { mutableStateOf<ByteArray?>(handed?.image) }
     // a theme's code or .cptheme read here goes to the theme's own import, its picture with it (the file put back together):
     // a whole code or a file at once, a code still being typed once the typing pauses (the window changes under the keys)
     var toTheme by remember { mutableStateOf(false) }
@@ -606,7 +608,12 @@ internal fun ImportDialog(
         toTheme = true
     }
     if (toTheme) {
-        ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onClose = onClose)
+        // a preset's code there after all: back here with it
+        ThemeImportDialog(initial = kg.forester.sg.data.PresetFile.write(text, picture), onPreset = { t ->
+            val back = kg.forester.sg.data.PresetFile.read(t)
+            picture = back.image
+            text = back.text
+        }, onClose = onClose)
         return
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
