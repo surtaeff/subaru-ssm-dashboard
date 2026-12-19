@@ -389,9 +389,10 @@ private fun NavClusterOn(map: MapView, info: String, m: Modifier, style: String,
             !cfg.hints -> null
             dg != null -> kg.forester.sg.service.DgisDashboard.kind(dg.maneuverIcon).let { k ->
                 // an icon name it has not told us before: the words, and the notification's arrow if there is one
-                Shown(dg.maneuverDistance, dg.maneuverDescription.ifEmpty { turnWords(k) }, if (k == null) n?.icon else null, k)
+                Shown(kg.forester.sg.data.DistanceUnits.navText(dg.maneuverDistance), dg.maneuverDescription.ifEmpty { turnWords(k) }, if (k == null) n?.icon else null, k)
             }
-            n != null -> Shown(kg.forester.sg.data.DistanceUnits.navText(n.title), n.text, n.icon, null)
+            // a navigator that sends no arrow picture: one from its words (see NavFace.kindOf)
+            n != null -> Shown(kg.forester.sg.data.DistanceUnits.navText(n.title), n.text, n.icon, if (n.icon == null) kg.forester.sg.data.NavFace.kindOf(n.text) else null)
             p?.next != null -> Shown(Routing.distanceText(p.toNextM), Routing.say(p.next) + p.next.road.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty(),
                 null, Routing.kind(p.next))
             else -> null

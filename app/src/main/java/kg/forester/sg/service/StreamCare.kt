@@ -103,22 +103,29 @@ internal class ModeScore(load: () -> String = { "" }, private val save: (String)
     }
     private val acc = HashMap<Pair<String, Boolean>, Acc>()
     private var lastRom = ""
-    private var lastStream = false
+    /** The mode of the round going on; null: one that counts to neither (see [at]). */
+    private var lastMode: Boolean? = null
     private var lastMs = -1L
 
-    /** A round of the poll of [rom] in [stream] mode at [now] (elapsed ms). */
+    /**
+     * A round of the poll of [rom] in [stream] mode at [now] (elapsed ms); the round before took the time since, in its
+     * mode. [stream] null: this round counts to neither, its time and its sample left out: a side job's reads on the
+     * link (RomProbe), the dyno's short list, the wait for the codes' start-up look. A RomProbe read counted as the
+     * stream's (the loop's mode stayed «fast» while it read plain) and pulled the stream's rate down.
+     */
     @Synchronized
-    fun at(rom: String, stream: Boolean, now: Long) {
-        if (lastMs >= 0 && lastRom == rom) {
+    fun at(rom: String, stream: Boolean?, now: Long) {
+        val last = lastMode
+        if (lastMs >= 0 && lastRom == rom && last != null) {
             val d = now - lastMs
-            if (d in 0..MAX_GAP_MS) add(rom, lastStream, d, 0)
+            if (d in 0..MAX_GAP_MS) add(rom, last, d, 0)
         }
-        lastRom = rom; lastStream = stream; lastMs = now
+        lastRom = rom; lastMode = stream; lastMs = now
     }
 
-    /** One sample delivered in the mode of the last [at]. */
+    /** One sample delivered in the mode of the last [at] (none counted in a round of neither). */
     @Synchronized
-    fun sample() { if (lastMs >= 0) add(lastRom, lastStream, 0, 1) }
+    fun sample() { val m = lastMode ?: return; if (lastMs >= 0) add(lastRom, m, 0, 1) }
 
     private fun add(rom: String, stream: Boolean, ms: Long, n: Int) {
         val a = acc.getOrPut(rom to stream) { Acc() }
@@ -176,4 +183,84 @@ object MuteMemory {
 
     /** A mute at [atMs] still counts at [nowMs] (both SystemClock.elapsedRealtime). */
     fun recent(atMs: Long, nowMs: Long): Boolean = nowMs - atMs in 0..DRIVE_MS
+
+    /** A silence the ECU answered again within this long (a reconnect's init) was a mute, not the key. */
+    const val CONFIRM_MS = 60_000L
+}
+
+/**
+ * The mutes of each ROM this drive, for EcuService.muteEarly. Only real ones: the ECU answered again after it, the
+ * recovery bringing it back ([back]) or the next connection's init within [MuteMemory.CONFIRM_MS] ([answered]). Up to
+ * 1.0-beta20's review every recovery tried counted, the ignition turned off among them: after a stop at a shop the key-
+ * off ladder of the drive before made the next key-off start its recovery a second after the silence.
+ */
+internal class MuteSeen(private val clock: () -> Long) {
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val tried = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** A recovery of [rom]'s silence starts: a mute or the key, not known yet. */
+    fun trying(rom: String) { tried[rom] = clock() }
+
+    /** The recovery brought the ECU back: a mute. */
+    fun back(rom: String) { tried.remove(rom)?.let { seen[rom] = it } ?: run { seen[rom] = clock() } }
+
+    /** [rom] answered an init: a recovery that failed shortly before was a mute all the same (the reconnect did it). */
+    fun answered(rom: String) {
+        val at = tried.remove(rom) ?: return
+        if (clock() - at in 0..MuteMemory.CONFIRM_MS) seen[rom] = at
+    }
+
+    /** [rom] went mute earlier in this drive. */
+    fun recent(rom: String): Boolean = seen[rom]?.let { MuteMemory.recent(it, clock()) } == true
+}
+
+/**
+ * The stream's decisions in the poll loop, apart from the line: EcuService asks these at the same points, and
+ * StreamReplayTest replays the A41009 drives of the logs (B73CBUF9, Q5255HMQ, Z259PJUQ) through them.
+ */
+internal object StreamPlan {
+    /** Silent restarts in a row with not one frame between them: the stream goes for the connection whatever the score. */
+    const val SILENT_IN_ROW_MAX = 3
+
+    /** At a connection: [off] no stream; [byScore] its restarts fell silent this drive, but the score says stream. */
+    data class Start(val off: Boolean, val byScore: Boolean)
+
+    fun atConnection(restartsOff: Boolean, usbGuilty: Boolean, never: Boolean, prefer: Boolean?): Start {
+        val byScore = restartsOff && !usbGuilty && !never && prefer == true
+        return Start((restartsOff && !byScore) || usbGuilty || never, byScore)
+    }
+
+    enum class AfterSilent {
+        /** Not counted (the key, a first mute going on): nothing changes. */
+        NOT_COUNTED,
+        /** Counted, the stream goes on (the transmission less often, the next restart after a pause). */
+        NOTED,
+        /** Counted to the limit, but plain requests give this ECU far less ([ModeScore]): the stream stays. */
+        STAYS,
+        /** Plain requests for this ROM this drive. */
+        OFF,
+    }
+
+    /** A silent stream restart: [n] this drive's count with it (0: not counted), [prefer] ModeScore's say, [inRow] see [SILENT_IN_ROW_MAX]. */
+    fun afterSilent(n: Int, prefer: Boolean?, inRow: Int): AfterSilent = when {
+        n >= StreamRestarts.MAX && prefer == true && inRow < SILENT_IN_ROW_MAX -> AfterSilent.STAYS
+        n >= StreamRestarts.MAX || inRow >= SILENT_IN_ROW_MAX -> AfterSilent.OFF
+        n > 0 -> AfterSilent.NOTED
+        else -> AfterSilent.NOT_COUNTED
+    }
+
+    /** A mute brought back on plain requests that the restarts turned on: the stream again when it gives far more. */
+    fun streamAgain(fast: Boolean, offByRestarts: Boolean, fastPollOn: Boolean, prefer: Boolean?): Boolean =
+        !fast && offByRestarts && fastPollOn && prefer == true
+
+    /** The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, a minute on a fragile ECU. */
+    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
+        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile)
+
+    /**
+     * Before the stream (re)starts, the line quiet anyway: a fragile ECU's transmission turn when it is due, so the first
+     * one doesn't stop the stream right after its first frame (it did at every connection, Z259PJUQ 2026-12-03).
+     */
+    fun tcuBeforeStart(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
+        fragile && tcuInStream(now, lastTcuMs, baseGapMs, fragile, manual)
 }

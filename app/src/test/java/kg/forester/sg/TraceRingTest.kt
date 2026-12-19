@@ -63,8 +63,49 @@ class TraceRingTest {
         SsmTrace.log("gps silent, re-subscribing")
         val main = mainPart(SsmTrace.lines()).lines().filter { it.isNotBlank() }
         assertEquals(main.toString(), 3, main.size)
-        assertTrue(main[1], main[1].endsWith("wifi: no ELM327 at 192.168.0.10:35000 ×4"))
+        // the first one's time, the count, the last one's time
+        assertTrue(main[1], Regex("^\\d\\d:\\d\\d:\\d\\d\\.\\d{3} wifi: no ELM327 at 192.168.0.10:35000 ×4, last \\d\\d:\\d\\d:\\d\\d\\.\\d{3}$").matches(main[1]))
         assertFalse(main[2].contains("×"))
+    }
+
+    @Test fun theFoldSaysWhenTheLastOneCame() {
+        val r = TraceRing(10)
+        r.add("08:00:01.000 gps silent", "gps silent")
+        r.add("08:04:01.000 gps silent", "gps silent")
+        r.add("08:12:03.456 gps silent", "gps silent")
+        val l = ArrayList<String>().also { out -> r.forEach { out += it } }
+        assertEquals(listOf("08:00:01.000 gps silent ×3, last 08:12:03.456"), l)
+        // a line with no time of its own (the polling tail copied in) folds as before
+        val t = TraceRing(10)
+        t.add("  x", "  x"); t.add("  x", "  x")
+        assertEquals(listOf("  x ×2"), ArrayList<String>().also { out -> t.forEach { out += it } })
+    }
+
+    /** The review of wip/logs: two connections' exchanges with the polling between them made one «[обмен ×N]» line. */
+    @Test fun aConnectionsExchangeIsItsOwnRunAfterThePolling() {
+        SsmTrace.log("TX 80 10 F0 01 BF 40")
+        SsmTrace.log("RX 80 F0 10 39 FF")
+        SsmTrace.polling = true
+        SsmTrace.log("TX 80 10 F0 05 A8 00")
+        SsmTrace.polling = false
+        SsmTrace.log("TX 80 10 F0 01 BF 40")
+        val main = mainPart(SsmTrace.lines()).lines().filter { it.isNotBlank() }
+        assertEquals(main.toString(), 2, main.size)
+        assertTrue(main[0], main[0].endsWith("[обмен ×2]"))
+        assertTrue(main[1], main[1].endsWith("[обмен ×1]"))
+    }
+
+    @Test fun whatTheDriverSentOnCanStaysInTheJournal() {
+        SsmTrace.log("CAN TX SENT via CANable: 3B4 [8] 01 02")
+        SsmTrace.log("CAN TX POWERTRAIN via —: 7E0 [8] 02 01 0C")
+        SsmTrace.log("CAN TX 7E0 02 01 0C 00 00 00 00 00")
+        val all = SsmTrace.lines()
+        val main = mainPart(all)
+        assertTrue(main, main.contains("CAN TX SENT via CANable"))
+        assertTrue(main, main.contains("CAN TX POWERTRAIN via"))
+        assertTrue(wirePart(all), wirePart(all).contains("CAN TX 7E0 02 01 0C"))
+        assertFalse(TraceRing.wire("CAN TX NO_ADAPTER via —: 3B4"))
+        assertTrue(TraceRing.wire("CAN TX FED 01 02"))
     }
 
     @Test fun controlCharactersAreDots() {

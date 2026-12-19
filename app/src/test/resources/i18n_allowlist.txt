@@ -72,8 +72,32 @@ CarPulse: журнал обмена
 прибыли
 вы на месте
 резко
-плавно налево
-плавно направо
 поверн
 // data/NavFace.kt: the distance units a navigator's hint is parsed for (a regex), never shown.
 (км|km|м|m|mi|миль|ft|фут)(?![a-zа-яё])
+// wip/logs2: words a navigator's notification is read for (data/NavText.kt: the app's own lines, the arrival line, what is no street;
+// data/NavFace.kt kindOf: soft turns, a ring, the finish): compared, never shown.
+плавн
+держитесь
+возьмите
+кольц
+приехали
+конец маршрута
+пункт назначения
+2гис
+яндекс навигатор
+яндекс карты
+google карты
+карты
+нажмите
+коснитесь
+в фоне
+фоновом
+работает
+прибудете
+в пути
+развязк
+съезд
+выезд
+перекр
+светофор

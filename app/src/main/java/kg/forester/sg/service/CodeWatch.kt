@@ -30,12 +30,50 @@ fun currentCodes(table: List<Pair<Int, Int>>, read: Map<Int, Int>): Int = table.
  */
 class CodeWatch {
     private var nextMs = Long.MAX_VALUE
+    private var connectedMs = 0L
+    /** The look to come is a fragile ECU's first, made before its start-up checks are over (see [found]). */
+    private var firstLook = false
+    private var holdUntil = Long.MIN_VALUE
+    /**
+     * When a look made after an ECU's start-up checks last found codes (the same clock as [found]); MIN_VALUE: none,
+     * or the last such look found none. Kept across connections: see [found].
+     */
+    private var settledCodesMs = Long.MIN_VALUE
 
     /** [fragile]: the first look right away, before any stream (see the class). */
     fun newConnection(now: Long, fragile: Boolean = false) {
         nextMs = if (fragile) now else now + FIRST_MS
+        connectedMs = now
+        firstLook = fragile
+        holdUntil = Long.MIN_VALUE
         asked = false
     }
+
+    /**
+     * What the look just made found ([codes]: any set). A fragile ECU's first look comes before its own start-up checks
+     * are over ([FIRST_MS]); a code it shows then may be gone by their end, and on a manual car the next look may come
+     * only at the next mute, the icon lit meanwhile. So when that first look finds any, it is made again [FIRST_MS] after
+     * the connection, and the stream waits for it ([holdsStream], plain requests meanwhile). Found none: the stream at
+     * once, as before.
+     */
+    fun found(now: Long, codes: Boolean) {
+        val first = firstLook
+        firstLook = false
+        if (!first || now >= connectedMs + FIRST_MS) {
+            settledCodesMs = if (codes) now else Long.MIN_VALUE
+            return
+        }
+        // a reconnect within the drive after a settled look found codes (a code lit for good, the ECU mute a moment):
+        // the codes are real, the ECU's start-up long over; no 8 s of plain requests at every reconnect (wip/logs2 review)
+        val settled = settledCodesMs != Long.MIN_VALUE && now - settledCodesMs in 0..SETTLED_MS
+        if (codes && !settled) {
+            nextMs = connectedMs + FIRST_MS
+            holdUntil = nextMs
+        }
+    }
+
+    /** The stream waits for the start-up look again (see [found]). */
+    fun holdsStream(now: Long): Boolean = now < holdUntil
 
     /**
      * Whether to look now. [streaming]: the ECU's stream is running and the look would stop it; on a [fragile] ECU it
@@ -47,11 +85,14 @@ class CodeWatch {
     fun done(now: Long) {
         asked = false
         nextMs = now + EVERY_MS
+        holdUntil = Long.MIN_VALUE
     }
 
     companion object {
         const val FIRST_MS = 8_000L
         const val EVERY_MS = 300_000L
+        /** A settled look's codes stand for a reconnect's first look this long (a drive's reconnects, not the next one). */
+        const val SETTLED_MS = 10 * 60_000L
 
         @Volatile private var asked = false
 

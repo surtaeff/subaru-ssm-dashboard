@@ -266,7 +266,7 @@ object Speech {
      * (the process itself is next).
      */
     fun trim(critical: Boolean = false) {
-        worker.execute { if (tts != null && idle.due(now(), pressure = true) && (critical || !linkUp())) { unload(); SsmTrace.log("speech: memory short, voice unloaded") } }
+        worker.execute { if (SpeechMemory.unloads(tts != null, idle.due(now(), pressure = true), critical, linkUp())) { unload(); SsmTrace.log("speech: memory short, voice unloaded") } }
     }
 
     private fun linkUp() = kg.forester.sg.data.Repo.link.value == kg.forester.sg.data.LinkState.CONNECTED

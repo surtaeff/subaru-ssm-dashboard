@@ -83,7 +83,11 @@ object SsmTrace {
 
     private fun add(line: String, keep: Boolean, key: String = line) {
         val poll = polling && !keep
-        (if (poll) pollRing else ring).add(line, key)
+        if (poll) {
+            pollRing.add(line, key)
+            // the polling went on in between: the next connection's exchange is a run of its own, at its own time
+            ring.endRun()
+        } else ring.add(line, key)
         write(line)
     }
 
@@ -205,9 +209,9 @@ object SsmTrace {
 fun ByteArray.toHex(sep: String): String = joinToString(sep) { "%02X".format(it.toInt() and 0xFF) }
 
 /**
- * One of [SsmTrace]'s rings: the last [cap] lines, a line the same as the one before folded into it («… ×N») when
- * [fold], and a run of wire lines kept elsewhere shown as one «[обмен ×N]» line ([wire]). Not thread-safe: SsmTrace
- * holds its lock around it.
+ * One of [SsmTrace]'s rings: the last [cap] lines, a line the same as the one before folded into it («… ×N, last
+ * 08:12:03.456»: the first line's time, then the last one's) when [fold], and a run of wire lines kept elsewhere shown
+ * as one «[обмен ×N]» line ([wire]). Not thread-safe: SsmTrace holds its lock around it.
  */
 internal class TraceRing(private val cap: Int, private val fold: Boolean = true) {
     private val q = ArrayDeque<String>(minOf(cap, 1024))
@@ -230,7 +234,9 @@ internal class TraceRing(private val cap: Int, private val fold: Boolean = true)
         if (fold && key == lastKey && q.isNotEmpty()) {
             repeats++
             q.removeLast()
-            q.addLast("$lastLine ×$repeats")
+            // the time of the last one too: «gps silent ×40» said when it began, not whether it was still going on
+            val stamp = if (line.length > key.length && line.endsWith(key)) line.substring(0, line.length - key.length).trim() else ""
+            q.addLast("$lastLine ×$repeats" + if (stamp.isNotEmpty()) ", last $stamp" else "")
             return
         }
         lastKey = key; lastLine = line; repeats = 1
@@ -247,6 +253,9 @@ internal class TraceRing(private val cap: Int, private val fold: Boolean = true)
         push("$wireStamp [обмен ×$wireCount]")
     }
 
+    /** Lines went elsewhere in between (the polling ring): the next wire line starts a «[обмен ×N]» line of its own. */
+    fun endRun() { wireStamp = null }
+
     private fun push(line: String) {
         if (q.size >= cap) q.removeFirst()
         q.addLast(line)
@@ -257,8 +266,13 @@ internal class TraceRing(private val cap: Int, private val fold: Boolean = true)
     companion object {
         private val WIRE = listOf("TX ", "TX,", "RX ", "RX,", "K TX", "K RX", "CAN TX", "CAN RX", ">> ", "<< ", "timeout, got ")
 
-        /** Bytes on the wire, not an event. */
-        fun wire(msg: String): Boolean = msg == "TX" || msg == "RX" || WIRE.any { msg.startsWith(it) }
+        /**
+         * Bytes on the wire, not an event. CanTx's verdict on a frame the driver sent («CAN TX SENT via CANable: …»,
+         * «CAN TX POWERTRAIN via …») is an event: it stays in the journal.
+         */
+        fun wire(msg: String): Boolean = (msg == "TX" || msg == "RX" || WIRE.any { msg.startsWith(it) }) && !CAN_VERDICT.containsMatchIn(msg)
+
+        private val CAN_VERDICT = Regex("^CAN TX [A-Z_]+ via ")
 
         /**
          * Control characters as «·»: NUL and the like came into the journal from a USB product string (C-Media) and an

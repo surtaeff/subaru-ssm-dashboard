@@ -923,7 +923,7 @@ private fun BluetoothPanel() {
         Pill("Настройки Bluetooth", Lucide.Settings) {
             // the launcher list off the main thread (see BtAudio.stockBtMusic)
             scope.launch {
-                val i = withContext(Dispatchers.IO) { kg.forester.sg.service.BtAudio.stockBtApp(ctx) }
+                val i = kg.forester.sg.service.BtAudio.lookOffMain { kg.forester.sg.service.BtAudio.stockBtApp(ctx) }
                 runCatching { ctx.startActivity((i ?: Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
