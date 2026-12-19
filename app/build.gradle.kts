@@ -1,3 +1,4 @@
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -109,16 +110,28 @@ android.applicationVariants.all {
 
 // R8 overwrites mapping.txt each time: the copies of its last 3 runs stay beside it, to read a stack trace from such a
 // build's log (76 MB each). Named by the run itself: a build that didn't run R8 adds none.
+// A copy also goes outside build/ (a clean wiped beta19's, and its ANR stack in a user's log could not be read):
+// ~/AndroidStudioProjects/carpulse-mappings/<versionName>/, or the folder given by -PcarpulseMappings=…. Not in git.
+val mappingArchive: File = (findProperty("carpulseMappings") as String?)?.let { File(it) }
+    ?: File(System.getProperty("user.home"), "AndroidStudioProjects/carpulse-mappings")
 val keepMapping by tasks.registering(Copy::class) {
     val mapping = layout.buildDirectory.file("outputs/mapping/release/mapping.txt")
     val kept = layout.buildDirectory.dir("outputs/mapping/builds")
+    val version = android.defaultConfig.versionName ?: "unknown"
     from(mapping)
     into(kept)
     outputs.upToDateWhen { false } // the trim below has to run even when there's nothing new to copy
-    rename { "mapping-${android.defaultConfig.versionName}-${SimpleDateFormat("yyyyMMdd-HHmmss").format(Date(mapping.get().asFile.lastModified()))}.txt" }
+    rename { "mapping-$version-${SimpleDateFormat("yyyyMMdd-HHmmss").format(Date(mapping.get().asFile.lastModified()))}.txt" }
     doLast {
         kept.get().asFile.listFiles { f -> f.name.startsWith("mapping-") }.orEmpty()
             .sortedBy { it.name.takeLast(19) }.dropLast(3).forEach { it.delete() }
+        val src = mapping.get().asFile
+        if (src.isFile) {
+            val dir = File(mappingArchive, version).apply { mkdirs() }
+            val dst = File(dir, "mapping-$version-${SimpleDateFormat("yyyyMMdd-HHmmss").format(Date(src.lastModified()))}.txt")
+            if (!dst.isFile) src.copyTo(dst)
+            logger.lifecycle("R8 mapping kept outside build/: $dst")
+        }
     }
 }
 tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(keepMapping) }

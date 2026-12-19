@@ -143,6 +143,8 @@ abstract class KLineTransport : SsmTransport {
     protected fun onBytes(data: ByteArray) {
         synchronized(lock) {
             lastRxMs = System.currentTimeMillis()
+            // the cable hears the line, whatever these bytes are (see echoGone)
+            if (data.isNotEmpty()) unheard = 0
             // while the ECU streams nobody waits in [exchange]: the answers would only pile up
             if (streamSink == null) {
                 inbox.write(data); inboxMs = lastRxMs
@@ -194,7 +196,7 @@ abstract class KLineTransport : SsmTransport {
             val k = sent.indexOfFirst { it.first.contentEquals(f) && now - it.second < SENT_MAX_AGE_MS }
             if (k >= 0) { // our own echo; the ones before it never came back whole
                 repeat(k + 1) { sent.removeFirst() }
-                if (dst == SsmClient.ECU) ecuEchoes++
+                if (dst == SsmClient.ECU) { ecuEchoes++; unechoed = 0; echoSeen = true }
                 return
             }
             // the very bytes of a request of ours lately, on this connection or the one before: our own echo, late. A
@@ -230,6 +232,7 @@ abstract class KLineTransport : SsmTransport {
         // the engine unit to any tester: us, or the other device at whatever address it has
         if (src == SsmClient.ECU && !isUnit(dst)) {
             ecuAnsweredMs = now
+            ecuAnsweredMono = kg.forester.sg.data.Mono.ms()
             ecuEchoes = 0
             ecuFrames++
             when (body[0].toInt() and 0xFF) {
@@ -281,11 +284,44 @@ abstract class KLineTransport : SsmTransport {
      * ignition): its own transceiver keeps echoing with the ECU gone (V88XSF67, FTDI). The caller tells them apart
      * (the head unit's ACC off, the ECU coming back after the recovery or not).
      */
-    fun ecuMute(now: Long = System.currentTimeMillis()): Boolean =
-        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMs >= ECU_MUTE_MS
+    fun ecuMute(now: Long = kg.forester.sg.data.Mono.ms()): Boolean =
+        ecuAnsweredMs > 0 && ecuEchoes >= ECU_MUTE_ECHOES && now - ecuAnsweredMono >= ECU_MUTE_MS && unechoed < NO_ECHO_REQUESTS
+
+    /**
+     * [ecuAnsweredMs] by the clock that never jumps ([kg.forester.sg.data.Mono]): the mute's 2.5 s and the silence's
+     * length are measured by it (NTKFT86J's clock went from 01-01 to 11-30 in the middle of a drive).
+     */
+    @Volatile private var ecuAnsweredMono = 0L
+
+    /** How long the engine unit has been silent; 0 when it has never answered on this line. */
+    fun ecuSilentForMs(now: Long = kg.forester.sg.data.Mono.ms()): Long = if (ecuAnsweredMs > 0) now - ecuAnsweredMono else 0L
 
     /** Our requests to the engine unit heard back off the line since it last sent anything: the line is live, it lets them pass. */
     val ignoredRequests: Int get() = ecuEchoes
+
+    /**
+     * Our requests to the engine unit sent since one of them last came back off the line. [ecuEchoes] alone kept counting
+     * the echoes of before: NTKFT86J and WX55SX7S (CH340) got 0 bytes back for a dozen requests, not even their own, and
+     * were still taken for an ECU mute on a live line (the line held low, the long gap switched on, for nothing).
+     */
+    @Volatile private var unechoed = 0
+    /** Our own request has come back off the line on this connection at least once: the cable does echo. */
+    @Volatile private var echoSeen = false
+    /**
+     * Our requests to the engine unit sent since any byte at all last came off the line. Not [unechoed]: DMHB8RKL's CH340
+     * lost our request's bytes and gave the ECU's answer whole (48 times in its logs), a cable that hears the line.
+     */
+    @Volatile private var unheard = 0
+
+    /** The last request to the engine unit came back off the line (the line is live), and the ECU let it pass. */
+    fun echoedLately(): Boolean = echoSeen && unechoed == 0 && ecuEchoes >= 1
+
+    /**
+     * A cable that echoed has stopped: [NO_ECHO_REQUESTS] requests running came back with nothing at all, not even a
+     * garbled byte or the ECU's answer. Not the ECU: the cable's power (the socket's pin 16) or its USB side. The caller
+     * reopens it instead of resetting the K-line.
+     */
+    fun echoGone(): Boolean = echoSeen && unheard >= NO_ECHO_REQUESTS
 
     /**
      * A plain cable answers as fast as the line carries it: a read the unit has answered before gets a timeout for its
@@ -381,6 +417,7 @@ abstract class KLineTransport : SsmTransport {
     private fun send(packet: ByteArray) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
+            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) { unechoed++; unheard++ }
             sent.addLast(packet to now)
             while (sent.size > SENT_KEPT) sent.removeFirst()
             rememberOwn(packet, now)
@@ -549,6 +586,8 @@ abstract class KLineTransport : SsmTransport {
         const val QUIET_MS = 3000L
         /** Silent this long, with [ECU_MUTE_ECHOES] of our requests heard back: see [ecuMute]. */
         const val ECU_MUTE_MS = 2500L
+        /** Requests running with no echo at all after which an echoing cable counts as gone quiet (see [echoGone]). */
+        const val NO_ECHO_REQUESTS = 2
         const val ECU_MUTE_ECHOES = 3
         /** The margin of a quick read over the time its bytes take on the line. */
         const val QUICK_MARGIN_MS = 600L

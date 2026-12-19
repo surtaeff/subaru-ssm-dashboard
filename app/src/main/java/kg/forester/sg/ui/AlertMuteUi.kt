@@ -32,7 +32,7 @@ import kg.forester.sg.data.Repo
 /** What the list says on top: what off means, and that a red one is never fully silent. */
 const val ALERT_MUTE_HINT = "Выключенное не показывается, не звучит и не попадает в журнал. Опасное (красное) всё равно покажется " +
     "и прозвучит раз за поездку и всегда остаётся в журнале. Целые группы проверок выключаются в Настройки → «Функции». " +
-    "Выключить можно и прямо на баннере: «Не показывать такие»"
+    "Жёлтые можно выключить и прямо на баннере («Не показывать такие»), красные — только здесь"
 
 /** «Включить все», for the title of the panel or sheet that holds [AlertMuteList]; nothing while nothing is off. */
 @Composable
@@ -79,9 +79,8 @@ private fun KindRow(k: AlertKind, mute: AlertMute) {
         Column(Modifier.weight(1f)) {
             T(k.title, 15.sp, if (shown) C.Text else C.Sub)
             T(k.sub, LocalCar.current.secondary.value.coerceAtLeast(11f).sp, C.Sub, maxLines = 2)
-            if (k.canBeDanger && !voiced) {
-                T(if (shown) "Опасное прозвучит раз за поездку" else "Опасное покажется раз за поездку",
-                    LocalCar.current.secondary.value.coerceAtLeast(11f).sp, C.Orange, maxLines = 1)
+            if (k.canBeDanger && (!shown || !voiced)) {
+                T(dangerNote(shown), LocalCar.current.secondary.value.coerceAtLeast(11f).sp, C.Orange, maxLines = 2)
             }
         }
         IconTap(if (shown) Lucide.Eye else Lucide.EyeOff, "Показывать", { set(mute.show(k.key, !shown)) }, tint = if (shown) C.Violet else C.Sub)
@@ -102,3 +101,11 @@ fun AlertMuteSheet(onClose: () -> Unit) {
         }
     }) { AlertMuteList() }
 }
+
+/**
+ * Under a kind that can come red, once it is hidden or silent: what the switch does not take away. Red warnings are
+ * switched off only on this screen (the banner offers no «Не показывать такие» for them), so the line says it here.
+ */
+internal fun dangerNote(shown: Boolean): String =
+    if (shown) "Красное (опасное) всё равно прозвучит раз за поездку"
+    else "Красное (опасное) всё равно покажется раз за поездку и останется в журнале"

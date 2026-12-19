@@ -39,4 +39,6 @@ class LinkLoss(private val graceMs: Long = LINK_LOSS_MS) {
 }
 
 /** What a screen says about a link that is gone; null while it is up. */
-fun noLinkText(lost: Boolean): String? = if (lost) "нет связи" else null
+/** What the header says in place of the car's line: the link gone, or a mute ECU being brought back (values dimmed). */
+fun noLinkText(lost: Boolean, recovering: Boolean = false): String? =
+    if (lost) "нет связи" else if (recovering) "связь восстанавливается…" else null

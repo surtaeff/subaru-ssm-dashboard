@@ -1,0 +1,179 @@
+package kg.forester.sg.service
+
+/**
+ * Keeping a working fast-poll stream (A8 01) alive on an ECU that falls silent when it is interrupted.
+ *
+ * The logs of 2026-12 (B73CBUF9, Q5255HMQ, Z259PJUQ, MSK992LU: Legacy/Outback BP, ECU A41009, ROMs 2F04207406 and
+ * 2F04207006) showed the stream running 297–300 s at 12–13 samples a second with no gap over 97 ms, until the app's own
+ * requests stopped it: the trouble-code look every 5 min ([CodeWatch]) or the transmission read every 20 s. The restart
+ * fell silent, two of those turned the stream off for the drive ([StreamRestarts]), and plain requests, which this ECU
+ * answers for 9–16 s at a time, gave 0.6–0.9 samples a second with holes up to 9 s for the rest of it.
+ *
+ * So, on a «fragile» ROM ([fragile]): the codes are read before the stream starts and then only while it is down
+ * anyway ([CodeWatch.due]), the transmission at most once a minute ([tcuGapMs]), a restart waits a learnt pause
+ * ([RestartPause]), and stream or plain requests is chosen by what each one has given ([ModeScore]).
+ */
+object StreamCare {
+    /** The ROMs seen falling silent on every interrupted stream (A41009, Legacy/Outback BP 2.5/3.0). */
+    val KNOWN_FRAGILE = setOf("2F04207406", "2F04207006")
+
+    /** The transmission's turn on a fragile ROM while it streams: once a minute (ATF temperature changes slowly). */
+    const val TCU_GAP_MS = 60_000L
+
+    /**
+     * A ROM whose stream is spared the periodic interruptions: [setting] («Беречь быстрый опрос») on, and either a
+     * known one or one whose restart has fallen silent this drive ([silentRestarts]).
+     */
+    fun fragile(rom: String, silentRestarts: Int, setting: Boolean): Boolean =
+        setting && (rom.uppercase() in KNOWN_FRAGILE || silentRestarts > 0)
+
+    /** The stream's run between two transmission reads: [base] as it was, at least [TCU_GAP_MS] on a fragile ROM. */
+    fun tcuGapMs(base: Long, fragile: Boolean): Long = if (fragile) maxOf(base, TCU_GAP_MS) else base
+}
+
+/**
+ * The pause before a stream is started again after an interruption, learnt per ROM: the restarts came ~50 ms after the
+ * last answer, and on the A41009 the ECU fell silent on them. Each silent restart moves the ROM one step up [STEPS];
+ * frames after a restart keep the step it is on. Kept over drives ([load]/[save]: "ROM=ms,…").
+ */
+internal class RestartPause(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
+    private val pauses = java.util.concurrent.ConcurrentHashMap<String, Long>().also { m ->
+        load().split(',').forEach { e ->
+            val ms = e.substringAfter('=', "").toLongOrNull() ?: return@forEach
+            val rom = e.substringBefore('=').trim()
+            if (rom.isNotEmpty() && ms in STEPS) m[rom] = ms
+        }
+    }
+    /** ROMs whose pause has been told in the log as working, once a run. */
+    private val told = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    /** The pause each ROM had before its last step, while that step's silence is not known to be the ECU's (see [forget]). */
+    private val stepFrom = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun pauseMs(rom: String): Long = pauses[rom] ?: 0L
+
+    /** A restart of [rom]'s stream fell silent: the next one waits longer. Returns the new pause. */
+    fun silent(rom: String): Long {
+        val now = pauseMs(rom)
+        val next = STEPS.firstOrNull { it > now } ?: STEPS.last()
+        if (next != now) { stepFrom[rom] = now; pauses[rom] = next; told.remove(rom); persist() } else stepFrom.remove(rom)
+        return next
+    }
+
+    /** The ECU came back after that silent restart (frames, or the mute brought back): the step stays. */
+    fun kept(rom: String) { stepFrom.remove(rom) }
+
+    /**
+     * The silent restart that made the last step was not the ECU's: it never came back (the key turned off on a unit with
+     * no ACC broadcast, a cable on the battery's pin 16 echoing on; see StreamRestarts.forget). The step goes: kept, three
+     * key-offs over three drives put 2 s before every restart of that ROM's stream for good, at every transmission read.
+     */
+    fun forget(rom: String) {
+        val before = stepFrom.remove(rom) ?: return
+        if (before > 0) pauses[rom] = before else pauses.remove(rom)
+        told.remove(rom)
+        persist()
+    }
+
+    /** Frames came after a restart of [rom]: true the first time a pause has done it (for the log). */
+    fun framed(rom: String): Boolean = pauseMs(rom) > 0 && told.add(rom)
+
+    private fun persist() = save(pauses.entries.joinToString(",") { "${it.key}=${it.value}" })
+
+    companion object {
+        val STEPS = listOf(0L, 300L, 1000L, 2000L)
+    }
+}
+
+/**
+ * What each way of polling has given per ROM, in ECU samples a second over the time spent in it, the mutes and their
+ * recovery included: an exponential average over windows of [WINDOW_MS]. [at] is called each round of the poll with
+ * the mode it is in; the time since the last call goes to the mode of that call (so a mute and its recovery count
+ * against the mode it happened in), [sample] counts a sample. A gap longer than [MAX_GAP_MS] (the car stood, the
+ * service restarted) counts for nothing. Kept over drives ([load]/[save]: "ROM:stream:plain;…", -1 for not known).
+ */
+internal class ModeScore(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
+    private class Rates(var stream: Double = -1.0, var plain: Double = -1.0)
+    private class Acc { var ms = 0L; var n = 0 }
+
+    private val rates = HashMap<String, Rates>().also { m ->
+        load().split(';').forEach { e ->
+            val p = e.split(':')
+            if (p.size == 3 && p[0].isNotBlank()) m[p[0]] = Rates(p[1].toDoubleOrNull() ?: -1.0, p[2].toDoubleOrNull() ?: -1.0)
+        }
+    }
+    private val acc = HashMap<Pair<String, Boolean>, Acc>()
+    private var lastRom = ""
+    private var lastStream = false
+    private var lastMs = -1L
+
+    /** A round of the poll of [rom] in [stream] mode at [now] (elapsed ms). */
+    @Synchronized
+    fun at(rom: String, stream: Boolean, now: Long) {
+        if (lastMs >= 0 && lastRom == rom) {
+            val d = now - lastMs
+            if (d in 0..MAX_GAP_MS) add(rom, lastStream, d, 0)
+        }
+        lastRom = rom; lastStream = stream; lastMs = now
+    }
+
+    /** One sample delivered in the mode of the last [at]. */
+    @Synchronized
+    fun sample() { if (lastMs >= 0) add(lastRom, lastStream, 0, 1) }
+
+    private fun add(rom: String, stream: Boolean, ms: Long, n: Int) {
+        val a = acc.getOrPut(rom to stream) { Acc() }
+        a.ms += ms; a.n += n
+        if (a.ms < WINDOW_MS) return
+        val rate = a.n * 1000.0 / a.ms
+        a.ms = 0; a.n = 0
+        val r = rates.getOrPut(rom) { Rates() }
+        val old = if (stream) r.stream else r.plain
+        val new = if (old < 0) rate else old * (1 - WEIGHT) + rate * WEIGHT
+        if (stream) r.stream = new else r.plain = new
+        save(rates.entries.joinToString(";") { "${it.key}:${fmt(it.value.stream)}:${fmt(it.value.plain)}" })
+    }
+
+    private fun fmt(v: Double) = if (v < 0) "-1" else "%.2f".format(java.util.Locale.ROOT, v)
+
+    /** Samples a second in [stream] mode for [rom], null while not known. */
+    @Synchronized
+    fun rate(rom: String, stream: Boolean): Double? = rates[rom]?.let { if (stream) it.stream else it.plain }?.takeIf { it >= 0 }
+
+    /**
+     * True when the stream has given at least [BETTER] times what plain requests have, false when it has given less than
+     * they have, null while either is unknown or in between (the switch then is left to the old rules).
+     */
+    @Synchronized
+    fun preferStream(rom: String): Boolean? {
+        val s = rate(rom, true) ?: return null
+        val p = rate(rom, false) ?: return null
+        return when {
+            s >= p * BETTER && s > 0 -> true
+            s < p -> false
+            else -> null
+        }
+    }
+
+    /** For the log: "stream X/s, plain Y/s". */
+    fun describe(rom: String): String =
+        "stream ${rate(rom, true)?.let { "%.1f".format(java.util.Locale.ROOT, it) } ?: "?"}/s, plain ${rate(rom, false)?.let { "%.1f".format(java.util.Locale.ROOT, it) } ?: "?"}/s"
+
+    companion object {
+        const val WINDOW_MS = 20_000L
+        const val MAX_GAP_MS = 30_000L
+        const val WEIGHT = 0.3
+        const val BETTER = 2.0
+    }
+}
+
+/**
+ * How long a mute of an ECU is remembered for starting the next recovery early (EcuService.muteEarly): a drive, as
+ * [StreamRestarts.DRIVE_GAP_MS] counts one. Elapsed-time clock: a head unit that boots with its clock at 01-01 and sets
+ * it later (NTKFT86J) must not end or stretch it.
+ */
+object MuteMemory {
+    const val DRIVE_MS = 30 * 60_000L
+
+    /** A mute at [atMs] still counts at [nowMs] (both SystemClock.elapsedRealtime). */
+    fun recent(atMs: Long, nowMs: Long): Boolean = nowMs - atMs in 0..DRIVE_MS
+}

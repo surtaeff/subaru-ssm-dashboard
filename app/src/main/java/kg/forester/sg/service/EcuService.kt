@@ -190,12 +190,12 @@ class EcuService : Service() {
             kg.forester.sg.data.DeviceTier.newSession()
             // the SensorBox may have dropped off with the USB in the sleep: every device is asked again
             SensorBoxLink.wake()
-        }) {
+        }) { why ->
             scope.launch(Dispatchers.Main) {
                 runCatching { startGps() }
                 // the head unit's launcher comes up on the same wake: let it settle before covering it
                 delay(3000)
-                WakeWatch.openApp(this@EcuService)
+                WakeWatch.openApp(this@EcuService, why)
             }
         }
     }
@@ -294,6 +294,8 @@ class EcuService : Service() {
         super.onTrimMemory(level)
         if (level != trimLevel && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             kg.forester.sg.RunTrail.note("service: memory trim level $level")
+            // the window may be gone (the service alone): the voice model is the service's to give back
+            Speech.trim(critical = kg.forester.sg.ui.MemoryTrim.critical(level))
         }
         trimLevel = level
     }
@@ -344,7 +346,7 @@ class EcuService : Service() {
     private suspend fun linkLossWatch() {
         val loss = kg.forester.sg.data.LinkLoss()
         while (scope.isActive) {
-            if (loss.due(Repo.link.value, System.currentTimeMillis(), Repo.linkHoldUntil.value)) {
+            if (loss.due(Repo.link.value, kg.forester.sg.data.Mono.ms(), Repo.linkHoldUntil.value)) {
                 SsmTrace.log("link lost for ${kg.forester.sg.data.LINK_LOSS_MS} ms: values cleared")
                 Repo.live.value = EcuSnapshot()
                 Repo.tcu.value = null
@@ -367,6 +369,34 @@ class EcuService : Service() {
             pollJob = scope.launch { pollLoop() }
             refreshNotification()
         }
+    }
+
+    /** A phone or tablet with no adapter, the screen off and no charger: GPS and the search paused (see [IdlePolicy]). */
+    private val idle = IdlePolicy()
+
+    /** No adapter in this round of the search: idle or not (see [IdlePolicy]); true while idle. */
+    private suspend fun idleRound(usb: UsbManager): Boolean {
+        val change = idle.round(android.os.SystemClock.elapsedRealtime(), HeadUnitSign.headUnit(this), DeviceNow.interactive(this),
+            DeviceNow.charging(this), runCatching { usb.deviceList.isNotEmpty() }.getOrDefault(false))
+        if (change == true) {
+            SsmTrace.log("idle: no adapter for ${IdlePolicy.AFTER_MS / 60_000} min on a phone/tablet, the screen off, no charger: " +
+                "GPS and the adapter search paused until the screen, a charger or USB", keep = true)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { runCatching { stopGps() } }
+        } else if (change == false) idleOver("the screen, a charger or USB")
+        return idle.on
+    }
+
+    /** Out of idle: GPS again. */
+    private suspend fun idleOver(why: String) {
+        SsmTrace.log("idle over ($why): GPS and the adapter search again", keep = true)
+        kotlinx.coroutines.withContext(Dispatchers.Main) { runCatching { startGps() } }
+    }
+
+    /** An adapter is there (a cable, a wireless session): never idle. */
+    private suspend fun adapterThere() {
+        val was = idle.on
+        idle.adapter()
+        if (was) idleOver("an adapter")
     }
 
     private suspend fun pollLoop() {
@@ -429,10 +459,18 @@ class EcuService : Service() {
                     triedHostFix = true
                     forceUsbHostMode()
                 }
+                // a phone or tablet out of the car: no search, no GPS, until the screen, a charger or USB (IdlePolicy)
+                if (idleRound(usb)) {
+                    Repo.link.value = LinkState.NO_CABLE
+                    Repo.adapterFound.value = ""
+                    Repo.linkMessage.value = "Ожидаю адаптер: поиск на паузе, пока экран выключен и телефон не заряжается"
+                    delay(5000)
+                    continue
+                }
                 // nothing on USB: a Wi-Fi ELM327 we are connected to, then a paired Bluetooth one. Not on a line that is
                 // another device's: an ELM's init goes out on the K-line, it cannot only listen
                 if (kind == "auto" && !s.lineShared) {
-                    if (wifiSession(explicit = false) || autoBluetooth()) { delay(1000); continue }
+                    if (wifiSession(explicit = false) || autoBluetooth()) { adapterThere(); delay(1000); continue }
                 }
                 Repo.link.value = LinkState.NO_CABLE
                 Repo.adapterFound.value = ""
@@ -462,6 +500,7 @@ class EcuService : Service() {
                 continue
             }
             noCableSince = System.currentTimeMillis()
+            adapterThere()
             // next no-cable gap gets its own OTG host-mode shove: a user who cycles the ignition hourly needs it each time
             triedHostFix = false
             if (!usb.hasPermission(driver.device)) {
@@ -1155,6 +1194,17 @@ class EcuService : Service() {
         retries = { Repo.fastPollRetry.value },
     )
     private var fastPollRetrySeen = 0
+    /** «capability bits set by hand» told in this run, per ROM and bits. */
+    private val capsTold = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    /** The pause before a stream restart per ROM (see [RestartPause]). */
+    private val restartPause = RestartPause(load = { Repo.settings.streamPauses }, save = { Repo.settings.streamPauses = it })
+    /** What the stream and plain requests have each given per ROM (see [ModeScore]). */
+    private val modeScore = ModeScore(load = { Repo.settings.streamModeScores }, save = { Repo.settings.streamModeScores = it })
+    /**
+     * ROMs that went mute in this run, with the elapsed time of the last one: on them the recovery starts at the first
+     * unanswered request (see [muteEarly]), not after 2.5 s of the same request sent again (95 % of those failed).
+     */
+    private val muteSeenAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     /** ECUs whose stream never gave a frame, connection after connection in this run (see [StreamNever]). */
     private val streamNever = StreamNever()
 
@@ -1171,6 +1221,17 @@ class EcuService : Service() {
     /** A plain KKL cable, the engine unit mute on it although the line is live: see [recoverMute]. */
     private fun ecuMuteOnLine(t: SsmTransport?) = t is kg.forester.sg.ssm.KklTransport && t.ecuMute()
 
+    /**
+     * An ECU that went mute earlier in this drive ([muteSeenAt]) left a request unanswered on a live line (our echo came
+     * back): the recovery starts now. A41009 logs: the same request sent again 4-8 ms after a timeout failed 95 % of the
+     * time (Z259PJUQ 1314 of 1375), and the ladder waited 2.5 s of those.
+     */
+    private fun muteEarly(t: SsmTransport?, rom: String): Boolean {
+        val k = t as? kg.forester.sg.ssm.KklTransport ?: return false
+        val at = muteSeenAt[rom] ?: return false
+        return MuteMemory.recent(at, android.os.SystemClock.elapsedRealtime()) && k.echoedLately()
+    }
+
     /** The steps tried on a mute, and how each went per ROM this run (see [MuteLadder]). */
     private val muteLadder = MuteLadder()
 
@@ -1181,18 +1242,18 @@ class EcuService : Service() {
     @Volatile private var elmAskAgain: String? = null
     private val elmAskedAgain = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
-    /** Wall clock of the last sample with the engine turning (rpm above 0). */
+    /** When the last sample with the engine turning (rpm above 0) came, by [kg.forester.sg.data.Mono]. */
     @Volatile private var engineSeenMs = 0L
 
     /** The engine ran up to the ECU's silence: a mute may be real; with it stopped the silence is the key's. */
     private fun engineRanBefore(silentForMs: Long): Boolean {
-        val now = System.currentTimeMillis()
+        val now = kg.forester.sg.data.Mono.ms()
         return engineSeenMs > 0 && now - silentForMs - engineSeenMs <= ENGINE_RAN_MS
     }
 
     /** The ECU silent for this long by [t]'s clock (0 when it has never answered). */
     private fun silentForMs(t: SsmTransport?): Long =
-        (t as? kg.forester.sg.ssm.KLineTransport)?.ecuAnsweredMs?.takeIf { it > 0 }?.let { System.currentTimeMillis() - it } ?: 0L
+        (t as? kg.forester.sg.ssm.KLineTransport)?.ecuSilentForMs() ?: 0L
 
     /**
      * The engine unit mute on a live line in the middle of polling (see [ecuMuteOnLine]): brought back without leaving
@@ -1207,6 +1268,12 @@ class EcuService : Service() {
             SsmTrace.log("ECU silent after the head unit's ACC off (or its screen going off with it): the ignition, no line reset")
             return false
         }
+        muteSeenAt[rom] = android.os.SystemClock.elapsedRealtime()
+        Repo.linkRecovering.value = true
+        try { return recoverMuteSteps(client, kl, rom, probe, held) } finally { Repo.linkRecovering.value = false }
+    }
+
+    private suspend fun recoverMuteSteps(client: SsmClient, kl: kg.forester.sg.ssm.KLineTransport, rom: String, probe: Int, held: () -> Unit): Boolean {
         val t0 = System.currentTimeMillis()
         val tried = ArrayList<String>()
         // each step and how it went: the ladder learns from a mute only once the ECU is back (see MuteLadder.episode)
@@ -1280,6 +1347,8 @@ class EcuService : Service() {
         var roundEcho = false
         // silent rounds in a row without our echo: maybe no cable at all but the SensorBox (a Nano's CH340), see below
         var noEchoRounds = 0
+        /** The reason «K-line OBD try skipped» was last logged with in this connection. */
+        var obdSkipTold = ""
         // the K-line already held low once for that silent ECU: the next silent round reopens the cable
         var lineHeldLow = false
         // the pre-1999 SSM1 probes of this session (1953 baud GET_ID, see SsmP1Probe.Policy)
@@ -1329,10 +1398,10 @@ class EcuService : Service() {
                 Repo.link.value = LinkState.NO_ECU
                 // not «Subaru only»: another make is read over standard OBD-II, tried below, and a Subaru with the
                 // ignition off (F87H4RUJ, ROM 3D04EA4605) was told it was none
-                Repo.linkMessage.value = if (obdFailed) "ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II (${client.transport.name}). Зажигание включено?"
-                    else "ЭБУ не отвечает (${client.transport.name}). Зажигание включено?"
-                tracker.tick(System.currentTimeMillis())
                 val kl0 = transport as? kg.forester.sg.ssm.KLineTransport
+                // by what the line showed: no echo (the cable not on a live line), the echo and silence, or no echo to go by
+                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed)
+                tracker.tick(System.currentTimeMillis())
                 // the head unit said ACC off: the ignition, not a mute. A quiet init now and then until the ECU answers
                 // or ACC comes back: no line held low, no DTR/RTS, no other protocol, no reopen (V88XSF67)
                 if (kl0 != null && klineOnly && UnitPower.state.keyOff(silentForMs(kl0))) {
@@ -1403,7 +1472,12 @@ class EcuService : Service() {
                 // VIN; a Subaru's ROM from before stays remembered), and at most every two minutes
                 val obdOk = kl == null || (echo && (Repo.settings.lastRomId.isEmpty() || kg.forester.sg.data.CarKind.other.value) &&
                     System.currentTimeMillis() - obdTriedMs > 120_000)
-                if (roundDone) { kl?.heardEcho = false; if (kl != null && !obdOk) SsmTrace.log("K-line OBD try skipped: echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}") }
+                if (roundDone) {
+                    kl?.heardEcho = false
+                    // once per connection and reason: every round it was 0.6 % of the journal's lines
+                    val why = "echo $echo, SSM car ${Repo.settings.lastRomId.isNotEmpty()}"
+                    if (kl != null && !obdOk && why != obdSkipTold) { obdSkipTold = why; SsmTrace.log("K-line OBD try skipped: $why") }
+                }
                 // a car known as another make (CarKind): OBD-II at the first silent init, not after a whole round of SSM
                 val otherFirst = !obdFailed && kg.forester.sg.data.CarKind.other.value && silentRounds == 0
                 if (obd != null && obdOk && ((roundDone && (silentRounds == 1 || silentRounds % 3 == 0)) || otherFirst)) {
@@ -1464,7 +1538,10 @@ class EcuService : Service() {
             // with the sensors the driver says this ECU has although its list leaves them out (old JECS)
             val capsSeen = Repo.capsVersion.value
             val init = kg.forester.sg.data.EcuCaps.apply(answer)
-            if (init !== answer) SsmTrace.log("capability bits set by hand: ${kg.forester.sg.data.EcuCaps.forced(init.romId).joinToString(" ") { "${it.first}.${it.second}" }}")
+            // once per set of bits in this run, not at every reconnect (0.6 % of the journal's lines)
+            if (init !== answer) kg.forester.sg.data.EcuCaps.forced(init.romId).joinToString(" ") { "${it.first}.${it.second}" }.let { bits ->
+                if (capsTold.add("${init.romId} $bits")) SsmTrace.log("capability bits set by hand: $bits")
+            }
             // a limit set on purpose (the cable drops off USB on long frames) is never tried whole again
             ecuReadLimits[init.romId]?.let { client.presetReadLimit(it, reprobe = init.romId !in usbGuiltyRoms); SsmTrace.log("ECU: reading by ${client.ecuReadLimit}, as learnt earlier") }
             (transport as? kg.forester.sg.ssm.KLineTransport)?.let { kl ->
@@ -1480,7 +1557,8 @@ class EcuService : Service() {
             RomRaider.siblingOf(init.romId)?.let { SsmTrace.log("no extended parameters for ROM ${init.romId}, using sibling $it") }
             faultWatch.newConnection()
             Repo.checkEngine.value = null
-            codeWatch.newConnection(System.currentTimeMillis())
+            // a fragile ECU's codes are read before its stream starts (see StreamCare)
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms(), StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare))
             SsmTrace.log("ECU init: SSM ${init.ssmId} ROM ${init.romId} caps ${init.capabilities.toHex(" ")}")
             activeRomId = init.romId
             ecuInitAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1524,7 +1602,13 @@ class EcuService : Service() {
             Repo.fastPollRetry.value.let { if (it != fastPollRetrySeen) { fastPollRetrySeen = it; usbGuiltyRoms.clear(); streamBlame.clear(); earlyBlame.clear(); streamNever.clear() } }
             val usbGuilty = init.romId in usbGuiltyRoms
             val never = streamNever.off(init.romId)
-            val streamOff = streamRestarts.off(init.romId) || usbGuilty || never
+            val restartsOff = streamRestarts.off(init.romId)
+            // its restarts fell silent this drive, but plain requests have given this ECU far less than the stream did
+            // (the A41009: 0.6-0.9 samples a second against 12): the stream again, the restarts spared (StreamCare)
+            val scoreSaysStream = restartsOff && !usbGuilty && !never && modeScore.preferStream(init.romId) == true
+            val streamOff = (restartsOff && !scoreSaysStream) || usbGuilty || never
+            if (scoreSaysStream && Repo.settings.fastPoll) SsmTrace.log("fast poll: ROM ${init.romId}'s restarts fell silent this drive, " +
+                "but ${modeScore.describe(init.romId)}: the stream again")
             var fast = Repo.settings.fastPoll && transport is kg.forester.sg.ssm.KLineTransport && !streamOff
             if (streamOff && Repo.settings.fastPoll) SsmTrace.log(
                 if (usbGuilty) "fast poll: off for ROM ${init.romId}, host kernel errored out on stream earlier in this run, plain requests"
@@ -1558,6 +1642,23 @@ class EcuService : Service() {
             var muteReal = false
             /** A silent stream restart counted for the mute going on: taken back if the ECU does not come back. */
             var restartCounted = false
+            /** The stream was turned off in this connection by its silent restarts (not by the switch, a USB fault or no stream at all). */
+            var fastOffByRestarts = streamOff && !usbGuilty && !never
+            /** Silent restarts running in this connection with not one frame between them. */
+            var silentInRow = 0
+            /** The stream is being started again after an interruption (its pause applies, see [RestartPause]). */
+            var restarting = false
+            /** Our requests stopped coming back off the line: the cable is reopened, not the K-line reset (see echoGone). */
+            var cableQuiet = false
+            /** A fragile ECU now (see [StreamCare]): its stream is spared the code look and most transmission reads. */
+            fun fragileNow() = StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare)
+            /** The engine unit silent on our requests: the cable gone quiet, or a mute to bring back early (see [muteEarly]). */
+            fun cableGone(): Boolean {
+                val kl = transport as? kg.forester.sg.ssm.KLineTransport ?: return false
+                if (!kl.echoGone() || UnitPower.state.keyOff(silentForMs(kl))) return false
+                cableQuiet = true
+                return true
+            }
             /**
              * [cycle] when [recoverMute] last brought the ECU back. Its proof is one short read; a poll that still gets
              * no answer after it (an ECU that takes the short read only, a list it refuses as a whole) went mute and
@@ -1575,12 +1676,21 @@ class EcuService : Service() {
                 if (recoverMute(client, init.romId, addrs.first()) { lineHeldLow = true }) {
                     if (engine) muteReal = true
                     restartCounted = false
+                    // the ECU's own silence: the restart pause learnt from it stays
+                    restartPause.kept(init.romId)
                     recoveredAtCycle = cycle
+                    // plain requests went mute on an ECU whose stream has given far more: the stream again
+                    if (!fast && fastOffByRestarts && Repo.settings.fastPoll && modeScore.preferStream(init.romId) == true) {
+                        fast = true; fastOffByRestarts = false; fastFrameSeen = false; silentInRow = 0
+                        SsmTrace.log("fast poll: plain requests went mute, ${modeScore.describe(init.romId)}: the stream again")
+                    }
                     return true
                 }
                 if (restartCounted) {
                     restartCounted = false
                     streamRestarts.forget(init.romId)
+                    // nor its step of the restart pause (kept, three key-offs made it 2 s for good)
+                    restartPause.forget(init.romId)
                     SsmTrace.log("fast poll: that silent restart is not counted, the ECU did not come back")
                 }
                 return false
@@ -1599,6 +1709,7 @@ class EcuService : Service() {
                     SsmTrace.log("the other tester went quiet: polling again")
                     Repo.linkMessage.value = "ROM ${init.romId} · ${client.transport.name}"
                 }
+                modeScore.at(init.romId, fast, android.os.SystemClock.elapsedRealtime())
                 if (fast && !Repo.settings.fastPoll) { fast = false; EcuLink.mutex.withLock { client.stopStream() } }
                 // the Fast Poll switch on again while connected: the stream is tried now, whatever turned it off (until
                 // 1.0-beta14 only the next connection did, and Enderold's 572 stayed on plain requests the whole drive
@@ -1628,7 +1739,8 @@ class EcuService : Service() {
                             if (read.size > addrs.size) fullAddrs = addrs else {
                                 failures++
                                 tracker.tick(now)
-                                if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
+                                if (cableGone()) break
+                                if (ecuMuteOnLine(transport) || (recoveredAtCycle != cycle && muteEarly(transport, init.romId))) { if (muteEnds()) { failures = 0; continue }; break }
                             }
                             continue
                         }
@@ -1638,6 +1750,7 @@ class EcuService : Service() {
                         if (read.size > addrs.size) ecuWatch.take(read, whole)
                         dynoPoll.noteFull(snap, now)
                         onSnapshot(snap, now)
+                        modeScore.sample()
                         cycle++
                         continue
                     }
@@ -1668,6 +1781,12 @@ class EcuService : Service() {
                             fastAddrs = addrs + extra
                             fullAddrs = fastAddrs
                         }
+                        // a fragile ECU: its codes while the stream is down anyway (before the first start, after the
+                        // transmission's turn or a mute), never by stopping a running one (see StreamCare)
+                        if (!fastShort && fragileNow()) checkCodes(streaming = false, fragile = true)
+                        // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
+                        restarting = fastFrameSeen
+                        if (restarting) restartPause.pauseMs(init.romId).let { if (it > 0) delay(it) }
                         while (fastFrames.tryReceive().isSuccess) Unit
                         val read = fastAddrs
                         fastRun = 0
@@ -1714,19 +1833,38 @@ class EcuService : Service() {
                             val n = if (engineRanBefore(silentMs) && !UnitPower.state.keyOff(silentMs))
                                 streamRestarts.silent(init.romId, fastRun, fastFrameSeen, ignored) else 0
                             if (n > 0) restartCounted = true
-                            if (n >= StreamRestarts.MAX) {
+                            silentInRow++
+                            // the next restart of this ROM waits longer (its pause is learnt over drives)
+                            val pause = if (n > 0 && restarting) restartPause.silent(init.romId) else -1L
+                            val prefer = modeScore.preferStream(init.romId)
+                            if (n >= StreamRestarts.MAX && prefer == true && silentInRow < SILENT_IN_ROW_MAX) {
+                                // fallen silent twice, but plain requests have given this ECU far less: the stream stays,
+                                // the restarts spared (no code look, the transmission once a minute)
+                                SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, but ${modeScore.describe(init.romId)}: " +
+                                    "the stream stays" + if (pause >= 0) ", the next restart after $pause ms" else "")
+                            } else if (n >= StreamRestarts.MAX || silentInRow >= SILENT_IN_ROW_MAX) {
                                 fast = false
-                                SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive")
+                                fastOffByRestarts = true
+                                SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive" +
+                                    if (prefer != null) " (${modeScore.describe(init.romId)})" else "")
                             } else if (n > 0) SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every " +
-                                "${streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery) / 1000} s")
+                                "${StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow()) / 1000} s" +
+                                if (pause >= 0) ", the next restart after $pause ms" else "")
                             failures++
                             tracker.tick(now)
-                            if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
+                            if (cableGone()) break
+                            if (ecuMuteOnLine(transport) || (recoveredAtCycle != cycle && muteEarly(transport, init.romId))) { if (muteEnds()) { failures = 0; continue }; break }
                         }
                         continue
                     }
                     failures = 0
-                    if (++fastRun == 1) { streamRestarts.streamed(init.romId); streamNever.streamed(init.romId) }
+                    if (++fastRun == 1) {
+                        streamRestarts.streamed(init.romId); streamNever.streamed(init.romId)
+                        silentInRow = 0
+                        restartPause.kept(init.romId)
+                        if (restarting && restartPause.framed(init.romId))
+                            SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
+                    }
                     if (!fastShort) streamExtras.framed(fastAddrs.size > addrs.size)
                     streamInitAtMs = 0L
                     if (!fastFrameSeen) { fastFrameSeen = true; SsmTrace.log("fast poll: ${fastAddrs.size} addresses") }
@@ -1742,14 +1880,18 @@ class EcuService : Service() {
                         dynoPoll.noteFull(snap, now)
                         onSnapshot(snap, now)
                     }
+                    modeScore.sample()
                     cycle++
                     // the transmission in between; its request stops the stream, the next round starts it again. The gap
-                    // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between
-                    if (!fastShort && Repo.settings.gearbox != "mt" && now - fastTcuMs >= streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery)) {
+                    // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between (a minute
+                    // on a fragile ECU, see StreamCare)
+                    val fragile = fragileNow()
+                    if (!fastShort && Repo.settings.gearbox != "mt" &&
+                        now - fastTcuMs >= StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragile)) {
                         pollTcu(client, now)
                         fastTcuMs = System.currentTimeMillis()
                     }
-                    if (!fastShort) checkCodes(now)
+                    if (!fastShort) checkCodes(client.streaming, fragile)
                     continue
                 }
                 if (dynoShort != null && !dynoPoll.fullDue(dynoNow)) {
@@ -1760,6 +1902,7 @@ class EcuService : Service() {
                         val snap = EcuParams.decode(dynoShort, short, now, skip)
                         val fresh = dynoFresh(dynoShort, short)
                         onSnapshot(dynoPoll.full?.let { DynoPoll.merge(it, snap) } ?: snap, now, merged = true, knockFresh = fresh)
+                        modeScore.sample()
                         cycle++
                         continue
                     }
@@ -1789,7 +1932,8 @@ class EcuService : Service() {
                 if (raw == null) {
                     failures++
                     tracker.tick(now)
-                    if (ecuMuteOnLine(transport)) { if (muteEnds()) { failures = 0; continue }; break }
+                    if (cableGone()) break
+                    if (ecuMuteOnLine(transport) || (recoveredAtCycle != cycle && muteEarly(transport, init.romId))) { if (muteEnds()) { failures = 0; continue }; break }
                     continue
                 }
                 failures = 0
@@ -1807,11 +1951,12 @@ class EcuService : Service() {
                 if (read.size > addrs.size) ecuWatch.take(read, raw) else ecuWatch.pollAlongside(client, read, raw)
                 dynoPoll.noteFull(snap, now)
                 onSnapshot(snap, now)
+                modeScore.sample()
                 // not in a pull: its turn would cost the short list one more request
                 // a short round of a slow cable (see SlowPoll) is not a whole one: the transmission about as often as before
                 val tcuEvery = Repo.settings.tcuEvery.coerceAtLeast(1) * (if (slow) slowPoll.shortRounds(read) else 1)
                 if (++cycle % tcuEvery == 0 && dynoShort == null && Repo.settings.gearbox != "mt") pollTcu(client, now)
-                if (dynoShort == null) checkCodes(now)
+                if (dynoShort == null) checkCodes()
             } } finally {
                 // the ECU would go on sending to nobody; whoever comes next starts from a quiet line (a cable taken
                 // from us has no line left to quiet)
@@ -1850,6 +1995,13 @@ class EcuService : Service() {
             Repo.link.value = LinkState.NO_ECU
             Repo.linkMessage.value = if (keyOff) "Зажигание выключено (по сигналу магнитолы): жду ЭБУ" else "Связь с ЭБУ потеряна"
             logger?.close(); logger = null
+            // our requests stopped coming back off the line: not the ECU, the cable (its power or its USB side). Reopened,
+            // with no K-line held low and no long gap for this ROM (NTKFT86J, WX55SX7S)
+            if (cableQuiet && !keyOff) {
+                SsmTrace.log("K-line: our requests no longer come back (cable power or USB): reopening the cable")
+                Repo.linkMessage.value = "Кабель перестал слышать линию: переподключаю…"
+                return
+            }
             // a mute on a live line has had its line held low in place already (recoverMute, once per mute: the hold that
             // followed here until 1.0-beta19 came on top of it); the silent rounds below go on without another
         }
@@ -2057,7 +2209,7 @@ class EcuService : Service() {
     /** Engine guard, G-meter, acceleration timer: everything that only reads the samples. */
     private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true) {
         faultWatch.sample(snap.rpm, now)
-        if ((snap.rpm ?: 0) > 0) engineSeenMs = now
+        if ((snap.rpm ?: 0) > 0) engineSeenMs = kg.forester.sg.data.Mono.ms()
         // «Открывать приложение при пуске двигателя»: a real engine only, the demos' made-up rpm opens nothing
         if (!Repo.settings.demo && !Repo.linkDemo.value) WakeWatch.engineSample(this, snap.rpm, snap.speedKmh)
         runCatching { guard.process(snap, Repo.tcu.value, now, rules) }.onFailure { SsmTrace.log("guard: $it") }
@@ -2298,7 +2450,7 @@ class EcuService : Service() {
             var failures = 0
             SsmTrace.polling = true
             Repo.checkEngine.value = null
-            codeWatch.newConnection(System.currentTimeMillis())
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             while (scope.isActive && failures < 5 && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
                 val now = System.currentTimeMillis()
                 // a set downloaded or switched on while connected
@@ -2323,9 +2475,9 @@ class EcuService : Service() {
                 if (obdb != null) EcuLink.mutex.withLock { runCatching { obdb?.poll(link, now) }.onFailure { SsmTrace.log("OBDb: $it") } }
                 Repo.rrValues.value = obd.extraValues() + (obdb?.values() ?: emptyMap())
                 onSnapshot(snap, now)
-                if (codeWatch.due(now)) {
+                if (codeWatch.due(kg.forester.sg.data.Mono.ms())) {
                     // mode 01 PID 01: one request, the lamp and the stored codes' count
-                    codeWatch.done(now)
+                    codeWatch.done(kg.forester.sg.data.Mono.ms())
                     EcuLink.mutex.withLock { runCatching { obd.readiness() }.getOrNull() }?.let { Repo.checkEngine.value = CheckEngine(it.dtcCount, 0, it.mil) }
                 }
                 // a fast CAN adapter would go round 100 times a second: 5 a second is plenty
@@ -2397,7 +2549,7 @@ class EcuService : Service() {
                 (if (match.exact) "" else ". Адреса взяты у похожего ЭБУ этого семейства, проверьте показания") +
                 ". Опрос медленный, пара обновлений в секунду"
             SsmTrace.polling = true
-            codeWatch.newConnection(System.currentTimeMillis())
+            codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             val fast = blocks.filter { kg.forester.sg.ssm.SsmP1Defs.baseKey(it.first.key) in kg.forester.sg.ssm.SsmP1Defs.FAST }
             val core = setOf("MB_TW", "MB_VB", "MB_ADVS", "MB_TIM", "MB_ALPHA", "MB_WGC")
             val values = HashMap<String, Double>()
@@ -2764,8 +2916,10 @@ class EcuService : Service() {
      * The rare look at the trouble codes behind the check-engine icon (see [CodeWatch]), between two regular reads. A unit
      * that gives no answer keeps its last count: one lost request must not put the icon out.
      */
-    private suspend fun checkCodes(now: Long) {
-        if (!codeWatch.due(now)) return
+    /** The codes' look when [codeWatch] says so; by the clock that never jumps (see Mono). */
+    private suspend fun checkCodes(streaming: Boolean = false, fragile: Boolean = false) {
+        val now = kg.forester.sg.data.Mono.ms()
+        if (!codeWatch.due(now, streaming, fragile)) return
         codeWatch.done(now)
         // a failed look is only a missed check-engine icon, never a reason to drop the polling
         val ecu = runCatching { Repo.ecuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.ECU) } }
@@ -3012,6 +3166,8 @@ class EcuService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startGps() {
+        // a phone or tablet out of the car (see IdlePolicy): GPS comes back with the screen, a charger or USB
+        if (idle.on) return
         if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             Repo.gpsStatus.value = "нет разрешения на геолокацию: откройте приложение и разрешите"
             return
@@ -3172,6 +3328,8 @@ class EcuService : Service() {
         private const val LISTEN_FIRST_MS = 1000L
         /** A sample with the engine turning this long before the ECU's silence: it ran up to it (see engineRanBefore). */
         private const val ENGINE_RAN_MS = 5000L
+        /** Silent stream restarts running with no frame between them after which the connection goes on plain requests. */
+        private const val SILENT_IN_ROW_MAX = 3
         /** After the head unit's ACC off: the quiet init this often until the ECU answers or ACC is back. */
         private const val ACC_OFF_INIT_MS = 5000L
 
@@ -3351,6 +3509,9 @@ internal class StreamRestarts(
 
     fun tcuGapMs(rom: String, tcuEvery: Int) = EcuService.fastTcuGapMs(tcuEvery, counts[rom]?.n ?: 0)
 
+    /** Silent restarts of [rom] counted this drive (see [StreamCare.fragile]). */
+    fun silentCount(rom: String): Int = counts[rom]?.n ?: 0
+
     companion object {
         const val MAX = 2
         /** No connection to the ROM this long: the car stood, the next connection is another drive. */
@@ -3491,8 +3652,9 @@ class BootReceiver : BroadcastReceiver() {
         if (updated || s.autostartService || s.autostartApp) {
             runCatching { EcuService.start(context) }.onFailure { SsmTrace.log("boot receiver: service start refused: $it", keep = true) }
         }
+        if (intent.action in WakeWatch.ACC_OFF_ACTIONS || WakePolicy.why(intent.action ?: "") == WakePolicy.Why.ACC) HeadUnitSign.accSeen()
         // allowed from the background only with "display over other apps" (Android 10+)
-        if (!updated) WakeWatch.openApp(context)
+        if (!updated) WakeWatch.openApp(context, intent.action ?: "boot")
     }
 }
 

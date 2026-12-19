@@ -919,9 +919,13 @@ private fun BluetoothPanel() {
         Step(Lucide.Music, "Включите музыку на телефоне", "Яндекс Музыка, VK, файлы, подкасты")
         Step(Lucide.CircleDot, "Кнопки на руле работают", "следующий, предыдущий, пауза")
         Spacer(Modifier.weight(1f))
+        val scope = rememberCoroutineScope()
         Pill("Настройки Bluetooth", Lucide.Settings) {
-            val i = kg.forester.sg.service.BtAudio.stockBtApp(ctx)
-            runCatching { ctx.startActivity((i ?: Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            // the launcher list off the main thread (see BtAudio.stockBtMusic)
+            scope.launch {
+                val i = withContext(Dispatchers.IO) { kg.forester.sg.service.BtAudio.stockBtApp(ctx) }
+                runCatching { ctx.startActivity((i ?: Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
         }
     }
 }

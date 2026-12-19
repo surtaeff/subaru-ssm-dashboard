@@ -117,6 +117,7 @@ object AlertKinds {
         AlertKind("splitHelp", OTHER, "Подсказка о разделении экрана", "Как открывать приложения рядом без root"),
         AlertKind("log-upload", OTHER, "Журнал не отправился", "Отправка журнала разработчику не удалась"),
         AlertKind("defogLog", OTHER, "Лог кнопкой обогрева", "Запись лога началась или остановилась кнопкой заднего стекла"),
+        AlertKind("voiceMissing", OTHER, "Голос не скачан", "Голос для предупреждений не скачался, а в магнитоле нет русского: пока они звучат сигналом"),
     )
 
     private val byKey = ALL.associateBy { it.key }

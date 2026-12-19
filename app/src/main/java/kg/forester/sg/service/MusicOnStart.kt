@@ -30,7 +30,46 @@ object MusicOnStart {
      * yet the play goes on every 4 s as before (a phone takes 10-30 s to connect).
      */
     const val BT_PLAYS = 3
+    /**
+     * An online source (Яндекс Музыка, Зайцев, internet radio) waits for a network Android has checked, this long at
+     * most: at ACC on the unit's modem or the phone's hotspot comes up 10-60 s later, and the play sent before it failed
+     * (ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, UnknownHost in the logs of 2026-12, «nothing plays after 45 s» 13 times).
+     * No longer than 30 s: with no network at all Яндекс Музыка plays its saved tracks, at 5 s up to 1.0-beta19, and a
+     * longer silence at every start is worse for them than a slow network's failed start is for the others. The
+     * [GIVE_UP_MS] watch counts from the play, after this wait (in [STEP_MS] steps: the play at 5 + 32 s at most).
+     */
+    const val NET_GIVE_UP_MS = 30_000L
     private var job: Job? = null
+
+    /**
+     * [sends]: the play goes now. GIVE_UP gives up the wait, not the music: up to 1.0-beta19 the play always went, and a
+     * network Android never marks checked can still carry it (its check blocked, a unit whose clock is still at 01-01
+     * failing the https probe), as Яндекс Музыка plays its saved tracks with none at all.
+     */
+    enum class NetStep(val sends: Boolean) { GO(true), WAIT(false), GIVE_UP(true) }
+
+    /**
+     * For a source that is [online] only: wait for a [validated] network, up to [NET_GIVE_UP_MS] of [waitedMs]; then the
+     * play goes all the same (GIVE_UP: the wait is given up, not the music).
+     */
+    fun netStep(online: Boolean, validated: Boolean, waitedMs: Long): NetStep = when {
+        !online || validated -> NetStep.GO
+        waitedMs >= NET_GIVE_UP_MS -> NetStep.GIVE_UP
+        else -> NetStep.WAIT
+    }
+
+    /** The source plays from the internet. */
+    fun online(what: String, internetRadio: Boolean): Boolean = what == "yandex" || what == "zaycev" || (what == "radio" && internetRadio)
+
+    private fun internetRadio(ctx: Context) = ctx.getSharedPreferences("radio", Context.MODE_PRIVATE).getBoolean("internet", false)
+
+    /** A network Android has checked reaches the internet. */
+    private fun networkValidated(ctx: Context): Boolean = runCatching {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        if (android.os.Build.VERSION.SDK_INT < 23) return@runCatching cm.activeNetworkInfo?.isConnected == true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return@runCatching false) ?: return@runCatching false
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }.getOrDefault(true)
 
     /**
      * Whether try number [tries] (0 = the first) sends anything: the first always; Bluetooth again until the phone
@@ -57,11 +96,23 @@ object MusicOnStart {
             var sent = 0
             var toPhone = 0
             var last = ""
+            var netWaited = 0L
             while (waited <= GIVE_UP_MS) {
                 val s = Repo.settings
                 val what = plan(s.musicOnStart, playingNow(app), s.mediaSource, s.musicApp)
                 if (what == null) { if (tries > 0) SsmTrace.log("music on start: playing"); return@launch }
                 last = what
+                // an online source before the network: not sent to fail, waited for (the 45 s count after it)
+                if (tries == 0) {
+                    val step = netStep(online(what, internetRadio(app)), networkValidated(app), netWaited)
+                    if (!step.sends) {
+                        if (netWaited == 0L) SsmTrace.log("music on start ($why): $what waits for the network")
+                        delay(STEP_MS); netWaited += STEP_MS
+                        continue
+                    }
+                    if (step == NetStep.GIVE_UP) SsmTrace.log("music on start: no checked network after ${NET_GIVE_UP_MS / 1000} s, $what sent anyway")
+                    else if (netWaited > 0) SsmTrace.log("music on start: the network after ${netWaited / 1000} s")
+                }
                 // Bluetooth asks again while the phone is still connecting, and a connected phone a few times; the others
                 // go once (a second play would toggle back). After that it is only watched, up to GIVE_UP_MS
                 if (sendDue(what, tries, toPhone)) {
@@ -109,7 +160,7 @@ object MusicOnStart {
             "zaycev" -> onPlayer { kg.forester.sg.service.zaycev.ZaycevMusic.resume(ctx) }
             "bt" -> { audio.bt.enter(byUser = true); audio.bt.send(Transport.PLAY) }
             "radio" -> {
-                val internet = ctx.getSharedPreferences("radio", Context.MODE_PRIVATE).getBoolean("internet", false)
+                val internet = internetRadio(ctx)
                 // the internet station plays from the own player's queue (kept while the unit only slept)
                 if (internet) resumeFiles(ctx) else audio.radio.on()
             }

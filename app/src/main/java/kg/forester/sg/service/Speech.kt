@@ -40,6 +40,10 @@ object Speech {
      */
     class TtsVoice(val id: String, val name: String, val engine: Engine, val pack: String = "", val mb: Int = 0, val sid: Int = 0)
 
+    /** The voice could not be downloaded and the head unit has none in Russian: what the warnings do meanwhile. */
+    const val VOICE_MISSING = "Голос для предупреждений ещё не скачан (сервер с голосами недоступен), а в магнитоле нет русского голоса. " +
+        "Пока предупреждения звучат сигналом; голос скачается сам, когда сервер станет доступен"
+
     /** A server that didn't answer is tried again this often, with no event to go by. */
     private const val RETRY_MS = 120_000L
     /** Never closer than this, whatever a flapping network says. */
@@ -96,6 +100,10 @@ object Speech {
 
     private var appCtx: Context? = null
     private val idle = SpeechIdle()
+    /** How fast each voice makes its sound here (see [SpeechRtf]). */
+    private val rtf by lazy { SpeechRtf(load = { kg.forester.sg.data.Repo.settings.speechRtf }, save = { kg.forester.sg.data.Repo.settings.speechRtf = it }) }
+    /** The voices already told in the log as too slow for the warnings. */
+    private val toldSlow = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private fun now() = android.os.SystemClock.elapsedRealtime()
 
     /** The status is a failure: see the row's colour in the settings. */
@@ -168,6 +176,10 @@ object Speech {
                 downloading = false
                 unpacking = null
                 if (kg.forester.sg.data.Failure.passes(it)) retryLater(app)
+                // nothing to speak with at all (VWBNW9VF: GitHub unreachable, Google TTS with no Russian voice): the
+                // driver is told once why the warnings only beep, not left to find it in the settings
+                if (!Alerts.systemReady && kg.forester.sg.data.Repo.settings.voiceAlerts) Alerts.raise("voiceMissing", VOICE_MISSING,
+                    Alerts.Level.INFO, 12 * 3600_000L, speak = false)
             }
             // picked another voice while this one was downloading: the Android one needs nothing loaded, another
             // downloaded voice comes next
@@ -233,7 +245,8 @@ object Speech {
     private val unloadIfIdle = Runnable {
         worker.execute {
             if (tts == null) return@execute
-            if (idle.due(now())) { unload(); SsmTrace.log("speech: idle, voice unloaded") } else scheduleUnload()
+            // kept while the ECU is connected: loading it again took 4.6-5.5 s on the Unisoc units, before every warning
+            if (idle.due(now()) && !linkUp()) { unload(); SsmTrace.log("speech: idle, voice unloaded") } else scheduleUnload()
         }
     }
 
@@ -242,10 +255,15 @@ object Speech {
         main.postDelayed(unloadIfIdle, SpeechIdle.IDLE_MS)
     }
 
-    /** Memory is short: an unused voice goes now, not in a minute. */
-    fun trim() {
-        worker.execute { if (tts != null && idle.due(now(), pressure = true)) unload() }
+    /**
+     * Memory is short: an unused voice goes now, not in a minute; while the ECU is connected only when it is [critical]
+     * (the process itself is next).
+     */
+    fun trim(critical: Boolean = false) {
+        worker.execute { if (tts != null && idle.due(now(), pressure = true) && (critical || !linkUp())) { unload(); SsmTrace.log("speech: memory short, voice unloaded") } }
     }
+
+    private fun linkUp() = kg.forester.sg.data.Repo.link.value == kg.forester.sg.data.LinkState.CONNECTED
 
     private fun load(ctx: Context, v: TtsVoice) {
         if (tts != null && loaded == v.pack) return
@@ -352,7 +370,12 @@ object Speech {
         }
         val app = appCtx ?: return false
         idle.touch(now())
-        when (sayRoute(tts != null && loaded == v.pack, installed(app, v), Alerts.systemReady, preview, danger)) {
+        // a voice slower than real time here (see SpeechRtf): a warning goes by the head unit's voice, which starts at
+        // once, or a beep first; the model keeps what can wait (answers, previews)
+        val slowWarning = !preview && beeps && rtf.slow(v.id)
+        if (slowWarning && toldSlow.add(v.id)) SsmTrace.log("speech: ${v.id} makes its sound at ${"%.2f".format(Locale.ROOT, rtf.of(v.id) ?: 0.0)} " +
+            "of real time here: warnings by the head unit's voice (or a beep first)", keep = true)
+        when (sayRoute(tts != null && loaded == v.pack, installed(app, v), Alerts.systemReady, preview, danger || slowWarning)) {
             SayRoute.CALLER -> return false
             SayRoute.SYSTEM_NOW -> if (!bySystem(p)) sayAnotherWay(p)
             SayRoute.BEEP_THEN_MODEL -> { Alerts.beep(); enqueue(app, p) }
@@ -410,13 +433,32 @@ object Speech {
             mine = p.claim()
             if (!mine) return
             val t = tts ?: return
+            // sentence by sentence: the first one plays while the next is made (see SpeechSplit)
+            val parts = SpeechSplit.parts(p.spoken)
             val t0 = now()
-            val audio = if (v.engine == Engine.SUPERTONIC)
-                t.generateWithConfig(p.spoken, GenerationConfig(sid = v.sid, speed = 1.05f, numSteps = 5, extra = mapOf("lang" to "ru")))
-            else t.generate(text = p.spoken, sid = 0, speed = 1.0f)
-            SsmTrace.log("speech: ${p.spoken.length} chars in ${now() - t0} ms for ${audio.samples.size * 1000L / audio.sampleRate.coerceAtLeast(1)} ms of sound")
-            awaitSystemVoice()
-            play(audio.samples, audio.sampleRate)
+            var madeMs = 0L
+            var soundMs = 0L
+            var first = -1L
+            // the music steps back when the first part is ready to play, not while it is being made (see SpeechPipeline)
+            SpeechPipeline.run(parts, make = { part ->
+                val m0 = now()
+                val audio = if (v.engine == Engine.SUPERTONIC)
+                    t.generateWithConfig(part, GenerationConfig(sid = v.sid, speed = 1.05f, numSteps = 5, extra = mapOf("lang" to "ru")))
+                else t.generate(text = part, sid = 0, speed = 1.0f)
+                val made = now() - m0
+                val sound = audio.samples.size * 1000L / audio.sampleRate.coerceAtLeast(1)
+                rtf.add(v.id, made, sound)
+                madeMs += made; soundMs += sound
+                audio
+            }, play = { audio ->
+                playClip(audio.samples, audio.sampleRate)
+            }, take = {
+                first = now() - t0
+                awaitSystemVoice()
+                beginTurn()
+            }, give = ::endTurn)
+            SsmTrace.log("speech: ${p.spoken.length} chars in ${parts.size} part(s), made in $madeMs ms for $soundMs ms of sound, " +
+                "the first heard after $first ms")
         }.onFailure {
             SsmTrace.log("speech say: $it")
             status.value = kg.forester.sg.data.Failure.text(it, "Голос не запустился")
@@ -453,7 +495,8 @@ object Speech {
      * Plays as navigation guidance: the head unit lowers the music for it, as for a navigator's voice; at the
      * loudest setting the music pauses while it speaks.
      */
-    private fun play(samples: FloatArray, rate: Int) {
+    /** One piece of a phrase, under the turn its caller holds ([beginTurn]/[endTurn] around the whole phrase). */
+    private fun playClip(samples: FloatArray, rate: Int) {
         if (samples.isEmpty()) return
         val pcm = loud(samples, kg.forester.sg.data.Repo.settings.voiceLoud)
         val track = AudioTrack.Builder()
@@ -465,15 +508,13 @@ object Speech {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(pcm.size * 2)
             .build()
-        val turn = beginTurn()
-        // the focus goes back whatever happens: kept, the music would stay paused or quiet until the app is closed
+        // the focus goes back whatever happens (the caller's turn): kept, the music would stay paused or quiet until the app is closed
         try {
             track.write(pcm, 0, pcm.size)
             track.play()
             Thread.sleep(pcm.size * 1000L / rate + 200)
         } finally {
             track.release()
-            endTurn(turn)
         }
     }
 

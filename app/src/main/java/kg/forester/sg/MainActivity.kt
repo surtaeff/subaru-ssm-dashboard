@@ -116,6 +116,13 @@ enum class Screen(val title: String, val icon: ImageVector) {
     Settings("Настройки", Lucide.SlidersHorizontal),
 }
 
+/** The extras [MainActivity] takes only in a debug build (see its testExtras). */
+internal val TEST_EXTRAS = listOf("demo", "linkdemo", "skipSetup", "obdEcu", "uiTheme", "miniPlayer", "distanceUnit", "textScale", "vin",
+    "alert", "voiceText", "orbDemo", "navHint")
+
+/** [flags]: ApplicationInfo.flags. The test extras count only in a build marked debuggable. */
+internal fun debugExtrasAllowed(flags: Int): Boolean = flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+
 /**
  * Debug builds only, to see the screen looks with no taps: adb … --es preset "myTiles#0" (the first ready preset
  * of the «Оформление» group, with its look); … --es look "myTiles=t=red;bg=b:redlines;dim=35;op=70"; … --es lookPicture "myTiles=test.png" (a picture pushed
@@ -173,17 +180,11 @@ class MainActivity : ComponentActivity() {
         lastCfg = android.content.res.Configuration(resources.configuration)
         kg.forester.sg.ui.SplitScreen.on.value = android.os.Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode
         RunTrail.note("activity: create, saved=${savedInstanceState != null}")
-        // adb: am start -n kg.forester.sg/.MainActivity --ez demo true [--ez skipSetup true]
-        if (intent?.hasExtra("demo") == true) Repo.settings.demo = intent.getBooleanExtra("demo", false)
-        // adb: … --ez linkdemo true: a made-up Link G4X on a CANable (what a sports-ECU car would see)
-        if (intent?.hasExtra("linkdemo") == true) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
+        // adb: am start -n kg.forester.sg/.MainActivity --ez demo true [--ez skipSetup true]: debug builds only (see testExtras)
+        intent?.let(::testExtras)
         intent?.let(::pretendCodes)
         intent?.let(::lookTest)
-        if (intent?.getBooleanExtra("skipSetup", false) == true) Repo.settings.setupDone = true
         window.dragsLikeFinger()
-        testVin(intent)
-        testAlert(intent)
-        voiceTest(intent)
         kg.forester.sg.data.Shortcuts.load(this)
         @Suppress("DEPRECATION")
         kg.forester.sg.data.DeviceTier.watchFrames(window, windowManager.defaultDisplay.refreshRate)
@@ -268,13 +269,29 @@ class MainActivity : ComponentActivity() {
     // adb: am start -n kg.forester.sg/.MainActivity --es alert "текст" [--es level danger|warn|info]: how a warning looks
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.hasExtra("demo")) Repo.settings.demo = intent.getBooleanExtra("demo", false)
-        if (intent.hasExtra("linkdemo")) Repo.linkDemo.value = intent.getBooleanExtra("linkdemo", false)
+        testExtras(intent)
         pretendCodes(intent)
         lookTest(intent)
-        testVin(intent)
-        testAlert(intent)
-        voiceTest(intent)
+    }
+
+    /**
+     * The adb extras for screenshots and tests: the demo car, the made-up Link ECU, the first-run setup skipped, a VIN, a
+     * theme, a warning, a voice command, a navigator hint. Debug builds only: the activity is exported (the launcher
+     * starts it), so in a release any other app could start it with them, switch the demo on, skip the setup or say a
+     * command in the driver's name.
+     */
+    private fun testExtras(i: android.content.Intent) {
+        if (!debugExtrasAllowed(applicationInfo.flags)) {
+            if (TEST_EXTRAS.any(i::hasExtra)) SsmTrace.log("start: test extras ignored, not a debug build")
+            return
+        }
+        if (i.hasExtra("demo")) Repo.settings.demo = i.getBooleanExtra("demo", false)
+        // adb: … --ez linkdemo true: a made-up Link G4X on a CANable (what a sports-ECU car would see)
+        if (i.hasExtra("linkdemo")) Repo.linkDemo.value = i.getBooleanExtra("linkdemo", false)
+        if (i.getBooleanExtra("skipSetup", false)) Repo.settings.setupDone = true
+        testVin(i)
+        testAlert(i)
+        voiceTest(i)
     }
 
     /**
@@ -348,7 +365,8 @@ class MainActivity : ComponentActivity() {
             runCatching { kg.forester.sg.ui.trimCarFrames(level) }
             runCatching { kg.forester.sg.ui.trimBoardFrames() }
             runCatching { kg.forester.sg.ui.trimUiCaches() }
-            kg.forester.sg.service.Speech.trim()
+            // map tiles, background pictures, the voice model (see MemoryTrim)
+            runCatching { kg.forester.sg.ui.MemoryTrim.trim(level) }
             // back on the screen before this thread got to it: the frames must not stay given up
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) kg.forester.sg.ui.showCarFrames()
         }.start()
@@ -688,12 +706,13 @@ private fun lookBoard(s: Screen): String? = when (s) {
 @Composable
 private fun ScreenBody(screen: Screen, wallpaper: Boolean = true) {
     when (screen) {
+        // the dashboards dimmed while a mute ECU is brought back: their values are the last ones then
         Screen.Home -> Box {
-            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { HomeScreen() }
+            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { HomeScreen() } }
             kg.forester.sg.ui.DiagonalPrompt()
         }
-        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.MyScreen() }
-        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DriveScreen() }
+        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { kg.forester.sg.ui.MyScreen() } }
+        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { kg.forester.sg.ui.DriveScreen() } }
         // the text's floor, and the player's own controls, which keep their sizes and places at a glance
         Screen.Media -> kg.forester.sg.ui.Parked(tap = 48.dp) { kg.forester.sg.ui.MediaScreen() }
         // the catalog read parked; the players are full-screen dialogs of their own
@@ -1045,10 +1064,13 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             Column(Modifier.width(plan.nameDp.dp)) {
                 val (title, sub) = kg.forester.sg.ui.rememberCarHeader()
                 val noLink = kg.forester.sg.ui.rememberNoLink()
+                val recovering = kg.forester.sg.ui.rememberLinkRecovering()
                 kg.forester.sg.ui.FitText(title, car.label, Modifier.fillMaxWidth(), weight = FontWeight.Bold)
-                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why
-                kg.forester.sg.ui.FitText(kg.forester.sg.data.noLinkText(noLink) ?: sub, car.secondary, Modifier.fillMaxWidth(), if (noLink) C.Orange else C.Sub,
-                    weight = if (noLink) FontWeight.SemiBold else FontWeight.Normal)
+                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why; a mute being
+                // brought back in place: the values stay, dimmed, and the line says so
+                val linkNote = kg.forester.sg.data.noLinkText(noLink, recovering)
+                kg.forester.sg.ui.FitText(linkNote ?: sub, car.secondary, Modifier.fillMaxWidth(), if (linkNote != null) C.Orange else C.Sub,
+                    weight = if (linkNote != null) FontWeight.SemiBold else FontWeight.Normal)
             }
             Spacer(Modifier.width(14.dp))
             kg.forester.sg.ui.TopValues(if (plan.values > 0) Modifier.width(plan.valuesDp.dp) else Modifier.weight(1f), limit = plan.values)

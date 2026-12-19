@@ -1,0 +1,24 @@
+package kg.forester.sg.service
+
+/**
+ * What the screen says when the ECU did not answer the connection's init, by what the line showed. Up to 1.0-beta19
+ * every such car got «ЭБУ не отвечает (…). Зажигание включено?»: 3LGVHJL9 (an FTDI cable that heard nothing of its own
+ * request, then a CH340 that did), JZZMNWPT (0 bytes back, ever) and SNRKMNGA (the echo, no answer) needed different
+ * things done.
+ */
+object NoAnswerText {
+    /**
+     * [echo]: a K-line cable heard its own request back (true) or nothing at all (false); null for an adapter that
+     * frames the bytes itself (ELM327, OpenPort 2.0, CAN), where there is no echo to go by. [obdFailed]: standard OBD-II
+     * was tried too and got nothing.
+     */
+    fun of(adapter: String, echo: Boolean?, obdFailed: Boolean): String = when (echo) {
+        // the K-line's 12 V come from the car (pin 16): a cable that doesn't hear itself is not on a live line
+        false -> "Кабель не слышит сам себя ($adapter): проверьте, что он до конца вставлен в разъём OBD и получает питание " +
+            "(контакт 16), попробуйте другой USB-порт или кабель"
+        true -> if (obdFailed) "K-линия в порядке, но ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ($adapter). Зажигание включено?"
+            else "K-линия в порядке, но ЭБУ молчит ($adapter). Зажигание включено? На Subaru 2008+ без K-линии выберите адаптер CAN или ELM327"
+        null -> if (obdFailed) "ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ($adapter). Зажигание включено?"
+            else "ЭБУ не отвечает ($adapter). Зажигание включено?"
+    }
+}

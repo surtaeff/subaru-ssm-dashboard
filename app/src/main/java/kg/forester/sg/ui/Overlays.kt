@@ -112,13 +112,15 @@ private fun AlertBanner(m: Modifier) {
 
 /**
  * On a warning's banner: «Не показывать такие», which switches its kind off (see [Alerts.muteFromBanner]); on the
- * banner that says so, «Вернуть». Its own tap, so the rest of the banner still hides it.
+ * banner that says so, «Вернуть». Its own tap, so the rest of the banner still hides it. Not on a red (danger) one:
+ * a slip of the finger on a moving car must not silence an overheating or no-oil warning; those kinds are switched
+ * off only in Мониторинг → «Предупреждения», with the explanation there (see [Alerts.bannerMayMute]).
  */
 @Composable
 private fun AlertMuteAction(alert: Alerts.Alert) {
     val undo = alert.undoKey
     if (undo != null) SmallAction("Вернуть", Lucide.Undo2) { Alerts.undoMute(undo) }
-    else SmallAction("Не показывать такие", Lucide.BellOff) { Alerts.muteFromBanner(alert) }
+    else if (Alerts.bannerMayMute(alert)) SmallAction("Не показывать такие", Lucide.BellOff) { Alerts.muteFromBanner(alert) }
 }
 
 @Composable

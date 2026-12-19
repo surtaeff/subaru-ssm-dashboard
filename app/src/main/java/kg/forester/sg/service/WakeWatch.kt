@@ -93,7 +93,7 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         override fun onReceive(c: Context, i: Intent) {
             val a = i.action ?: "?"
             // before wake()'s once-a-minute limit: the ECU link waits for these (see UnitPower)
-            if (a in ACC_ACTIONS) UnitPower.state.accOn()
+            if (a in ACC_ACTIONS) { UnitPower.state.accOn(); HeadUnitSign.accSeen() }
             if (a == Intent.ACTION_SCREEN_ON) UnitPower.state.screenOn()
             wake(a)
         }
@@ -115,7 +115,7 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
     private val offReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val a = i.action ?: return
-            if (a in ACC_OFF_ACTIONS) UnitPower.state.accOff()
+            if (a in ACC_OFF_ACTIONS) { UnitPower.state.accOff(); HeadUnitSign.accSeen() }
             if (a == Intent.ACTION_SCREEN_OFF) UnitPower.state.screenOff()
             val usb = a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED || a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
             if (usb && !usbLines.take(SystemClock.elapsedRealtime())) return
@@ -222,8 +222,20 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         }
 
         /** Brings the dashboard up after a wake if the driver asked for it (needs «поверх других приложений»). */
-        fun openApp(ctx: Context) {
+        /**
+         * «Открывать приложение»: the app on screen for the wake [why] (an action, «deep sleep N s»), by [WakePolicy]:
+         * on a head unit always, on a phone or tablet only for the car's wake (the screen on, charging, an adapter).
+         */
+        fun openApp(ctx: Context, why: String = "wake") {
             if (!Repo.settings.autostartApp) return
+            val headUnit = HeadUnitSign.headUnit(ctx)
+            val interactive = DeviceNow.interactive(ctx)
+            val charging = DeviceNow.charging(ctx)
+            val near = DeviceNow.adapterNear(ctx)
+            if (!WakePolicy.shouldOpen(WakePolicy.why(why), headUnit, interactive, charging, near)) {
+                SsmTrace.log("wake ($why): not opening the app on a phone/tablet: ${WakePolicy.whyNot(interactive, charging, near)}")
+                return
+            }
             bringToFront(ctx, "wake")
         }
 

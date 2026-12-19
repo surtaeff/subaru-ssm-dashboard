@@ -42,6 +42,7 @@ object BtAudio {
      * unit, the one named like music first ("BT музыка", "Музыка BT", "BT Music").
      */
     internal fun stockBtMusic(ctx: Context): android.content.ComponentName? {
+        offMain("stockBtMusic")
         val pm = ctx.packageManager
         val bt = launchable(ctx).filter { r ->
             val p = r.activityInfo.packageName
@@ -59,6 +60,7 @@ object BtAudio {
      * modules (TS18 and others) pair the phone there, while Android's Bluetooth settings show the OBD module.
      */
     fun stockBtApp(ctx: Context): Intent? {
+        offMain("stockBtApp")
         if (Fyt.present(ctx)) return ctx.packageManager.getLaunchIntentForPackage("com.syu.bt")
         // only the firmware's own apps: an installed one with "bt" in its name (a BT scanner, a btc wallet) is not it
         val own = launchable(ctx).firstOrNull { r ->
@@ -70,6 +72,14 @@ object BtAudio {
     }
 
     private var launchersLogged = false
+
+    private val toldMain = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+
+    /** The package manager's launcher list and labels take seconds on a busy unit: never on the main thread (logged once if they are). */
+    private fun offMain(what: String) {
+        val main = runCatching { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }.getOrDefault(false)
+        if (main && android.os.Looper.getMainLooper() != null && toldMain.add(what)) SsmTrace.log("bt: $what on the main thread", keep = true)
+    }
 
     /** Once a run: the unit's Bluetooth and music launchers, so a sent log shows which app plays the phone there. */
     internal fun logLaunchers(ctx: Context) {

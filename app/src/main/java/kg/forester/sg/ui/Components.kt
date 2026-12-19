@@ -1290,7 +1290,7 @@ fun rememberNoLink(): Boolean {
     var lost by remember { mutableStateOf(false) }
     LaunchedEffect(watch) {
         while (true) {
-            lost = watch.lost(kg.forester.sg.data.Repo.link.value, System.currentTimeMillis(), kg.forester.sg.data.Repo.linkHoldUntil.value)
+            lost = watch.lost(kg.forester.sg.data.Repo.link.value, kg.forester.sg.data.Mono.ms(), kg.forester.sg.data.Repo.linkHoldUntil.value)
             kotlinx.coroutines.delay(250)
         }
     }
