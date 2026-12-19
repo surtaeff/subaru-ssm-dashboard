@@ -1729,7 +1729,8 @@ class EcuService : Service() {
                 val dynoShort = if (dynoFine && dynoPoll.wanted(Repo.dynoTab.value, Repo.live.value, dynoNow))
                     DynoPoll.shortList(addrs, skip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
                 // another job reading on this link (EcuLink.sideReads): plain requests meanwhile, the stream again after it
-                if (fast && EcuLink.sideReads !== client) {
+                // (a fragile ECU whose first look found codes: plain requests until the look again, see CodeWatch.found)
+                if (fast && EcuLink.sideReads !== client && !codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) {
                     // a pull goes on with the rest of the values as they were: a whole read every couple of seconds
                     // keeps them fresh for the alerts (the request itself stops the stream, the next round starts it)
                     if (dynoShort != null && dynoPoll.fullDue(dynoNow)) {
@@ -1786,6 +1787,11 @@ class EcuService : Service() {
                         // a fragile ECU: its codes while the stream is down anyway (before the first start, after the
                         // transmission's turn or a mute), never by stopping a running one (see StreamCare)
                         if (!fastShort && fragileNow()) checkCodes(streaming = false, fragile = true)
+                        if (codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) {
+                            SsmTrace.log("codes: the first look found some before the ECU's start-up checks were over, " +
+                                "the stream after the look again in ${CodeWatch.FIRST_MS / 1000} s")
+                            continue
+                        }
                         // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
                         restarting = fastFrameSeen
                         if (restarting) restartPause.pauseMs(init.romId).let { if (it > 0) delay(it) }
@@ -2961,6 +2967,8 @@ class EcuService : Service() {
         val tcu = if (Repo.settings.gearbox == "mt") 0 else if (ecu == null) null
             else runCatching { Repo.tcuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.TCU) } }
                 .onFailure { SsmTrace.log("codes: TCU read failed: ${it.message}") }.getOrNull()
+        // a fragile ECU's first look that found codes is made again when its start-up checks are over (CodeWatch.found)
+        codeWatch.found(kg.forester.sg.data.Mono.ms(), (ecu ?: 0) + (tcu ?: 0) > 0)
         if (ecu == null && tcu == null) return
         val old = Repo.checkEngine.value
         Repo.checkEngine.value = CheckEngine(ecu ?: old?.engine ?: 0, tcu ?: old?.gearbox ?: 0)

@@ -30,12 +30,38 @@ fun currentCodes(table: List<Pair<Int, Int>>, read: Map<Int, Int>): Int = table.
  */
 class CodeWatch {
     private var nextMs = Long.MAX_VALUE
+    private var connectedMs = 0L
+    /** The look to come is a fragile ECU's first, made before its start-up checks are over (see [found]). */
+    private var firstLook = false
+    private var holdUntil = Long.MIN_VALUE
 
     /** [fragile]: the first look right away, before any stream (see the class). */
     fun newConnection(now: Long, fragile: Boolean = false) {
         nextMs = if (fragile) now else now + FIRST_MS
+        connectedMs = now
+        firstLook = fragile
+        holdUntil = Long.MIN_VALUE
         asked = false
     }
+
+    /**
+     * What the look just made found ([codes]: any set). A fragile ECU's first look comes before its own start-up checks
+     * are over ([FIRST_MS]); a code it shows then may be gone by their end, and on a manual car the next look may come
+     * only at the next mute, the icon lit meanwhile. So when that first look finds any, it is made again [FIRST_MS] after
+     * the connection, and the stream waits for it ([holdsStream], plain requests meanwhile). Found none: the stream at
+     * once, as before.
+     */
+    fun found(now: Long, codes: Boolean) {
+        val first = firstLook
+        firstLook = false
+        if (first && codes && now < connectedMs + FIRST_MS) {
+            nextMs = connectedMs + FIRST_MS
+            holdUntil = nextMs
+        }
+    }
+
+    /** The stream waits for the start-up look again (see [found]). */
+    fun holdsStream(now: Long): Boolean = now < holdUntil
 
     /**
      * Whether to look now. [streaming]: the ECU's stream is running and the look would stop it; on a [fragile] ECU it
@@ -47,6 +73,7 @@ class CodeWatch {
     fun done(now: Long) {
         asked = false
         nextMs = now + EVERY_MS
+        holdUntil = Long.MIN_VALUE
     }
 
     companion object {
