@@ -68,7 +68,29 @@ Branch `wip/d2-presets` (worktree `cpwt-d2-presets`, base `beta20-int` @ 6c18398
 - `en.tsv`: block `// wip/d2-presets` at the end (138 lines).
 
 ## Tests
-`ThumbKeyTest`, `ThumbQueueTest`, `PresetCatalogTest`, `TryOnTest`, `PresetCompatTest` (+ existing preset tests).
+New: `ThumbKeyTest` 5, `ThumbQueueTest` 6, `PresetCatalogTest` 11, `TryOnTest` 7, `PresetCompatTest` 3 (32). Existing preset tests
+untouched and green (`BuiltInPresetsTest` 7, `I18nCoverageTest` 4). Full `:app:testDebugUnitTest` at edc2fc3: 1916 tests,
+0 failures (an earlier run had one `LinkDropTest` timing failure under machine load; it passed on the rerun, nothing of
+this branch touches it). `:app:assembleDebug` OK.
+
+## Checked on emulators (shots in `carpulse-handoff/shots-v2/d2-presets/`)
+- API 34, 1280×720 @160 (`emulator-5554`, demo data, settings backed up and put back byte for byte after every run, thumbs
+  cache cleared): page on all five boards (10, 11, 15, 20, 21), actions sheet (16), try-on ‹ › and Back (12–14),
+  1024×600 via `wm size` (18, reset after). Layer capturer: no `fallback capturer` in the log.
+- Forced view capturer on API 34 (`--ez thumbsView true`): Drive (23). First version failed («Software rendering doesn't
+  support drawRenderNode») → now drawn through `HardwareRenderer` on Android 10+.
+- API 23 (throwaway AVD from the downloaded arm64 image, deleted after): the layer capturer itself works (30, 31), no fallback
+  needed, try-on works. The software-canvas fallback for Android 6–9 is therefore not exercised.
 
 ## Not done / risks
-- see the final report (updated at the end of the run).
+- Picture speed: ~1–2 s each on the emulator's software GPU (looks with a wallpaper slower); a category opened for the first
+  time shows sketches for a few seconds. Not measured on a real head unit.
+- View fallback on Android 6–9 draws into a bitmap canvas: if a unit's layer comes back blank there AND the board has
+  render-node layers, it fails → the card keeps its sketch (logged, no crash). Android 10+ fallback verified.
+- Diesel preset: the try-on shows the board but not the slot cards' params (slots are filled only on «Применить»); its
+  preview shows the user's current slots.
+- The try-on bar is a Popup: it sits above any dialog that opens over the board (seen only via the debug intent on a fresh
+  install, under the first-start dialog).
+- «Ночная сцена» (Home) has no scene style: SceneStyle belongs to wip/d2-scene.
+- Динамика presets deviate from the spec table where its ids are not on that board (see C3).
+- Not shot: Save / Share / Import dialogs (built, unit-tested through `PresetStore`, not screenshotted).
