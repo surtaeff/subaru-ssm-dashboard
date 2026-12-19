@@ -41,7 +41,7 @@ object ComponentSwitch {
                 val isOn = now != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
                 if (isOn == want) {
                     if (cls == ComponentPlan.MEDIA_LISTENER && ComponentPlan.rebind(reconcile, false, want, granted(ctx), android.os.Build.VERSION.SDK_INT)) {
-                        runCatching { android.service.notification.NotificationListenerService.requestRebind(cn) }
+                        rebindNow(cn)
                         log("addons: MediaListener rebind asked")
                     }
                     return@runCatching
@@ -53,11 +53,16 @@ object ComponentSwitch {
                 )
                 log("addons: ${cls.substringAfterLast('.')} ${if (want) "on" else "off"}")
                 if (cls == ComponentPlan.MEDIA_LISTENER && ComponentPlan.rebind(reconcile, want, want, true, android.os.Build.VERSION.SDK_INT))
-                    runCatching { android.service.notification.NotificationListenerService.requestRebind(cn) }
+                    rebindNow(cn)
             }.onFailure { log("addons: component $cls: $it") }
         }
     }
 
     private fun granted(ctx: Context): Boolean =
         runCatching { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }.getOrDefault(false)
+}
+
+/** requestRebind exists from Android 7 (API 24); [ComponentPlan.rebind] already asks only there, this keeps lint and API 23 safe. */
+private fun rebindNow(cn: ComponentName) {
+    if (android.os.Build.VERSION.SDK_INT >= 24) runCatching { android.service.notification.NotificationListenerService.requestRebind(cn) }
 }
