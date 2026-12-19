@@ -1,382 +1,427 @@
 {
- "gh": {
-  "name": "Impreza GH hatchback 2007-2011",
-  "dims": {
-   "length": 4.415,
-   "width": 1.74,
-   "height": 1.475,
-   "wheelbase": 2.62,
-   "track": 1.495
-  },
-  "tyre": {
-   "diameter": 0.632,
-   "width": 0.205,
-   "rim_in": 16,
-   "spokes": 10
-  },
-  "photos": [
-   {
-    "file": "photos/gh/front_rgba.png",
-    "role": "front",
-    "wheels": {
-     "front": [
-      532,
-      648
-     ],
-     "rear": [
-      122,
-      518
-     ]
+  "gh": {
+    "name": "Impreza GH hatchback 2007-2011",
+    "dims": {
+      "length": 4.415,
+      "width": 1.74,
+      "height": 1.475,
+      "wheelbase": 2.62,
+      "track": 1.495
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 10
+    },
+    "photos": [
+      {
+        "file": "photos/gh/front_rgba.png",
+        "role": "front",
+        "wheels": {
+          "front": [
+            532,
+            648
+          ],
+          "rear": [
+            122,
+            518
+          ]
+        }
+      },
+      {
+        "file": "photos/gh/rear_rgba.png",
+        "role": "rear",
+        "wheels": {
+          "rear": [
+            774,
+            672
+          ],
+          "front": [
+            1180,
+            507
+          ]
+        }
+      }
+    ],
+    "belt": 0.64,
+    "trim_min_z_rear": 0.3,
+    "render": {
+      "plate_front_z": 0.55,
+      "plate_rear_z": 0.79,
+      "exhausts": [
+        [
+          -0.3,
+          2.17,
+          0.25
+        ]
+      ]
     }
-   },
-   {
-    "file": "photos/gh/rear_rgba.png",
-    "role": "rear",
-    "wheels": {
-     "rear": [
-      774,
-      672
-     ],
-     "front": [
-      1180,
-      507
-     ]
+  },
+  "sf": {
+    "name": "Forester SF 1997-2002",
+    "dims": {
+      "length": 4.45,
+      "width": 1.735,
+      "height": 1.58,
+      "wheelbase": 2.525,
+      "track": 1.465,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.664,
+      "width": 0.215,
+      "rim_in": 16,
+      "spokes": 5
+    },
+    "photos": [
+      {
+        "file": "photos/sf/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/sf/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.45,
+      "plate_rear_z": 0.47,
+      "exhausts": [
+        [
+          -0.35,
+          2.2,
+          0.27
+        ]
+      ]
     }
-   }
-  ],
-  "belt": 0.64,
-  "trim_min_z_rear": 0.3,
-  "render": {
-   "plate_front_z": 0.55,
-   "plate_rear_z": 0.79,
-   "exhausts": [
-    [
-     -0.3,
-     2.17,
-     0.25
-    ]
-   ]
-  }
- },
- "sf": {
-  "name": "Forester SF 1997-2002",
-  "dims": {
-   "length": 4.45,
-   "width": 1.735,
-   "height": 1.58,
-   "wheelbase": 2.525,
-   "track": 1.465
   },
-  "tyre": {
-   "diameter": 0.664,
-   "width": 0.215,
-   "rim_in": 16,
-   "spokes": 5
-  },
-  "photos": [
-   {
-    "file": "photos/sf/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/sf/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.6,
-  "render": {
-   "plate_front_z": 0.45,
-   "plate_rear_z": 0.47,
-   "exhausts": [
-    [
-     -0.35,
-     2.2,
-     0.27
-    ]
-   ]
-  }
- },
- "ghb": {
-  "name": "Impreza GH hatchback 2007-2011 (from the rear photo)",
-  "dims": {
-   "length": 4.415,
-   "width": 1.74,
-   "height": 1.475,
-   "wheelbase": 2.62,
-   "track": 1.495
-  },
-  "tyre": {
-   "diameter": 0.632,
-   "width": 0.205,
-   "rim_in": 16,
-   "spokes": 10
-  },
-  "photos": [
-   {
-    "file": "photos/gh/front_rgba.png",
-    "role": "front",
-    "wheels": {
-     "front": [
-      532,
-      648
-     ],
-     "rear": [
-      122,
-      518
-     ]
+  "ghb": {
+    "name": "Impreza GH hatchback 2007-2011 (from the rear photo)",
+    "dims": {
+      "length": 4.415,
+      "width": 1.74,
+      "height": 1.475,
+      "wheelbase": 2.62,
+      "track": 1.495
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 10
+    },
+    "photos": [
+      {
+        "file": "photos/gh/front_rgba.png",
+        "role": "front",
+        "wheels": {
+          "front": [
+            532,
+            648
+          ],
+          "rear": [
+            122,
+            518
+          ]
+        }
+      },
+      {
+        "file": "photos/gh/rear_rgba.png",
+        "role": "rear",
+        "wheels": {
+          "rear": [
+            774,
+            672
+          ],
+          "front": [
+            1180,
+            507
+          ]
+        }
+      }
+    ],
+    "belt": 0.64,
+    "trim_min_z_rear": 0.3,
+    "render": {
+      "plate_front_z": 0.55,
+      "plate_rear_z": 0.79,
+      "exhausts": [
+        [
+          -0.3,
+          2.17,
+          0.25
+        ]
+      ]
     }
-   },
-   {
-    "file": "photos/gh/rear_rgba.png",
-    "role": "rear",
-    "wheels": {
-     "rear": [
-      774,
-      672
-     ],
-     "front": [
-      1180,
-      507
-     ]
+  },
+  "ge": {
+    "name": "Impreza GE sedan 2007-2011",
+    "dims": {
+      "length": 4.58,
+      "width": 1.74,
+      "height": 1.47,
+      "wheelbase": 2.62,
+      "track": 1.495
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 10
+    },
+    "photos": [
+      {
+        "file": "photos/ge/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/ge/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.64,
+    "render": {
+      "plate_front_z": 0.5,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.35,
+          2.27,
+          0.27
+        ]
+      ]
     }
-   }
-  ],
-  "belt": 0.64,
-  "trim_min_z_rear": 0.3,
-  "render": {
-   "plate_front_z": 0.55,
-   "plate_rear_z": 0.79,
-   "exhausts": [
-    [
-     -0.3,
-     2.17,
-     0.25
-    ]
-   ]
+  },
+  "bp": {
+    "name": "Legacy BP wagon 2003-2009",
+    "dims": {
+      "length": 4.68,
+      "width": 1.73,
+      "height": 1.47,
+      "wheelbase": 2.67,
+      "track": 1.495,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 16,
+      "spokes": 6
+    },
+    "photos": [
+      {
+        "file": "photos/bp/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/bp/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.62,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "bh": {
+    "name": "Legacy Lancaster / Outback BH 1998-2003",
+    "dims": {
+      "length": 4.76,
+      "width": 1.745,
+      "height": 1.545,
+      "wheelbase": 2.65,
+      "track": 1.48,
+      "front_overhang": 0.95
+    },
+    "tyre": {
+      "diameter": 0.648,
+      "width": 0.205,
+      "rim_in": 15,
+      "spokes": 6
+    },
+    "photos": [
+      {
+        "file": "photos/bh/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/bh/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "br": {
+    "name": "Outback BR 2009-2014",
+    "dims": {
+      "length": 4.775,
+      "width": 1.82,
+      "height": 1.605,
+      "wheelbase": 2.745,
+      "track": 1.55,
+      "front_overhang": 0.94
+    },
+    "tyre": {
+      "diameter": 0.702,
+      "width": 0.225,
+      "rim_in": 17,
+      "spokes": 5
+    },
+    "photos": [
+      {
+        "file": "photos/br/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/br/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "sj": {
+    "name": "Forester SJ 2012-2018",
+    "dims": {
+      "length": 4.595,
+      "width": 1.795,
+      "height": 1.735,
+      "wheelbase": 2.64,
+      "track": 1.545,
+      "front_overhang": 0.97
+    },
+    "tyre": {
+      "diameter": 0.702,
+      "width": 0.225,
+      "rim_in": 17,
+      "spokes": 5
+    },
+    "photos": [
+      {
+        "file": "photos/sj/front_rgba.png",
+        "role": "front"
+      },
+      {
+        "file": "photos/sj/rear_rgba.png",
+        "role": "rear"
+      }
+    ],
+    "belt": 0.58,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "bl": {
+    "name": "Legacy B4 BL sedan 2003-2009",
+    "dims": {
+      "length": 4.635,
+      "width": 1.73,
+      "height": 1.425,
+      "wheelbase": 2.67,
+      "track": 1.495,
+      "front_overhang": 0.92
+    },
+    "tyre": {
+      "diameter": 0.632,
+      "width": 0.205,
+      "rim_in": 17,
+      "spokes": 6
+    },
+    "photos": [
+      {
+        "file": "photos/bl/front_rgba.png",
+        "role": "front"
+      }
+    ],
+    "belt": 0.64,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
+  },
+  "bhr": {
+    "name": "Legacy Lancaster / Outback BH 1998-2003",
+    "dims": {
+      "length": 4.76,
+      "width": 1.745,
+      "height": 1.545,
+      "wheelbase": 2.65,
+      "track": 1.48,
+      "front_overhang": 0.95
+    },
+    "tyre": {
+      "diameter": 0.648,
+      "width": 0.205,
+      "rim_in": 15,
+      "spokes": 6
+    },
+    "photos": [
+      {
+        "file": "photos/bh/rear_rgba.png",
+        "role": "rear"
+      },
+      {
+        "file": "photos/bh/front_rgba.png",
+        "role": "front"
+      }
+    ],
+    "belt": 0.6,
+    "render": {
+      "plate_front_z": 0.48,
+      "plate_rear_z": 0.62,
+      "exhausts": [
+        [
+          -0.4,
+          2.3,
+          0.28
+        ]
+      ]
+    }
   }
- },
- "ge": {
-  "name": "Impreza GE sedan 2007-2011",
-  "dims": {
-   "length": 4.58,
-   "width": 1.74,
-   "height": 1.47,
-   "wheelbase": 2.62,
-   "track": 1.495
-  },
-  "tyre": {
-   "diameter": 0.632,
-   "width": 0.205,
-   "rim_in": 16,
-   "spokes": 10
-  },
-  "photos": [
-   {
-    "file": "photos/ge/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/ge/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.64,
-  "render": {
-   "plate_front_z": 0.5,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.35,
-     2.27,
-     0.27
-    ]
-   ]
-  }
- },
- "bp": {
-  "name": "Legacy BP wagon 2003-2009",
-  "dims": {
-   "length": 4.68,
-   "width": 1.73,
-   "height": 1.47,
-   "wheelbase": 2.67,
-   "track": 1.495
-  },
-  "tyre": {
-   "diameter": 0.632,
-   "width": 0.205,
-   "rim_in": 16,
-   "spokes": 6
-  },
-  "photos": [
-   {
-    "file": "photos/bp/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/bp/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.62,
-  "render": {
-   "plate_front_z": 0.48,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.4,
-     2.3,
-     0.28
-    ]
-   ]
-  }
- },
- "bh": {
-  "name": "Legacy Lancaster / Outback BH 1998-2003",
-  "dims": {
-   "length": 4.76,
-   "width": 1.745,
-   "height": 1.545,
-   "wheelbase": 2.65,
-   "track": 1.48
-  },
-  "tyre": {
-   "diameter": 0.648,
-   "width": 0.205,
-   "rim_in": 15,
-   "spokes": 6
-  },
-  "photos": [
-   {
-    "file": "photos/bh/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/bh/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.6,
-  "render": {
-   "plate_front_z": 0.48,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.4,
-     2.3,
-     0.28
-    ]
-   ]
-  }
- },
- "br": {
-  "name": "Outback BR 2009-2014",
-  "dims": {
-   "length": 4.775,
-   "width": 1.82,
-   "height": 1.605,
-   "wheelbase": 2.745,
-   "track": 1.55
-  },
-  "tyre": {
-   "diameter": 0.702,
-   "width": 0.225,
-   "rim_in": 17,
-   "spokes": 5
-  },
-  "photos": [
-   {
-    "file": "photos/br/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/br/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.6,
-  "render": {
-   "plate_front_z": 0.48,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.4,
-     2.3,
-     0.28
-    ]
-   ]
-  }
- },
- "sj": {
-  "name": "Forester SJ 2012-2018",
-  "dims": {
-   "length": 4.595,
-   "width": 1.795,
-   "height": 1.735,
-   "wheelbase": 2.64,
-   "track": 1.545
-  },
-  "tyre": {
-   "diameter": 0.702,
-   "width": 0.225,
-   "rim_in": 17,
-   "spokes": 5
-  },
-  "photos": [
-   {
-    "file": "photos/sj/front_rgba.png",
-    "role": "front"
-   },
-   {
-    "file": "photos/sj/rear_rgba.png",
-    "role": "rear"
-   }
-  ],
-  "belt": 0.58,
-  "render": {
-   "plate_front_z": 0.48,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.4,
-     2.3,
-     0.28
-    ]
-   ]
-  }
- },
- "bl": {
-  "name": "Legacy B4 BL sedan 2003-2009",
-  "dims": {
-   "length": 4.635,
-   "width": 1.73,
-   "height": 1.425,
-   "wheelbase": 2.67,
-   "track": 1.495
-  },
-  "tyre": {
-   "diameter": 0.632,
-   "width": 0.205,
-   "rim_in": 17,
-   "spokes": 6
-  },
-  "photos": [
-   {
-    "file": "photos/bl/front_rgba.png",
-    "role": "front"
-   }
-  ],
-  "belt": 0.64,
-  "render": {
-   "plate_front_z": 0.48,
-   "plate_rear_z": 0.62,
-   "exhausts": [
-    [
-     -0.4,
-     2.3,
-     0.28
-    ]
-   ]
-  }
- }
 }

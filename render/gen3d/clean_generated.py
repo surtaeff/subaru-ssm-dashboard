@@ -108,7 +108,26 @@ def keep_main_islands(min_share=0.02):
         islands.append(comp)
     islands.sort(key=len, reverse=True)
     total = sum(len(c) for c in islands)
-    drop = [v for c in islands if len(c) < min_share * total for v in c]
+
+    def box(c):
+        a = np.array([x.co[:] for x in c])
+        return a.min(0), a.max(0)
+
+    # a big part lying outside the main body's box is a stray object (a spare wheel the
+    # generator put next to the car, a piece of the background), not a part of the car
+    lo, hi = box(islands[0])
+    pad = 0.03 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+
+    def inside(c):
+        a, b = box(c)
+        ov = np.clip(np.minimum(b, hi) - np.maximum(a, lo), 0, None)
+        return np.prod(ov) >= 0.6 * np.prod(np.maximum(b - a, 1e-6))
+
+    stray = [c for c in islands[1:] if len(c) >= min_share * total and not inside(c)]
+    if stray:
+        log("stray parts outside the body:", len(stray), "verts", sum(len(c) for c in stray))
+    drop = [v for c in islands if len(c) < min_share * total or any(c is s for s in stray) for v in c]
     if drop:
         bmesh.ops.delete(bm, geom=drop, context="VERTS")
         bm.to_mesh(car.data)
@@ -432,13 +451,48 @@ def cylinder_x(name, x0, x1, y, z, r, seg=72):
     return o
 
 
-def cut_wheel_wells(axles, R, gap, x_in):
+def fit_gen_tyre(y_a, x_lo, x_hi):
+    """The generator's own tyre near the axle at y_a: a circle in (y, z) standing on the ground (centre z = r),
+    fitted to the tread (outward-facing, between the sidewalls, lower half). Returns (yc, r, inliers) or None."""
+    v = verts_np()
+    n = vertex_normals(car)
+    ax = np.abs(v[:, 0])
+    m = (ax > x_lo) & (ax < x_hi) & (np.abs(v[:, 1] - y_a) < 0.6) & (v[:, 2] > 0.04) & (v[:, 2] < 0.5) & (np.abs(n[:, 0]) < 0.5)
+    q, nq = v[m], n[m]
+    if len(q) < 200:
+        return None
+    best = (0, None, None)
+    for yc in np.arange(y_a - 0.15, y_a + 0.1501, 0.005):
+        dy = q[:, 1] - yc
+        r = (dy ** 2 + q[:, 2] ** 2) / (2 * q[:, 2])
+        ok = (r > 0.25) & (r < 0.55)
+        if ok.sum() < 100:
+            continue
+        hist, edges = np.histogram(r[ok], bins=np.arange(0.25, 0.5501, 0.005))
+        i = int(np.convolve(hist, [1, 1, 1], "same").argmax())
+        rc = (edges[i] + edges[i + 1]) / 2
+        near = ok & (np.abs(r - rc) < 0.008)
+        # the tread's normal points away from the wheel centre
+        rad = np.c_[dy, q[:, 2] - rc] / rc
+        good = near & ((nq[:, 1] * rad[:, 0] + nq[:, 2] * rad[:, 1]) > 0.8)
+        if good.sum() > best[0]:
+            best = (int(good.sum()), yc, float(np.median(r[good])))
+    if best[1] is None or best[0] < 150:
+        return None
+    return best[1], best[2], best[0]
+
+
+def cut_wheel_wells(axles, R, gap, x_in, extra=()):
     W2 = CFG["dims"]["width"] / 2
     cut = []
     for y in axles:
         for sx in (-1, 1):
             a, b = sorted((sx * x_in, sx * (W2 + 0.3)))
             cut.append(cylinder_x("Cut", a, b, y, R, R + gap))
+    for (y, z, r, xi) in extra:  # the generator's tyres, bigger than ours or not where ours are
+        for sx in (-1, 1):
+            a, b = sorted((sx * xi, sx * (W2 + 0.3)))
+            cut.append(cylinder_x("Cut", a, b, y, z, r))
     for o in cut[1:]:
         o.select_set(True)
     bpy.ops.object.select_all(action="DESELECT")
@@ -450,6 +504,8 @@ def cut_wheel_wells(axles, R, gap, x_in):
     mod = car.modifiers.new("Wells", "BOOLEAN")
     mod.operation = "DIFFERENCE"
     mod.solver = "EXACT"
+    mod.use_self = True  # the cutters overlap where the generator's tyre and ours do
+    mod.use_hole_tolerant = True
     mod.object = cutter
     bpy.ops.object.select_all(action="DESELECT")
     car.select_set(True)
@@ -937,6 +993,7 @@ if args.resume:
     for ph, c in zip(photos, st["cams"]):
         ph.update(cam=tuple(np.array(x) for x in c["cam"]), s=c["s"], t=np.array(c["t"]), iou=c["iou"])
     axles, x_w, x_in, R = st["axles"], st["x_w"], st["x_in"], st["R"]
+    gen_tyres = st.get("gen_tyres", [])
     wb = axles[1] - axles[0]
     log("resumed from", CK)
 else:
@@ -960,12 +1017,51 @@ else:
     # ---------------------------------------------------------------- wheels
     R = tyre["diameter"] / 2
     axles = find_axles()
+    fo = dims.get("front_overhang")
+    if fo:
+        # a close front 3/4 photo makes the generator stretch the nose and squash the tail: move the
+        # axles to the real overhangs by stretching the parts between the arches (the arches stay rigid)
+        v = verts_np()
+        y0, y1 = v[:, 1].min(), v[:, 1].max()
+        t0 = y0 + fo
+        t1 = t0 + dims["wheelbase"]
+        r = R + 0.12
+        xp = [y0, axles[0] - r, axles[0] + r, axles[1] - r, axles[1] + r, y1]
+        fp = [y0, t0 - r, t0 + r, t1 - r, t1 + r, y1]
+        if all(b > a + 0.05 for a, b in zip(xp, xp[1:])) and all(b > a + 0.05 for a, b in zip(fp, fp[1:])):
+            log("axle warp: front overhang %.3f -> %.3f, wheelbase %.3f -> %.3f, rear overhang %.3f -> %.3f" % (
+                axles[0] - y0, fo, axles[1] - axles[0], dims["wheelbase"], y1 - axles[1], y1 - t1))
+            v[:, 1] = np.interp(v[:, 1], xp, fp)
+            set_verts(v)
+            fit_all()
+            axles = find_axles()
+        else:
+            log("axle warp skipped: segments would fold", xp, fp)
     wb = axles[1] - axles[0]
     if abs(wb / dims["wheelbase"] - 1) > 0.06:
         log("WARNING wheelbase off by %.1f%%" % (100 * (wb / dims["wheelbase"] - 1)))
     x_w = dims["track"] / 2
     x_in = x_w - tyre["width"] / 2 - 0.07
-    cut_wheel_wells(axles, R, CFG.get("arch_gap", 0.035), x_in)
+    gap = CFG.get("arch_gap", 0.035)
+    gen_tyres = []
+    if CFG.get("cut_gen_tyres", True):
+        v = verts_np()
+        xs = np.abs(v[(v[:, 2] < 0.04) & (np.abs(v[:, 0]) > 0.3), 0])
+        x_lo, x_hi = np.percentile(xs, 3) + 0.015, np.percentile(xs, 97) - 0.015
+        for y in axles:
+            f = fit_gen_tyre(y, x_lo, x_hi)
+            if f is None:
+                log("generated tyre at y %.3f: not found" % y)
+                continue
+            yc, r, n_in = f
+            # needed only when it sticks out of our wheel well
+            out = math.hypot(yc - y, r - R) + r + 0.012 > R + gap + 0.005
+            log("generated tyre at y %.3f: centre y %.3f r %.3f (ours r %.3f), %d tread points%s" % (
+                y, yc, r, R, n_in, ", cut" if out else ""))
+            if out and r < R + 0.12:
+                gen_tyres.append((float(yc), float(r), float(r + 0.012), float(min(x_in, x_lo - 0.05))))
+    cut_wheel_wells(axles, R, gap, x_in, gen_tyres)
+    keep_main_islands(0.002)
     wheels = []
     for y in axles:
         for sx in (-1, 1):
@@ -975,7 +1071,8 @@ else:
     bpy.ops.wm.save_as_mainfile(filepath=CK, check_existing=False)
     json.dump({"cams": [{"cam": [list(map(float, x)) for x in ph["cam"]], "s": float(ph["s"]),
                          "t": list(map(float, ph["t"])), "iou": float(ph["iou"])} for ph in photos],
-               "axles": [float(y) for y in axles], "x_w": x_w, "x_in": x_in, "R": R}, open(CKJ, "w"))
+               "axles": [float(y) for y in axles], "x_w": x_w, "x_in": x_in, "R": R, "gen_tyres": gen_tyres},
+              open(CKJ, "w"))
 
 # ---------------------------------------------------------------- colours
 P = verts_np()
@@ -1149,6 +1246,11 @@ for y in axles:
     r = np.hypot(fc[:, 1] - y, fc[:, 2] - R)
     wall = (np.abs(r - (R + gap)) < 0.006) & (np.abs(fc[:, 0]) > x_in - 0.004)
     cap = (np.abs(np.abs(fc[:, 0]) - x_in) < 0.004) & (r < R + gap + 0.004)
+    face_lab[wall | cap] = 3
+for (y, z, rr, xi) in gen_tyres:
+    r = np.hypot(fc[:, 1] - y, fc[:, 2] - z)
+    wall = (np.abs(r - rr) < 0.006) & (np.abs(fc[:, 0]) > xi - 0.004)
+    cap = (np.abs(np.abs(fc[:, 0]) - xi) < 0.004) & (r < rr + 0.004)
     face_lab[wall | cap] = 3
 # glass panes over the window openings, then the cabin seen through them goes dark
 panes = hull_glass(bvh_of(car), belt, Wr, gap=CFG.get("glass_gap", 0.012), min_depth=CFG.get("glass_depth", 0.06))

@@ -74,8 +74,16 @@ Pipeline as it stands (all in `render/gen3d/`):
   Final render: `render/gen3d/render_gen.sh <work> gh` (~35 min while the GPU is shared).
 - GE — REJECTED: TripoSG made a hatchback out of the sedan photo (`review/ge/`). GH stands in for the GE years.
 - SF — first try generic SUV (front-heavy photo); not retried yet.
-- BP, BH, BR, SJ, BL — raw meshes generated (seed 42, front photos) in `gen/<id>/raw.glb`; configs in bodies.json;
-  next: `FACES=1000000 scripts/gen_clean.sh <id>` → `render_ortho.py` → outlines → preview → gate → render_gen.sh.
+- Pipeline additions (after GH): stray parts outside the body box are dropped (BP had a spare wheel next to the
+  car → roll −15° and a squashed width); `dims.front_overhang` warps the length so the axles land at the real
+  overhangs (close front-3/4 photos stretch the nose: BH 1.25/0.72 m → 0.95/1.16); the generator's own tyre is
+  found by a ground-tangent circle fit on the tread and cut out with its own cylinder (it left crescent shells
+  around our wheels); the boolean uses self-intersection mode (overlapping cutters made box artefacts on BL).
+- First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
+  BP spare-wheel problem (rerun pending), BH long nose + crescent shells, BR generic crossover with a cartoon
+  grille, SJ blobby crossover (not boxy like an SJ), BL sedan came out a fastback. The BH REAR photo (near side
+  view, far camera) gives a much better wagon silhouette: `gen/bhr/raw_s42.glb` (variant `bhr` in bodies.json).
+  Order now: BH (owner's car) from the rear photo → BP rerun → the others only if they pass the gate.
 
 ## REMAINS
 - Every body: prep boxes (badge/plate positions; grids in `prep/<id>/grid{0,1}.jpg`), generate, clean, quality gate.
