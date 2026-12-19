@@ -318,3 +318,31 @@ meta.json `tail`/`bar` into packs-src/ and re-run build_packs.py; PresetFit.extr
 - Nothing run on a device: the presets page's thumbnails in «Графит»/own themes and the try-on are unit-tested only.
 - The theme editor previews the live app: with the scene on the home board it draws the live CarSceneTile there (not
   a still picture as in the presets' thumbnails) — fine by design, worth a look on a weak unit.
+
+# Round 3 (part 4: wip/d2-scene again, the road)
+
+Order still to come (coordinator): addons → sensors2 → d2-theme2, logs2 → wip/3d last.
+For addons: meta.json now has `tail`, `bar` (GT3R) AND `ground` (all 14 bodies) — all three must reach
+packs-src/car_*/meta.json (or re-run tools/car_tails.py --write there), then build_packs.py.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 16 | wip/d2-scene@e58387e (8e595b2, e58387e on top of 86934de) | ca83553 | none | full run below |
+
+## Checks
+- No conflicts. The integration's own edits in the scene's files survived the auto-merge: SceneStyle.initial(stored,
+  newInstall) (c462058) and SceneMathTest's three calls with `newInstall` (the scene rewrote much of that test file).
+- meta.json: all 14 car*/meta.json have `tail` + `ground`, car_gt3r also `bar`.
+- en.tsv: the scene's one line replaced in place inside its own block; tsv_resolve.py: 0 duplicate keys. scan.py
+  stats unchanged (3681 pending chars).
+- Theme: the road's edge lines, dashes and trails take SceneColours (C.Violet / C.Purple / C.theme.second); the fixed
+  colours added are the asphalt's dark blues/blacks. Nitro overlay now only off the night scene (`!night`).
+- Presets' thumbnails unaffected: a preset's picture draws FrozenCar, not CarViewer (PresetsThemeSceneTest).
+
+## Build / test status (round 3, part 4)
+- FINAL (ca83553): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m16s) —
+  231 classes, 2220 tests, 0 failures, 0 errors, 0 skipped (all fresh; SceneMathTest 16 → 19); debug APK
+  173 458 990 bytes (165.4 MiB, before addons moves the bodies out).
+
+## Status (round 3, part 4): DONE — the road merged, green. Next: wip/addons.
