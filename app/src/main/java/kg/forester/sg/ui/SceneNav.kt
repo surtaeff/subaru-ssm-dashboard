@@ -146,8 +146,16 @@ internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, speedShown: Boole
         // the speed, and the limit where 2GIS gives one (Yandex gives none: it is left out rather than guessed)
         SpeedAndLimit(dg?.speedLimit?.takeIf { it > 0.0 }, dg?.overLimit == true, big, speedShown, Modifier.align(Alignment.TopEnd).then(clear).padding(edge))
 
-        // no notification access: no navigator's hint can come; the bar says so, with the way to allow it
-        val allowed = remember { kg.forester.sg.service.MediaSessions.allowed(ctx) }
+        // no notification access: no navigator's hint can come; the bar says so, with the way to allow it. Asked again
+        // each time the screen comes back (from the system's settings after «Разрешить», or access taken away there)
+        var resumed by remember { mutableStateOf(0) }
+        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++ }
+            owner.lifecycle.addObserver(o)
+            onDispose { owner.lifecycle.removeObserver(o) }
+        }
+        val allowed = remember(resumed) { kg.forester.sg.service.MediaSessions.allowed(ctx) }
 
         EtaBar(route, startM, accent, !allowed, onCar, Modifier.align(Alignment.BottomCenter).then(clear).fillMaxWidth().padding(edge))
     }
@@ -282,27 +290,31 @@ private fun EtaBar(route: FaceRoute?, startM: Double?, accent: Color, needAccess
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val e = route?.eta
-        if (route == null && needAccess) {
-            Icon(Lucide.BellRing, null, tint = accent, modifier = Modifier.size(20.dp))
-            T("Разрешите доступ к уведомлениям, чтобы видеть подсказки навигатора", 14.sp, Ink.copy(alpha = 0.85f), maxLines = 2, modifier = Modifier.weight(1f))
-            Box(
-                Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(accent)
-                    .tapClickable(onClick = {
-                        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }).padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) { T("Разрешить", 14.sp, C.OnAccent, FontWeight.SemiBold, maxLines = 1) }
-        } else if (route == null) {
-            T("Маршрута нет: нажмите на карту или откройте навигатор", 14.sp, Ink.copy(alpha = 0.75f), maxLines = 1, modifier = Modifier.weight(1f))
-        } else {
-            e?.leftM?.let { T(distanceLeft(it), 18.sp, Color.White, FontWeight.Bold, maxLines = 1) }
-            e?.leftMin?.let { T(NavFace.durationText(it), 18.sp, Color.White, FontWeight.Medium, maxLines = 1) }
-            val prog = NavFace.progress(startM, e?.leftM)
-            if (prog != null) Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.16f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(prog.coerceAtLeast(0.02f)).clip(RoundedCornerShape(3.dp)).background(accent))
-            } else Spacer(Modifier.weight(1f))
-            e?.arrival?.let { T(it, 18.sp, Color.White, FontWeight.Medium, maxLines = 1) }
-            route.source?.let { T(it, 13.sp, Ink.copy(alpha = 0.65f), maxLines = 1) }
+        // what the bar says takes the room the two buttons leave: on a narrow card it is cut short, the buttons (the
+        // only way back to the car while the navigator guides) keep their size
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (route == null && needAccess) {
+                Icon(Lucide.BellRing, null, tint = accent, modifier = Modifier.size(20.dp))
+                T("Разрешите доступ к уведомлениям, чтобы видеть подсказки навигатора", 14.sp, Ink.copy(alpha = 0.85f), maxLines = 2, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(accent)
+                        .tapClickable(onClick = {
+                            runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }).padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { T("Разрешить", 14.sp, C.OnAccent, FontWeight.SemiBold, maxLines = 1) }
+            } else if (route == null) {
+                T("Маршрута нет: нажмите на карту или откройте навигатор", 14.sp, Ink.copy(alpha = 0.75f), maxLines = 1, modifier = Modifier.weight(1f))
+            } else {
+                e?.leftM?.let { T(distanceLeft(it), 18.sp, Color.White, FontWeight.Bold, maxLines = 1) }
+                e?.leftMin?.let { T(NavFace.durationText(it), 18.sp, Color.White, FontWeight.Medium, maxLines = 1) }
+                val prog = NavFace.progress(startM, e?.leftM)
+                if (prog != null) Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.16f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(prog.coerceAtLeast(0.02f)).clip(RoundedCornerShape(3.dp)).background(accent))
+                } else Spacer(Modifier.weight(1f))
+                e?.arrival?.let { T(it, 18.sp, Color.White, FontWeight.Medium, maxLines = 1) }
+                route.source?.let { T(it, 13.sp, Ink.copy(alpha = 0.65f), maxLines = 1) }
+            }
         }
         // the navigator in the other half of the screen: the honest way to have its own map beside the gauges
         val pkg = route?.pkg ?: Repo.settings.mapApp.ifEmpty { null }
