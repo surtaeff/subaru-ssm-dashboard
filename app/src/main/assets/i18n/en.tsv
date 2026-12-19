@@ -6562,3 +6562,25 @@ ATF крупно и её график	ATF large and its chart
 Скрыть на экранах с приборами	Hide on the gauge screens
 Главная, Мой экран и Динамика получают её высоту; часы и связь переходят в верх меню	Home, My screen and Dynamics get its height; the clock and the link move to the top of the menu
 С меню сверху или снизу шапка остаётся: часам негде встать	With the menu at the top or bottom the header stays: the clock has nowhere to go
+Тема днём и ночью	Day and night themes
+Днём светлая или любая, ночью тёмная: по ночному режиму магнитолы или по солнцу	A light or any theme by day, a dark one at night: by the head unit's night mode or by the sun
+Днём	By day
+Ночью	At night
+День	Day
+Всегда ночная тема, пока не вернёте «Авто»	The night theme always, until you pick “Auto” again
+Всегда дневная тема, пока не вернёте «Авто»	The day theme always, until you pick “Auto” again
+Тема сменится сама	The theme will change by itself
+Сейчас ночь: по ночному режиму магнитолы (фары, подсветка)	Night now: by the head unit's night mode (headlights, illumination)
+Сейчас день: по ночному режиму магнитолы (фары, подсветка)	Day now: by the head unit's night mode (headlights, illumination)
+Сейчас ночь: по солнцу	Night now: by the sun
+Сейчас день: по солнцу	Day now: by the sun
+Сейчас ночь: по солнцу, рассвет около {}	Night now: by the sun, sunrise about {}
+Сейчас день: по солнцу, закат около {}	Day now: by the sun, sunset about {}
+Сейчас ночь: по часовому поясу, место по GPS ещё не известно	Night now: by the time zone, no GPS position yet
+Сейчас день: по часовому поясу, место по GPS ещё не известно	Day now: by the time zone, no GPS position yet
+Тема ночью	Night theme
+Тема днём	Day theme
+Ночью только тёмные темы: светлая слепит и отражается в стекле	Only dark themes at night: a light one dazzles and reflects in the glass
+Светлая тема стала дневной: ночью остаётся тёмная	The light theme is now the day theme: the night one stays dark
+Включено «Днём и ночью»: выбранная тема станет ночной	“Day and night” is on: the theme you pick becomes the night theme
+Включено «Днём и ночью»: выбранная тема станет дневной	“Day and night” is on: the theme you pick becomes the day theme

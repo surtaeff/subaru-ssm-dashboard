@@ -388,6 +388,8 @@ private fun AppearanceSettings() {
             UiThemeChooser()
             Spacer(Modifier.height(14.dp))
             AccentSection()
+            Spacer(Modifier.height(14.dp))
+            DayNightSection()
             SettingsSection("Логотип и заставка")
             BrandSettings()
             SettingsSection("Машина на экране")

@@ -81,6 +81,8 @@ fun ThemeDialog(onClose: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         AccentSection()
         Spacer(Modifier.height(14.dp))
+        DayNightSection()
+        Spacer(Modifier.height(14.dp))
         ScreenLooksSection()
     }
     if (importing) ThemeImportDialog { importing = false; if (ThemeEditor.session != null) onClose() }
@@ -97,6 +99,9 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var sharing by remember { mutableStateOf<ThemeSpec?>(null) }
     var full by remember { mutableStateOf(false) }
+    // a light theme picked at night with «Днём и ночью» on: it became the day's, the night stays dark
+    var dayOnly by remember { mutableStateOf(false) }
+    val pair by kg.forester.sg.data.DayNightPrefs.flow().collectAsState()
     androidx.compose.foundation.layout.BoxWithConstraints {
         // a name on one line under a picture large enough to tell the themes apart
         val perRow = (maxWidth / (LocalCar.current.secondary.asDp() * 6f + 16.dp)).toInt().coerceIn(2, Palette.all.size)
@@ -106,7 +111,7 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
             Palette.all.chunked(perRow).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { p ->
-                        ThemeCard(p.title, p.id == current.id, Modifier.weight(1f), { Repo.settings.uiTheme = p.id }) {
+                        ThemeCard(p.title, p.id == current.id, Modifier.weight(1f), { dayOnly = !chooseTheme(p.id, isDark(p)) { Repo.settings.uiTheme = p.id } }) {
                             ThemeThumbnail(p, Modifier.fillMaxSize())
                         }
                     }
@@ -114,6 +119,9 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            if (dayOnly) SettingHint("Светлая тема стала дневной: ночью остаётся тёмная")
+            else if (pair.on) SettingHint(if (DayNightLive.phase == kg.forester.sg.data.DayNight.Phase.NIGHT) "Включено «Днём и ночью»: выбранная тема станет ночной"
+                else "Включено «Днём и ночью»: выбранная тема станет дневной")
             Spacer(Modifier.height(8.dp))
             T("Мои темы", 15.sp, C.Sub)
             val cards: List<ThemeSpec?> = own + listOf(null)
@@ -133,7 +141,7 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
                             }
                         } else {
                             val p = remember(t) { ThemeBuild.build(t) }
-                            ThemeCard(t.name, t.id == current.id, Modifier.weight(1f), { ThemeStore.apply(t) },
+                            ThemeCard(t.name, t.id == current.id, Modifier.weight(1f), { dayOnly = !chooseTheme(t.id, isDark(p)) { ThemeStore.apply(t) } },
                                 onMore = { menuFor = if (menuFor == t.id) null else t.id }) {
                                 ThemeThumbnail(p, Modifier.fillMaxSize())
                             }
@@ -155,7 +163,7 @@ fun UiThemeChooser(onEditor: () -> Unit = {}) {
 
 /** A look to tap: its small picture over its name; the one on outlined. [onMore]: an own theme's «⋯». */
 @Composable
-private fun ThemeCard(title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, onMore: (() -> Unit)? = null, picture: @Composable () -> Unit) {
+internal fun ThemeCard(title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, onMore: (() -> Unit)? = null, picture: @Composable () -> Unit) {
     val shape = RoundedCornerShape(Ui.rM)
     Column(
         modifier.clip(shape).background(if (on) C.Purple.copy(alpha = 0.22f) else C.DialogHi)
@@ -202,7 +210,7 @@ private fun OwnThemeActions(t: ThemeSpec, onEdit: () -> Unit, onShare: () -> Uni
 
 /** A tiny screen in [p]'s colours: its background, a rail, two cards with a number and a bar. */
 @Composable
-private fun ThemeThumbnail(p: Palette, modifier: Modifier) {
+internal fun ThemeThumbnail(p: Palette, modifier: Modifier) {
     // read for the update when the hue changes; the picture shows the hue as this theme would show it
     val accent = C.theme.let { p.accentFor(C.chosen) }
     Canvas(modifier.themeBackdrop(p, flat = false)) {

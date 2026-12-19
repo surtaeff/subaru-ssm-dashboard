@@ -7,8 +7,8 @@ Base: beta20-int 24a88f4. Rules: phase2-rules.md. Items (1)–(8) of the coordin
 | 7 | Theme ids never collide; the editor's draft survives process death | done | fb93779 |
 | 2 | Header «скрыта на экранах с приборами» | done | eb2a60c (2+3) |
 | 3 | Rail width option | done | eb2a60c (2+3) |
-| 1 | Settings rows 72 dp / 20 sp | done | (next) |
-| 4 | Day/night theme pair | todo | |
+| 1 | Settings rows 72 dp / 20 sp | done | 9bed39a |
+| 4 | Day/night theme pair | done | (next) |
 | 5 | LOW-tier snapshot preview | todo | |
 | 6 | One import entry for CPP1/CPPBG1/CPT1 in the presets window | todo | |
 | 8 | Theme sheet thumbnails via the preset renderer | todo | |
@@ -61,3 +61,28 @@ the files.
 - Not done: tabs as a vertical list on ≥ 1100 dp (spec A3 option, not asked); the page-by-page check is by screenshots at
   1280×720 and 1024×600 (see shots).
 - Tests: SettingsCalmRowsTest (4).
+
+## 4. Day/night theme pair («Тема днём и ночью»)
+
+- `data/DayNight.kt`, pure: `sunElevation(lat, lon, utc)` (Almanac low-precision, tested against solstice/equinox noon
+  heights and Бишкек's sunset/sunrise), `bySun` with a band (night ≤ −2°, day ≥ +0.5°, in between as it was),
+  `nextChange` (for the status line), `zoneLongitude` (no place known: the time zone's middle at 45°N).
+- `DayNight.Engine.step(mode, now, utc, zone, systemNight, systemTrusted, lat, lon)`: AUTO uses the unit's night mode
+  (Configuration.uiMode NIGHT_YES/NO) once it was **seen to change** while the app ran (`DayNightPrefs.systemTrusted`;
+  a unit stuck at one value — or a phone with a permanent dark system theme — says nothing, the sun decides); the signal
+  must hold 15 s (a tunnel's mouth); one automatic switch keeps ≥ 5 min. DAY/NIGHT = the driver's override, at once;
+  back to AUTO decides at once too.
+- No SSM headlight bit exists in the code (sensors' zone): «По фарам» is the unit's own night mode, which many head
+  units drive from the illumination wire. Said so in the UI line («по ночному режиму магнитолы (фары, подсветка)»).
+- `DayNightPrefs`: JSON under «theme.daynight» (on, day id, night id, mode), «theme.sysNight», «theme.place» (the last
+  GPS place, kept when it moved ≥ 0.5°, so a start without a fix knows where it is).
+- `ui/DayNightUi.kt`: `DayNightRunner()` in App() (every 15 s while STARTED, and at once on a uiMode/settings change;
+  never under «Конструктор темы»; an own theme that is gone is passed by; own themes go on via ThemeStore.apply as in
+  the sheet). `DayNightSection()` in «Тема и цвет» and Настройки → Внешний вид: the switch, two slots (picture + name,
+  a tap opens a picker; the night's lists dark themes only), Авто | День | Ночь, a status line («Сейчас ночь: по солнцу,
+  рассвет около 07:08»). First switch-on: the theme on for its phase + Светлая or Графит for the other.
+- A theme tapped in the sheet with the pair on becomes the current phase's theme; a light one at night becomes the
+  day's and isn't put on (hint says so).
+- Not done: «text at 92 % at night» and «no white fills > 20 % at night» (spec A2) — the night slot only offers dark
+  themes, which covers the second. Debug: `--es dayNight auto|day|night|off`, `--es ownTheme '<ThemeSpec JSON>'`.
+- Tests: DayNightTest (11).

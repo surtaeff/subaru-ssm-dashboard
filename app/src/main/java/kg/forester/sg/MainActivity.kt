@@ -153,6 +153,9 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
     i.getStringExtra("uiTheme")?.let { Repo.settings.uiTheme = it }
     if (i.hasExtra("themeTab")) kg.forester.sg.ui.ThemeEditor.tab = i.getIntExtra("themeTab", 0)
     i.getStringExtra("themeEditor")?.let { kg.forester.sg.ui.ThemeEditor.previewScreen = it; kg.forester.sg.ui.ThemeEditor.openForCurrent() }
+    // … --es dayNight auto|day|night|off; … --es ownTheme '{"v":1,"id":"t-x","n":"…","b":"graphite","hd":{"cp":false,"vl":true,"hb":true}}' (saved, put on)
+    i.getStringExtra("dayNight")?.let { kg.forester.sg.ui.dayNightDebug(it) }
+    i.getStringExtra("ownTheme")?.let { j -> kg.forester.sg.data.ThemeSpec.parse(j)?.let { kg.forester.sg.data.ThemeStore.saveNew(it) }?.let { kg.forester.sg.data.ThemeStore.apply(it) } }
     // … --es presets myTiles: the presets page over that screen; --ez thumbsView true: its pictures drawn the old Androids' way
     kg.forester.sg.ui.presetsDebug(i)
 }
@@ -618,6 +621,8 @@ fun App() {
     val miniWhere by Repo.miniPlayer.collectAsState()
     // a theme the app was closed under in «Конструктор темы»: offered back once, parked
     kg.forester.sg.ui.ThemeDraftPrompt()
+    // «Днём и ночью»: the pair switched by the unit's night mode or the sun
+    kg.forester.sg.ui.DayNightRunner()
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat).windowInsetsPadding(WindowInsets.displayCutout) // the background under the cutout, the content beside it
     ) {
