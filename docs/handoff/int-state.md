@@ -552,3 +552,19 @@ Base 24a88f4. Order still to come: d2-theme2, addons2.
   failures, 0 errors, 0 skipped (all fresh). Debug APK: 1334 entries, 115.4 MB compressed (≈110 MiB clean build).
 
 ## Status (round 10): DONE. Upload for the «packs» release: every file in build/packs/ except SHA256SUMS (37).
+
+# Round 11 (wip/uxfix) — the last code merge
+
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 24 | wip/uxfix@4cd6b53 (from int d39377b) | 86c21cb | none | full run below |
+
+- Hint paths, settings cross-refs, first-run permission steps, video MoveJudge/pause, the defog log's second file, demo
+  sensors/codes, the backup note, names. en.tsv `// wip/uxfix` and `// wip/uxfix review` at the end; 0 duplicates;
+  3681 pending chars. No version/README/changelog/latest.json/gradle change. Packs catalog `--check` ok.
+- FINAL (86c21cb): full suite + assembleDebug via gbuild.sh BUILD SUCCESSFUL (4m19s) — 308 classes, 2628 tests, 0
+  failures, 0 errors, 0 skipped (all fresh). Debug APK (still named beta19, version untouched): 1334 entries, 115.4 MB
+  compressed.
+
+## Status (round 11): DONE — all branches merged, green. Release steps (version, README/changelog, packs upload,
+## latest.json) are the coordinator's.
