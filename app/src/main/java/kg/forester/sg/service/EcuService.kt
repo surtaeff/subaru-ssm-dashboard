@@ -1634,6 +1634,8 @@ class EcuService : Service() {
             val slow = client.transport.maxReadAddrs == 1
             val slowPoll = SlowPoll()
             var slowTold = false
+            /** Plain requests: the misfire counters about once a second, not in every round (see SlowRound). */
+            val slowRound = SlowRound()
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
             val streamExtras = StreamExtras()
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
@@ -1913,7 +1915,10 @@ class EcuService : Service() {
                 // the ticked parameters that answered on their own ride in the same request, as in the stream: read
                 // apart, they were a request later than the regular values (load_grev and P200 differed in the log)
                 ecuWatch.refresh()
-                val extra = if (joinWatch && ecuWatch.answers) ecuWatch.addresses.filter { it !in addrs }.toIntArray() else IntArray(0)
+                // the misfire counters (EngineGuard.slowRoles): in this round only when their second is up (SlowRound),
+                // 4 bytes an address a round on the K-line; a cable of one address per request asks them in turn anyway
+                val later = if (slow) emptySet() else slowRound.later(ecuWatch.onlyOf(guard.slowRoles()), kg.forester.sg.data.Mono.ms())
+                val extra = if (joinWatch && ecuWatch.answers) ecuWatch.addresses.filter { it !in addrs && it !in later }.toIntArray() else IntArray(0)
                 var read = addrs + extra
                 if (slow) slowPoll.alsoEvery = ecuWatch.addressesOf(guard.pedalRoles()).toSet()
                 var raw = readPlain(client, read, if (slow) slowPoll else null)
@@ -1930,6 +1935,7 @@ class EcuService : Service() {
                 val now = System.currentTimeMillis()
                 if (raw == null && transport.passive) continue
                 if (raw == null) {
+                    slowRound.lost()
                     failures++
                     tracker.tick(now)
                     if (cableGone()) break
@@ -1948,7 +1954,9 @@ class EcuService : Service() {
                 // SSM answers any address; an A/F byte from an ECU without the wideband sensor would fake
                 // "enrichment" in the fuel calculation
                 if (!afSensor) snap = snap.copy(lambda = null)
-                if (read.size > addrs.size) ecuWatch.take(read, raw) else ecuWatch.pollAlongside(client, read, raw)
+                if (read.size > addrs.size) ecuWatch.take(read, raw) else ecuWatch.pollAlongside(client, read, raw, later)
+                // the round that asked the slow ones has them: in the joined request, or read apart just now
+                if (read.size > addrs.size || ecuWatch.answers) slowRound.answered() else slowRound.lost()
                 dynoPoll.noteFull(snap, now)
                 onSnapshot(snap, now)
                 modeScore.sample()
@@ -2723,7 +2731,8 @@ class EcuService : Service() {
             if (version == Repo.watchVersion.value && internal == Repo.internalWatch.value) return false
             version = Repo.watchVersion.value
             internal = Repo.internalWatch.value
-            val ids = Repo.settings.watchIds + internal
+            ticked = Repo.settings.watchIds
+            val ids = ticked + internal
             params = avail.filter { it.id in ids }
             addrs = RomRaider.readList(params, all)
             fails = 0
@@ -2736,10 +2745,12 @@ class EcuService : Service() {
          * [poll] after a read of [have] ([haveRaw] in its order): only the addresses that read lacks are asked for. A
          * Legacy BP read 0x09 0x0A 0x0E 0x0F 0x1C 0x3A 0x3C twice a cycle, in the regular list and again here.
          */
-        suspend fun pollAlongside(client: SsmClient, have: IntArray, haveRaw: ByteArray) {
+        suspend fun pollAlongside(client: SsmClient, have: IntArray, haveRaw: ByteArray, later: Set<Int> = emptySet()) {
             refresh()
             if (addrs.isEmpty()) return
-            val missing = addrs.filter { it !in have }.toIntArray()
+            // [later]: the slow round's, not this round (see SlowRound)
+            val missing = addrs.filter { it !in have && it !in later }.toIntArray()
+            if (missing.isEmpty() && addrs.any { it in later && it !in have }) return take(have, haveRaw)
             if (missing.size == addrs.size) return poll(client)
             val raw = if (missing.isEmpty()) ByteArray(0) else EcuLink.mutex.withLock { client.read(missing, dest) }
             if (raw == null) {
@@ -2781,6 +2792,26 @@ class EcuService : Service() {
 
         /** The addresses of those of [list] that are watched. */
         fun addressesOf(list: List<RrParam>): IntArray = RomRaider.readList(list.filter { it in params }, all)
+
+        /** The driver's ticks as of the last [refresh]: a ticked parameter is read every round, a role of it or not. */
+        private var ticked: Set<String> = emptySet()
+        private var onlyParams: List<RrParam>? = null
+        private var onlyFor: List<RrParam>? = null
+        private var only: Set<Int> = emptySet()
+
+        /**
+         * The addresses only those of [list] that are watched read (the slow round's, see SlowRound): none another
+         * watched parameter needs too, none of a parameter the driver ticked. Worked out again when either list changes.
+         */
+        fun onlyOf(list: List<RrParam>): Set<Int> {
+            if (onlyParams === params && onlyFor == list) return only
+            onlyParams = params
+            onlyFor = list
+            val mine = params.filter { it in list && it.id !in ticked }
+            val others = RomRaider.readList(params.filter { it !in mine }, all).toHashSet()
+            only = if (mine.isEmpty()) emptySet() else RomRaider.readList(mine, all).filterTo(HashSet()) { it !in others }
+            return only
+        }
 
         /** The addresses of [list], if all of it is watched and has answered in a read: safe for a stream or a short list. */
         fun proven(list: List<RrParam>): IntArray {

@@ -47,6 +47,8 @@ $1[ид платы скрыт]
 // Written into files for people reading logs and folders, not screens: log headers (ssm/SsmTrace.kt), the note in the definitions folder (data/EcuDefs.kt), the reference XML (ssm/RomRaiderXml.kt).
 \n--- интервалы GPS, опроса и кадров карты ---\n
 \n--- последние запросы опроса ---\n
+\n--- обмен с адаптером при подключении (последние {}) ---\n
+{} [обмен ×{}]
 CarPulse: журнал обмена
 <!-- База параметров SSM, по которой работает CarPulse: {}.\n
      Это копия для справки, приложение её не читает. Чтобы поправить адрес или формулу, скопируйте parameter\n

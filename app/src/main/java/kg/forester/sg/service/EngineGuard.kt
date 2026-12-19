@@ -637,6 +637,12 @@ class EngineGuard {
     fun pedalRoles(): List<RrParam> = listOfNotNull(roles["fbkc"], fastMap(roles), roles["afrTarget"]).distinct()
 
     /**
+     * What plain requests read in the slow round only, about once a second (EcuService, SlowRound): the misfire counters,
+     * whose rises MisfireWatch counts over a minute. Every other role is read every round.
+     */
+    fun slowRoles(): List<RrParam> = SLOW_ROLES.mapNotNull { roles[it] }
+
+    /**
      * What of this ROM's own values the dyno's short list can carry: the FBKC (one borrowed from a sibling ROM doesn't
      * count, its live pull needs the stale P23 too) and the direct manifold pressure.
      */
@@ -813,6 +819,9 @@ class EngineGuard {
 
         /** RomRaider's «Roughness Monitor Cylinder #1…#6». */
         val MISFIRE_IDS = listOf("P63", "P64", "P69", "P70", "P151", "P152")
+
+        /** The roles of [slowRoles]: the misfire counters, mf1…mf6. */
+        val SLOW_ROLES = MISFIRE_IDS.indices.map { "mf${it + 1}" }
 
         /** Left and right this many degrees apart for 15 s (in the steady states of [camSteady]): a fault, not a lag. */
         const val CAM_SKEW_DEG = 12f

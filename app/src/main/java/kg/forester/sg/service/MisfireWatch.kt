@@ -6,28 +6,32 @@ package kg.forester.sg.service
  * where it resets) isn't documented, so only its rises count: a drop is a reset, never a negative count.
  * Fed only with the engine warm and past the start; [reset] when it isn't, so the warm-up's misfires and a restart's
  * new counts don't add up.
+ *
+ * Plain requests read the counters about once a second (EcuService, SlowRound), the samples in between carry the last
+ * read; a counter not read this time (null) keeps its last read as the base for [HOLD_MS], so the rise across that
+ * gap still counts. Only the rises are summed, so how often they are read doesn't change the minute's count.
  */
 class MisfireWatch(private val windowMs: Long = 60_000L) {
     enum class Verdict { NONE, ONE, SEVERAL }
 
     data class Result(val verdict: Verdict, val cylinder: Int = 0, val counts: List<Int> = emptyList())
 
-    private var last: List<Int?>? = null
+    /** Each counter's last read and when; a list of another length (another engine) starts them over. */
+    private var last: Array<Pair<Int, Long>?> = emptyArray()
     private val rises = ArrayDeque<Pair<Long, IntArray>>()
 
-    fun reset() { last = null; rises.clear() }
+    fun reset() { last = emptyArray(); rises.clear() }
 
     /** One sample of the counters (null = not read this time); what the last [windowMs] say. */
     fun feed(counts: List<Int?>, now: Long): Result {
-        val prev = last
-        last = counts
-        if (prev != null && prev.size == counts.size) {
-            val d = IntArray(counts.size) { i ->
-                val a = prev[i]; val b = counts[i]
-                if (a == null || b == null || b < a) 0 else (b - a).coerceAtMost(MAX_STEP)
-            }
-            if (d.any { it > 0 }) rises.addLast(now to d)
+        if (last.size != counts.size) last = arrayOfNulls<Pair<Int, Long>>(counts.size)
+        val d = IntArray(counts.size) { i ->
+            val b = counts[i] ?: return@IntArray 0
+            val a = last[i]
+            last[i] = b to now
+            if (a == null || now - a.second > HOLD_MS || b < a.first) 0 else (b - a.first).coerceAtMost(MAX_STEP)
         }
+        if (d.any { it > 0 }) rises.addLast(now to d)
         while (rises.isNotEmpty() && now - rises.first().first > windowMs) rises.removeFirst()
         val sum = IntArray(counts.size)
         for ((_, d) in rises) for (i in d.indices) sum[i] += d[i]
@@ -50,5 +54,7 @@ class MisfireWatch(private val windowMs: Long = 60_000L) {
         const val SEVERAL = 3
         /** A jump bigger than this in one sample is a counter that started over high, not misfires. */
         private const val MAX_STEP = 50
+        /** A counter's last read is its base this long (a few slow rounds); older, the next read starts it over. */
+        const val HOLD_MS = 10_000L
     }
 }
