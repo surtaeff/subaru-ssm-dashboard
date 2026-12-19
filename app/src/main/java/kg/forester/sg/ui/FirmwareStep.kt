@@ -79,35 +79,39 @@ fun FirmwareStep(m: ScreenModel): Boolean {
         FirmwareStepText.Look.TODO -> C.Sub
     }
     val shape = RoundedCornerShape(12.dp)
-    Row(
+    // the panel is narrow (360 dp): the action goes under the text, so the title and the line keep their width
+    androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(shape).background(C.CardHi)
             .border(1.dp, if (line.look == FirmwareStepText.Look.PROBLEM) C.Orange.copy(alpha = 0.5f) else C.Border, shape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            when (line.look) {
-                FirmwareStepText.Look.READY -> Lucide.CircleCheck
-                FirmwareStepText.Look.PROBLEM -> Lucide.TriangleAlert
-                else -> Lucide.Download
-            }, null, tint = tint, modifier = Modifier.size(22.dp),
-        )
-        Column(Modifier.weight(1f)) {
-            T((if (ids.size > 1) "Прошивки этой платы" else "Прошивка этой платы") + " · ${(bytes + 1023) / 1024} КБ", 14.sp, weight = FontWeight.SemiBold, maxLines = 2)
-            T(line.sub, 12.sp, if (line.look == FirmwareStepText.Look.PROBLEM) C.Orange else C.Sub, maxLines = 3)
-            if (percent != null) {
-                Spacer(Modifier.height(6.dp))
-                androidx.compose.material3.LinearProgressIndicator(
-                    progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = C.Violet, trackColor = C.Border,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                when (line.look) {
+                    FirmwareStepText.Look.READY -> Lucide.CircleCheck
+                    FirmwareStepText.Look.PROBLEM -> Lucide.TriangleAlert
+                    else -> Lucide.Download
+                }, null, tint = tint, modifier = Modifier.size(22.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                T((if (ids.size > 1) "Прошивки этой платы" else "Прошивка этой платы") + " · ${(bytes + 1023) / 1024} КБ", 14.sp, weight = FontWeight.SemiBold, maxLines = 2)
+                T(line.sub, 12.sp, if (line.look == FirmwareStepText.Look.PROBLEM) C.Orange else C.Sub, maxLines = 3)
+                if (percent != null) {
+                    Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { percent / 100f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = C.Violet, trackColor = C.Border,
+                    )
+                }
             }
         }
         line.action?.let { a ->
-            Chip(a, a != "Остановить", {
-                if (a == "Остановить") ids.forEach { PackManager.cancel(it) }
-                else ctx.applicationContext.let { app -> kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { UsbFirmware.fetch(app, m) } }
-            }, if (a == "Остановить") Lucide.X else if (a == "Скачать") Lucide.Download else Lucide.RotateCw)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Chip(a, a != "Остановить", {
+                    if (a == "Остановить") ids.forEach { PackManager.cancel(it) }
+                    else ctx.applicationContext.let { app -> kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { UsbFirmware.fetch(app, m) } }
+                }, if (a == "Остановить") Lucide.X else if (a == "Скачать") Lucide.Download else Lucide.RotateCw)
+            }
         }
     }
     return statuses?.all { it == UsbFirmware.Status.READY } == true
