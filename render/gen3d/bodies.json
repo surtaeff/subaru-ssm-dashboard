@@ -439,9 +439,19 @@
       },
       {
         "y0": -2.25,
-        "y1": -0.88,
+        "y1": -1.21,
         "xmax": 0.66,
         "zmin": 0.78,
+        "deg": [
+          3,
+          2
+        ]
+      },
+      {
+        "y0": -1.14,
+        "y1": -0.3,
+        "xmax": 0.55,
+        "zmin": 0.95,
         "deg": [
           3,
           2
@@ -460,7 +470,8 @@
         ]
       }
     ],
-    "_note": "generated from the REAR photo (near side view): photos[0] is the generator input"
+    "_note": "generated from the REAR photo (near side view): photos[0] is the generator input",
+    "pane_ymin": -0.3
   },
   "br": {
     "name": "Outback BR 2009-2014",

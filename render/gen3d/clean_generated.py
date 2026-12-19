@@ -774,6 +774,10 @@ def apply_ortho_regions(regions, P, N, bvh, labl, codes, min_cos=0.05, tol=0.015
             uv = np.c_[np.abs(ux) * np.sign(poly[:, 0].mean() or 1.0), P[:, 2]]  # both halves
             cases = [(np.array([0, -sy, 0.0]), np.ones(len(P), bool))]
         inside = in_poly(uv, poly)
+        if "zmin" in reg:  # e.g. roof rails seen from above: only on the roof, not down the tailgate glass
+            inside &= P[:, 2] >= reg["zmin"]
+        if "zmax" in reg:
+            inside &= P[:, 2] <= reg["zmax"]
         n = 0
         for d, half in cases:
             cand = np.where(inside & half & (N @ -d > mc))[0]
@@ -880,8 +884,14 @@ def hull_glass(bvh, belt, W, gap=0.012, inset=0.005, min_depth=0.06, cell=0.05, 
         bmesh.ops.triangulate(bm, faces=bm.faces)
     bm.normal_update()
     drop = []
+    # "pane_ymin": in front of it the windscreen is a closed surface: no hull pane floating over it, and it is
+    # not taken for cabin (the hull spans bonnet to roof, so a flattened windscreen lay "deep inside" it)
+    y_front = CFG.get("pane_ymin", -99.0)
     for f in bm.faces:
         c = f.calc_center_median()
+        if c.y < y_front:
+            drop.append(f)
+            continue
         loc, nrm, idx, dist = bvh.find_nearest(c)
         if loc is None or dist < gap:
             drop.append(f)
@@ -1415,7 +1425,7 @@ inner = enclosed(car, panes, CFG.get("cabin_need", 8))
 # and everything in the greenhouse lying well inside its convex hull (the outer skin, pillars and glass, is
 # on the hull; seats, headrests and the parcel shelf seen through an opening are deep inside it)
 deep_in = np.zeros(len(fc), bool)
-for k in np.where(fc[:, 2] > belt + 0.02)[0]:
+for k in np.where((fc[:, 2] > belt + 0.02) & (fc[:, 1] >= CFG.get("pane_ymin", -99.0)))[0]:
     loc, nrm, idx, dist = HULL_BVH.find_nearest(Vector(fc[k]))
     deep_in[k] = loc is not None and dist > CFG.get("cabin_depth", 0.06) and (Vector(fc[k]) - loc).dot(nrm) < 0
 log("cabin: enclosed %d, deep inside the greenhouse %d" % (inner.sum(), (deep_in & ~inner).sum()))
