@@ -8,7 +8,11 @@ Builds CarPulse's content packs (carpulse-handoff/specs/addons.md, section 8) fr
     signature vouches for it; the downloader refuses anything else) and the sha256 of the source tree it was built from
     (PackCatalogTest fails when packs-src changed and the catalog wasn't rebuilt);
   * app/src/main/assets/car_thumbs/<id>.webp, each body's straight rear frame: the model chooser shows it before the
-    body is downloaded.
+    body is downloaded;
+  * the colour screens' firmware (hardware/usbscreen/bin, where build-bin.sh writes it): one file pack per image,
+    usbfw_<board>[_pre3]-<sha12>.bin, left out of the APK (app/build.gradle.kts) unless -PbundlePacks=true;
+  * the packs hosted elsewhere (tools/packs/external.json, the speech models on the «voice-model» release): copied into
+    the catalog as they are, with their own addresses, so the one installer fetches and checks them too.
 
   python3 tools/packs/build_packs.py            # into build/packs/, then upload those files to the «packs» release
   python3 tools/packs/build_packs.py --check    # nothing written: exit 1 if the catalog or the thumbnails are stale
@@ -24,6 +28,9 @@ ASSETS = os.path.join(REPO, 'app/src/main/assets')
 CATALOG = os.path.join(ASSETS, 'packs/catalog.json')
 THUMBS = os.path.join(ASSETS, 'car_thumbs')
 VIEWER = os.path.join(REPO, 'app/src/main/java/kg/forester/sg/ui/CarViewer.kt')
+SCREENS = os.path.join(REPO, 'app/src/main/java/kg/forester/sg/data/UsbScreen.kt')
+FIRMWARE = os.path.join(REPO, 'hardware/usbscreen/bin')
+EXTERNAL = os.path.join(HERE, 'external.json')
 BASE = 'https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/packs/'
 STAMP = (1980, 1, 1, 0, 0, 0)
 
@@ -101,6 +108,43 @@ def packs():
     return out
 
 
+def screen_titles():
+    """ScreenModel's names ("ws_amoled_18" to "Waveshare ESP32-S3 AMOLED 1,8\"") straight from the Kotlin enum."""
+    src = open(SCREENS, encoding='utf8').read()
+    block = src[src.index('enum class ScreenModel'):]
+    block = block[:block.index('\n    ;')]
+    kt = r'"((?:[^"\\]|\\.)*)"'
+    return {m.group(1): m.group(2).replace('\\"', '"') for m in re.finditer(r'\b[A-Z0-9_]+\(' + kt + ', ' + kt, block)}
+
+def firmware():
+    """One file pack per image in hardware/usbscreen/bin: usbscreen-<board>.bin and a P4's usbscreen-<board>-pre3.bin."""
+    titles = screen_titles()
+    out = []
+    for name in sorted(os.listdir(FIRMWARE)):
+        m = re.fullmatch(r'usbscreen-([a-z0-9_]+?)(-pre3)?\.bin', name)
+        if not m:
+            continue
+        board, pre3 = m.group(1), bool(m.group(2))
+        if board not in titles:
+            sys.exit(f'{name}: no such board in ScreenModel ({SCREENS})')
+        with open(os.path.join(FIRMWARE, name), 'rb') as f:
+            b = f.read()
+        sha = sha256(b)
+        pid = 'usbfw_' + board + ('_pre3' if pre3 else '')
+        title = 'Прошивка: ' + titles[board] + (', чип до ревизии 3' if pre3 else '')
+        out.append((dict(
+            id=pid, group='usbscreen_fw', addon='usb_screen', title=title, file=f'{pid}-{sha[:12]}.bin', format='file',
+            strip=0, size=len(b), unpacked=len(b), files=1, sha256=sha, dir='packs/' + pid,
+            asset='usbscreen/bin/' + name, probe='', tree='',
+        ), b))
+    return out
+
+def external():
+    """The packs hosted elsewhere, as tools/packs/external.json writes them (nothing of theirs is built here)."""
+    if not os.path.isfile(EXTERNAL):
+        return []
+    return json.load(open(EXTERNAL, encoding='utf8'))
+
 def thumb(root):
     meta = json.load(open(os.path.join(root, 'meta.json'), encoding='utf8'))
     frame = meta.get('driveFrame', 0)
@@ -124,6 +168,10 @@ def build():
         blobs[file] = z
         if p['group'] == 'body':
             thumbs[p['id'] + '.webp'] = thumb(root)
+    for e, b in firmware():
+        entries.append(e)
+        blobs[e['file']] = b
+    entries.extend(external())
     catalog = json.dumps(dict(v=1, base=BASE, packs=entries), ensure_ascii=False, indent=1) + '\n'
     return catalog, blobs, thumbs
 

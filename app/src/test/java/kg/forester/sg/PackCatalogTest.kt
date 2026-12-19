@@ -44,11 +44,18 @@ class PackCatalogTest {
         catalog.packs.forEach { p ->
             assertTrue(p.id, Regex("[0-9a-f]{64}").matches(p.sha256))
             assertTrue(p.id, p.size > 0 && p.unpacked > 0 && p.files > 0)
-            assertTrue(p.id, p.file.startsWith(p.id + "-" + p.sha256.take(12)))
             assertNotNull(p.id, AddonCatalog.registry[p.addon])
             assertTrue(p.id, p.group in AddonCatalog.registry[p.addon]!!.packGroups)
-            assertEquals("packs/" + p.id, p.dir)
-            catalog.urls(p).forEach { assertTrue(it, it.startsWith("https://github.com/")) }
+            if (p.urls.isEmpty()) {
+                // ours, on the «packs» release: a new build is a new name, so an older APK's file is never replaced
+                assertTrue(p.id, p.file.startsWith(p.id + "-" + p.sha256.take(12)))
+                assertEquals("packs/" + p.id, p.dir)
+                catalog.urls(p).forEach { assertTrue(it, it.startsWith("https://github.com/")) }
+            } else {
+                // hosted elsewhere (tools/packs/external.json): our GitHub copy first, every address https
+                assertTrue(p.id, p.urls.first().startsWith("https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/"))
+                p.urls.forEach { assertTrue(it, it.startsWith("https://")) }
+            }
         }
     }
 
@@ -70,14 +77,15 @@ class PackCatalogTest {
 
     @Test fun theCatalogDescribesPacksSrc() {
         assertTrue("packs-src next to app/", src.isDirectory)
-        catalog.packs.forEach { p ->
+        val built = catalog.packs.filter { it.group in setOf("body", "engine", "boards3d") }
+        built.forEach { p ->
             val root = File(src, p.asset)
             assertTrue(p.id, root.isDirectory)
             assertTrue(p.id, File(root, p.probe).isFile)
             assertEquals("${p.id}: packs-src changed, run tools/packs/build_packs.py", p.tree, tree(root))
         }
         // nothing in packs-src that no pack carries
-        assertEquals(catalog.packs.map { it.asset }.toSet(), src.list()!!.filterNot { it.startsWith(".") }.toSet())
+        assertEquals(built.map { it.asset }.toSet(), src.list()!!.filterNot { it.startsWith(".") }.toSet())
     }
 
     @Test fun theBoardsTopViewsStayInTheApk() {
@@ -85,5 +93,36 @@ class PackCatalogTest {
         val tops = File(assets, "boards3d").listFiles()!!.filter { File(it, "top.webp").isFile }
         assertTrue(tops.isNotEmpty())
         tops.forEach { assertTrue(it.name, File(it, "top.json").isFile) }
+    }
+
+    /** The colour screens' images are packs: one per file build-bin.sh/build-big.sh write, each the file as it is. */
+    @Test fun everyScreenImageIsAPackOfThatExactFile() {
+        val bin = File(app, "../hardware/usbscreen/bin")
+        val fw = catalog.packs.filter { it.group == "usbscreen_fw" }
+        val files = bin.listFiles { f -> f.name.endsWith(".bin") }!!.map { it.name }.toSet()
+        assertEquals(files, fw.map { it.asset.removePrefix("usbscreen/bin/") }.toSet())
+        fw.forEach { p ->
+            val b = File(app, "../hardware/" + p.asset).readBytes()
+            assertEquals("${p.id}: the firmware changed, run tools/packs/build_packs.py", p.sha256, sha(b))
+            assertEquals(p.id, b.size.toLong(), p.size)
+            assertEquals(p.id, "file", p.format)
+            assertEquals(p.id, "usb_screen", p.addon)
+        }
+        // every board the app knows has its image(s), under the id the flasher asks for
+        kg.forester.sg.data.ScreenModel.entries.forEach { m ->
+            kg.forester.sg.packs.UsbFirmware.packIds(m).forEach { assertTrue(it, catalog[it] != null) }
+            assertEquals(m.asset, catalog[kg.forester.sg.packs.UsbFirmware.packId(m)]!!.asset)
+            m.assetPre3?.let { assertEquals(it, catalog[kg.forester.sg.packs.UsbFirmware.packId(m, true)]!!.asset) }
+        }
+    }
+
+    /** …and they leave the APK, unless the packs are built in. */
+    @Test fun theScreenImagesAreLeftOutOfTheApk() {
+        val gradle = File(app, "build.gradle.kts").readText()
+        assertTrue(gradle.contains("if (bundlePacks) \"\" else \":<file>usbscreen-*\""))
+        assertTrue(File(app, "../hardware/usbscreen/bin").listFiles()!!.filter { it.name.endsWith(".bin") }.all { it.name.startsWith("usbscreen-") })
+        // and nothing else in the assets would match the pattern
+        val hw = File(app, "../hardware")
+        assertEquals(emptyList<String>(), hw.walkTopDown().filter { it.isFile && it.name.startsWith("usbscreen-") && it.parentFile.name != "bin" && !it.path.contains("/build/") }.map { it.path }.toList())
     }
 }

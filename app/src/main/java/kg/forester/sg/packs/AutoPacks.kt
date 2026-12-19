@@ -30,6 +30,16 @@ object AutoPacks {
     fun due(addonOn: Boolean, present: Boolean, size: Long, byUser: Boolean, failures: Int, lastFailMs: Long, now: Long): Boolean =
         addonOn && !present && (byUser || size <= AUTO_MAX) && (byUser || now - lastFailMs >= backoffMs(failures))
 
+    /**
+     * Pure: nothing to fetch for pack [group] in [state]. Any version of a body or a model works; a screen's firmware
+     * only as this version's catalog has it (the flasher refuses another), so an older one is fetched again. [byUser]:
+     * the driver pressed «Обновить» on an older version: that one is fetched too.
+     */
+    fun present(group: String, state: PackInstaller.State, bundled: Boolean, byUser: Boolean = false): Boolean =
+        if (group == UsbFirmware.GROUP || (byUser && state == PackInstaller.State.OUTDATED))
+            state == PackInstaller.State.INSTALLED || (state == PackInstaller.State.MISSING && bundled)
+        else state != PackInstaller.State.MISSING || bundled
+
     /** The body pack of 3D model [model] ("SH" → car_sh); null for the two built into the APK. */
     fun bodyPack(model: String): String? =
         if (model == "SG" || model == kg.forester.sg.ui.CAR3D_UNKNOWN || kg.forester.sg.ui.CarModels3d.none { it.first == model }) null
@@ -41,19 +51,25 @@ object AutoPacks {
     fun want(ctx: Context, id: String, byUser: Boolean = false) {
         val p = PackManager.catalog(ctx)[id] ?: return
         val (n, at) = synchronized(failures) { failures[id] ?: (0 to 0L) }
-        if (!due(Addons.isOn(p.addon), PackManager.usable(ctx, id), p.size, byUser, n, at, System.currentTimeMillis())) return
+        val present = present(p.group, PackManager.state(ctx, id), PackFs.bundled(ctx, p), byUser)
+        if (!due(Addons.isOn(p.addon), present, p.size, byUser, n, at, System.currentTimeMillis())) return
         if (PackManager.jobs.value[id]?.running == true) return
         PackManager.install(ctx, id, byUser) { ok ->
             synchronized(failures) { if (ok) failures.remove(id) else failures[id] = (n + 1) to System.currentTimeMillis() }
         }
     }
 
-    /** What the screen needs now: the body of the car shown. */
+    /** The firmware of the colour screens set up (a board chosen): small, and then flashing needs no internet. Pure. */
+    fun firmwareFor(models: Collection<String>): List<String> =
+        models.mapNotNull { kg.forester.sg.data.ScreenModel.of(it) }.distinct().flatMap { UsbFirmware.packIds(it) }
+
+    /** What the screen needs now: the body of the car shown; the firmware of the colour screens chosen. */
     fun neededNow(): List<String> {
-        if (!Addons.isOn(AddonCatalog.CAR3D)) return emptyList()
+        val fw = if (Addons.isOn(AddonCatalog.USB_SCREEN)) firmwareFor(kg.forester.sg.data.UsbScreen.screens.value.values.map { it.model }) else emptyList()
+        if (!Addons.isOn(AddonCatalog.CAR3D)) return fw
         val s = Repo.settings
         val shown = kg.forester.sg.ui.car3dShown(Repo.car3d.value, s.car3dCustom, kg.forester.sg.data.CarKind.other.value, Repo.demoOn.value)
-        return listOfNotNull(bodyPack(shown))
+        return listOfNotNull(bodyPack(shown)) + fw
     }
 
     private fun check(ctx: Context) = neededNow().forEach { want(ctx, it) }
@@ -69,7 +85,9 @@ object AutoPacks {
             if (!first) delay(FIRST_DELAY_MS)
             prefs.edit().putInt("packsAt", version).apply()
             // and again whenever the add-ons or the car change
-            combine(Addons.state, Repo.car3d, kg.forester.sg.data.CarKind.other) { a, c, o -> Triple(a.on, c, o) }.distinctUntilChanged().collect { check(app) }
+            combine(Addons.state, Repo.car3d, kg.forester.sg.data.CarKind.other, kg.forester.sg.data.UsbScreen.screens) { a, c, o, sc ->
+                listOf(a.on, c, o, sc.values.map { it.model }.toSet())
+            }.distinctUntilChanged().collect { check(app) }
         }
         // the network back: a quiet second try. Given back with the service's scope: a callback per service start was
         // never let go, and Android allows an app 100 of them in all (Speech's own among them)

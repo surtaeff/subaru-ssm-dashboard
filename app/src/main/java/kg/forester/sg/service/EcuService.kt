@@ -249,6 +249,7 @@ class EcuService : Service() {
             })
             modules.add(AddonRuntimes.screen { s -> ScreenLink.start(s, this, usb) { requestUsbPermission(usb, it) } })
             modules.add(AddonRuntimes.wideband { s -> InnovateLink.start(s, usb) { requestUsbPermission(usb, it) } })
+            kg.forester.sg.addons.BoxRelease.afterCrash(scope, usb) // «SensorBox» switched off by a session a crash cut short
         }
         modules.watch(CoroutineScope(scope.coroutineContext + Dispatchers.Main), Addons.state.map { it.on })
         // the content packs the screen needs now (the body of the car shown): fetched by themselves, see AutoPacks

@@ -256,4 +256,42 @@ class PackInstallerTest {
             assertEquals(PackInstaller.State.MISSING, inst.state(p))
         } finally { ss.close() }
     }
+
+    @Test fun aVerifiedArchiveThatCouldNotBeUnpackedIsNotFetchedAgain() {
+        val z = zip("meta.json" to "{}".toByteArray(), "car_000.webp" to ByteArray(5000) { 3 })
+        val p = info(z)
+        // the sha passed, then the flash ran out while unpacking
+        val first = installer(served(z), beforeSwap = { throw java.io.IOException("write failed: ENOSPC (No space left on device)") })
+        try { first.install(p, listOf("u")); fail() } catch (e: PackInstaller.Failed) { assertEquals("Мало места на устройстве", e.message) }
+        assertEquals("kept for the retry", z.size.toLong(), first.part(p).length())
+        assertEquals(PackInstaller.State.MISSING, first.state(p))
+        // the retry with the real fetch: it finds the part whole and only hashes it. An address nothing answers on
+        // proves no byte came from a network
+        val again = PackInstaller(root, 120, {}, { Long.MAX_VALUE },
+            { url, part, size, c, pr -> Updater.fetchResumable(url, part, size, c, pr, pause = {}) }, { 0L })
+        again.install(p, listOf("http://127.0.0.1:9/not-here"))
+        assertEquals(PackInstaller.State.INSTALLED, again.state(p))
+        assertArrayEquals(ByteArray(5000) { 3 }, File(root, "packs/car_sh/car_000.webp").readBytes())
+        assertFalse(again.part(p).exists())
+    }
+
+    @Test fun anArchiveWhoseContentIsRefusedIsNotKept() {
+        val z = zip("../outside" to ByteArray(4))
+        val p = info(z)
+        val inst = installer(served(z))
+        try { inst.install(p, listOf("u")); fail() } catch (e: PackInstaller.Refused) { assertTrue(e.message!!.contains("чужой путь")) }
+        assertFalse(inst.part(p).exists())
+        assertFalse(File(root, "outside").exists())
+    }
+
+    @Test fun aFailedDownloadSaysWhatKindOfFailureItWas() {
+        val z = zip("a" to ByteArray(4))
+        val p = info(z)
+        val inst = installer({ _, _, _, _, _ -> throw java.net.UnknownHostException("github.com") })
+        try { inst.install(p, listOf("u")); fail() } catch (e: PackInstaller.Failed) {
+            assertEquals("Нет интернета", e.message)
+            // the voice assistant reads the kind from the cause: «модель скачается, когда он появится»
+            assertEquals(kg.forester.sg.data.Failure.Kind.NO_NETWORK, kg.forester.sg.data.Failure.kind(e))
+        }
+    }
 }

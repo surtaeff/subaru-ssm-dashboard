@@ -51,9 +51,12 @@ android {
     sourceSets["main"].assets.srcDir("../hardware")
     // the content packs (3D bodies, engines, the boards' 3D views) are downloaded from the «packs» release
     // (tools/packs/build_packs.py, PackManager); -PbundlePacks=true builds them into the APK as before, for a unit offline
-    if (project.findProperty("bundlePacks")?.toString() == "true") sourceSets["main"].assets.srcDir("../packs-src")
-    // a local arduino-cli compile leaves build/ (elf, map: tens of MB) next to the sketches: never into the APK
-    androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:<dir>build"
+    val bundlePacks = project.findProperty("bundlePacks")?.toString() == "true"
+    if (bundlePacks) sourceSets["main"].assets.srcDir("../packs-src")
+    // a local arduino-cli compile leaves build/ (elf, map: tens of MB) next to the sketches: never into the APK; the
+    // colour screens' firmware (hardware/usbscreen/bin/usbscreen-*.bin, 8 MB) is a pack too, fetched by the flasher
+    androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:<dir>build" +
+        if (bundlePacks) "" else ":<file>usbscreen-*"
 
     // Release key lives outside the repo: SUBARU_RELEASE_STORE / _PASSWORD / _ALIAS in ~/.gradle/gradle.properties.
     // Without it (e.g. someone building from source) the debug key is used.

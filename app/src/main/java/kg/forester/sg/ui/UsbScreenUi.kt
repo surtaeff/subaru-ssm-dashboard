@@ -240,35 +240,38 @@ private fun ScreenFlash(id: String) {
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri == null || m == null) return@rememberLauncherForActivityResult
         msg = runCatching {
-            ctx.assets.open(m.asset).use { i -> ctx.contentResolver.openOutputStream(uri)!!.use { i.copyTo(it) } }
+            val b = kg.forester.sg.packs.UsbFirmware.verified(ctx, m) ?: error("Сначала скачайте прошивку")
+            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(b) }
             "Сохранено"
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
     val savePre3 = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val asset = m?.assetPre3
-        if (uri == null || asset == null) return@rememberLauncherForActivityResult
+        if (uri == null || m?.assetPre3 == null) return@rememberLauncherForActivityResult
         msg = runCatching {
-            ctx.assets.open(asset).use { i -> ctx.contentResolver.openOutputStream(uri)!!.use { i.copyTo(it) } }
+            val b = kg.forester.sg.packs.UsbFirmware.verified(ctx, m, pre3 = true) ?: error("Сначала скачайте прошивку")
+            ctx.contentResolver.openOutputStream(uri)!!.use { it.write(b) }
             "Сохранено"
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
     T("Прошивка экрана", 16.sp, weight = FontWeight.SemiBold)
-    if (m?.selfFlash != false) SettingHint("Один раз для новой платы и после обновлений приложения. Прошивка лежит в приложении, компьютер не нужен.")
+    if (m?.selfFlash != false) SettingHint("Один раз для новой платы и после обновлений приложения. Прошивку приложение скачает само и проверит, компьютер не нужен.")
     Spacer(Modifier.height(6.dp))
+    // step 1: the image on the unit, checked against the catalog (a pack since beta20)
+    val fwReady = if (m != null) FirmwareStep(m) else false
     if (m != null && !m.selfFlash) {
         // a P4: its loader needs what only a computer's esptool does; the images are here to take there
-        Hint(Lucide.Info, "Эта плата прошивается с компьютера: сохраните файл .bin, подключите порт USB TO UART, в esptool: write-flash 0 файл.bin. Прошивка лежит здесь в двух версиях: для чипа ревизии 3.00 и новее и для более старых. Ревизию покажет esptool при подключении.")
+        Hint(Lucide.Info, "Эта плата прошивается с компьютера: сохраните файл .bin, подключите порт USB TO UART, в esptool: write-flash 0 файл.bin. Прошивка здесь в двух версиях: для чипа ревизии 3.00 и новее и для более старых. Ревизию покажет esptool при подключении.")
         Spacer(Modifier.height(4.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip("Сохранить .bin (ревизия 3+)", false, { save.launch(m.asset.substringAfterLast('/')) }, Lucide.FileDown)
-            Chip("Сохранить .bin (до ревизии 3)", false, { savePre3.launch(m.assetPre3!!.substringAfterLast('/')) }, Lucide.FileDown)
+            Chip("Сохранить .bin (ревизия 3+)", false, { if (fwReady) save.launch(m.asset.substringAfterLast('/')) }, Lucide.FileDown, Modifier.alpha(if (fwReady) 1f else 0.4f))
+            Chip("Сохранить .bin (до ревизии 3)", false, { if (fwReady) savePre3.launch(m.assetPre3!!.substringAfterLast('/')) }, Lucide.FileDown, Modifier.alpha(if (fwReady) 1f else 0.4f))
         }
         if (msg.isNotEmpty()) T(msg, 12.sp, if (msg == "Сохранено") C.Green else C.Orange)
         return
     }
-    BigButton(if (working) "Прошиваю…" else if (m == null) "Сначала выберите плату" else "Прошить экран", Lucide.Download,
-        { if (m != null) EspFlasher.start(ctx, m, id) }, enabled = m != null && !working)
+    BigButton(if (working) "Прошиваю…" else if (m == null) "Сначала выберите плату" else if (!fwReady) "Сначала скачайте прошивку" else "Прошить экран", Lucide.Download,
+        { if (m != null && fwReady) EspFlasher.start(ctx, m, id) }, enabled = m != null && !working && fwReady)
     when (val s = st) {
         is FlashState.Working -> {
             Spacer(Modifier.height(8.dp))
@@ -283,7 +286,7 @@ private fun ScreenFlash(id: String) {
     Spacer(Modifier.height(4.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("Своя прошивка (.bin)…", false, { if (m != null && !working) pick.launch(arrayOf("*/*")) }, Lucide.Upload, Modifier.alpha(if (m != null) 1f else 0.4f))
-        Chip("Сохранить .bin", false, { if (m != null) save.launch(m.asset.substringAfterLast('/')) }, Lucide.FileDown, Modifier.alpha(if (m != null) 1f else 0.4f))
+        Chip("Сохранить .bin", false, { if (m != null && fwReady) save.launch(m.asset.substringAfterLast('/')) }, Lucide.FileDown, Modifier.alpha(if (m != null && fwReady) 1f else 0.4f))
     }
     Hint(Lucide.Info, "Новая плата может не перейти в режим прошивки сама: зажмите на ней BOOT, вставьте USB (или нажмите RST), отпустите BOOT и нажмите «Прошить экран».")
     Hint(Lucide.Info, "Своя .bin: склеенный образ для адреса 0 (Arduino IDE: Скетч, Экспорт бинарного файла, файл merged.bin). Приложение проверит его по MD5 после записи.")

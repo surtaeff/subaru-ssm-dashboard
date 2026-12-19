@@ -220,7 +220,7 @@ object AddonCatalog {
             USB_SCREEN, "Цветной USB-экран",
             "Отдельный экран на ESP32 (Waveshare, LilyGO) по USB с вашими приборами. Прошивка скачивается под вашу плату.",
             "Monitor", AddonCategory.HARDWARE, packGroups = setOf("usbscreen_fw"),
-            loads = listOf("Фон: поиск экрана на USB", "Скачать: прошивка 0,3 МБ"), weight = 1,
+            loads = listOf("Фон: поиск экрана на USB", "Скачать: прошивка 0,5 МБ"), weight = 1,
             settings = listOf("Датчики и экраны → Цветной экран"),
             stops = listOf("вывод на USB-экран"),
             lead = "Отдельный экран на ESP32 по USB с вашими приборами",

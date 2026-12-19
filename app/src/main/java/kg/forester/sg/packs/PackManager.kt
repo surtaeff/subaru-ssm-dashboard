@@ -13,8 +13,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A pack being fetched: [done] of [total] bytes; [error] when the last try failed. */
-data class PackJob(val id: String, val done: Long = 0, val total: Long = 0, val error: String? = null, val running: Boolean = true) {
+/** A pack being fetched: [done] of [total] bytes; [error] when the last try failed; [queued]: waiting behind another. */
+data class PackJob(val id: String, val done: Long = 0, val total: Long = 0, val error: String? = null, val running: Boolean = true,
+                   val queued: Boolean = false) {
     val percent: Int get() = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
 }
 
@@ -34,6 +35,10 @@ object PackManager {
     private val stopped = java.util.Collections.synchronizedSet(HashSet<String>())
     @Volatile private var busy = 0
     var log: (String) -> Unit = { kg.forester.sg.ssm.SsmTrace.log(it, keep = true) }
+    /** Debug builds only (adb --es packsBase http://127.0.0.1:8765/): every pack from there, for the emulator's tests. */
+    @Volatile var testBase: String? = null
+
+    fun urls(ctx: Context, p: PackInfo): List<String> = testBase?.let { listOf(it + p.file) } ?: catalog(ctx).urls(p)
 
     fun catalog(ctx: Context): PackCatalog = catalog ?: synchronized(this) {
         catalog ?: runCatching { PackCatalog.parse(ctx.assets.open(PackCatalog.ASSET).bufferedReader().use { it.readText() }) }
@@ -67,13 +72,18 @@ object PackManager {
         synchronized(running) {
             if (running[id]?.isActive == true) return
             stopped -= id
-            _jobs.update { it + (id to PackJob(id, 0, p.size)) }
+            _jobs.update { it + (id to PackJob(id, 0, p.size, queued = true)) }
             running[id] = scope.launch {
                 val ok = queue.withLock {
                     busy++
                     try {
+                        // stopped while it waited its turn: nothing to fetch (the job was taken off by cancel)
+                        if (id in stopped) return@withLock false
+                        // fetched meanwhile by the one before it in the queue (the speech model a start waited for)
+                        if (!fetchDue(installer(app).state(p))) { _jobs.update { it - id }; return@withLock true }
+                        _jobs.update { it + (id to PackJob(id, 0, p.size)) }
                         log("pack $id: fetching ${p.size} B" + if (byUser) " (by user)" else " (auto)")
-                        installer(app).install(p, catalog(app).urls(p), { id in stopped }) { done, total ->
+                        installer(app).install(p, urls(app, p), { id in stopped }) { done, total ->
                             _jobs.update { it + (id to PackJob(id, done, if (total > 0) total else p.size)) }
                         }
                         _jobs.update { it - id }
@@ -89,6 +99,41 @@ object PackManager {
                 }
                 synchronized(running) { running.remove(id) }
                 onDone(ok)
+            }
+        }
+    }
+
+    /** Pure: a queued fetch still has something to do when its turn comes; this version's copy is there already. */
+    fun fetchDue(state: PackInstaller.State): Boolean = state != PackInstaller.State.INSTALLED
+
+    /**
+     * Fetch [id] now and wait for it, in the caller's coroutine but in the same queue as [install] (so never twice at
+     * once): the voice assistant's speech model, which a start in progress waits for. Nothing is fetched when the pack
+     * is there in any version, an older app's own copy included. [cancelled]: the caller gave up (the assistant was
+     * switched off, the language changed). Throws [PackInstaller.Failed] with the driver's words and the cause.
+     */
+    suspend fun await(ctx: Context, id: String, cancelled: () -> Boolean = { false }, progress: (Long, Long) -> Unit = { _, _ -> }) {
+        val app = ctx.applicationContext
+        val p = catalog(app)[id] ?: throw PackInstaller.Failed("Не удалось скачать: пакета нет в каталоге")
+        queue.withLock {
+            if (installer(app).state(p) != PackInstaller.State.MISSING) return
+            busy++
+            stopped -= id
+            _jobs.update { it + (id to PackJob(id, 0, p.size)) }
+            try {
+                log("pack $id: fetching ${p.size} B (waited for)")
+                installer(app).install(p, urls(app, p), { cancelled() || id in stopped }) { done, total ->
+                    _jobs.update { it + (id to PackJob(id, done, if (total > 0) total else p.size)) }
+                    progress(done, if (total > 0) total else p.size)
+                }
+                _jobs.update { it - id }
+                PackFs.version.value++
+            } catch (e: Exception) {
+                log("pack $id: failed: $e")
+                _jobs.update { it + (id to PackJob(id, 0, p.size, kg.forester.sg.data.Failure.text(e), running = false)) }
+                throw e
+            } finally {
+                busy--
             }
         }
     }

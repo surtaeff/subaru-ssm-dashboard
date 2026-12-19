@@ -16,6 +16,14 @@ object ComponentPlan {
         // the other players' sessions (media), the navigator's hints (maps), «что играет» (the assistant)
         MEDIA_LISTENER to (AddonCatalog.MEDIA in on || AddonCatalog.MAPS in on || AddonCatalog.VOICE_ASSISTANT in on),
     )
+
+    /**
+     * The listener is asked to bind again at the process's first look (reconcile), not only right after it is switched
+     * on: a kill between the switch and that request (FYT units kill hard) left it on in the manifest and never bound
+     * again, the access granted, the hints and «что играет» silent until a reboot.
+     */
+    fun rebind(reconcile: Boolean, changedOn: Boolean, wanted: Boolean, granted: Boolean, sdk: Int): Boolean =
+        sdk >= 24 && wanted && (changedOn || (reconcile && granted))
 }
 
 /**
@@ -23,23 +31,33 @@ object ComponentPlan {
  * notification listener) wakes the process for them. The notification access the driver gave stays granted.
  */
 object ComponentSwitch {
-    fun sync(ctx: Context, on: Set<String>, log: (String) -> Unit) {
+    /** [reconcile]: the process's first sync (see [ComponentPlan.rebind]). */
+    fun sync(ctx: Context, on: Set<String>, log: (String) -> Unit, reconcile: Boolean = false) {
         val pm = ctx.packageManager
         ComponentPlan.of(on).forEach { (cls, want) ->
             runCatching {
                 val cn = ComponentName(ctx.packageName, cls)
                 val now = pm.getComponentEnabledSetting(cn)
                 val isOn = now != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                if (isOn == want) return@runCatching
+                if (isOn == want) {
+                    if (cls == ComponentPlan.MEDIA_LISTENER && ComponentPlan.rebind(reconcile, false, want, granted(ctx), android.os.Build.VERSION.SDK_INT)) {
+                        runCatching { android.service.notification.NotificationListenerService.requestRebind(cn) }
+                        log("addons: MediaListener rebind asked")
+                    }
+                    return@runCatching
+                }
                 pm.setComponentEnabledSetting(
                     cn,
                     if (want) PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                     PackageManager.DONT_KILL_APP,
                 )
                 log("addons: ${cls.substringAfterLast('.')} ${if (want) "on" else "off"}")
-                if (want && cls == ComponentPlan.MEDIA_LISTENER && android.os.Build.VERSION.SDK_INT >= 24)
+                if (cls == ComponentPlan.MEDIA_LISTENER && ComponentPlan.rebind(reconcile, want, want, true, android.os.Build.VERSION.SDK_INT))
                     runCatching { android.service.notification.NotificationListenerService.requestRebind(cn) }
             }.onFailure { log("addons: component $cls: $it") }
         }
     }
+
+    private fun granted(ctx: Context): Boolean =
+        runCatching { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName) }.getOrDefault(false)
 }

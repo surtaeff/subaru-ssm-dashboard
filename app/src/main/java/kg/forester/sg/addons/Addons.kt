@@ -82,10 +82,13 @@ object Addons {
             .getOrElse { AddonStore(MemoryAddonPrefs(), reg) }
         c.start(store, { InstallKind.detect(signals) }, { key -> settings.getBoolean("f_$key", true) }, version)
         c.onChange = { s -> listeners.forEach { l -> runCatching { l(s) } } }
+        // «SensorBox» switched off: written down before its loop stops, for a start after a crash (see BoxRelease)
+        BoxRelease.init(app, c.isOn(AddonCatalog.SENSORBOX), log)
+        listen { s -> BoxRelease.changed(AddonCatalog.SENSORBOX in s.on) }
         // the player, the radio's music link and the notification listener: off in the system while their add-ons are
         // (a binder call each, off the main thread; a component already as wanted is left alone)
         val components = java.util.concurrent.Executors.newSingleThreadExecutor()
-        components.execute { ComponentSwitch.sync(app, c.on, log) }
+        components.execute { ComponentSwitch.sync(app, c.on, log, reconcile = true) }
         listen { s -> components.execute { ComponentSwitch.sync(app, s.on, log) } }
     }
 

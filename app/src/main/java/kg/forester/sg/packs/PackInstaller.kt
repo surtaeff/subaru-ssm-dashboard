@@ -23,7 +23,11 @@ class PackInstaller(
     /** Between the unpacking and the swap: the test of an interrupted install throws here. */
     private val beforeSwap: () -> Unit = {},
 ) {
-    class Failed(message: String) : Exception(message)
+    /** What the driver reads; [cause], when there is one, says what kind of failure it was (Failure.kind walks it). */
+    open class Failed(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    /** The archive itself is refused (a path outside, too many files, too big): fetching it again gives the same. */
+    class Refused(message: String) : Failed(message)
 
     enum class State { MISSING, INSTALLED, OUTDATED, LEGACY }
 
@@ -79,7 +83,7 @@ class PackInstaller(
                 part.delete()
             }
         }
-        if (!ok) throw Failed(last?.let { kg.forester.sg.data.Failure.text(it, "Не удалось скачать") } ?: "Файл пришёл повреждённым")
+        if (!ok) throw Failed(last?.let { kg.forester.sg.data.Failure.text(it, "Не удалось скачать") } ?: "Файл пришёл повреждённым", last)
         val tmp = File(packs, ".tmp-${p.id}")
         tmp.deleteRecursively()
         try {
@@ -91,11 +95,13 @@ class PackInstaller(
             swap(p, tmp)
         } catch (e: Throwable) {
             tmp.deleteRecursively()
-            // a file that checks out but can't be unpacked would fail the same way from the part: from the start next time
-            part.delete()
+            // the archive passed its sha256: what failed after that (no room left while unpacking, an I/O error, a cut
+            // before the swap) is not the file's, so it stays and a retry unpacks it without fetching it again (the
+            // fetch finds the part whole and only hashes it). One whose content is refused goes: it would be the same
+            if (e is Refused) part.delete() else log("pack ${p.id}: the verified archive is kept for the next try")
             if (e is Failed) throw e
             log("pack ${p.id}: install failed: $e")
-            throw Failed(kg.forester.sg.data.Failure.text(e, "Не удалось установить пакет"))
+            throw Failed(kg.forester.sg.data.Failure.text(e, "Не удалось установить пакет"), e)
         }
         part.delete()
         log("pack ${p.id}: ${p.size} B, sha ok, installed")
@@ -140,20 +146,20 @@ class PackInstaller(
                 val e = z.nextEntry ?: break
                 val name = e.name.replace('\\', '/')
                 val parts = name.split('/').filter { it.isNotEmpty() }
-                if (name.startsWith("/") || parts.any { it == ".." } || (parts.firstOrNull()?.contains(':') == true)) throw Failed("В пакете чужой путь: $name")
+                if (name.startsWith("/") || parts.any { it == ".." } || (parts.firstOrNull()?.contains(':') == true)) throw Refused("В пакете чужой путь: $name")
                 val rel = parts.drop(p.strip)
                 if (rel.isEmpty()) continue
                 val target = File(into, rel.joinToString("/")).canonicalFile
-                if (!target.path.startsWith(base)) throw Failed("В пакете чужой путь: $name")
+                if (!target.path.startsWith(base)) throw Refused("В пакете чужой путь: $name")
                 if (e.isDirectory) { target.mkdirs(); continue }
-                if (p.files > 0 && ++count > p.files) throw Failed("В пакете больше файлов, чем должно быть")
+                if (p.files > 0 && ++count > p.files) throw Refused("В пакете больше файлов, чем должно быть")
                 target.parentFile?.mkdirs()
                 target.outputStream().use { o ->
                     while (true) {
                         val n = z.read(buf)
                         if (n < 0) break
                         total += n
-                        if (total > cap) throw Failed("Пакет больше, чем должен быть")
+                        if (total > cap) throw Refused("Пакет больше, чем должен быть")
                         o.write(buf, 0, n)
                     }
                 }

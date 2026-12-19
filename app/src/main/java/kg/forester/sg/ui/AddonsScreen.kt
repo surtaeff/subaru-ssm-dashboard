@@ -487,6 +487,7 @@ private fun AddonDetails(id: String, moving: Boolean, onClose: () -> Unit, onSwi
             Spacer(Modifier.height(14.dp))
             Chip("Перейти к настройкам", false, { onClose(); AddonsNav.tab.value = tab }, Lucide.Settings)
         }
+        if (id == AddonCatalog.CAR3D) ModelCreditsList()
     }
 }
 

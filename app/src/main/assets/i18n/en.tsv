@@ -6841,3 +6841,58 @@ Arduino меряет свои 5 В по внутреннему опорному 
 Магнитола, подключённая к фарам, видит ночь всегда, когда горит ближний свет	A head unit wired to the headlights sees night whenever the dipped beam is on
 Магнитола ещё не меняла ночной режим при работе приложения: пока по солнцу	The head unit hasn't changed its night mode while the app was running: by the sun for now
 «{}» осталась в конструкторе: изменения не сохранены. Продолжить её или отбросить и открыть новую?	“{}” was left in the theme editor: the changes are not saved. Continue it, or discard it and open the new one?
+// wip/addons2
+Скачиваю: {} %	Downloading: {} %
+Проверяю файл…	Checking the file…
+Скачана и проверена (SHA-256): прошивается без интернета	Downloaded and checked (SHA-256): flashing needs no internet
+Файл повреждён, прошивать его нельзя: скачайте заново	The file is damaged and must not be flashed: download it again
+Скачать заново	Download again
+Нужна один раз: дальше прошивается без интернета	Needed once: after that, flashing needs no internet
+Прошивки этой платы	Firmware for this board
+Прошивка этой платы	Firmware for this board
+Прошивки этой платы · {} КБ	Firmware for this board · {} KB
+Прошивка этой платы · {} КБ	Firmware for this board · {} KB
+Сначала скачайте прошивку	Download the firmware first
+Один раз для новой платы и после обновлений приложения. Прошивку приложение скачает само и проверит, компьютер не нужен.	Once for a new board and after app updates. The app downloads and checks the firmware itself, no computer needed.
+Эта плата прошивается с компьютера: сохраните файл .bin, подключите порт USB TO UART, в esptool: write-flash 0 файл.bin. Прошивка здесь в двух версиях: для чипа ревизии 3.00 и новее и для более старых. Ревизию покажет esptool при подключении.	This board is flashed from a computer: save the .bin, connect the USB TO UART port, then in esptool: write-flash 0 file.bin. There are two versions: for chip revision 3.00 and newer, and for older ones. esptool shows the revision when it connects.
+Прошивка для этой платы не скачана или повреждена: скачайте её выше и прошейте снова	The firmware for this board is not downloaded or is damaged: download it above and flash again
+Скачать: прошивка 0,5 МБ	Download: firmware 0.5 MB
+Прошивка: LilyGO T-Display-S3 AMOLED 1,64"	Firmware: LilyGO T-Display-S3 AMOLED 1,64"
+Прошивка: LilyGO T-Display-S3 AMOLED 1,91"	Firmware: LilyGO T-Display-S3 AMOLED 1,91"
+Прошивка: LilyGO T4-S3 AMOLED 2,41"	Firmware: LilyGO T4-S3 AMOLED 2,41"
+Прошивка: LilyGO T-Display-S3 1,9" (IPS)	Firmware: LilyGO T-Display-S3 1,9" (IPS)
+Прошивка: Waveshare ESP32-S3 AMOLED 1,43" круглая	Firmware: Waveshare ESP32-S3 AMOLED 1,43" round
+Прошивка: Waveshare ESP32-S3 AMOLED 1,64"	Firmware: Waveshare ESP32-S3 AMOLED 1,64"
+Прошивка: Waveshare ESP32-S3 AMOLED 1,75" круглая	Firmware: Waveshare ESP32-S3 AMOLED 1,75" round
+Прошивка: Waveshare ESP32-S3 AMOLED 1,8"	Firmware: Waveshare ESP32-S3 AMOLED 1,8"
+Прошивка: Waveshare ESP32-S3 AMOLED 2,41"	Firmware: Waveshare ESP32-S3 AMOLED 2,41"
+Прошивка: Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Firmware: Waveshare ESP32-S3 LCD 1,28" round (IPS)
+Прошивка: Waveshare ESP32-P4 LCD 10.1", чип до ревизии 3	Firmware: Waveshare ESP32-P4 LCD 10.1", chip before revision 3
+Прошивка: Waveshare ESP32-P4 LCD 10.1"	Firmware: Waveshare ESP32-P4 LCD 10.1"
+Прошивка: Waveshare ESP32-P4 LCD 7B, чип до ревизии 3	Firmware: Waveshare ESP32-P4 LCD 7B, chip before revision 3
+Прошивка: Waveshare ESP32-P4 LCD 7B	Firmware: Waveshare ESP32-P4 LCD 7B
+Прошивка: Waveshare ESP32-S3 LCD 4.3"	Firmware: Waveshare ESP32-S3 LCD 4.3"
+Прошивка: Waveshare ESP32-S3 LCD 5" 800×480	Firmware: Waveshare ESP32-S3 LCD 5" 800×480
+Прошивка: Waveshare ESP32-S3 LCD 7"	Firmware: Waveshare ESP32-S3 LCD 7"
+Модель распознавания речи (русский)	Speech recognition model (Russian)
+Модель распознавания речи (английский)	Speech recognition model (English)
+Модель распознавания речи (русский) · {} МБ	Speech recognition model (Russian) · {} MB
+Модель распознавания речи (английский) · {} МБ	Speech recognition model (English) · {} MB
+Не удалось скачать: пакета нет в каталоге	Download failed: the pack is not in the catalog
+Авторы 3D-моделей	3D model credits
+Модели взяты под свободными лицензиями. Названия и логотипы машин принадлежат их владельцам	The models are used under free licences. Car names and logos belong to their owners
+автор и лицензия не записаны	author and licence not recorded
+изменено для приложения	modified for the app
+кадры под той же лицензией: только некоммерческое использование	the frames are under the same licence: non-commercial use only
+кузов сгенерирован по фотографиям: 	body generated from photos: 
+фото: 	photo: 
+общественное достояние	public domain
+TripoSG (VAST-AI, MIT) в Modly (MIT)	TripoSG (VAST-AI, MIT) in Modly (MIT)
+Мотор EJ турбо	EJ turbo engine
+Мотор EJ атмо	EJ naturally aspirated engine
+Мотор FA/FB	FA/FB engine
+// wip/addons2 review
+Жду очереди: сначала скачивается другой пакет	Waiting in the queue: another pack is downloading first
+Жду сеть: скачаю, когда она появится	Waiting for the network: the download starts when it is back
+Жду сеть: скачано {} %, продолжу, когда она появится	Waiting for the network: {} % downloaded, it goes on when the network is back
+Вышла новая прошивка для этой версии приложения: скачайте её	There is new firmware for this app version: download it
