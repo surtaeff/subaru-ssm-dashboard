@@ -168,7 +168,7 @@ fun HomeScreen() {
             }
             if (clusterW == 0f && rows.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    T(if (edit) "Добавьте виджеты кнопкой «Добавить виджет»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", car.secondary, C.Sub,
+                    T(if (edit) "Добавьте виджеты кнопкой «Добавить»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", car.secondary, C.Sub,
                         modifier = longPress)
                 }
             }

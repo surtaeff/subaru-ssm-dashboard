@@ -692,7 +692,7 @@ private fun CarModsSettings() {
     }
     Spacer(Modifier.height(6.dp))
     // set where they are used: the fuel count and the dyno
-    InfoRow("Форсунки, cc/мин («Машина и адаптер» → расход)", if (s.injectorCc > 0) "${s.injectorCc}" else "штатные")
+    InfoRow("Форсунки, cc/мин («Машина и адаптер» → «Топливо»)", if (s.injectorCc > 0) "${s.injectorCc}" else "штатные")
     InfoRow("Масса машины («Замеры» → «Диностенд»)", "${s.massKg} кг")
 }
 

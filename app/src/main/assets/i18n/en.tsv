@@ -6896,3 +6896,17 @@ TripoSG (VAST-AI, MIT) в Modly (MIT)	TripoSG (VAST-AI, MIT) in Modly (MIT)
 Жду сеть: скачаю, когда она появится	Waiting for the network: the download starts when it is back
 Жду сеть: скачано {} %, продолжу, когда она появится	Waiting for the network: {} % downloaded, it goes on when the network is back
 Вышла новая прошивка для этой версии приложения: скачайте её	There is new firmware for this app version: download it
+// wip/uxfix
+Если в магнитоле есть акселерометр — по нему (обнулите на ровном месте в «Замеры» → «G-метр и крен»). Иначе продольная — по скорости ЭБУ, боковая — по датчику VDC (SH и новее, если блок отдаёт) или по скорости и повороту GPS (раз в секунду, грубее).	If the head unit has an accelerometer, by it (zero it on level ground in “Measure” → “G-meter and roll”). Otherwise longitudinal by ECU speed, lateral by the VDC sensor (SH and newer, if the unit gives it) or by speed and GPS turn (once a second, coarser).
+Уже там. На главную: долгое нажатие, «Добавить», «Выходы: кнопки и регуляторы»	Already there. To Home: long press, “Add”, “Outputs: buttons and controls”
+Форсунки, cc/мин («Машина и адаптер» → «Топливо»)	Injectors, cc/min (“Car and adapter” → “Fuel”)
+Мониторинг → Мотор	Monitoring → Engine
+Система → Включать музыку при запуске	System → Play music on start
+Функции → Регион видео	Features → Video region
+Звук и голос → Голосовые предупреждения	Sound and voice → Voice warnings
+Машина и адаптер → ГБО (газ)	Car and adapter → LPG (gas)
+Найден OpenPort 2.0: выберите его в Настройки → Машина и адаптер → Адаптер (или «Авто»)	OpenPort 2.0 found: choose it in Settings → Car and adapter → Adapter (or “Auto”)
+Старый ЭБУ (SSM1), ROM {}: такого ЭБУ пока нет в базе приложения. Отправьте журнал (Настройки → Система → Журнал обмена), его добавят	Old ECU (SSM1), ROM {}: the app has no such ECU in its base yet. Send the log (Settings → System → Exchange log) and it will be added
+Датчик есть: обнулите его в «Замеры» → «G-метр и крен» на ровном месте	Sensor exists: zero it in “Measure” → “G-meter and roll” on level ground
+Добавьте виджеты кнопкой «Добавить»	Add widgets with the “Add” button
+Нужен обнулённый акселерометр: включите «G-метр и крен» в «Дополнениях» и обнулите датчик в «Замеры» → «G-метр и крен». Во многих магнитолах FYT датчика нет	Needs a zeroed accelerometer: turn on “G-meter and roll” in “Add-ons” and zero the sensor in “Measure” → “G-meter and roll”. Many FYT units have no such sensor

@@ -500,7 +500,7 @@ class EcuService : Service() {
                     kind == "auto" -> "Адаптер не найден: подключите USB-кабель или Wi-Fi/Bluetooth-адаптер " +
                         "(Bluetooth сначала сопрягите в настройках Android)"
                     other != null && kind == "op2" -> "Найден KKL-кабель, а в настройках выбран OpenPort 2.0"
-                    other != null -> "Найден OpenPort 2.0: выберите его в Настройках → Адаптер (или «Авто»)"
+                    other != null -> "Найден OpenPort 2.0: выберите его в Настройки → Машина и адаптер → Адаптер (или «Авто»)"
                     kind == "op2" -> "OpenPort 2.0 не найден"
                     kind == "canable" && usb.deviceList.values.any { kg.forester.sg.ssm.Slcan.isCandleLight(it.vendorId, it.productId) } ->
                         "CANable с прошивкой candleLight: приложение работает с прошивкой slcan (как RealDash). Перепрошейте адаптер на slcan"
@@ -2643,7 +2643,7 @@ class EcuService : Service() {
             if (match == null) {
                 Repo.link.value = LinkState.NO_ECU
                 Repo.linkMessage.value = "Старый ЭБУ (SSM1), ROM $id: такого ЭБУ пока нет в базе приложения. " +
-                    "Отправьте журнал (Настройки, Машина и адаптер), его добавят"
+                    "Отправьте журнал (Настройки → Система → Журнал обмена), его добавят"
                 // keep the line until the unit goes quiet (the ignition off), then the usual reconnect
                 while (scope.isActive) {
                     delay(5000)

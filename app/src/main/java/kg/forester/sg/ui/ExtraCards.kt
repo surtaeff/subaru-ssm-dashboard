@@ -168,7 +168,7 @@ fun InclineCard(info: String, m: Modifier) {
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
                 FitValue(st.gradePct?.let { "%+.0f".format(it) } ?: "—", "% уклон", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f), widest = "+88")
-                FitText(if (st.hasSensor) "Датчик есть: обнулите его в «Замеры» → «G-метр» на ровном месте"
+                FitText(if (st.hasSensor) "Датчик есть: обнулите его в «Замеры» → «G-метр и крен» на ровном месте"
                 else "Уклон по GPS. Крена нет: в магнитоле нет датчика наклона", LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
             }
         }

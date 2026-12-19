@@ -111,7 +111,7 @@ fun GaugePanel(id: String, m: Modifier) {
 
 @Composable
 private fun NoSensor(title: String, m: Modifier) =
-    Note(title, "Нужен обнулённый акселерометр: включите «G-метр и крен» в функциях и обнулите датчик в «Замеры» → «G-метр». Во многих магнитолах FYT датчика нет", m)
+    Note(title, "Нужен обнулённый акселерометр: включите «G-метр и крен» в «Дополнениях» и обнулите датчик в «Замеры» → «G-метр и крен». Во многих магнитолах FYT датчика нет", m)
 
 @Composable
 private fun Note(title: String, text: String, m: Modifier) {
