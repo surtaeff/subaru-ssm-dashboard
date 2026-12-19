@@ -80,8 +80,8 @@ object PackManager {
                         PackFs.version.value++
                         true
                     } catch (e: Exception) {
-                        log("pack $id: ${e.message}")
-                        _jobs.update { it + (id to PackJob(id, 0, p.size, e.message ?: "ошибка", running = false)) }
+                        log("pack $id: failed: $e")
+                        _jobs.update { it + (id to PackJob(id, 0, p.size, kg.forester.sg.data.Failure.text(e), running = false)) }
                         false
                     } finally {
                         busy--

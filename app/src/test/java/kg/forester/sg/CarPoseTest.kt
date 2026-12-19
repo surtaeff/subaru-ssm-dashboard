@@ -52,7 +52,10 @@ class CarPoseTest {
     @Test
     fun everyModelSaysWhereItsRearViewAndCentreAre() {
         val assets = listOf("app/src/main/assets", "src/main/assets").map(::File).first { it.isDirectory }
-        val dirs = assets.listFiles()!!.filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) }
+        // the bodies other than the SG5 and the stand-in are content packs now (packs-src/, tools/packs/build_packs.py)
+        val packs = File(assets, "../../../../packs-src")
+        val dirs = (assets.listFiles()!! + (packs.listFiles() ?: emptyArray()))
+            .filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").isFile }
         assertTrue(dirs.size >= 14)
         for (d in dirs) {
             val frames = d.list()!!.count { it.startsWith("car_") }

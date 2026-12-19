@@ -2,9 +2,6 @@ package kg.forester.sg.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -75,7 +72,8 @@ fun AddonChangeDialog(
         containerColor = C.CardHi,
         title = { T(title, 18.sp, weight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // the alert's text scrolls by itself (with its cue) when the list is long
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 lead.forEach { T(it, 15.sp) }
                 impact.lines().forEach { T(it, 15.sp) }
                 if (change.turnedOff.isNotEmpty()) T(DisableImpact.NOTHING_DELETED, 14.sp, C.Sub)

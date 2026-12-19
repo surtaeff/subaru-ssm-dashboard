@@ -72,7 +72,7 @@ class PackInstaller(
                 part.delete()
             }
         }
-        if (!ok) throw Failed(last?.let { "Не удалось скачать: ${it.message ?: it.javaClass.simpleName}" } ?: "Файл пришёл повреждённым")
+        if (!ok) throw Failed(last?.let { kg.forester.sg.data.Failure.text(it, "Не удалось скачать") } ?: "Файл пришёл повреждённым")
         val tmp = File(packs, ".tmp-${p.id}")
         tmp.deleteRecursively()
         try {
@@ -87,7 +87,8 @@ class PackInstaller(
             // a file that checks out but can't be unpacked would fail the same way from the part: from the start next time
             part.delete()
             if (e is Failed) throw e
-            throw Failed("Не удалось установить: ${e.message ?: e.javaClass.simpleName}")
+            log("pack ${p.id}: install failed: $e")
+            throw Failed(kg.forester.sg.data.Failure.text(e, "Не удалось установить пакет"))
         }
         part.delete()
         log("pack ${p.id}: ${p.size} B, sha ok, installed")
