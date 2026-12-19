@@ -18,4 +18,22 @@ class UxReviewPermissionTest {
         // the next start: nothing kept, the line comes again (the GPS card says «откройте приложение и разрешите»)
         assertEquals(listOf("location"), PermissionPlan.steps(false, 31, none, emptySet(), none).map { it.id })
     }
+
+    @Test fun theSpectrumAsksTheSameWay() {
+        assertEquals("Спектру нужен доступ к микрофону", kg.forester.sg.ui.SPECTRUM_NEEDS_MIC)
+        // one permission, one «asked»: the first run's microphone line and the spectrum's are the same step
+        assertEquals(PermissionPlan.MICROPHONE.id, PermissionPlan.SPECTRUM.id)
+        assertEquals(PermissionPlan.MICROPHONE.perms, PermissionPlan.SPECTRUM.perms)
+        assertTrue(PermissionPlan.SPECTRUM.line.contains("спектр"))
+    }
+
+    @Test fun deniedForGoodGoesToAndroidsSettings() {
+        // asked, refused twice: Android shows nothing, so «Разрешить» opens the app's settings
+        assertTrue(PermissionPlan.deniedForGood(asked = true, granted = false, rationale = false))
+        // refused once: Android still asks, the line and the prompt again
+        assertFalse(PermissionPlan.deniedForGood(asked = true, granted = false, rationale = true))
+        // never asked from here: the line and the prompt
+        assertFalse(PermissionPlan.deniedForGood(asked = false, granted = false, rationale = false))
+        assertFalse(PermissionPlan.deniedForGood(asked = true, granted = true, rationale = false))
+    }
 }

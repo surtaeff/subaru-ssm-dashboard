@@ -656,16 +656,33 @@ internal fun time(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
+/** In place of the spectrum while the microphone is not allowed (wip/uxfix review). */
+internal const val SPECTRUM_NEEDS_MIC = "Спектру нужен доступ к микрофону"
+
 /** Spectrum + seek bar of the own player, listening only while the player is on screen. */
 @Composable
 internal fun ColumnScope.OwnMiddle(st: LocalMusic.State, pos: Long, onSeek: ((Long) -> Unit)?, live: Boolean = false) {
     val ctx = LocalContext.current
-    val canListen = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun allowed() = ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    var canListen by remember { mutableStateOf(allowed()) }
+    // allowed in Android's settings meanwhile: seen when the screen comes back
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(life) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) canListen = allowed() }
+        life.addObserver(o)
+        onDispose { life.removeObserver(o) }
+    }
     DisposableEffect(st.audioSession, canListen) {
         if (canListen) AudioFx.startSpectrum(st.audioSession)
         onDispose { AudioFx.stopSpectrum() }
     }
-    Spectrum(st.playing, Modifier.fillMaxWidth().height(56.dp).padding(bottom = 4.dp))
+    // without the microphone the spectrum stays empty: say why and offer the same explained ask (wip/uxfix review)
+    val ask = rememberPermissionAsk(PermissionPlan.SPECTRUM) { canListen = it }
+    if (canListen) Spectrum(st.playing, Modifier.fillMaxWidth().height(56.dp).padding(bottom = 4.dp))
+    else Row(Modifier.fillMaxWidth().height(56.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        T(SPECTRUM_NEEDS_MIC, 13.sp, C.Sub, modifier = Modifier.weight(1f))
+        Pill("Разрешить", Lucide.Mic, height = 40.dp) { ask() }
+    }
     if (!live) SeekBar(pos, st.durMs, onSeek)
     else Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         // a stream has no length: say it is live instead of an empty bar

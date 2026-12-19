@@ -41,6 +41,9 @@ object PermissionPlan {
     val LOCATION = Step("location", listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
         "Местоположение: скорость и пробег по GPS, карта и смена дня и ночи по солнцу")
     val MICROPHONE = Step("mic", listOf(Manifest.permission.RECORD_AUDIO), "Микрофон: голосовой помощник слышит своё имя и команды")
+    /** The same permission asked from the media player's spectrum (wip/uxfix review): one id, one «asked». */
+    val SPECTRUM = Step("mic", listOf(Manifest.permission.RECORD_AUDIO),
+        "Микрофон: без этого разрешения Android не даёт показать спектр музыки. Сам микрофон для спектра не слушается")
     // Android 13+ only (POST_NOTIFICATIONS is API 33)
     val NOTIFICATIONS = Step("notify", listOf("android.permission.POST_NOTIFICATIONS"),
         "Уведомления: значок работающей службы и предупреждения о машине")
@@ -62,6 +65,12 @@ object PermissionPlan {
     val answered: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     private const val PREFS = "permission_steps"
+
+    /**
+     * Android shows no prompt any more: asked from here before, still not allowed, and no rationale due (denied twice,
+     * or «Don't ask again»). Then «Разрешить» opens the app's page in Android's settings instead.
+     */
+    fun deniedForGood(asked: Boolean, granted: Boolean, rationale: Boolean): Boolean = asked && !granted && !rationale
 
     /** Whether an answer is kept for the next starts: only «Продолжить», which shows Android's prompt. */
     fun persistAsked(request: Boolean): Boolean = request
@@ -128,4 +137,40 @@ private fun PermissionLine(step: PermissionPlan.Step, onAnswer: (Boolean) -> Uni
         confirmButton = { TextButton({ onAnswer(true) }) { T("Продолжить", 16.sp, C.Violet) } },
         dismissButton = { TextButton({ onAnswer(false) }) { T("Не сейчас", 16.sp, C.Sub) } },
     )
+}
+
+/**
+ * «Разрешить» beside a feature that needs [step] (wip/uxfix review): the same line of why as at the first run, then
+ * Android's prompt; denied for good, the app's page in Android's settings. [onResult]: whether all is allowed now.
+ */
+@Composable
+fun rememberPermissionAsk(step: PermissionPlan.Step, onResult: (Boolean) -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    val activity = ctx as? android.app.Activity
+    var line by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        onResult(step.perms.all { r[it] == true || ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
+    }
+    if (line) PermissionLine(step) { go ->
+        line = false
+        if (go) {
+            PermissionPlan.markAsked(ctx, step.id)
+            PermissionPlan.answered += step.id
+            launcher.launch(step.perms.toTypedArray())
+        }
+    }
+    return {
+        val granted = step.perms.all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        val rationale = step.perms.any { activity?.shouldShowRequestPermissionRationale(it) == true }
+        when {
+            granted -> onResult(true)
+            PermissionPlan.deniedForGood(step.id in PermissionPlan.asked(ctx), granted, rationale) -> runCatching {
+                ctx.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            else -> line = true
+        }
+    }
 }
