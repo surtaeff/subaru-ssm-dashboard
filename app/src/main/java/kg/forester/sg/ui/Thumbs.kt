@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -318,6 +320,9 @@ private fun ThumbStage(job: ThumbJob, data: PreviewData, onDone: (ImageBitmap?) 
         Box(Modifier.size(0.dp).wrapContentSize(Alignment.TopStart, unbounded = true)) {
             Box(
                 Modifier.requiredSize(with(outer) { job.outW.toDp() }, with(outer) { job.outH.toDp() })
+                    // out of sight but laid out over the sheet: Compose finds a node outside its parent's bounds all the
+                    // same, so a finger there would press the board's cards (reset the peaks, open a screen)
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
                     .drawWithContent { layer.record { this@drawWithContent.drawContent() } },
             ) {
                 CompositionLocalProvider(LocalDensity provides Density(job.outW / job.area.width.value, outer.fontScale)) {

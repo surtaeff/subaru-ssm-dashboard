@@ -500,7 +500,8 @@ fun BoardScreen(
  */
 @Composable
 fun FreeFrame(header: (@Composable () -> Unit)?, modifier: Modifier, editing: Boolean = header != null, content: @Composable (Modifier) -> Unit) {
-    DisposableEffect(editing) {
+    // a preset's picture (Thumbs) is no screen: it leaves the app's bottom bar to the board being edited under the window
+    if (LocalFrozen.current == null) DisposableEffect(editing) {
         Repo.freeEditing.value = editing
         onDispose { Repo.freeEditing.value = false }
     }

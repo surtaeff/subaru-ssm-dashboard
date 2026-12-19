@@ -536,9 +536,11 @@ private fun GForcePage(m: Modifier) {
     val lonDot = rememberSmooth(motion.slot { (it.lonG ?: 0f).coerceIn(-1.2f, 1.2f) }, 2.4f)
     val gps by gpsState()
     var points by remember { mutableIntStateOf(Locus.lat.size) }
+    // a preset's picture has a still fix of its own: it is not where the car has been
+    val frozen = LocalFrozen.current != null
     LaunchedEffect(gps) {
         val g = gps ?: return@LaunchedEffect
-        if (g.lat != null && g.lon != null && g.accuracyM < 30f) { Locus.add(g.lat, g.lon); points = Locus.lat.size }
+        if (!frozen && g.lat != null && g.lon != null && g.accuracyM < 30f) { Locus.add(g.lat, g.lon); points = Locus.lat.size }
     }
     Column(m) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
