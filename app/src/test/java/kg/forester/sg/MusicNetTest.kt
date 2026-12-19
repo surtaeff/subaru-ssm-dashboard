@@ -29,6 +29,11 @@ class MusicNetTest {
      * network, and a network that works is not always marked checked by Android.
      */
     @Test fun afterTheWaitThePlayGoesAllTheSame() {
+        // with no network at all: Яндекс Музыка's saved tracks at 5 + 30 s, not after two silent minutes
+        assertEquals(30_000L, MusicOnStart.NET_GIVE_UP_MS)
+        assertFalse(MusicOnStart.netStep(true, false, 26_000).sends)
+        assertTrue(MusicOnStart.netStep(true, false, 30_000).sends)
+        assertEquals(NetStep.GIVE_UP, MusicOnStart.netStep(true, false, 30_000))
         assertTrue(MusicOnStart.netStep(true, false, MusicOnStart.NET_GIVE_UP_MS).sends)
         assertTrue(MusicOnStart.netStep(true, true, 0).sends)
         assertFalse(MusicOnStart.netStep(true, false, 0).sends)

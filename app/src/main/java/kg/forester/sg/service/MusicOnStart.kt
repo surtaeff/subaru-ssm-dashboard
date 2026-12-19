@@ -34,8 +34,11 @@ object MusicOnStart {
      * An online source (Яндекс Музыка, Зайцев, internet radio) waits for a network Android has checked, this long at
      * most: at ACC on the unit's modem or the phone's hotspot comes up 10-60 s later, and the play sent before it failed
      * (ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, UnknownHost in the logs of 2026-12, «nothing plays after 45 s» 13 times).
+     * No longer than 30 s: with no network at all Яндекс Музыка plays its saved tracks, at 5 s up to 1.0-beta19, and a
+     * longer silence at every start is worse for them than a slow network's failed start is for the others. The
+     * [GIVE_UP_MS] watch counts from the play, after this wait (in [STEP_MS] steps: the play at 5 + 32 s at most).
      */
-    const val NET_GIVE_UP_MS = 120_000L
+    const val NET_GIVE_UP_MS = 30_000L
     private var job: Job? = null
 
     /**
