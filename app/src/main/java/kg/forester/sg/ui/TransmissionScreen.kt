@@ -52,7 +52,7 @@ val TcuCards: CardNames = linkedMapOf(
     "chartWheels" to ("График: скорость колёс" to Lucide.ChartLine),
 )
 
-private val TcuEdit = BoardEdit(TcuBoard, gaugeable = setOf("atf", "lockup", "line"), rowWeight = ::tcuRowWeight)
+internal val TcuEdit = BoardEdit(TcuBoard, gaugeable = setOf("atf", "lockup", "line"), rowWeight = ::tcuRowWeight)
 
 /** Row heights: big cards 1.1, charts 1.2, small tiles 0.55 (or 1.1 once shown as a needle). */
 internal fun tcuRowWeight(t: TileCfg) = when {
@@ -70,8 +70,8 @@ private fun tcuChart(vararg lines: ChartLine<kg.forester.sg.ssm.TcuSnapshot>) =
 
 @Composable
 fun TransmissionScreen() {
-    val t by Repo.tcu.collectAsState()
-    val live = Repo.live.collectAsState()
+    val t by tcuState()
+    val live = liveState()
     val status by Repo.tcuStatus.collectAsState()
 
     // read in the one card that shows it: the ECU's several readings a second don't compose the whole screen again

@@ -179,8 +179,12 @@ internal val FuelEdit = BoardEdit(FuelBoard, rowWeight = ::fuelRowWeight, effect
 
 /** An editable board, as «Динамика» and «АКПП»: long press on a card to move, size, remove or add. */
 @Composable
-private fun CurrentTab(allTimeHere: Boolean, totals: Pair<Double, Double>?) {
-    val ts by Repo.trip.collectAsState()
+private fun CurrentTab(allTimeHere: Boolean, totals: Pair<Double, Double>?) = FuelBoardCards(allTimeHere, totals)
+
+/** The editable board of «Расход» on its own: the tab, and a preset's picture (see Thumbs). */
+@Composable
+internal fun FuelBoardCards(allTimeHere: Boolean, totals: Pair<Double, Double>?) {
+    val ts by tripState()
     val version by Repo.dataVersion.collectAsState()
     // the factory layout has the gas card while the gas system is on
     val lpgOn by Repo.lpgOn.collectAsState()
@@ -370,7 +374,7 @@ private fun InstCard(ts: kg.forester.sg.data.TripState, modifier: Modifier) {
             } else T("На стоянке", car.secondary, C.Sub, maxLines = 1)
         }
         // an ECU without a usable MAF: say how the number comes about (or why there is none)
-        val live by Repo.live.collectAsState()
+        val live by liveState()
         if ((live.rpm ?: 0) > 300 && live.mafGs == null && live.fuelRateLh == null) {
             val src = kg.forester.sg.service.FuelCalc.source
             val inj = src == "inj"
@@ -394,7 +398,7 @@ private fun TankCard(ts: kg.forester.sg.data.TripState, allTimeHere: Boolean, to
     val car = LocalCar.current
     val trip = ts.trip
     val tank = Repo.settings.tankL
-    val live by Repo.live.collectAsState()
+    val live by liveState()
     Panel(modifier, padding = 12.dp) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // the figures at the label size where the lines fit so; on a low card (a 7" screen) at the secondary one,
@@ -1127,7 +1131,7 @@ private fun RefillsTab() {
 
 @Composable
 private fun StyleTab() {
-    val ts by Repo.trip.collectAsState()
+    val ts by tripState()
     val version by Repo.dataVersion.collectAsState()
     val read = rememberQuery(version) { Repo.db.trips(1) }.value
     val last = read?.firstOrNull()

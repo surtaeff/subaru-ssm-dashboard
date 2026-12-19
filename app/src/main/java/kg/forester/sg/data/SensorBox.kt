@@ -214,6 +214,7 @@ object BoxRoles {
         "eth" to "Этанол, %",
         "pumpV" to "Напряжение на бензонасосе",
         "fuelLevel" to "Уровень топлива (провод бака)",
+        "lpgT" to "Темп. редуктора ГБО",
     )
 
     /** Roles in bar whatever the sensor's unit (see [SensorBox.roleBar]). */

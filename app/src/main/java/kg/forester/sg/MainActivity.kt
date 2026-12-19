@@ -153,6 +153,8 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
     i.getStringExtra("uiTheme")?.let { Repo.settings.uiTheme = it }
     if (i.hasExtra("themeTab")) kg.forester.sg.ui.ThemeEditor.tab = i.getIntExtra("themeTab", 0)
     i.getStringExtra("themeEditor")?.let { kg.forester.sg.ui.ThemeEditor.previewScreen = it; kg.forester.sg.ui.ThemeEditor.openForCurrent() }
+    // … --es presets myTiles: the presets page over that screen; --ez thumbsView true: its pictures drawn the old Androids' way
+    kg.forester.sg.ui.presetsDebug(i)
 }
 
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */

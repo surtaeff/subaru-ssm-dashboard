@@ -203,8 +203,8 @@ private fun LensNumber(
 /** The gear for a speed gauge, read while composing the badge alone. */
 @Composable
 internal fun rememberLensGear(): () -> String? {
-    val e = Repo.live.collectAsState()
-    val t = Repo.tcu.collectAsState()
+    val e = liveState()
+    val t = tcuState()
     val other = CarKind.other.collectAsState()
     val g = remember {
         derivedStateOf {

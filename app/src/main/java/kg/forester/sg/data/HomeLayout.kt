@@ -122,7 +122,7 @@ const val LPG_CARD = "lpg"
 val LPG_CARDS = LPG_VALUES + LPG_CARD
 
 /** Engine guard, performance and sensor cards (see ui/ExtraCards.kt), offered on the home and "Динамика" boards. */
-val EXTRA_CARDS = listOf("defi", "navcluster", "gmeter", "incline", "iam", "btarget", "peaks", "run", "turbo", "tyres", "service") + (1..6).map { "s$it" } + GAUGE_PANELS + WIDGET_CARDS
+val EXTRA_CARDS = listOf("defi", "navcluster", "gmeter", "incline", "iam", "btarget", "peaks", "run", "turbo", "tyres", "service", "lap") + (1..6).map { "s$it" } + GAUGE_PANELS + WIDGET_CARDS
 
 /**
  * The «Плеер» card is shown on a board whose layout (as shown, after the screen's factory picks) is [layout]: switched

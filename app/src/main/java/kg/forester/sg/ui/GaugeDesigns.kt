@@ -73,9 +73,9 @@ internal fun rememberGaugeInds(): State<GaugeInds> {
         val litre = tr("л")
         return remember(km, volt, litre) { mutableStateOf(GaugeMath.sampleInds(km, volt, litre)) }
     }
-    val e = Repo.live.collectAsState()
-    val trip = Repo.trip.collectAsState()
-    val tcu = Repo.tcu.collectAsState()
+    val e = liveState()
+    val trip = tripState()
+    val tcu = tcuState()
     val codes = Repo.checkEngine.collectAsState()
     val link = Repo.link.collectAsState()
     val gear = rememberLensGear()

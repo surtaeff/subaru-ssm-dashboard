@@ -6409,3 +6409,143 @@ Google Карты	Google Maps
 Текст на картинке может теряться: добавьте затемнение или плотность карточек	Text may get lost on the picture: add dimming or card density
 {} (копия)	{} (copy)
 Конструктор темы	Theme editor
+// wip/d2-presets
+Бездорожье	Off-road
+Панели	Panels
+Мои	Mine
+Эти пресеты рассчитаны на другую машину: на вашей часть карточек заменится или пропадёт	These presets are made for another car: on yours some cards will be replaced or left out
+В буфере есть пресет «{}»	The clipboard holds the preset “{}”
+Сохраните текущий экран, чтобы вернуться к нему одним касанием или отправить другу	Save the current screen to come back to it in one tap or send it to a friend
+Ваш пресет	Your preset
+Подогнан под вашу машину	Fitted to your car
+На экране	On screen
+Ваш фон	Your background
+Новый	New
+Применить сразу	Apply now
+Примерить	Try on
+Дублировать в Мои и изменить	Copy to Mine and edit
+Примерка: {}	Trying on: {}
+данные живые	live data
+Темп. редуктора ГБО	LPG reducer temp.
+Отсканируйте телефоном или отправьте код в Telegram или WhatsApp. На другой машине: «Пресеты», «Импорт».	Scan it with a phone or send the code in Telegram or WhatsApp. On the other car: “Presets”, “Import”.
+В «Мои»	To “Mine”
+Половина карточек не для этой машины	Half of the cards are not for this car
+Нужна турбина	Needs a turbo
+Для мотора без турбины	For an engine without a turbo
+Для дизеля EE20	For the EE20 diesel
+Нужна АКПП с блоком TCU	Needs an automatic with a TCU
+Нужно подключение по SSM	Needs an SSM connection
+Нужен откалиброванный акселерометр	Needs a calibrated accelerometer
+Нужны свои датчики (SensorBox)	Needs your own sensors (SensorBox)
+Круг	Lap
+старт/финиш ставится в «Замеры» → «Круги»	set the start/finish in “Measure” → “Laps”
+первый круг	first lap
+Для пробок: расход в час и средний за поездку, ОЖ крупно, внизу впуск, напряжение, запас хода и скорость	For traffic jams: fuel per hour and the trip average, coolant large, below intake, voltage, range and speed
+Пробки: расход и температуры	Traffic: fuel and temperatures
+Атмо	Non-turbo
+Мотор без турбины: обороты и нагрузка крупно, зажигание, смесь и дроссель, ниже MAF, наполнение и температуры	An engine without a turbo: rpm and load large, timing, mixture and throttle, below MAF, VE and temperatures
+Без турбины: нагрузка и УОЗ	No turbo: load and timing
+Дизель EE20	EE20 diesel
+Наддув, давление в рампе и сажа в фильтре крупно, ниже выхлоп перед фильтром, ОЖ, масло и пробег после регенерации. Параметры ЭБУ включаются в опрос сами	Boost, rail pressure and DPF soot large, below the exhaust before the filter, coolant, oil and distance since regeneration. The ECU parameters are polled by themselves
+Сажевый фильтр и рампа	DPF and fuel rail
+Коррекции смеси крупно: на газу они уходят первыми. Смесь, ОЖ, впуск, расход и температура редуктора с SensorBox	Fuel trims large: on LPG they drift first. Mixture, coolant, intake, consumption and the reducer temperature from SensorBox
+Коррекции на газу	Fuel trims on LPG
+Откат, обучение и IAM крупно, ниже зажигание, детонация, наддув и смесь, внизу обороты, нагрузка, форсунки и впуск	Feedback and learned knock and IAM large, below timing, knock, boost and mixture, at the bottom rpm, load, injectors and intake
+Откат, IAM и зажигание	Knock, IAM and timing
+Буксир	Towing
+С прицепом: ATF и ОЖ крупно со стрелкой и тревогой, ниже блокировка, передача, нагрузка и скорость	With a trailer: ATF and coolant large with a needle and an alarm, below lock-up, gear, load and speed
+Прицеп: ATF и ОЖ крупно	Trailer: ATF and coolant large
+Шесть чисел в розовых сегментах со шкалой и мин/макс, фон «Лепестки»	Six numbers in pink segments with a scale and min/max, “Petals” background
+Розовые сегменты, лепестки	Pink segments, petals
+На стоянке: двенадцать чисел в плотной сетке с полоской уровня, фон «Карбон»	Parked: twelve numbers in a dense grid with a level bar, “Carbon” background
+Плотная сетка на карбоне	Dense grid on carbon
+Обычные карточки темы без фона: скорость и температуры крупно, внизу напряжение, расход, запас хода и наддув	The theme's plain cards, no background: speed and temperatures large, below voltage, fuel use, range and boost
+Спокойно, без фона	Calm, no background
+Машина и приборы, под ними расход на 100 км и в час, ОЖ, запас хода и напряжение	The car and gauges, below fuel use per 100 km and per hour, coolant, range and voltage
+Сцена и расход в пробке	Scene and fuel in traffic
+Без машины: расход крупно, средний за поездку, запас хода, расход в час, дроссель и скорость	No car: fuel use large, trip average, range, fuel per hour, throttle and speed
+Мгновенный и средний расход	Instant and average fuel use
+Перевал	Mountain pass
+Машина и приборы, высота и атмосферное давление, наддув, ОЖ, ATF и крен	The car and gauges, altitude and air pressure, boost, coolant, ATF and tilt
+Высота, наддув, температуры	Altitude, boost, temperatures
+Ночная сцена	Night scene
+Машина на две трети экрана, справа три числа: ОЖ, запас хода и напряжение	The car on two thirds of the screen, three numbers on the right: coolant, range and voltage
+Сцена на 2/3, три числа	Scene on 2/3, three numbers
+Большие приборы, под ними нагрузка, зажигание, смесь, ОЖ и масло: для мотора без турбины	Big gauges, below load, timing, mixture, coolant and oil: for an engine without a turbo
+Тахометр, нагрузка, УОЗ	Tachometer, load, timing
+Разгон (турбо)	Acceleration (turbo)
+Наддув: цель	Boost: target
+Атмо: отклик	Non-turbo: response
+Мотор без турбины: дроссель, педаль и нагрузка, графики зажигания и MAF, внизу обороты, MAF и AVCS	An engine without a turbo: throttle, pedal and load, timing and MAF charts, at the bottom rpm, MAF and AVCS
+Дроссель, MAF и зажигание	Throttle, MAF and timing
+ГБО: коррекции	LPG: fuel trims
+График коррекций смеси во всю ширину, под ним смесь и MAF, внизу MAF, нагрузка и форсунки	Fuel trims chart across the screen, below it mixture and MAF, at the bottom MAF, load and injectors
+Графики коррекций смеси	Fuel trim charts
+Время текущего круга, последний и лучший, пики поездки, ниже перегрузки, обороты и детонация, график оборотов	The current lap's time, the last and the best, the trip's peaks, below g-forces, rpm and knock, an rpm chart
+Время круга и пики	Lap time and peaks
+С прицепом: ATF крупно со стрелкой и тревогой, рядом её график, ниже блокировка, гидротрансформатор и селектор	With a trailer: ATF large with a needle and an alarm, its chart beside it, below lock-up, torque converter and selector
+ATF с тревогой и график	ATF with an alarm and a chart
+После замены ATF	After an ATF change
+Прогрев и давление после замены жидкости: ATF, давление в магистрали, блокировка и их графики	Warm-up and pressure after a fluid change: ATF, line pressure, lock-up and their charts
+Прогрев и давление	Warm-up and pressure
+Перед заправкой	Before refuelling
+Бак и последние поездки рядом, ниже текущая поездка во всю ширину	The tank and recent trips side by side, below the current trip across the screen
+Бак и последние поездки	Tank and recent trips
+Скорость и температуры крупно	Speed and temperatures large
+Расход и запас хода в дороге	Fuel use and range on the road
+Тахометр и спидометр по краям	Tachometer and speedometer at the sides
+Карта с приборами и 4 числа	Map with gauges and 4 numbers
+ОЖ и масло крупно в мороз	Coolant and oil large in the cold
+Спорт-дисплей и G-метр	Sport display and G-meter
+Масло, ОЖ, перегрузки, пики	Oil, coolant, g-forces, peaks
+Круглый наддув, плитки по бокам	Round boost, tiles at the sides
+Шесть чисел, шкалы и мин/макс	Six numbers, scales and min/max
+12 чисел для стоянки	12 numbers for parking
+Светящиеся рамки, крупно	Glowing frames, large
+16 чисел в плотной сетке	16 numbers in a dense grid
+Наддув и обороты крупно	Boost and rpm large
+Масло и выхлоп с ваших датчиков	Oil and exhaust from your sensors
+ATF, крен и муфта привода	ATF, tilt and the AWD clutch
+Мягкие ЖК-цифры для ночи	Soft LCD digits for the night
+Скорость, ОЖ и напряжение	Speed, coolant and voltage
+16 чисел мотора для стоянки	16 engine numbers for parking
+Арка оборотов, скорость крупно	Rpm arc, speed large
+Та же арка, оранжевая	The same arc, orange
+Та же арка, бирюзовая	The same arc, teal
+Наддув и разрежение, бар и PSI	Boost and vacuum, bar and PSI
+Крен и тангаж машины	The car's roll and pitch
+Перегрузка по секторам	G-force by sectors
+Точка перегрузки и максимумы	G-force dot and maximums
+Скорость и шесть значений	Speed and six values
+Кривая разгона 0–100	0–100 acceleration curve
+Кривая торможения 100–0	100–0 braking curve
+Машина, приборы и 5 чисел	Car, gauges and 5 numbers
+Машина, приборы и 10 чисел	Car, gauges and 10 numbers
+Большие приборы и расход	Big gauges and fuel use
+ОЖ, масло и подсказка прогрева	Coolant, oil and a warm-up hint
+Карта на две трети экрана	Map on two thirds of the screen
+Пять чисел в розовых сегментах	Five numbers in pink segments
+Пять чисел в красных рамках	Five numbers in red frames
+Наддув, смесь, детонация, IAM	Boost, mixture, knock, IAM
+Мягкие ЖК-приборы и 3 числа	Soft LCD gauges and 3 numbers
+15 чисел без машины	15 numbers without the car
+Педаль, дроссель и графики	Pedal, throttle and charts
+Спорт-дисплей и графики	Sport display and charts
+Разгон, торможение и пики	Acceleration, braking and peaks
+Наддув и смесь на графиках	Boost and mixture on charts
+Цель и факт наддува	Boost target and actual
+Откат и зажигание на графике	Knock and timing on a chart
+Две стрелки и график смеси	Two needles and a mixture chart
+AFR и коррекции на графиках	AFR and fuel trims on charts
+Экран АКПП как был	The gearbox screen as it was
+ATF крупно и её график	ATF large and its chart
+Муфта и колёса: пробуксовка	Clutch and wheels: slip
+Селектор, ATF и график	Selector, ATF and a chart
+Гидротрансформатор и графики	Torque converter and charts
+Всё об АКПП для стоянки	All about the gearbox, parked
+Экран расхода как был	The fuel screen as it was
+Расход и бак крупно	Fuel use and tank large
+Поездка и расход по режимам	Trip and fuel use by mode
+Режимы и мгновенный расход	Modes and instant fuel use
+Бак, поездки и график расхода	Tank, trips and a fuel chart
+Подогнан	Fitted

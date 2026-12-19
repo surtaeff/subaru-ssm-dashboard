@@ -83,12 +83,12 @@ private val HomeTileBase: Map<String, Pair<String, androidx.compose.ui.graphics.
 fun HomeScreen() {
     // the live data goes down as State objects and each card reads only its own number (see [pick]): a new reading
     // recomposes the cards whose number changed, not the whole screen with all its cards on every tick
-    val live = Repo.live.collectAsState()
-    val gps = Repo.gps.collectAsState()
-    val trip = Repo.trip.collectAsState()
-    val tcu = Repo.tcu.collectAsState()
-    val saved by Repo.homeTiles.collectAsState()
-    val clusterSize by Repo.clusterSize.collectAsState()
+    val live = liveState()
+    val gps = gpsState()
+    val trip = tripState()
+    val tcu = tcuState()
+    val saved by boardLayoutState(kg.forester.sg.data.HomeLayout.board.key)
+    val clusterSize by clusterSizeState()
     val car = LocalCar.current
     // another make with no turbo known: the layout without boost until something is saved (see HomeLayout.forCar)
     val carTurbo by Repo.carTurbo.collectAsState()
@@ -111,7 +111,9 @@ fun HomeScreen() {
     val longPress = Modifier.onLongPressBuzz { edit = true }
     androidx.activity.compose.BackHandler(enabled = edit) { edit = false }
 
-    var tip by remember { mutableStateOf(!Repo.settings.homeTipSeen) }
+    val preview = LocalFrozen.current != null
+    var tip by remember { mutableStateOf(!Repo.settings.homeTipSeen && !preview) }
+    if (edit && onTrial(kg.forester.sg.data.HomeLayout.board.key)) edit = false
     PresetUndoBar(kg.forester.sg.data.HomeLayout.board.key)
     if (kg.forester.sg.data.HomeLayout.board.isFree(layout)) {
         // free layout: the 3D car, the tachometer and the speedometer are cards like the others, anything can
@@ -188,7 +190,7 @@ private fun HomeCluster(
     longPress: Modifier, modifier: Modifier,
 ) {
     var stylePick by remember { mutableStateOf<String?>(null) }
-    val styles by Repo.dialStyles.collectAsState()
+    val styles by dialStylesState()
     Panel(modifier.then(longPress), padding = 0.dp) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // dials as big as the block is tall, but never wider than ~27 % each; the car gets the room between
@@ -227,6 +229,7 @@ private fun HomeCluster(
 /** The 3D car; it reads the readings where it draws them, a new one recomposes nothing. */
 @Composable
 private fun LiveCar(live: State<kg.forester.sg.ssm.EcuSnapshot>, carShare: Float, carScale: Float, modifier: Modifier) {
+    LocalFrozen.current?.let { f -> FrozenCar(f.car, carShare, carScale, modifier); return }
     CarViewer(live, modifier, carShare = carShare, carScale = carScale)
 }
 
@@ -257,11 +260,13 @@ private fun HomeTile(
     val (title, icon) = HomeTileInfo[id] ?: return
     if (id in ExtraCards) { ExtraCard(id, "home.$id", m, st); return }
     when (id) {
-        "minimap" -> MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
-        "car3d" -> CarSceneTile(live, carScaleOf(st), m)
+        "minimap" -> if (LocalFrozen.current != null) FrozenMap(m) else MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
+        // a preset's picture (Frozen): the still car of LiveCar, not the scene with its live 3D, 2GIS and turn hints
+        "car3d" -> if (LocalFrozen.current != null) Panel(m, padding = 0.dp) { LiveCar(live, 1f, carScaleOf(st), Modifier.fillMaxSize().graphicsLayer()) }
+            else CarSceneTile(live, carScaleOf(st), m)
         kg.forester.sg.data.HomeLayout.ROAD -> NightRoadCard(live, trip, m)
         "tach", "speedo" -> {
-            val styles by Repo.dialStyles.collectAsState()
+            val styles by dialStylesState()
             androidx.compose.foundation.layout.BoxWithConstraints(m, contentAlignment = Alignment.Center) {
                 val d = minOf(maxWidth, maxHeight)
                 // "" = the design picked for this gauge in the 3D block
@@ -297,7 +302,7 @@ private fun HomeTile(
         "pedal" -> BarCard(st, "home.$id", icon, title, live.slot { it.pedalPct }, 0f, 100f, "%", "%.0f", m)
         "avcs" -> {
             // «AVCS: обе стороны»: the number stays the standard one (the right intake), the line under it gives the rest
-            val guard = Repo.guard.collectAsState()
+            val guard = guardState()
             val sides by remember { androidx.compose.runtime.derivedStateOf {
                 guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR, g.avcsOthersMissing) }
             } }

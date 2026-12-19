@@ -525,8 +525,8 @@ private val NoRings: () -> List<Float?> = { emptyList() }
 /** Live values for the outer bars of a design, called while drawing: engine speed of this engine's rev scale (smoothed like the needle), fuel left of the tank (null = unknown). */
 @Composable
 private fun rememberRingFill(): () -> List<Float?> {
-    val e = kg.forester.sg.data.Repo.live.collectAsState()
-    val ts = kg.forester.sg.data.Repo.trip.collectAsState()
+    val e = liveState()
+    val ts = tripState()
     val tank = kg.forester.sg.data.Repo.settings.tankL
     val profile = kg.forester.sg.data.Repo.engineProfile.collectAsState()
     val rpmShare = remember { androidx.compose.runtime.derivedStateOf { ((e.value.rpm ?: 0) / profile.value.rpmTop).coerceIn(0f, 1f) } }

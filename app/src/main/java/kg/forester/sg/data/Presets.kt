@@ -7,8 +7,11 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-/** What a preset's cards rely on, for the «Не для этой машины» section of the window. */
-enum class Need { TURBO, TCU, SSM, MOTION, BOX }
+/**
+ * What a preset's cards rely on, for the «Не для этой машины» section of the window. [NA]: a car without a turbine
+ * (the atmo presets, whose point is load and timing instead of boost); [DIESEL]: the EE20 (rail, soot, DPF).
+ */
+enum class Need { TURBO, TCU, SSM, MOTION, BOX, NA, DIESEL }
 
 /** On a car that has [need], [from] gives way to [to] (an automatic: the ATF instead of the intake air). */
 data class Upgrade(val from: String, val need: Need, val to: String)
@@ -38,7 +41,18 @@ data class BoardPreset(
     val upgrades: List<Upgrade> = emptyList(),
     /** The screen as it comes: applying it clears the saved layout, so the size-dependent factory picture stays. */
     val factory: Boolean = false,
-)
+    /** What it is for, in one line of at most [SHORT_MAX] characters: the card in the window. [about] says it all. */
+    val short: String = "",
+    /** Dense: read on a parked car only («На стоянке» on its card). */
+    val parkedOnly: Boolean = false,
+    /** The release it came with (20 = 1.0-beta20): «Новый» on its card until it is first tried. 0: always there. */
+    val since: Int = 0,
+) {
+    companion object {
+        /** A preset's [short] at most: one line on the narrowest card, never cut. */
+        const val SHORT_MAX = 32
+    }
+}
 
 object PresetLayout {
     /** [tiles] shown, every other card of [board] after them switched off, so the driver can go on editing as usual. */
@@ -372,6 +386,8 @@ data class CarFacts(
     val seen: Set<String>? = null,
     /** A 7–8" screen. */
     val small: Boolean = false,
+    /** The EE20 diesel (the engine unit says so, see ssm/EngineId). */
+    val diesel: Boolean = false,
 ) {
     fun has(n: Need) = when (n) {
         Need.TURBO -> turbo
@@ -379,6 +395,35 @@ data class CarFacts(
         Need.SSM -> !obd
         Need.MOTION -> motion
         Need.BOX -> roles.isNotEmpty()
+        Need.NA -> !turbo
+        Need.DIESEL -> diesel
+    }
+}
+
+/**
+ * Whether a preset is for this car, and if not, why: the one place that decides it (the window's «Не для этой машины»,
+ * the try-on's note). Another part of the app may add a reason through [extra] (a switched-off add-on, say).
+ */
+object PresetFit {
+    /** A reason from elsewhere against [BoardPreset]; null: nothing against it. Set once by its owner. */
+    @Volatile var extra: ((BoardPreset) -> String?)? = null
+
+    /** Null when [p] fits the car of [f] as adapted to it ([a]), else the reason in a few words. */
+    fun why(p: BoardPreset, f: CarFacts, a: Adapted): String? {
+        p.needs.firstOrNull { !f.has(it) }?.let { return needText(it) }
+        extra?.invoke(p)?.let { return it }
+        if (p.tiles.isNotEmpty() && a.changes * 2 >= p.tiles.size) return "Половина карточек не для этой машины"
+        return null
+    }
+
+    fun needText(n: Need): String = when (n) {
+        Need.TURBO -> "Нужна турбина"
+        Need.NA -> "Для мотора без турбины"
+        Need.DIESEL -> "Для дизеля EE20"
+        Need.TCU -> "Нужна АКПП с блоком TCU"
+        Need.SSM -> "Нужно подключение по SSM"
+        Need.MOTION -> "Нужен откалиброванный акселерометр"
+        Need.BOX -> "Нужны свои датчики (SensorBox)"
     }
 }
 
@@ -523,9 +568,8 @@ object PresetAdapt {
         if (free) tiles.map { t -> t.free?.let { r -> t.copy(free = r.copy(x = (1f - r.x - r.w).coerceIn(0f, (1f - r.w).coerceAtLeast(0f)))) } ?: t }
         else board.rows(tiles.map { it.copy(on = true) }).flatMap { it.reversed() } + tiles.filter { it.id in board.freeOnly }
 
-    /** A preset whose core needs what this car hasn't got: shown apart, under «Не для этой машины». */
-    fun misfit(p: BoardPreset, f: CarFacts, a: Adapted): Boolean =
-        p.needs.any { !f.has(it) } || (p.tiles.isNotEmpty() && a.changes * 2 >= p.tiles.size)
+    /** A preset whose core needs what this car hasn't got: shown apart, under «Не для этой машины» (see [PresetFit]). */
+    fun misfit(p: BoardPreset, f: CarFacts, a: Adapted): Boolean = PresetFit.why(p, f, a) != null
 }
 
 /** Where presets and the undo snapshot live: the settings in the app, a map in the tests. */
@@ -537,6 +581,49 @@ interface PresetHost {
     fun setExtra(name: String, v: String)
     fun pref(key: String): String
     fun setPref(key: String, v: String)
+
+    /**
+     * Shows [layout] and [extras] on [key]'s screen without keeping anything (a try-on, see [PresetTryOn]); null puts
+     * back what is kept. Nothing of it reaches the settings.
+     */
+    fun show(key: String, layout: String?, extras: Map<String, String> = emptyMap()) {}
+}
+
+/**
+ * «Примерка»: a preset on its screen for a look, with the live values, before it is put on. [start] writes nothing (the
+ * screen shows it through [PresetHost.show]); a second one replaces the first; [commit] puts it on as [PresetStore.apply]
+ * does, with «Вернуть»; [cancel] (also Back, leaving the screen, the app going to the background) leaves the screen as kept.
+ */
+object PresetTryOn {
+    /** A preset on trial: which board, what it writes when applied. */
+    data class Trial(val key: String, val layout: String, val extras: Map<String, String>)
+
+    @Volatile var now: Trial? = null
+        private set
+
+    fun start(h: PresetHost, key: String, layout: String, extras: Map<String, String>) {
+        // another board on trial first: that one goes back
+        now?.takeIf { it.key != key }?.let { h.show(it.key, null) }
+        now = Trial(key, layout, extras)
+        h.show(key, layout, extras)
+    }
+
+    /** Puts the trial on for good; false when there was none. */
+    fun commit(h: PresetHost, presetShapes: Set<String> = emptySet()): Boolean {
+        val t = now ?: return false
+        now = null
+        h.show(t.key, null)
+        PresetStore.apply(h, t.key, t.layout, t.extras, presetShapes)
+        return true
+    }
+
+    /** The screen as kept; false when nothing was on trial. */
+    fun cancel(h: PresetHost): Boolean {
+        val t = now ?: return false
+        now = null
+        h.show(t.key, null)
+        return true
+    }
 }
 
 object PresetStore {
@@ -616,15 +703,38 @@ object PresetStore {
         val lookNext = if (looks) extras[LOOK_EXTRA]?.let { lookFor(it, lookNow) } else null
         // a preset that changes only the look (the same cards) is something to go back from as well
         val lookChanges = lookNext != null && lookNext != lookNow
+        // the sensor cards the preset fills: what they showed, and which ECU parameters were read, come back with «Вернуть»
+        val slots = extras.keys.filter { isSlot(it) }
+        val sensors = slots.associateWith { h.extra(it) } + (if (slots.isNotEmpty()) mapOf(WATCH to h.extra(WATCH)) else emptyMap())
         if ((shapeNow != PresetLayout.shape(board, layout) || lookChanges) && (prev(h, key) == null || shapeNow !in presetShapes)) {
             val x = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
-                (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap())
+                (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap()) + sensors
             h.setPref(prevKey(key), JSONObject().put("l", now).put("x", JSONObject(x)).toString())
+        } else if (sensors.isNotEmpty()) {
+            // the driver's own screen is kept from before an earlier preset that left the sensors alone: theirs, as they
+            // are now, go with it
+            val o = h.pref(prevKey(key)).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (o != null) {
+                val x = o.optJSONObject("x") ?: JSONObject().also { o.put("x", it) }
+                var added = false
+                sensors.forEach { (k, v) -> if (!x.has(k)) { x.put(k, v); added = true } }
+                if (added) h.setPref(prevKey(key), o.toString())
+            }
         }
         h.setLayout(key, layout)
-        extras.forEach { (k, v) -> if (key == HomeLayout.board.key && k in HOME_EXTRAS) h.setExtra(k, v) }
+        extras.forEach { (k, v) -> if ((key == HomeLayout.board.key && k in HOME_EXTRAS) || isSlot(k)) h.setExtra(k, v) }
         if (lookNext != null) h.setPref(BoardLook.key(key), lookNext)
     }
+
+    /** «slot1»…«slot6»: what the «Датчик N» cards show («rr:P165», a parameter of the car's ECU; "" the N-th of «Датчики»). */
+    fun isSlot(k: String) = k.length == 5 && k.startsWith("slot") && k[4] in '1'..'6'
+
+    /**
+     * The extra with the ECU parameters that are read (ticked on «Датчики»), comma-separated: a «rr:» slot ticks its
+     * parameter, and «Вернуть» puts the set back as it was.
+     */
+    const val WATCH = "watch"
+
 
     /**
      * The look [extra] puts on a screen whose look is [now]: as it is, but a picture the sender kept (it didn't come
@@ -639,7 +749,9 @@ object PresetStore {
     fun undo(h: PresetHost, key: String): Boolean {
         val (l, x) = prev(h, key) ?: return false
         h.setLayout(key, l)
-        x.forEach { (k, v) -> if (k in HOME_EXTRAS) h.setExtra(k, v) }
+        x.forEach { (k, v) -> if (k in HOME_EXTRAS || isSlot(k)) h.setExtra(k, v) }
+        // after the slots (putting one back ticks its parameter): the parameters read, exactly as they were
+        x[WATCH]?.let { h.setExtra(WATCH, it) }
         // a snapshot from before looks has none: the look stays as it is
         if (key in LOOK_BOARDS) x[LOOK_EXTRA]?.let { h.setPref(BoardLook.key(key), it) }
         h.setPref(prevKey(key), "")
@@ -655,13 +767,20 @@ object RepoPresetHost : PresetHost {
         "clusterSize" -> Repo.settings.clusterSize.toString()
         "tachStyle" -> Repo.settings.tachStyle
         "speedoStyle" -> Repo.settings.speedoStyle
-        else -> ""
+        PresetStore.WATCH -> Repo.settings.text("watch")
+        else -> if (PresetStore.isSlot(name)) Repo.settings.slot(name[4] - '0') else ""
     }
     override fun setExtra(name: String, v: String) {
         when (name) {
             "clusterSize" -> v.toIntOrNull()?.let { Repo.settings.clusterSize = it.coerceIn(0, 3) }
             "tachStyle" -> if (v.isNotEmpty()) Repo.settings.tachStyle = v
             "speedoStyle" -> if (v.isNotEmpty()) Repo.settings.speedoStyle = v
+            PresetStore.WATCH -> Repo.settings.watchIds = v.split(',').filter { it.isNotBlank() }.toSet()
+            else -> if (PresetStore.isSlot(name)) {
+                Repo.settings.setSlot(name[4] - '0', v)
+                // a parameter of the ECU is read only when it is ticked: as if ticked on «Датчики»
+                if (v.startsWith("rr:")) v.removePrefix("rr:").let { id -> if (id !in Repo.settings.watchIds) Repo.settings.watchIds = Repo.settings.watchIds + id }
+            }
         }
     }
     override fun pref(key: String) = Repo.settings.text(key)
@@ -669,6 +788,30 @@ object RepoPresetHost : PresetHost {
         Repo.settings.setText(key, v)
         // a look put on by a preset or its undo: the screen shows it at once
         BoardLooks.reload(key)
+    }
+
+    /** The screens read the settings' flows: a try-on sets those alone, and puts back the kept values after. */
+    override fun show(key: String, layout: String?, extras: Map<String, String>) {
+        val home = key == HomeLayout.board.key
+        if (layout == null) {
+            Repo.boardFlow(key).value = Repo.settings.board(key)
+            if (home) {
+                Repo.clusterSize.value = Repo.settings.clusterSize
+                Repo.dialStyles.value = Repo.settings.tachStyle to Repo.settings.speedoStyle
+            }
+            if (key in LOOK_BOARDS) BoardLooks.reload(BoardLook.key(key))
+            return
+        }
+        Repo.boardFlow(key).value = layout
+        if (home) {
+            extras["clusterSize"]?.toIntOrNull()?.let { Repo.clusterSize.value = it.coerceIn(0, 3) }
+            val tach = extras["tachStyle"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.tachStyle
+            val speedo = extras["speedoStyle"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.speedoStyle
+            Repo.dialStyles.value = tach to speedo
+        }
+        if (key in LOOK_BOARDS) extras[LOOK_EXTRA]?.let { l ->
+            BoardLooks.set(key, BoardLook.parse(PresetStore.lookFor(l, Repo.settings.text(BoardLook.key(key)))), persist = false)
+        }
     }
 }
 
