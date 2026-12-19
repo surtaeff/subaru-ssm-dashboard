@@ -22,6 +22,12 @@ object VideoDriving {
         return maxOf(ecuKmh?.toFloat() ?: 0f, g)
     }
 
+    /**
+     * The ECU's speed that counts: none in the demo (wip/uxfix review), whose made-up drive would pause a film or lock
+     * the torrents of a car standing in a yard; a fresh GPS fix still counts then.
+     */
+    fun ecuSpeed(ecuKmh: Int?, demo: Boolean): Int? = if (demo) null else ecuKmh
+
     fun moving(wasMoving: Boolean, kmh: Float): Boolean = if (wasMoving) kmh >= STOPPED_KMH else kmh >= MOVING_KMH
 
     /**
@@ -43,10 +49,13 @@ object VideoDriving {
 @Composable
 fun rememberCarMoving(): Boolean {
     val moving = remember {
-        mutableStateOf(VideoDriving.moving(false, VideoDriving.speed(Repo.live.value.speedKmh, Repo.gps.value, SystemClock.elapsedRealtime())))
+        val ecu = VideoDriving.ecuSpeed(Repo.live.value.speedKmh, Repo.demoOn.value || Repo.linkDemo.value)
+        mutableStateOf(VideoDriving.moving(false, VideoDriving.speed(ecu, Repo.gps.value, SystemClock.elapsedRealtime())))
     }
     LaunchedEffect(Unit) {
-        combine(Repo.live, Repo.gps) { live, gps -> live.speedKmh to gps }.distinctUntilChanged().collectLatest { (ecu, gps) ->
+        combine(Repo.live, Repo.gps, Repo.demoOn, Repo.linkDemo) { live, gps, demo, linkDemo ->
+            VideoDriving.ecuSpeed(live.speedKmh, demo || linkDemo) to gps
+        }.distinctUntilChanged().collectLatest { (ecu, gps) ->
             while (true) {
                 val t = SystemClock.elapsedRealtime()
                 val now = VideoDriving.moving(moving.value, VideoDriving.speed(ecu, gps, t))

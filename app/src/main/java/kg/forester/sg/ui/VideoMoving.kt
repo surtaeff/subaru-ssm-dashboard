@@ -45,6 +45,12 @@ object VideoMoving {
 
     /** Pause now: the switch is on, the car is moving, and the player means to play. */
     fun hold(on: Boolean, moving: Boolean, playWhenReady: Boolean): Boolean = on && moving && playWhenReady
+
+    /**
+     * The «Пауза на ходу» box goes once the film plays again with the car standing: by «Продолжить» or by the
+     * player's own ▶ (wip/uxfix review: that left the box over the picture for the rest of the film).
+     */
+    fun release(moving: Boolean, playWhenReady: Boolean): Boolean = !moving && playWhenReady
 }
 
 /** Over a player's picture: pauses [player] on the move and shows why, then «Продолжить» once stopped. */
@@ -63,6 +69,7 @@ fun BoxScope.StopVideoOnTheMove(player: Player) {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // a new episode starting by itself, or «Смотреть» pressed: not while moving
                 if (VideoMoving.hold(on, movingNow, playWhenReady)) { player.pause(); held = true }
+                else if (VideoMoving.release(movingNow, playWhenReady)) held = false
             }
         }
         player.addListener(l)
