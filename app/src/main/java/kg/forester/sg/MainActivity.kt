@@ -594,6 +594,13 @@ fun App() {
     androidx.activity.compose.BackHandler(enabled = screen != backTo || kg.forester.sg.ui.isDefaultHome(ctx)) {
         screen = backTo
     }
+    // Back on «Настройки», from any of its tabs: to the screen the driver came from (uxfix #12). Registered after the
+    // one above, so it is asked first
+    var beforeSettings by remember { mutableStateOf<Screen?>(null) }
+    LaunchedEffect(screen) { if (screen != Screen.Settings) beforeSettings = screen }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Settings) {
+        screen = Screen.valueOf(kg.forester.sg.data.SettingsBack.target(beforeSettings?.name, menuShown.map { it.name }, backTo.name))
+    }
     // hidden in the editor while it was showing, or at the start: to the first visible. Voice and links still go to a hidden one
     val navMenu by Repo.navMenu.collectAsState()
     LaunchedEffect(navMenu) {

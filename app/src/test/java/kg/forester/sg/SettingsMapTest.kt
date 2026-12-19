@@ -67,8 +67,9 @@ class SettingsMapTest {
         val src = File(ui, "LogSettingsScreens.kt").readText()
         val screen = src.substring(src.indexOf("fun SettingsScreen"), src.indexOf("class SettingsTab"))
         for (t in SETTINGS_TABS.dropLast(1)) assertTrue(t.id, screen.contains("\"${t.id}\" ->"))
-        // Back goes to the first tab, then out
-        assertTrue(screen.contains("BackHandler(enabled = tab != 0) { tab = 0 }"))
+        // uxfix #12: Back leaves the settings from any tab, to the screen before them (it went to the first tab, then
+        // out to Home); the handler moved to MainActivity's App, see UxSettingsBackTest
+        assertFalse(screen.contains("BackHandler("))
     }
 
     @Test fun theTabsAreOneScrollingLine() {

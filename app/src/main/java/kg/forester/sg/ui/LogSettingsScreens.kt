@@ -261,8 +261,8 @@ fun SettingsScreen() {
     val tabs = settingsTabs()
     AddonsTabRequest(tabs) { tab = it }
     if (tab >= tabs.size) tab = 0
-    // Back from a tab goes to the first one, then out; it was out to Home at once
-    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
+    // Back leaves the settings from any tab, to the screen before them (MainActivity's App, uxfix #12); it went to the
+    // first tab first, and a driver in «Система» needed two presses and saw «Внешний вид» flash by
     val tabsScroll = androidx.compose.foundation.rememberScrollState()
     LaunchedEffect(tab) { if (tab == 0) tabsScroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize()) {
