@@ -1,8 +1,11 @@
 # Logs review state (worktree cpwt-logs, branch wip/logs, reviewing 6c18398..9dccbb6)
 
-Status: IN PROGRESS (fixes written, targeted tests running; commits and the full build to follow).
+Status: DONE. Commits bff8523 (1), a3ecb6c (2), a79aba1 (3), 415538a (4), 5b8c099 (5), f687350 (6).
+Build at f687350 via gbuild.sh `:app:testDebugUnitTest :app:assembleDebug`: BUILD SUCCESSFUL, 188 suites, 1952 tests
+(1944 + 8 new), 0 failures/errors; debug APK built. Red check: with echoGone back on `unechoed`, the two new
+EchoGoneTest cases fail (5 run, 2 failed); the other fixes' tests use API added by the fix (no red run).
 
-## Confirmed (fixed, one commit each, with a test)
+## Confirmed and fixed (one commit each, with a test)
 1. echoGone false positive. `unechoed` counts requests whose own echo was not parsed back, and only our echo resets it.
    DMHB8RKL's CH340 loses the echo while the ECU's answer comes whole (`timeout, got 13 bytes: 80 F0 10 08 E8 …`, 48 times
    in its logs). After two such requests, one timeout → `cableGone()` → the cable is reopened (beta19: one timeout, go
