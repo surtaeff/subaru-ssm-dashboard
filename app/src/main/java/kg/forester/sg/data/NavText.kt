@@ -53,8 +53,13 @@ object NavText {
             val segs = segments(field).filter { !noise(it, app) }
             // a distance alone beside a time in the same line is the route's: «12 мин · 4,2 км»
             val timed = segs.any(::etaLike)
-            for (seg in segs) {
-                if (etaLike(seg) || (timed && distanceOnly(seg))) { eta += seg; continue }
+            // a distance alone in a line with times is the trip's, unless it comes before them and the line has a
+            // manoeuvre: «300 м · Поверните направо · 12 мин · 18:54» (the review of wip/logs2)
+            val firstEta = segs.indexOfFirst(::etaLike)
+            val turned = segs.any { !etaLike(it) && NavFace.kindOf(it) != null }
+            for ((i, seg) in segs.withIndex()) {
+                val trip = timed && distanceOnly(seg) && !(turned && i < firstEta)
+                if (etaLike(seg) || trip) { eta += seg; continue }
                 val d = distanceIn(seg)
                 if (d == null) { words += seg; continue }
                 if (distance.isEmpty()) distance = d.first
@@ -93,14 +98,17 @@ object NavText {
 
     /** A time left, a clock or the word for arrival: the arrival line's part, not the turn's. */
     private fun etaLike(seg: String): Boolean {
-        val l = seg.lowercase()
-        if (ETA_WORDS.any { it in l }) return true
+        if (ETA_WORDS.containsMatchIn(seg)) return true
         if (NavFace.CLOCK.containsMatchIn(seg)) return true
         // «12 мин», «1 ч 5 мин»: a duration with no manoeuvre words beside it
         return (NavFace.MINUTES.containsMatchIn(seg) || NavFace.HOURS.containsMatchIn(seg)) && NavFace.kindOf(seg) == null
     }
 
-    private val ETA_WORDS = listOf("прибытие", "прибудете", "в пути", "осталось", "arrival", "eta", "arrive at")
+    /**
+     * Whole words: «eta» inside a street's name (Metairie Rd, Beta St) made the manoeuvre an arrival line. «Arrive at» is
+     * no arrival word: «Arrive at Main St» is the finish, «Arrive at 18:54» has its clock ([NavFace.CLOCK]).
+     */
+    private val ETA_WORDS = Regex("(?<![\\p{L}])(?:прибытие|прибудете|в пути|осталось|arrival|eta)(?![\\p{L}])", RegexOption.IGNORE_CASE)
 
     private fun distanceOnly(seg: String): Boolean = DISTANCE_ONLY.matches(seg.trim())
 
