@@ -168,6 +168,8 @@ object Wallpapers {
 
     /** Removes the pictures nothing refers to any more: no screen, no own preset or theme and no «вернуть как было» of one. */
     fun prune(ctx: Context) {
+        // the theme editor open: its «✕» and undo put back pictures no board names now; cleaned at a pick after it
+        if (ThemeEditor.session != null) return
         val s = Repo.settings
         val refs = buildString {
             append(s.text("userPresets"))
