@@ -518,3 +518,18 @@ Base 24a88f4. Order still to come: d2-theme2, addons2.
   LpgWiringTest 7.
 
 ## Status (round 8): DONE. Next: d2-theme2, addons2.
+
+# Round 9 (wip/d2-theme2)
+
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 22 | wip/d2-theme2@8d4d2c4 (held int 8151ccc) | 200a932 | none | full run below |
+
+- Settings: private main constructor + `Settings.over(p)` for tests; no int code or test builds Settings otherwise
+  (LpgDemo only reads one). Backup FILES gains "theme-thumbs" (BackupPicturesTest). MainActivity: ThemeOpenAsk,
+  DayNightRunner beside AddonGateHost; the debug extras gate unchanged. en.tsv: `// wip/d2-theme2` (its place from its
+  own base, before addons) and `// wip/d2-theme2 review` at the end; 0 duplicates, 0 lines removed, 3681 pending chars.
+- FINAL (200a932): full suite + assembleDebug via gbuild.sh BUILD SUCCESSFUL (5m10s) — 286 classes, 2538 tests, 0
+  failures, 0 errors, 0 skipped (all fresh).
+
+## Status (round 9): DONE. Next: addons2.
