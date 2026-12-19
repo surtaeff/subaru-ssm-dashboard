@@ -588,6 +588,11 @@ fun App() {
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat).windowInsetsPadding(WindowInsets.displayCutout) // the background under the cutout, the content beside it
     ) {
+        // «Конструктор темы» in place of the app: the app is drawn in its preview, once
+        if (kg.forester.sg.ui.ThemeEditor.session != null) {
+            kg.forester.sg.ui.ThemeEditorPage(wide = maxWidth >= 900.dp) { name -> AppPreview(screenRestored(name) ?: Screen.Home) }
+            return@BoxWithConstraints
+        }
         // Split screen next to the navigator: switch to the compact driver layout instead of squeezing.
         // Narrow: split screen next to the navigator on the head unit, or a phone held upright.
         if (maxWidth < 900.dp) {
@@ -673,6 +678,38 @@ fun App() {
         kg.forester.sg.ui.VoiceToast(Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         kg.forester.sg.ui.VoiceOrb()
         DriverOverlays(floating = false)
+    }
+}
+
+/**
+ * The wide layout with [screen] in it, as the theme editor's preview: the menu where it is, the header, the screen with its
+ * background, the bottom bar. Nothing in it leads anywhere: the editor lets no tap through.
+ */
+@Composable
+internal fun AppPreview(screen: Screen) {
+    val navPos by Repo.navPosition.collectAsState()
+    Box(Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat)) {
+        kg.forester.sg.ui.ScreenWallpaper(lookBoard(screen), Modifier.fillMaxSize())
+        when (navPos) {
+            "top", "bottom" -> Column(Modifier.fillMaxSize().padding(10.dp)) {
+                TopBar(screen, logo = true)
+                Spacer(Modifier.height(8.dp))
+                if (navPos == "top") { NavBar(screen) {}; Spacer(Modifier.height(8.dp)) }
+                Box(Modifier.weight(1f)) { ScreenBody(screen) }
+                Spacer(Modifier.height(8.dp)); BottomBar()
+                if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) {} }
+            }
+            else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
+                if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    TopBar(screen, logo = navPos == "right")
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.weight(1f)) { ScreenBody(screen) }
+                    Spacer(Modifier.height(10.dp)); BottomBar()
+                }
+                if (navPos == "right") { Spacer(Modifier.width(10.dp)); NavRail(screen) {} }
+            }
+        }
     }
 }
 
@@ -839,7 +876,8 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
         val itemH = car.tap
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(headerHeight(car)), contentAlignment = Alignment.Center) {
-                kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
+                if (C.palette.railLabels) kg.forester.sg.ui.BrandLogo(Modifier.size(width = 86.dp, height = 46.dp))
+                else kg.forester.sg.ui.BrandLogo(Modifier.size(width = 64.dp, height = 34.dp))
             }
             Spacer(Modifier.height(10.dp))
             // over a drawn backdrop or a screen's own background the ends fade out by mask, no colour would match it; on a
@@ -943,8 +981,10 @@ private fun NavBar(current: Screen, onSelect: (Screen) -> Unit) {
 
 /** The side rail: as wide as the longest screen's name («Приложения») in the secondary size. */
 private fun railWidth(car: kg.forester.sg.ui.CarTokens) =
+    // a theme's narrow rail of icons alone: the tap's width, the boards get the rest
+    if (!C.palette.railLabels) maxOf(80.dp, car.tap + 12.dp)
     // a slanted item's face is wider and its shape takes more of the room: the longest name must not reach the least size and go to «…»
-    if (C.palette.navSlant) maxOf(96.dp, car.secondary.value.dp * 6.1f * Repo.textScale.value / 100f) + 22.dp
+    else if (C.palette.navSlant) maxOf(96.dp, car.secondary.value.dp * 6.1f * Repo.textScale.value / 100f) + 22.dp
     else maxOf(96.dp, car.secondary.value.dp * 5.6f * Repo.textScale.value / 100f) + if (C.palette.race) 12.dp else 0.dp
 
 /** The top bar: the car's name in the label size over its line in the secondary one; 60 dp was enough on 10". */
@@ -962,6 +1002,11 @@ private fun RailItem(
     side: kg.forester.sg.ui.SlantSide = kg.forester.sg.ui.SlantSide.BAR, onClick: () -> Unit,
 ) {
     val car = kg.forester.sg.ui.LocalCar.current
+    // the «Приборная панель» menu: a tonal pill behind the icon, no frame and no glow (the solid themes keep theirs)
+    if (C.palette.calm && C.palette.activeFill == null && !C.palette.navSlant) {
+        CalmRailItem(icon, title, selected, accent, minHeight, onLong, inScroll, onClick)
+        return
+    }
     val shape = railShape(side)
     val slant = C.palette.navSlant
     val lean = RAIL_LEAN.value * 2f
@@ -999,6 +1044,60 @@ private fun RailItem(
     }
 }
 
+/**
+ * A menu item of the calm themes (specs/design-v2.md A3): the selected one a tonal pill behind its icon, the icon in the
+ * accent and its name in the text colour, a little heavier; the idle ones quiet, on a plate of their own where the theme
+ * puts them on plates. Without names (the theme's narrow rail) the icon alone, its name for TalkBack.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun CalmRailItem(
+    icon: ImageVector, title: String, selected: Boolean, accent: Boolean, minHeight: androidx.compose.ui.unit.Dp,
+    onLong: (() -> Unit)?, inScroll: Boolean, onClick: () -> Unit,
+) {
+    val car = kg.forester.sg.ui.LocalCar.current
+    val p = C.palette
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val pill by androidx.compose.animation.animateColorAsState(
+        when {
+            selected -> C.activeFill(C.Purple.copy(alpha = 0.3f))
+            p.railPlates -> C.Card
+            else -> Color.Transparent
+        },
+        kg.forester.sg.ui.Ui.state(), label = "rail pill",
+    )
+    Column(
+        (if (inScroll) Modifier.keepInView(selected, RAIL_FADE) else Modifier).fillMaxWidth().heightIn(min = minHeight)
+            .clip(RoundedCornerShape(kg.forester.sg.ui.Ui.rM))
+            .then(
+                if (onLong == null) Modifier.tapClickable(onClick = onClick)
+                else Modifier.combinedClickable(
+                    onClick = { kg.forester.sg.service.TapSound.tap(); onClick() },
+                    onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong() },
+                ),
+            )
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(width = CALM_PILL_W, height = CALM_PILL_H).clip(RoundedCornerShape(CALM_PILL_H / 2)).background(pill), contentAlignment = Alignment.Center) {
+            Icon(icon, if (p.railLabels) null else title, tint = if (selected) C.Violet else if (accent) C.Blue else C.Sub, modifier = Modifier.size(24.dp))
+        }
+        if (p.railLabels) {
+            Spacer(Modifier.height(4.dp))
+            kg.forester.sg.ui.FitText(
+                title, car.secondary, Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                if (selected) C.Text else C.Sub, if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** The calm menu's pill: Material's navigation indicator, 56 by 32. */
+private val CALM_PILL_W = 56.dp
+private val CALM_PILL_H = 32.dp
+
 @Composable
 private fun TopBar(screen: Screen, logo: Boolean) {
     // the text, not the moment: the clock costs a frame once a minute, not every look at it
@@ -1011,7 +1110,9 @@ private fun TopBar(screen: Screen, logo: Boolean) {
     val demoOn by Repo.demoOn.collectAsState()
     val pill = kg.forester.sg.ui.rememberStatusPill()
     val topCfg by Repo.topBar.collectAsState()
-    val wanted = remember(topCfg) { kg.forester.sg.ui.BottomBarCfg.parse(topCfg).take(kg.forester.sg.ui.BottomBarCfg.TOP_MAX).size }
+    // a theme may take the readings out of the header (the bottom bar has them too)
+    val headerValues = C.palette.headerValues
+    val wanted = remember(topCfg, headerValues) { if (!headerValues) 0 else kg.forester.sg.ui.BottomBarCfg.parse(topCfg).take(kg.forester.sg.ui.BottomBarCfg.TOP_MAX).size }
     val showLogo = logo && kg.forester.sg.ui.logoShown()
     // the driver's own icons: the mobile network where there is a modem, the first app shortcuts
     val icons by Repo.topIcons.collectAsState()
@@ -1046,9 +1147,12 @@ private fun TopBar(screen: Screen, logo: Boolean) {
                 val (title, sub) = kg.forester.sg.ui.rememberCarHeader()
                 val noLink = kg.forester.sg.ui.rememberNoLink()
                 kg.forester.sg.ui.FitText(title, car.label, Modifier.fillMaxWidth(), weight = FontWeight.Bold)
-                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why
-                kg.forester.sg.ui.FitText(kg.forester.sg.data.noLinkText(noLink) ?: sub, car.secondary, Modifier.fillMaxWidth(), if (noLink) C.Orange else C.Sub,
-                    weight = if (noLink) FontWeight.SemiBold else FontWeight.Normal)
+                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why; a theme's compact
+                // header has no line under the name, but that one it keeps
+                if (noLink || !C.palette.headerCompact) {
+                    kg.forester.sg.ui.FitText(kg.forester.sg.data.noLinkText(noLink) ?: sub, car.secondary, Modifier.fillMaxWidth(), if (noLink) C.Orange else C.Sub,
+                        weight = if (noLink) FontWeight.SemiBold else FontWeight.Normal)
+                }
             }
             Spacer(Modifier.width(14.dp))
             kg.forester.sg.ui.TopValues(if (plan.values > 0) Modifier.width(plan.valuesDp.dp) else Modifier.weight(1f), limit = plan.values)
@@ -1060,7 +1164,7 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             if (apps > 0) kg.forester.sg.ui.TopShortcuts(apps)
             kg.forester.sg.ui.ThemeButton(22.dp)
             Spacer(Modifier.width(16.dp))
-            if (plan.readings) {
+            if (plan.readings && headerValues) {
                 TopReadings()
                 Spacer(Modifier.width(18.dp))
             }

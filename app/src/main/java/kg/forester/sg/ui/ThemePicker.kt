@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -40,39 +41,62 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.collectAsState
+import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Palette
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Share2
+import com.composables.icons.lucide.Trash2
+import com.composables.icons.lucide.X
 import kg.forester.sg.data.Repo
+import kg.forester.sg.data.tr
+import kg.forester.sg.data.ThemeSpec
+import kg.forester.sg.data.ThemeStore
 
 /** Palette icon for the top bar: opens the [ThemeDialog]. */
 @Composable
 fun ThemeButton(size: Dp) {
     var open by remember { mutableStateOf(false) }
-    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, tint = C.Violet, iconSize = size)
+    IconTap(Lucide.Palette, "Тема и цвет", { open = true }, tint = C.Sub, iconSize = size)
     if (open) ThemeDialog { open = false }
 }
 
 @Composable
 fun ThemeDialog(onClose: () -> Unit) {
+    var importing by remember { mutableStateOf(false) }
     CarSheet(onClose, 620.dp, 600.dp, head = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Тема и цвет", 18.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Chip("Готово", true, onClose)
+            T("Тема и цвет", Ui.title(LocalCar.current), weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            PageButton("Импорт", Lucide.Download, ButtonKind.GHOST) { importing = true }
+            IconTap(Lucide.X, "Закрыть", onClose, tint = C.Text)
         }
         Spacer(Modifier.height(10.dp))
     }) {
-        UiThemeChooser()
+        // the editor takes the whole screen: the sheet goes
+        UiThemeChooser(onEditor = onClose)
         Spacer(Modifier.height(14.dp))
         AccentSection()
         Spacer(Modifier.height(14.dp))
         ScreenLooksSection()
     }
+    if (importing) ThemeImportDialog { importing = false; if (ThemeEditor.session != null) onClose() }
 }
 
-/** The looks, each a small picture of itself, in rows as wide as they fit. Applied at once, nothing restarts. */
+/**
+ * The looks, each a small picture of itself, in rows as wide as they fit; then the driver's own themes and «Создать тему».
+ * Applied at once, nothing restarts. [onEditor]: the editor was opened (a sheet showing this closes).
+ */
 @Composable
-fun UiThemeChooser() {
+fun UiThemeChooser(onEditor: () -> Unit = {}) {
     val current = C.palette
+    val own by ThemeStore.flow().collectAsState()
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var sharing by remember { mutableStateOf<ThemeSpec?>(null) }
+    var full by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.BoxWithConstraints {
         // a name on one line under a picture large enough to tell the themes apart
         val perRow = (maxWidth / (LocalCar.current.secondary.asDp() * 6f + 16.dp)).toInt().coerceIn(2, Palette.all.size)
@@ -80,23 +104,96 @@ fun UiThemeChooser() {
             Palette.all.chunked(perRow).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { p ->
-                        val shape = RoundedCornerShape(12.dp)
-                        val on = p.id == current.id
-                        Column(
-                            Modifier.weight(1f).clip(shape).background(if (on) C.Purple.copy(alpha = 0.22f) else C.DialogHi)
-                                .border(if (on) 2.dp else 1.dp, if (on) C.activeEdge(C.Purple) else C.Border, shape)
-                                .clickable { Repo.settings.uiTheme = p.id }.padding(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            ThemeThumbnail(p, Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(8.dp)))
-                            Spacer(Modifier.height(6.dp))
-                            FitText(p.title, 14.sp, Modifier.fillMaxWidth(), if (on) C.Text else C.Sub, FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        ThemeCard(p.title, p.id == current.id, Modifier.weight(1f), { Repo.settings.uiTheme = p.id }) {
+                            ThemeThumbnail(p, Modifier.fillMaxSize())
                         }
                     }
                     // a short last row keeps the size of the others
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            T("Мои темы", 15.sp, C.Sub)
+            val cards: List<ThemeSpec?> = own + listOf(null)
+            cards.chunked(perRow).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { t ->
+                        if (t == null) ThemeCard("Создать тему", false, Modifier.weight(1f), {
+                            if (own.size >= ThemeStore.MAX_OWN) full = true
+                            else {
+                                val p = C.palette
+                                ThemeEditor.open(ThemeBuild.startFrom(p, if (ThemeSpec.isOwnId(p.id)) p.title else tr("Моя тема")), isNew = true)
+                                onEditor()
+                            }
+                        }) {
+                            Box(Modifier.fillMaxSize().background(C.CardHi), contentAlignment = Alignment.Center) {
+                                Icon(Lucide.Plus, null, tint = C.Text, modifier = Modifier.size(28.dp))
+                            }
+                        } else {
+                            val p = remember(t) { ThemeBuild.build(t) }
+                            ThemeCard(t.name, t.id == current.id, Modifier.weight(1f), { ThemeStore.apply(t) },
+                                onMore = { menuFor = if (menuFor == t.id) null else t.id }) {
+                                ThemeThumbnail(p, Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                    repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (own.isEmpty()) SettingHint("Свои цвета, карточки, меню и фон: соберите тему под себя и поделитесь ей кодом")
+            own.firstOrNull { it.id == menuFor }?.let { t ->
+                OwnThemeActions(t, onEdit = { ThemeEditor.open(t, isNew = false); menuFor = null; onEditor() },
+                    onShare = { sharing = t }, onFull = { full = true }, onDone = { menuFor = null })
+            }
+            if (full) SettingHint("Мест для тем нет: сохранено ${ThemeStore.MAX_OWN}. Удалите ненужную")
+        }
+    }
+    sharing?.let { t -> ThemeShareDialog(t) { sharing = null } }
+}
+
+/** A look to tap: its small picture over its name; the one on outlined. [onMore]: an own theme's «⋯». */
+@Composable
+private fun ThemeCard(title: String, on: Boolean, modifier: Modifier, onClick: () -> Unit, onMore: (() -> Unit)? = null, picture: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(Ui.rM)
+    Column(
+        modifier.clip(shape).background(if (on) C.Purple.copy(alpha = 0.22f) else C.DialogHi)
+            .border(if (on) 2.dp else 1.dp, if (on) C.activeEdge(C.Purple) else C.Border, shape)
+            .clickable(onClick = onClick).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(Ui.rS))) {
+            picture()
+            if (onMore != null) Box(
+                Modifier.align(Alignment.TopEnd).size(40.dp).clip(RoundedCornerShape(Ui.rS)).background(C.Overlay).clickable(onClick = onMore),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Lucide.Ellipsis, "Ещё", tint = C.Text, modifier = Modifier.size(20.dp)) }
+        }
+        Spacer(Modifier.height(6.dp))
+        FitText(title, 14.sp, Modifier.fillMaxWidth(), if (on) C.Text else C.Sub, FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    }
+}
+
+/** What can be done with an own theme; deleting asks once, on the spot. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OwnThemeActions(t: ThemeSpec, onEdit: () -> Unit, onShare: () -> Unit, onFull: () -> Unit, onDone: () -> Unit) {
+    var asking by remember(t.id) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Ui.rM)).background(C.DialogHi).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        T("«${t.name}»", 16.sp, weight = FontWeight.SemiBold, maxLines = 1)
+        if (asking) {
+            T("Удалить тему? Вернуть её можно будет только из кода", 15.sp, C.Sub)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallAction("Удалить", Lucide.Trash2, C.Red) { ThemeStore.delete(t.id); onDone() }
+                SmallAction("Отмена", null) { asking = false }
+            }
+        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallAction("Изменить", Lucide.Pencil, onClick = onEdit)
+            SmallAction("Дублировать", Lucide.Copy) { if (ThemeStore.duplicate(t.id) == null) onFull() }
+            SmallAction("Поделиться", Lucide.Share2, onClick = onShare)
+            SmallAction("Удалить", Lucide.Trash2, C.Red) { asking = true }
         }
     }
 }

@@ -69,7 +69,8 @@ import kotlin.math.sin
  * [deep] the selection (C.Purple), [second] the other end of the accent gradient. Ids are stored in the settings.
  */
 enum class AccentTheme(val id: String, val title: String, val main: Color, val deep: Color, val second: Color) {
-    VIOLET("violet", "Фиолетовый", Color(0xFFA855F7), Color(0xFF8B5CF6), Color(0xFF3B82F6)),
+    // beta20: a lavender that reads as text (8:1 on a card) and a deep violet white reads on (4.9:1), off the stock purple
+    VIOLET("violet", "Фиолетовый", Color(0xFFA898FF), Color(0xFF6F57F2), Color(0xFF4E7CFF)),
     GREEN("green", "Зелёный", Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF0D9488)),
     RED("red", "Красный", Color(0xFFFF4D5E), Color(0xFFE11D48), Color(0xFFF97316)),
     BLUE("blue", "Синий", Color(0xFF60A5FA), Color(0xFF2563EB), Color(0xFF06B6D4)),
@@ -84,7 +85,22 @@ enum class AccentTheme(val id: String, val title: String, val main: Color, val d
 
 /** The accent colours in use: one of the [AccentTheme]s or made from the user's own colour. */
 data class UiTheme(val main: Color, val deep: Color, val second: Color) {
+    /** What a filled button or bar is painted in, with white on it: [deep], or darker until white reads on it at 4.5:1. */
+    val fill: Color by lazy { Color(fillFor(deep.toArgb() and 0xFFFFFF) or 0xFF000000.toInt()) }
+
     companion object {
+        /** [rgb] darkened just enough for white text on it: 4.5:1. */
+        fun fillFor(rgb: Int): Int {
+            var c = rgb
+            var k = 0
+            while (contrast(0xFFFFFF, c) < 4.5f && k < 100) {
+                k += 2
+                fun ch(v: Int) = v * (100 - k) / 100
+                c = ch(rgb shr 16 and 255) shl 16 or (ch(rgb shr 8 and 255) shl 8) or ch(rgb and 255)
+            }
+            return c
+        }
+
         /** From one picked colour: a deeper shade for the selection and a neighbouring hue for the gradient. */
         fun of(rgb: Int): UiTheme {
             val hsv = FloatArray(3)
@@ -126,8 +142,12 @@ object C {
     var palette by mutableStateOf(Palette.NEON)
         private set
 
-    fun applyPalette(id: String) {
-        palette = Palette.byId(id)
+    /** The look stored as [id]: a built-in one, or one the driver made (see [ThemeBuild]). */
+    fun applyPalette(id: String) = applyPalette(ThemeBuild.palette(id))
+
+    /** [p] as the look of everything; the theme editor's draft goes through here, and back. */
+    fun applyPalette(p: Palette) {
+        palette = p
         shown = palette.accentFor(chosen)
     }
 
@@ -168,7 +188,13 @@ object C {
     val Red: Color get() = palette.red
     /** Not for text: 3.82:1 on a panel. */
     val Gray: Color get() = palette.gray
-    val Accent: Brush get() = Brush.horizontalGradient(palette.accentFill ?: listOf(theme.second, theme.main))
+    /**
+     * What is filled in the accent, with [OnAccent] on it: the theme's own fill, one solid colour in the calm themes, and
+     * elsewhere the gradient; in the themes that take the driver's hue it ends in a shade white reads on.
+     */
+    val Accent: Brush get() = palette.accentFill?.let { Brush.horizontalGradient(it) }
+        ?: if (palette.solidAccent) androidx.compose.ui.graphics.SolidColor(theme.fill)
+        else Brush.horizontalGradient(listOf(theme.second, if (palette.hueFollows) theme.fill else theme.main))
     /** A selected item's fill: [tint], or the solid one of the themes that have it. */
     fun activeFill(tint: Color): Color = palette.activeFill ?: tint
     /** What is written and drawn on a selected item. */
@@ -342,14 +368,16 @@ fun Modifier.tapClickable(enabled: Boolean = true, role: androidx.compose.ui.sem
 
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector? = null, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
+    // the calm themes (design v2): radius 8, no frame round an idle chip, the accent's edge only on the chosen one
+    val calm = C.palette.calm
+    val shape = RoundedCornerShape(if (calm) Ui.rS else 10.dp)
     Row(
         modifier
             // a target a finger hits on a moving car (it was ~40): 48 dp at least, 56 on the screens read parked
             .heightIn(min = LocalMinTap.current)
             .clip(shape)
             .background(if (selected) C.activeFill(C.Purple.copy(alpha = 0.28f)) else C.idleFill(C.CardHi))
-            .border(1.dp, if (selected) C.activeEdge(C.Purple) else C.Border, shape)
+            .border(1.dp, if (selected) C.activeEdge(C.Purple) else if (calm) Color.Transparent else C.Border, shape)
             .tapClickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1229,7 +1257,7 @@ fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, s
         }
         if (full != null) IconTap(Lucide.Info, "Подробнее", { open = true }, tint = C.Sub, iconSize = 20.dp)
         Spacer(Modifier.width(4.dp))
-        androidx.compose.material3.Switch(on, null, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple))
+        androidx.compose.material3.Switch(on, null, colors = switchColors())
     }
     if (open && full != null) CarAlertDialog(
         onDismissRequest = { open = false },
@@ -1239,6 +1267,18 @@ fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, s
         confirmButton = { androidx.compose.material3.TextButton({ open = false }) { T("Понятно", 15.sp, C.Violet) } },
     )
 }
+
+/**
+ * A switch's colours: on = the accent's fill under a white thumb; in the calm themes off = a raised track with a frame of
+ * the captions' colour (≥ 3:1 against the panel), not the material grey.
+ */
+@Composable
+fun switchColors(): androidx.compose.material3.SwitchColors =
+    if (!C.palette.calm) androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple)
+    else androidx.compose.material3.SwitchDefaults.colors(
+        checkedTrackColor = C.palette.accentFor(C.chosen).fill, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+        uncheckedTrackColor = C.CardHi, uncheckedThumbColor = C.Sub, uncheckedBorderColor = C.Sub,
+    )
 
 /** A question before something that can't be taken back: [danger] paints the answer red. */
 @Composable
@@ -1269,10 +1309,13 @@ fun CarSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     CarDialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        // the calm themes: the sheet's own tone and a hairline, a larger corner than the cards it holds
+        val calm = C.palette.calm
+        val shape = RoundedCornerShape(if (calm) Ui.rL else 16.dp)
         Column(
-            Modifier.width(width).heightIn(max = minOf(maxHeight, (canvasScreen().screenHeightDp * 0.94f).dp)).clip(RoundedCornerShape(16.dp)).background(C.Sheet)
-                .border(1.dp, C.Border, RoundedCornerShape(16.dp))
-                .padding(16.dp),
+            Modifier.width(width).heightIn(max = minOf(maxHeight, (canvasScreen().screenHeightDp * 0.94f).dp)).clip(shape).background(C.Sheet)
+                .border(1.dp, if (calm) Ui.hair(onSheet = true) else C.Border, shape)
+                .padding(if (calm) 20.dp else 16.dp),
         ) {
             head?.invoke(this)
             if (head != null || scroll) Column(Modifier.weight(1f, fill = false).cueScroll(), content = content)

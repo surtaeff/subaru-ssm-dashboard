@@ -6227,3 +6227,111 @@ HUD-сетка	HUD grid
 фон «{}»	«{}» background
 Бережное подключение (без проверок других протоколов)	Gentle connection (no checks of other protocols)
 Когда машина уже отвечала по SSM, приложение не проверяет старый протокол SSM1 и адаптер ELM327 и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите	Once the car has answered over SSM, the app doesn't check the old SSM1 protocol or an ELM327 adapter and doesn't cycle the cable's DTR/RTS levels. With some KKL cables (VAG 409.1) those checks put ABS and DCCD into diagnostic mode and lit the Check Engine light. Moving the cable to another car? Turn this off
+// wip/d2-theme
+Цвета	Colours
+Текст	Text
+Живые данные	Live data
+Удерживайте превью — покажу, как было	Hold the preview to see how it was
+Редактор доступен на стоянке	The editor works when parked
+Выйти без сохранения?	Leave without saving?
+Изменения темы пропадут, вернётся прежний вид	The theme changes will be lost and the old look comes back
+Мест для тем нет	No room for more themes
+Сохранено уже {} тем. Удалите ненужную в окне «Тема и цвет»	{} themes are saved already. Delete one in «Theme and colour»
+Фиолет	Violet
+Бирюза	Teal
+Оранж	Orange
+Маджента	Magenta
+Начать с готовой	Start from a ready one
+Акцент	Accent
+Подписи	Captions
+Ещё цвета: рамки, полоса меню, пики	More colours: borders, menu strip, peaks
+Рамки	Borders
+Полоса меню	Menu strip
+Пики и таймеры	Peaks and timers
+Подправлено для чтения: {}	Adjusted to stay readable: {}
+Цвета тревог не меняются ни в одной теме:	Alarm colours stay the same in every theme:
+внимание	warning
+опасно	danger
+Исправить	Fix
+✓ авто	✓ auto
+Вернуть цвет темы	Back to the theme's colour
+Все экраны	All screens
+Стиль карточек	Card style
+Под числом, где карточке хватает места	Under the number, where the card has room
+Форма	Shape
+Скругление углов	Corner rounding
+Острые	Sharp
+Рамки карточек	Card borders
+Без рамок	No borders
+Тонкие	Thin
+Цветные	Coloured
+Гоночный стиль	Racing style
+Скошенные углы и наклонный шрифт, как в «Ночной гонке»	Cut corners and a slanted font, as in «Night race»
+Свечение на этой магнитоле выключено: бережём слабый процессор	Glow is off on this unit to spare its weak processor
+Свечение выбранного	Glow on the selected
+Мягкий свет за выбранным пунктом и кнопкой	Soft light behind the selected item and button
+Где меню	Menu position
+Настройка этой магнитолы: с темой другу не уходит	A setting of this unit: it doesn't travel with the theme
+Справа (правый руль)	Right (right-hand drive)
+Пункты меню	Menu items
+Подписи под иконками	Labels under icons
+Без подписей меню узкое, экранам достаётся больше места	Without labels the menu is narrow and the screens get more room
+Выбранный пункт	Selected item
+Плашка за иконкой	Pill behind the icon
+Плашки у всех	Pills on all
+Рамка	Frame
+Шапка	Header
+Вторая строка под названием	Second line under the name
+Двигатель и коробка под именем машины	Engine and gearbox under the car's name
+Показания в шапке	Readings in the header
+Напряжение, температура и выбранные значения; нижняя панель показывает их тоже	Voltage, temperature and the chosen values; the bottom bar shows them too
+Фон экранов с приборами	Background of the gauge screens
+Как показывать	How to show
+Плотность карточек	Card density
+Размытие на этой магнитоле выключено: бережём слабый процессор	Blur is off on this unit to spare its weak processor
+Размытие	Blur
+Подобрать акцент по картинке	Accent from the picture
+Толщина	Weight
+Тоньше	Thinner
+Жирнее	Bolder
+Заголовки панелей	Panel titles
+Обычные	Normal
+ПРОПИСНЫЕ	UPPERCASE
+Шрифт	Font
+Системный	System
+Узкий	Condensed
+Настройка этой магнитолы: кнопки и приборы остаются как есть	A setting of this unit: buttons and gauges stay as they are
+Тема CarPulse «{}»:	CarPulse theme «{}»:
+Тема CarPulse «{}»:\n	CarPulse theme «{}»:\n
+Поделиться темой	Share the theme
+Отсканируйте телефоном или отправьте код в Telegram или WhatsApp. На другой магнитоле: «Тема и цвет» → «Импорт».	Scan it with a phone or send the code via Telegram or WhatsApp. On the other unit: «Theme and colour» → «Import».
+Файлом .cptheme	As a .cptheme file
+Своя картинка фона едет только файлом: в коде и QR её нет	Your own background picture travels only in the file: the code and QR don't carry it
+Отправить тему	Send the theme
+В файле нет темы CarPulse	There is no CarPulse theme in the file
+Картинка фона в файле повреждена: тема встанет без неё	The background picture in the file is damaged: the theme goes on without it
+Импорт темы	Import a theme
+Код темы (CPT1:…)	Theme code (CPT1:…)
+Тема «{}»	Theme «{}»
+Откроется в конструкторе: посмотрите и сохраните, если нравится	It opens in the theme editor: have a look and save it if you like it
+Вставьте код, который вам прислали, или откройте файл .cptheme	Paste the code you were sent or open a .cptheme file
+Здесь нет кода темы: он начинается с CPT1:	There is no theme code here: it starts with CPT1:
+Открыть в конструкторе	Open in the editor
+Мои темы	My themes
+Создать тему	Create a theme
+Моя тема	My theme
+Свои цвета, карточки, меню и фон: соберите тему под себя и поделитесь ей кодом	Your own colours, cards, menu and background: build a theme for yourself and share it as a code
+Мест для тем нет: сохранено {}. Удалите ненужную	No room for themes: {} saved. Delete one you don't need
+Удалить тему? Вернуть её можно будет только из кода	Delete the theme? It can only come back from its code
+Дублировать	Duplicate
+Кнопки	Buttons
+Текст на кнопках	Button text
+Норма	Normal
+Внимание	Warning
+Опасно	Danger
+Холодно	Cold
+Акцент похож на цвет тревоги: шкалы в норме будут белыми	The accent looks like an alarm colour: scales in the normal range will be white
+Светлая тема ночью слепит: для ночи выберите тёмную	A light theme dazzles at night: pick a dark one for the night
+Текст на картинке может теряться: добавьте затемнение или плотность карточек	Text may get lost on the picture: add dimming or card density
+{} (копия)	{} (copy)
+Конструктор темы	Theme editor

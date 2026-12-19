@@ -82,6 +82,8 @@ fun LookSheet(board: String, onClose: () -> Unit) {
                 T("Оформление · ${tr(boardTitle(board))}", 18.sp, weight = FontWeight.SemiBold, maxLines = 1)
                 T("Вид карточек с числами и фон экрана. Сохраняется в ваших пресетах", 12.sp, C.Sub, maxLines = 2)
             }
+            // the whole look (colours, menu, all the screens) in the theme editor
+            Chip("Конструктор темы", false, { ThemeEditor.openForCurrent(); onClose() }, Lucide.Palette)
             Chip("Готово", true, onClose)
         }
         Spacer(Modifier.height(10.dp))
@@ -204,7 +206,7 @@ private fun LookSlider(
 
 /** The kept picture, small: read off the main thread at about the size it is shown at. */
 @Composable
-private fun PictureThumb(file: String, modifier: Modifier) {
+internal fun PictureThumb(file: String, modifier: Modifier) {
     val ctx = LocalContext.current
     val img by produceState<ImageBitmap?>(null, file) {
         value = withContext(Dispatchers.IO) {
