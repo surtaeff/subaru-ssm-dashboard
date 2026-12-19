@@ -30,7 +30,10 @@ object Backup {
     private const val FOLDER = "CarPulse"
     private const val KEEP = 7
     /** Prefs files worth keeping; "gauge_images" only holds a pending gallery request. */
-    private val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice")
+    internal val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice", kg.forester.sg.addons.AddonStore.FILE)
+
+    /** A copy made before the add-ons has no addons file: the current one goes, and the next start migrates from the copy. */
+    internal fun remigrate(restored: Set<String>): Boolean = "shared_prefs/${kg.forester.sg.addons.AddonStore.FILE}.xml" !in restored
     /** Files under files/ (pictures); logs and caches are left out. */
     private val FILES = listOf("gauges", "plate.png", "defs")
 
@@ -98,6 +101,8 @@ object Backup {
         listOf(db, File(db.path + "-wal"), File(db.path + "-shm"), File(db.path + "-journal")).forEach { it.delete() }
         File(tmp, "databases/$DB").copyTo(db, overwrite = true)
         File(tmp, "shared_prefs").listFiles()?.forEach { it.copyTo(File(dataDir(ctx), "shared_prefs/${it.name}"), overwrite = true) }
+        if (remigrate(File(tmp, "shared_prefs").listFiles().orEmpty().map { "shared_prefs/${it.name}" }.toSet()))
+            File(dataDir(ctx), "shared_prefs/${kg.forester.sg.addons.AddonStore.FILE}.xml").delete()
         File(tmp, "files").listFiles()?.forEach { it.copyRecursively(File(ctx.filesDir, it.name), overwrite = true) }
         tmp.deleteRecursively()
         val restart = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
