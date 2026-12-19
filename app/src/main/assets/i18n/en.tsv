@@ -6246,3 +6246,7 @@ HUD-сетка	HUD grid
 Ряды мотора расходятся по смеси: в {} ряду ЭБУ добавляет {} %, в другом {} %. Ищите подсос воздуха или форсунку на этой стороне	The engine's banks disagree on the mixture: in the {} bank the ECU adds {} %, in the other {} %. Look for an air leak or an injector on that side
 Ряды H6 расходятся по смеси	H6 banks disagree on the mixture
 Одна сторона шестицилиндрового мотора корректируется иначе другой	One side of the six-cylinder engine is corrected differently from the other
+// wip/sensors (review)
+Ряды мотора расходятся по смеси: в {} ряду ЭБУ корректирует {} %, в другом {} %. {}	The engine's banks disagree on the mixture: in the {} bank the ECU corrects {} %, in the other {} %. {}
+Этот ряд бедный: ищите на его стороне подсос воздуха, засорённую форсунку или подсос в выпуске перед его датчиком A/F	This bank runs lean: look on its side for an air leak, a clogged injector or an exhaust leak before its A/F sensor
+Этот ряд богатый: проверьте форсунки этой стороны (подтекают) и её датчик A/F	This bank runs rich: check the injectors on this side (leaking) and its A/F sensor

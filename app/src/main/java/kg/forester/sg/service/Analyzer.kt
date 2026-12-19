@@ -496,9 +496,15 @@ class Analyzer(
         val b = x.afCorr2Pct
         val split = closedLoop && a != null && b != null && b in -40f..40f && kotlin.math.abs(a - b) > 10f
         if (bankHold.ms(split, now) >= 60_000L) {
-            val (hi, side) = if (a!! > b!!) a to "первом (цилиндры 1-3-5)" else b to "втором (цилиндры 2-4-6)"
-            say("bankSplit", "Ряды мотора расходятся по смеси: в ${side} ряду ЭБУ добавляет ${"%+.0f".format(java.util.Locale("ru"), hi)} %, " +
-                "в другом ${"%+.0f".format(java.util.Locale("ru"), if (hi == a) b else a)} %. Ищите подсос воздуха или форсунку на этой стороне",
+            // the bank off its mark is the one corrected more, either way: +12 and −2 is the first lean, +2 and −12 the
+            // second rich (named the first, the higher number, and sent to look for a leak on the healthy side)
+            val first = abs(a!!) >= abs(b!!)
+            val (off, other) = if (first) a to b else b to a
+            val side = if (first) "первом (цилиндры 1-3-5)" else "втором (цилиндры 2-4-6)"
+            fun pct(v: Float) = "%+.0f".format(java.util.Locale("ru"), v)
+            val cause = if (off > 0f) "Этот ряд бедный: ищите на его стороне подсос воздуха, засорённую форсунку или подсос в выпуске перед его датчиком A/F"
+                else "Этот ряд богатый: проверьте форсунки этой стороны (подтекают) и её датчик A/F"
+            say("bankSplit", "Ряды мотора расходятся по смеси: в ${side} ряду ЭБУ корректирует ${pct(off)} %, в другом ${pct(other)} %. $cause",
                 Alerts.Level.WARN, 6 * 3600_000L)
         }
     }

@@ -99,6 +99,22 @@ class SensorsReviewTest {
         assertTrue(r.text("fuelDp").contains("ниже"))
     }
 
+    // ---- an H6's banks: the one named is the one the ECU corrects more, lean or rich
+
+    @Test fun theBankOffTheMarkIsTheOneNamed() {
+        val rich2 = Run()
+        rich2.feed(6 * 60) { RuleInput(cruise(it).copy(afCorrPct = 1f), afCorr2Pct = 1f) }
+        // the second bank rich (a leaking injector there): the ECU takes 12 % off it, the first sits near its mark
+        rich2.feed(70) { RuleInput(cruise(it).copy(afCorrPct = 2f), afCorr2Pct = -12f) }
+        assertTrue(rich2.text("bankSplit"), rich2.text("bankSplit").contains("2-4-6"))
+        assertTrue(rich2.text("bankSplit"), rich2.text("bankSplit").contains("богат"))
+        val lean1 = Run()
+        lean1.feed(6 * 60) { RuleInput(cruise(it).copy(afCorrPct = 1f), afCorr2Pct = 1f) }
+        lean1.feed(70) { RuleInput(cruise(it).copy(afCorrPct = 12f), afCorr2Pct = -2f) }
+        assertTrue(lean1.text("bankSplit"), lean1.text("bankSplit").contains("1-3-5"))
+        assertTrue(lean1.text("bankSplit"), lean1.text("bankSplit").contains("бедн"))
+    }
+
     // ---- an absolute sensor's atmosphere taken off once
 
     private fun mapSlot(role: String, a: Float? = null, b: Float? = null): BoxSlot {
