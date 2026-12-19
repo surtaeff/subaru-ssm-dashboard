@@ -78,7 +78,7 @@ private val Ink = Color(0xFFE2E6EE)
 private class FaceRoute(val turn: Shown?, val eta: NavFace.Eta, val source: String?, val pkg: String?)
 
 @Composable
-internal fun SceneNavFace(onCar: () -> Unit, m: Modifier) {
+internal fun SceneNavFace(onCar: () -> Unit, span: FloatArray, m: Modifier) {
     val ctx = LocalContext.current
     val accent = C.Violet
     val hint by NavGuidance.hint.collectAsState()
@@ -136,16 +136,19 @@ internal fun SceneNavFace(onCar: () -> Unit, m: Modifier) {
         }
         val edge = (maxHeight * 0.05f).coerceIn(8.dp, 16.dp)
         val big = maxHeight >= 200.dp
+        // the dials over the card's sides (free layout): the map goes under them, the cards keep between them
+        val clear = Modifier.padding(start = maxWidth * span[0], end = maxWidth * (1f - span[1]))
+        val clearW = maxWidth * (span[1] - span[0])
 
         // the manoeuvre: on an accent card, top left
-        route?.turn?.let { t -> ManoeuvreCard(t, accent, big, Modifier.align(Alignment.TopStart).padding(edge).widthIn(max = maxWidth * 0.5f)) }
+        route?.turn?.let { t -> ManoeuvreCard(t, accent, big, Modifier.align(Alignment.TopStart).then(clear).padding(edge).widthIn(max = clearW * 0.55f)) }
         // the speed, and the limit where 2GIS gives one (Yandex gives none: it is left out rather than guessed)
-        SpeedAndLimit(dg?.speedLimit?.takeIf { it > 0.0 }, dg?.overLimit == true, big, Modifier.align(Alignment.TopEnd).padding(edge))
+        SpeedAndLimit(dg?.speedLimit?.takeIf { it > 0.0 }, dg?.overLimit == true, big, Modifier.align(Alignment.TopEnd).then(clear).padding(edge))
 
         val allowed = remember { kg.forester.sg.service.MediaSessions.allowed(ctx) }
-        if (route == null && !allowed) AccessCard(Modifier.align(Alignment.Center).padding(horizontal = edge).widthIn(max = maxWidth * 0.8f))
+        if (route == null && !allowed) AccessCard(Modifier.align(Alignment.Center).then(clear).padding(horizontal = edge).widthIn(max = clearW * 0.8f))
 
-        EtaBar(route, startM, accent, onCar, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(edge))
+        EtaBar(route, startM, accent, onCar, Modifier.align(Alignment.BottomCenter).then(clear).fillMaxWidth().padding(edge))
     }
 }
 

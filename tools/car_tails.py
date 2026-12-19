@@ -226,7 +226,7 @@ def main():
                 meta.pop(k, None)
             meta.update(found)
             with open(os.path.join(folder, "meta.json"), "w") as f:
-                json.dump(meta, f, separators=(",", ":"))
+                json.dump(meta, f)  # the files' own style: ", " and ": ", no newline at the end
 
 
 if __name__ == "__main__":

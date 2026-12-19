@@ -261,7 +261,7 @@ internal class NightCar {
             val cy = (rect[1] + rect[3]) / 2f
             val rw = maxOf(rect[2] - rect[0], dw * 0.03f)
             val rh = maxOf(rect[3] - rect[1], dw * 0.02f)
-            glowAt(nc, cx, cy, rw * 2.6f, rh * 2.0f, lampHalo, 0.35f + 0.45f * level)
+            glowAt(nc, cx, cy, rw * 2.6f, rh * 2.0f, lampHalo, 0.75f * level)
             glowAt(nc, cx, cy, rw * 0.75f, rh * 0.6f, lampCore, level)
             // on the floor: a faint red smear under the lamp
             glowAt(nc, cx, floorY, rw * 1.6f, dh * 0.035f, lampHalo, 0.22f * level)
@@ -271,7 +271,7 @@ internal class NightCar {
             val cx = (rect[0] + rect[2]) / 2f
             val cy = (rect[1] + rect[3]) / 2f
             val half = (rect[2] - rect[0]) / 2f
-            glowAt(nc, cx, cy, half * 1.15f, maxOf(rect[3] - rect[1], dh * 0.02f) * 2.2f, lampHalo, 0.4f + 0.4f * level)
+            glowAt(nc, cx, cy, half * 1.15f, maxOf(rect[3] - rect[1], dh * 0.02f) * 2.2f, lampHalo, 0.8f * level)
             glowAt(nc, cx, cy, half, maxOf((rect[3] - rect[1]) * 0.5f, 1.5f), lampCore, level)
         }
     }

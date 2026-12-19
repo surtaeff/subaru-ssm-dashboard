@@ -63,6 +63,27 @@ object SceneMath {
     /** Frames a second the scene asks for at most: none on a still one, 30 otherwise (the road's own rate if lower). */
     fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, 30f)
 
+    /**
+     * In the free layout other cards lie over the 3D car's (by default the tachometer and the speedometer at its sides):
+     * the part of the car's card left clear for the speed, the button and the navigation face's cards, as fractions of
+     * its width, [left, right]. A card counts when it covers half the car card's height or more; never narrower than
+     * the middle tenth.
+     */
+    fun clearSpan(car: FreeRect, others: List<FreeRect>): FloatArray {
+        var l = 0f
+        var r = 1f
+        for (o in others) {
+            val y0 = maxOf(o.y, car.y)
+            val y1 = minOf(o.y + o.h, car.y + car.h)
+            if ((y1 - y0) / car.h < 0.5f) continue
+            val x0 = (o.x - car.x) / car.w
+            val x1 = (o.x + o.w - car.x) / car.w
+            if (x1 <= 0f || x0 >= 1f) continue
+            if ((x0 + x1) / 2f < 0.5f) l = maxOf(l, x1) else r = minOf(r, x0)
+        }
+        return floatArrayOf(l.coerceIn(0f, 0.45f), r.coerceIn(0.55f, 1f))
+    }
+
     /** Where the floor of a widget [h] tall is at depth [t]. */
     fun floorY(h: Float, t: Float): Float {
         val hz = h * HORIZON

@@ -180,6 +180,25 @@ class SceneMathTest {
         assertEquals("an unknown value", SceneStyle.CLASSIC, SceneStyle.of("disco"))
     }
 
+    @Test fun theOverlayKeepsClearOfTheDialsLyingOverTheCar() {
+        val car = kg.forester.sg.data.FreeRect(0f, 0f, 1f, 0.36f)
+        // the free layout made from the 3D block: the dials as squares at the sides
+        val tach = kg.forester.sg.data.FreeRect(0.012f, 0.02f, 0.16f, 0.32f)
+        val speedo = kg.forester.sg.data.FreeRect(1f - 0.012f - 0.16f, 0.02f, 0.16f, 0.32f)
+        val below = kg.forester.sg.data.FreeRect(0f, 0.4f, 0.3f, 0.3f)
+        val corner = kg.forester.sg.data.FreeRect(0.8f, 0.3f, 0.2f, 0.2f) // only its top sixth over the car
+        val span = SceneMath.clearSpan(car, listOf(tach, speedo, below, corner))
+        assertEquals(0.172f, span[0], 1e-4f)
+        assertEquals(0.828f, span[1], 1e-4f)
+        assertEquals("nothing over it: all of it", listOf(0f, 1f), SceneMath.clearSpan(car, listOf(below)).toList())
+        // a car card half the width, the dial over its left part
+        val half = kg.forester.sg.data.FreeRect(0.5f, 0f, 0.5f, 0.4f)
+        assertEquals(0.2f, SceneMath.clearSpan(half, listOf(kg.forester.sg.data.FreeRect(0.5f, 0f, 0.1f, 0.4f)))[0], 1e-4f)
+        // a card over all of it still leaves the middle
+        val all = SceneMath.clearSpan(car, listOf(kg.forester.sg.data.FreeRect(0f, 0f, 0.9f, 0.36f)))
+        assertEquals(0.45f, all[0], 0f)
+    }
+
     @Test fun aWeakUnitGetsTheStillPicture() {
         assertTrue(SceneMath.still(Tier.LOW))
         assertFalse(SceneMath.still(Tier.MID))

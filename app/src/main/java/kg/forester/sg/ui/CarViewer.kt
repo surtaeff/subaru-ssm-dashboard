@@ -675,8 +675,10 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
         val plateSrc = remember { FloatArray(8) }
         val plateDst = remember { FloatArray(8) }
         val plateMatrix = remember { android.graphics.Matrix() }
-        // the tail-lights brighten as the car brakes
-        val lamps = rememberSmooth(remember { derivedStateOf { kg.forester.sg.data.SceneMath.tailIntensity(speed, accel) } }, tau = 0.12f, shownHz = RoadHz).value
+        // the tail-lights brighten as the car brakes; their places are the rear view's, so they fade out (not jump) as it turns
+        val lamps = rememberSmooth(remember(src) { derivedStateOf {
+            if (frameIdx == src.driveFrame) kg.forester.sg.data.SceneMath.tailIntensity(speed, accel) else 0f
+        } }, tau = 0.08f, shownHz = RoadHz).value
         if (f != null) {
             Canvas(Modifier.fillMaxSize()) {
                 val zoom = zoom.floatValue
@@ -706,10 +708,10 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                             if (plateMatrix.setPolyToPoly(plateSrc, 0, plateDst, 0, 4)) nc.drawBitmap(pb, plateMatrix, if (night) nightCar.plate else paint)
                         }
                     }
-                    // the lamps: lit in the rear view, fading out as the car turns away from it
-                    val off = kotlin.math.abs(src.index(frameIdx - src.driveFrame + src.count / 2) - src.count / 2)
-                    if (night && off <= 2 && (src.tails.isNotEmpty() || src.bar != null)) {
-                        nightCar.drawLights(nc, src.tails, src.bar, ox, oy, dw, dh, lamps.floatValue * (1f - off / 3f), oy + dh * 0.975f)
+                    // the lamps: lit in the rear view
+                    val lit = lamps.floatValue
+                    if (night && lit > 0.01f && (src.tails.isNotEmpty() || src.bar != null)) {
+                        nightCar.drawLights(nc, src.tails, src.bar, ox, oy, dw, dh, lit, oy + dh * 0.975f)
                     }
                 }
                 // exhaust: orange backfire, blue turbo flicker under boost (only in the rear view)
