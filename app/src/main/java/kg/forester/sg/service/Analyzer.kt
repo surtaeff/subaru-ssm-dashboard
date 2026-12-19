@@ -95,6 +95,8 @@ data class RuleInput(
     val mafV: Float? = null,
     /** An H6's second bank A/F correction, % (SSM P5): the standard one ([EcuSnapshot.afCorrPct]) is bank 1. */
     val afCorr2Pct: Float? = null,
+    /** The fuel pump duty the ECU commands, % (SSM P47, A-04), on a turbo car whose ROM lists it. */
+    val fuelPumpPct: Float? = null,
 )
 
 /** SensorBox readings by role: fuel rail and oil pressure in bar (over the atmosphere), air before and after the intercooler, the pump's volts. */
@@ -330,6 +332,9 @@ class Analyzer(
     private val atf105Hold = Hold(); private val lampHold = Hold(); private val lockHold = Hold(); private val jamHold = Hold()
     private val idleMafHold = Hold(); private val swingHold = Hold(); private val resetLoopHold = Hold(); private val underTargetHold = Hold()
     private val springHold = Hold(); private val slipHold = Hold(); private val soakHold = Hold(); private val dpHighHold = Hold()
+    /** A fixed regulator's rail (gauge, bar) the last 5 s, and its holds off its own norm (FuelRegulator.railMedian). */
+    private val railWin = ArrayDeque<Pair<Long, Float>>()
+    private val railLowHold = Hold(); private val railHighHold = Hold()
     private val dpLowHold = Hold(); private val pulseHold = Hold(); private val oilRevHold = Hold(); private val trafficHold = Hold()
     private val fanOnHold = Hold()
 
@@ -349,7 +354,7 @@ class Analyzer(
         boostNorm = kg.forester.sg.data.BoostNorm.parse(store.boostNorm)
         lastPull = null; mapPull = null; diagDirty = true
         // another car or the demo (EngineGuard.reset): its regulator isn't this one's
-        regulator.reset(); railGauge = null; pnSeen = null
+        regulator.reset(); railGauge = null; pnSeen = null; railWin.clear()
     }
     private fun say(id: String, text: String, level: Alerts.Level, cooldownMs: Long) = sink.raise(id, text, level, cooldownMs)
 
@@ -468,6 +473,7 @@ class Analyzer(
             boxRules(x, now, rpm, gauge, warm, idleNow && idleMs >= 10_000L, runMs)
             misfires(x, now, c, runMs)
             mafTop(x, now, load)
+            if (x.turbo) pumpLimit(x, now, thr, gauge)
             if (on("atf")) slip(x, now, gearNow, rpm, speed, wotMs)
         }
         if (factoryIdle) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
@@ -534,6 +540,25 @@ class Analyzer(
     }
 
     /** The MAF at the top of its 5 V scale under load: the air past it isn't measured, and the fuel follows the reading. */
+    private val pumpHold = Hold()
+
+    /**
+     * A-04: the fuel pump duty the ECU commands (SSM P47) at its top on full boost while the mixture is leaner than a
+     * turbo's full-load λ 0.78–0.82: the pump doesn't keep up. A pump module that runs it at 100 % on boost by design
+     * is normal, so the lean mixture with it is what tells. An INFO: «Бедная смесь под наддувом» warns of the mixture
+     * itself. The thresholds are the spec's; no logged ROM has had P47 read (UNVERIFIED in the field).
+     */
+    private fun pumpLimit(x: RuleInput, now: Long, thr: Float?, gauge: Float?) {
+        val duty = x.fuelPumpPct
+        val lam = x.e.lambda
+        val atLimit = duty != null && duty >= 95f && lam != null && lam > 0.85f && (gauge ?: 0f) >= 50f && (thr ?: 0f) >= 80f
+        if (pumpHold.ms(atLimit, now) >= 1500L && duty != null && lam != null) {
+            say("fuelPump", "Топливный насос на пределе: ЭБУ держит его на ${"%.0f".format(duty)} % под наддувом, а смесь бедновата (λ ${"%.2f".format(java.util.Locale("ru"), lam)}). " +
+                "Насосу не хватает производительности или питания: проверьте напряжение на насосе, топливный фильтр и сам насос; после тюнинга нужен насос производительнее",
+                Alerts.Level.INFO, 30 * 60_000L)
+        }
+    }
+
     private fun mafTop(x: RuleInput, now: Long, load: Float?) {
         val v = x.mafV
         if (mafTopHold.ms(v != null && v >= 4.95f && (load ?: 0f) > 1.5f, now) >= 500L) {
@@ -1401,6 +1426,24 @@ class Analyzer(
         if (dpLowHold.ms(full && reg != FuelRegulator.Kind.FIXED && mean < 2.5f, now) >= 10_000L) {
             say("fuelDp", "Давление топлива ниже нормы: %.1f бар над коллектором вместо около 3. Проверьте бензонасос, топливный фильтр и регулятор, ".format(mean) +
                 "под нагрузкой смесь может обеднеть.$pump", Alerts.Level.WARN, 6 * 3600_000L)
+        }
+        // a fixed regulator against its own norm (the median of its first steady samples, ±0.5 bar): a returnless
+        // system, or a referenced one with its hose off, still shows a pump at its limit, a clogged filter or a change
+        val norm = if (reg == FuelRegulator.Kind.FIXED) regulator.railMedian else null
+        if (fuel != null && norm != null && warm) {
+            railWin.addLast(now to fuel)
+            while (railWin.isNotEmpty() && now - railWin.first().first > 5_000L) railWin.removeFirst()
+        } else railWin.clear()
+        val railMean = if (railWin.size >= 5 && now - railWin.first().first >= 3_000L) railWin.map { it.second }.average().toFloat() else null
+        val band = FuelRegulator.NORM_BAND_BAR
+        if (railLowHold.ms(railMean != null && norm != null && railMean < norm - band, now) >= 10_000L && railMean != null && norm != null) {
+            say("fuelDp", "Давление топлива %.1f бар, ниже обычного для этой машины (около %.1f, регулятор без связи с коллектором). ".format(railMean, norm) +
+                "Проверьте бензонасос и топливный фильтр, а если регулятор должен быть с вакуумным шлангом, то и шланг: под нагрузкой смесь может обеднеть.$pump",
+                Alerts.Level.WARN, 6 * 3600_000L)
+        }
+        if (railHighHold.ms(railMean != null && norm != null && railMean > norm + band, now) >= 10_000L && railMean != null && norm != null) {
+            say("fuelDp", "Давление топлива %.1f бар, выше обычного для этой машины (около %.1f). Проверьте регулятор давления и обратку".format(railMean, norm),
+                Alerts.Level.INFO, 6 * 3600_000L)
         }
         // pulsing at a steady idle: the pulse damper or the regulator's vacuum line
         val recent = fuelDp.filter { now - it.first <= 4000L }.map { it.second }

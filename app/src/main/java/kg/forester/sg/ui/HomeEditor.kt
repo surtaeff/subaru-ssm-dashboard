@@ -110,12 +110,7 @@ class BoardEdit(
     }
 
     /** Puts [id] at [r], on top of the other cards. */
-    fun place(id: String, r: FreeRect) {
-        val l = list().map { if (it.id == id) it.copy(free = r) else it }.toMutableList()
-        val i = l.indexOfFirst { it.id == id }
-        if (i >= 0) l.add(l.removeAt(i))
-        save(l)
-    }
+    fun place(id: String, r: FreeRect) = save(kg.forester.sg.data.BoardOps.place(list(), id, r))
 
     /**
      * Another shown card is drawn over part of [id] in the free layout: only then does "to front" change anything
@@ -140,32 +135,24 @@ class BoardEdit(
         save(l)
     }
 
-    /** Swap with the nearest shown card before (-1) or after (+1). */
+    /** Swap with the nearest shown card before (-1) or after (+1): a card of a switched-off add-on is stepped over. */
     fun move(id: String, dir: Int) {
-        val l = list().toMutableList()
-        val i = l.indexOfFirst { it.id == id }
-        var j = i + dir
-        while (j in l.indices && !l[j].on) j += dir
-        if (i < 0 || j !in l.indices) return
-        val t = l[i]; l[i] = l[j]; l[j] = t
-        save(l)
+        val l = list()
+        val out = kg.forester.sg.data.BoardOps.move(l, id, dir) { it.on && kg.forester.sg.addons.Addons.cardAllowed(it.id) }
+        if (out !== l) save(out)
     }
 
-    fun resize(id: String, delta: Int) =
-        save(list().map { if (it.id == id) it.copy(span = (it.span + delta).coerceIn(1, board.maxSpan)) else it })
+    fun resize(id: String, delta: Int) = save(kg.forester.sg.data.BoardOps.resize(list(), id, delta, board.maxSpan))
 
-    fun setStyle(id: String, style: String) = save(list().map { if (it.id == id) it.copy(style = style) else it })
+    fun setStyle(id: String, style: String) = save(kg.forester.sg.data.BoardOps.setStyle(list(), id, style))
 
-    fun hide(id: String) = save(list().map { if (it.id == id) it.copy(on = false) else it })
+    fun hide(id: String) = save(kg.forester.sg.data.BoardOps.hide(list(), id))
 
     /** Shows a hidden card at the end of the grid. */
     fun add(id: String) {
-        val l = list().toMutableList()
-        val i = l.indexOfFirst { it.id == id }
-        if (i < 0) return
-        val t = l.removeAt(i).copy(on = true).let { if (isFree() && it.free == null) it.copy(free = FreeRect(0.35f, 0.3f, 0.3f, 0.4f)) else it }
-        l.add(l.indexOfLast { it.on } + 1, t)
-        save(l)
+        val l = list()
+        val out = kg.forester.sg.data.BoardOps.add(l, id, isFree())
+        if (out !== l) save(out)
     }
 
     fun reset() { Repo.settings.setBoard(board.key, ""); onReset() }
@@ -223,7 +210,8 @@ fun HomeEditBar(onDone: () -> Unit) {
             Repo.settings.clusterSize = 2
         }, Lucide.Sparkles)
         if (free) return@BoardEditBar // the 3D block is a card there, sized by dragging
-        T("3D:", 14.sp, C.Sub)
+        // without the 3D car («Дополнения») the band holds the dials alone
+        T(if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.CAR3D)) "3D:" else "Приборы:", 14.sp, C.Sub)
         listOf(0 to "Скрыть", 1 to "Обычный", 2 to "Большой", 3 to "Макс.").forEach { (v, l) ->
             Chip(l, cluster == v, { Repo.settings.clusterSize = v })
         }
@@ -297,7 +285,9 @@ fun BoardEditBar(edit: BoardEdit, names: CardNames, onDone: () -> Unit, leading:
 
 @Composable
 private fun AddMenu(edit: BoardEdit, names: CardNames, onClose: () -> Unit) {
-    val hidden = edit.list().filter { !it.on && names[it.id] != null && panelOffered(it.id) }
+    val hidden = edit.list().filter { !it.on && names[it.id] != null && panelOffered(it.id) && kg.forester.sg.addons.Addons.cardAllowed(it.id) }
+    // and how many wait in switched-off add-ons, for the line at the bottom
+    val inAddons = edit.list().count { names[it.id] != null && !kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     val avail = Repo.rrAvailable.collectAsState().value
     // in sections, as in the rest of the app: a long flat list hid the sensor cards among the gauges
     val groups = hidden.groupBy { cardGroup(it.id) }.entries.sortedBy { CARD_GROUPS.indexOf(it.key).let { i -> if (i < 0) 99 else i } }
@@ -308,6 +298,7 @@ private fun AddMenu(edit: BoardEdit, names: CardNames, onClose: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
         ) {
             if (hidden.isEmpty()) T("Все виджеты уже на экране", 14.sp, C.Sub, modifier = Modifier.padding(16.dp))
+            if (inAddons > 0) AddonsMoreWidgets(inAddons, onClose)
             groups.forEach { (group, list) ->
                 T(group, 12.sp, C.Sub, FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp))
                 list.forEach { t ->
@@ -451,8 +442,11 @@ fun BoardScreen(
     val small = LocalCar.current.small
     val carTurbo by Repo.carTurbo.collectAsState()
     val layout = remember(saved, small, factoryKey, carTurbo) { edit.shown(saved, small) }
-    val list = remember(layout) { edit.board.parse(layout) }
-    val rows = remember(layout) { edit.board.rows(list) }
+    val parsed = remember(layout) { edit.board.parse(layout) }
+    // the cards of switched-off add-ons are hidden only here, the saved layout keeps them (Настройки → «Дополнения»)
+    val addons by kg.forester.sg.addons.Addons.state.collectAsState()
+    val list = remember(parsed, addons.on) { kg.forester.sg.addons.CardOwners.hide(parsed, kg.forester.sg.addons.Addons::cardAllowed) }
+    val rows = remember(list) { edit.board.rows(list) }
     var editing by remember { mutableStateOf(false) }
     val longPress = Modifier.onLongPressBuzz { editing = true }
     // Back ends the editing before it leaves the screen
@@ -461,7 +455,7 @@ fun BoardScreen(
     PresetUndoBar(edit.board.key)
     if (edit.board.isFree(layout)) {
         FreeFrame(if (editing) ({ BoardEditBar(edit, names, { editing = false }, leading) }) else null, Modifier.fillMaxSize()) { m ->
-            FreeArea(edit, list.filter { it.on }, editing, names, longPress, m, card = card)
+            FreeArea(edit, parsed.filter { it.on }, editing, names, longPress, m, card = card)
         }
         return
     }
@@ -537,6 +531,10 @@ fun FreeArea(
     backgroundPress: Boolean = true,
     card: @Composable (TileCfg, Modifier) -> Unit,
 ) {
+    // a switched-off add-on's cards: not drawn, while editing a dashed outline where they will come back
+    kg.forester.sg.addons.Addons.state.collectAsState().value
+    val ghosts = if (editing) tiles.filter { !kg.forester.sg.addons.Addons.cardAllowed(it.id) } else emptyList()
+    @Suppress("NAME_SHADOWING") val tiles = tiles.filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     // without [backgroundPress] the empty space passes touches through to what is drawn below (the 3D block)
     BoxWithConstraints(if (backgroundPress) modifier.then(longPress) else modifier) {
         val w = constraints.maxWidth.toFloat()
@@ -641,6 +639,7 @@ fun FreeArea(
                 }
             }
         }
+        ghosts.forEach { t -> AddonGhost(t, names[t.id]?.first ?: "", w, h) }
         if (tiles.isEmpty()) T(
             if (editing) "Добавьте виджеты кнопкой «Добавить виджет»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить",
             16.sp, C.Sub, modifier = Modifier.align(Alignment.Center),

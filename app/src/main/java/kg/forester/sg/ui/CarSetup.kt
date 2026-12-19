@@ -151,8 +151,10 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             FuelSettings()
             // the fuel count by the manifold pressure (an ECU with neither MAF nor injection time) needs the engine size
             if (otherCar || kg.forester.sg.service.FuelCalc.source == "map" || s.engineLitres > 0f) EngineLitresField()
-            SettingsSection("ГБО (газ)")
-            LpgSettings()
+            if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.LPG)) {
+                SettingsSection("ГБО (газ)")
+                LpgSettings()
+            }
         }
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             PanelTitle(Lucide.Usb, "Адаптер")
@@ -421,6 +423,10 @@ fun FirstRunSetup(onDone: () -> Unit) {
     val s = Repo.settings
     var adapter by remember { mutableStateOf(s.adapter) }
     var gearbox by remember { mutableStateOf(s.gearbox) }
+    // a new install's second step, «Что включить» (an update never sees it); again after a start that died before it
+    val pending = kg.forester.sg.addons.Addons.state.value.profilePending
+    var step by remember { mutableStateOf(if (s.setupDone && pending) 2 else 1) }
+    if (step == 2) { AddonProfileStep(onDone); return }
     Box(
         Modifier.fillMaxSize().background(C.Veil)
             .clickable(remember { MutableInteractionSource() }, null) {},
@@ -446,13 +452,13 @@ fun FirstRunSetup(onDone: () -> Unit) {
             Spacer(Modifier.height(4.dp))
             SettingHint(if (adapter == "auto") "Не знаете, какой у вас адаптер, — оставьте «Авто»." else adapterNote(adapter))
             Spacer(Modifier.height(18.dp))
-            ActionButton("Готово", true) {
+            ActionButton(if (pending) "Далее" else "Готово", true) {
                 s.adapter = adapter
                 if (adapter == "auto") Repo.autoBtPause.reset()
                 s.gearbox = gearbox
                 s.setupDone = true
                 s.inchesAsked = true
-                onDone()
+                if (pending) step = 2 else onDone()
             }
         } }
     }

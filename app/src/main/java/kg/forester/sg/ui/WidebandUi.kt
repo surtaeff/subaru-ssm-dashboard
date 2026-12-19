@@ -32,12 +32,17 @@ import java.util.Locale
 
 @Composable
 fun ExtraSensorSettings() {
-    var part by remember { mutableStateOf("box") }
+    // each part only with its add-on on (Настройки → «Дополнения»); the tab itself goes when all three are off
+    val on = kg.forester.sg.addons.Addons.state.collectAsState().value.on
+    val parts = listOf("box" to kg.forester.sg.addons.AddonCatalog.SENSORBOX, "wideband" to kg.forester.sg.addons.AddonCatalog.WIDEBAND,
+        "screen" to kg.forester.sg.addons.AddonCatalog.USB_SCREEN).filter { it.second in on }.map { it.first }
+    var part by remember { mutableStateOf(parts.firstOrNull() ?: "box") }
+    if (part !in parts && parts.isNotEmpty()) part = parts.first()
     Column {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("SensorBox", part == "box", { part = "box" })
-            Chip("ШДК по USB", part == "wideband", { part = "wideband" })
-            Chip("Цветной экран", part == "screen", { part = "screen" }, Lucide.Monitor)
+            if ("box" in parts) Chip("SensorBox", part == "box", { part = "box" })
+            if ("wideband" in parts) Chip("ШДК по USB", part == "wideband", { part = "wideband" })
+            if ("screen" in parts) Chip("Цветной экран", part == "screen", { part = "screen" }, Lucide.Monitor)
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f)) {

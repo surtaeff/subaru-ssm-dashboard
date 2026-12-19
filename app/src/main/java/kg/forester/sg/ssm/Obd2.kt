@@ -199,6 +199,31 @@ class Obd2(val link: ObdLink) {
     var supported: Set<Int> = emptySet()
         private set
     private val values = HashMap<Int, ByteArray>()
+    /**
+     * Requests in a row each PID was asked and not answered: at [MISSES] its last value goes (O-06; it was kept for
+     * good, and a PID that stopped answering showed its last figure all drive).
+     */
+    private val misses = HashMap<Int, Int>()
+    /** The PIDs answered in the poll under way. */
+    private val answered = HashSet<Int>()
+    /** PID 0B's scale by PID 4F and the engine-off evidence (O-05). */
+    var mapScale = ObdMapScale(null)
+        private set
+    private val throttleSpan = ThrottleSpan()
+    private val pedalSpan = ThrottleSpan()
+    /** The unit has an accelerator pedal PID (49, 4A): a throttle by wire, whose PID 11 stops well short of 100 %. */
+    private val byWire: Boolean get() = 0x49 in supported || 0x4A in supported
+
+    /**
+     * 0B's scale as a past connection of this car settled it ([ObdScaleMemo]), for 4F's same MAP maximum: taken until
+     * this connection's own engine-off evidence comes. Called once the car is known (its VIN), after [init].
+     */
+    fun restoreMapScale(v: ObdMapScale.Verdict?) {
+        val was = mapScale.verdict
+        mapScale.restore(v)
+        if (mapScale.verdict != was) SsmTrace.log("OBD 0B: ${if (mapScale.verdict == ObdMapScale.Verdict.SCALED) "scaled" else "standard"} " +
+            "as on this car before (PID 4F's MAP max ${mapScale.maxKpa} kPa)")
+    }
     private var multi = link.isCan
     private var slowIdx = 0
     private var cycle = 0
@@ -228,8 +253,34 @@ class Obd2(val link: ObdLink) {
         }
         supported = out
         SsmTrace.log("OBD PIDs: ${out.sorted().joinToString(" ") { "%02X".format(it) }}")
+        if (0x4F in out || 0x50 in out) readScales()
         return out.isNotEmpty()
     }
+
+    /**
+     * PIDs 4F and 50 once: the maxima the unit gives the test equipment (λ, O2 volts and current, MAP; MAF). 4F's MAP
+     * goes to [mapScale]; the rest is only logged, as evidence of how the units out there scale (MAF's PID 10 has two
+     * bytes, 655 g/s, and no car needs more).
+     */
+    private fun readScales() {
+        fun ask(pid: Int): ByteArray? = runCatching { link.request(byteArrayOf(0x01, pid.toByte())) }.getOrNull()
+            ?.firstOrNull { it.size >= 6 && it[1] == pid.toByte() }?.copyOfRange(2, 6)
+        val f = if (0x4F in supported) ask(0x4F) else null
+        val m = if (0x50 in supported) ask(0x50) else null
+        mapScale = ObdMapScale(ObdMapScale.maxOf4F(f))
+        val u = { b: Byte -> b.toInt() and 0xFF }
+        SsmTrace.log("OBD scales: " + listOfNotNull(
+            f?.let { "4F λ max ${u(it[0])}, O2 max ${u(it[1])} V / ${u(it[2])} mA, MAP max ${u(it[3]) * 10} kPa" },
+            m?.let { "50 MAF max ${u(it[0]) * 10} g/s" },
+        ).joinToString("; ").ifEmpty { "no answer" } + if (mapScale.verdict == ObdMapScale.Verdict.UNKNOWN)
+            " (0B read the standard way until the engine stopped with the key on shows its scale against PID 33)" else "")
+    }
+
+    /**
+     * Where the unit lists its oxygen sensors by PID 1D (four banks of two) rather than PID 13: the O2 values' names
+     * follow it (see [ObdValue.named]).
+     */
+    val fourBanks: Boolean get() = 0x1D in supported && 0x13 !in supported
 
     /** The PIDs a 4-byte "supported" bitmap at [at] marks, counted from [base] + 1. */
     private fun bitmap(a: ByteArray, at: Int, base: Int): Set<Int> {
@@ -243,7 +294,7 @@ class Obd2(val link: ObdLink) {
     val polledCount get() = (FAST + SLOW).count { it in supported } + extraParams().size
 
     /** The standard values beyond the gauges this ECU has, for «Датчики» and the log. */
-    fun extraParams(): List<RrParam> = ObdPids.EXTRA.filter { it.pid in supported }.map { it.param() }
+    fun extraParams(): List<RrParam> = ObdPids.EXTRA.filter { it.pid in supported }.map { it.named(fourBanks).param() }
 
     /** The ticked extra values as last read. */
     fun extraValues(): Map<String, Double> {
@@ -267,6 +318,7 @@ class Obd2(val link: ObdLink) {
         val slow = SLOW.filter { it in supported }
         val extra = ObdPids.EXTRA.filter { it.id in watched && it.pid in supported }.map { it.pid }.distinct()
         val ask = (fast + listOfNotNull(slow.getOrNull(slowIdx++ % slow.size.coerceAtLeast(1))) + extraDue(extra, c)).distinct()
+        answered.clear()
         var got = 0
         if (multi) {
             for (group in ask.chunked(6)) got += readMany(group)
@@ -280,8 +332,22 @@ class Obd2(val link: ObdLink) {
             }
         } else for (pid in ask) got += readMany(listOf(pid))
         if (got == 0) return null
+        expire(ask)
         readAdapterVolts(now)
         return decode(now)
+    }
+
+    /**
+     * O-06: each PID [asked] and not answered counts a miss, [MISSES] in a row and its last value goes; an answer
+     * clears the count. Only a poll that brought something counts (a silent unit is the session's to judge).
+     */
+    private fun expire(asked: List<Int>) {
+        for (pid in asked) {
+            if (pid in answered) { misses.remove(pid); continue }
+            val n = (misses[pid] ?: 0) + 1
+            misses[pid] = n
+            if (n >= MISSES) values.remove(pid)
+        }
     }
 
     /** ATRV every [ADAPTER_V_MS] when the car has no PID 42; given up after three answers that weren't a voltage. */
@@ -302,6 +368,7 @@ class Obd2(val link: ObdLink) {
                 val len = ObdPids.LEN[pid] ?: break
                 if (i + 1 + len > f.size) break
                 values[pid] = f.copyOfRange(i + 1, i + 1 + len)
+                answered += pid
                 n++
                 i += 1 + len
             }
@@ -312,26 +379,37 @@ class Obd2(val link: ObdLink) {
     private fun decode(now: Long): EcuSnapshot {
         fun a(pid: Int) = values[pid]?.get(0)?.toInt()?.and(0xFF)
         fun ab(pid: Int) = values[pid]?.takeIf { it.size >= 2 }?.let { ((it[0].toInt() and 0xFF) shl 8) or (it[1].toInt() and 0xFF) }
+        val rpm = ab(0x0C)?.let { it / 4 }
+        val map0B = a(0x0B)
+        if (map0B != null) mapScale.see(map0B, a(0x33), rpm, now)?.let { v ->
+            SsmTrace.log("OBD 0B with the engine stopped: $map0B against the barometer's ${a(0x33)} kPa, PID 4F's MAP max " +
+                "${mapScale.maxKpa} kPa: " + if (v == ObdMapScale.Verdict.SCALED) "0B taken at %.3f kPa a bit".format(java.util.Locale.US, mapScale.k) else "0B is 1 kPa a bit")
+        }
+        val throttle = a(0x11)?.let { it * 100f / 255f }
+        val pedal = a(0x49)?.let { it * 100f / 255f }
         return EcuSnapshot(
             timeMs = now,
             coolantC = a(0x05)?.let { it - 40 },
-            rpm = ab(0x0C)?.let { it / 4 },
+            rpm = rpm,
             speedKmh = a(0x0D),
             timingDeg = a(0x0E)?.let { it / 2f - 64f },
             intakeC = a(0x0F)?.let { it - 40 },
             mafGs = ab(0x10)?.let { it / 100f },
-            throttlePct = a(0x11)?.let { it * 100f / 255f },
+            throttlePct = throttle,
             batteryV = ab(0x42)?.let { it / 1000f } ?: adapterV,
             atmKpa = a(0x33)?.toFloat(),
-            mapKpa = map87(values[0x87]) ?: a(0x0B)?.toFloat(),
+            mapKpa = map87(values[0x87]) ?: map0B?.let { mapScale.kpa(it) },
             afCorrPct = a(0x06)?.let { (it - 128) * 100f / 128f },
             afLearnPct = a(0x07)?.let { (it - 128) * 100f / 128f },
             lambda = (ab(0x34) ?: ab(0x24))?.takeIf { it != 0 }?.let { it * 2f / 65536f },
-            pedalPct = a(0x49)?.let { it * 100f / 255f },
+            pedalPct = pedal,
             fuelLevelPct = a(0x2F)?.let { it * 100f / 255f },
             fuelSystem = a(0x03),
             fuelRateLh = ab(0x5E)?.let { it / 20f },
             engineLoadPct = a(0x04)?.let { it * 100f / 255f },
+            // both spans learn from every reading; the throttle's is the one taken where the unit has PID 11, and only
+            // on a car by wire (a cable car's absolute throttle spans more than the span assumes: see ThrottleSpan)
+            openingPct = throttleSpan.opening(throttle).let { t -> pedalSpan.opening(pedal).let { p -> if (throttle != null) t?.takeIf { byWire } else p } },
         )
     }
 
@@ -393,7 +471,7 @@ class Obd2(val link: ObdLink) {
         for (pid in want) {
             val d = ask(pid) ?: continue
             if (pid == 0x03) { out += "Топливная система" to ObdPids.fuelStatus(d[0].toInt() and 0xFF); continue }
-            for (v in ObdPids.byPid(pid)) v.text(d)?.let { out += v.name to it }
+            for (v in ObdPids.byPid(pid).map { it.named(fourBanks) }) v.text(d)?.let { out += v.name to it }
         }
         return FreezeFrame(dtc, out)
     }
@@ -473,6 +551,8 @@ class Obd2(val link: ObdLink) {
         val SLOW_EXTRA = setOf(0x08, 0x09, 0x1F, 0x21, 0x30, 0x31, 0x3C, 0x3D, 0x3E, 0x3F, 0x46, 0x4D, 0x4E, 0x51, 0x52,
             0x5C, 0x67, 0x68, 0xA6)
         const val SLOW_EVERY = 4
+        /** Requests in a row a PID may go unanswered before its last value goes (see [expire]). */
+        const val MISSES = 3
         /** How often ATRV is asked, ms. */
         const val ADAPTER_V_MS = 5_000L
 
@@ -493,8 +573,8 @@ class Obd2(val link: ObdLink) {
 
         /**
          * PID 87's manifold pressure, kPa: sensor A at 1/32 kPa up to 2048 (J1979-DA), where the unit has it. PID 0B
-         * is one byte, 255 kPa at most (1.5 bar of boost), and a unit may scale it by PID 4F in a way that isn't
-         * settled; 87 says it as it is. Null when the bits say sensor A isn't there.
+         * is one byte, 255 kPa at most (1.5 bar of boost), and a unit may scale it by PID 4F (see [ObdMapScale]); 87
+         * says it as it is. Null when the bits say sensor A isn't there.
          */
         fun map87(d: ByteArray?): Float? {
             if (d == null || d.size < 3 || d[0].toInt() and 0x01 == 0) return null

@@ -138,6 +138,9 @@ fun carFactsNow(small: Boolean, diesel: Boolean = false): CarFacts {
 internal val knownStyle: (String) -> Boolean = { id -> DialStyles.any { it.id == id } }
 
 /** A preset as this window offers it: made for the car, the layout it writes and how that looks on this screen. */
+/** The cards a preset puts on, as written and as fitted to this car: what its add-ons are judged by (AddonPresetGate). */
+internal fun addonCards(e: Entry): List<String> = e.p.tiles.map { it.id } + e.tiles.map { it.id }
+
 internal class Entry(val p: BoardPreset, val a: Adapted, val layout: String, val shown: String, val board: Board, val why: String?) {
     val misfit get() = why != null
     val rawShape get() = PresetLayout.shape(board, layout)
@@ -324,8 +327,12 @@ internal object TryOnUi {
 
     fun commit() {
         val s = session.value ?: return
-        session.value = null
-        if (PresetTryOn.commit(RepoPresetHost, s.presetShapes)) lastApplied.value = Applied(s.board, s.entry.p.name)
+        // the cards of add-ons that are off (Настройки → «Дополнения»): asked first; «Отмена» leaves the trial as it is
+        applyWithAddons(addonCards(s.entry)) {
+            if (session.value !== s) return@applyWithAddons
+            session.value = null
+            if (PresetTryOn.commit(RepoPresetHost, s.presetShapes)) lastApplied.value = Applied(s.board, s.entry.p.name)
+        }
     }
 }
 

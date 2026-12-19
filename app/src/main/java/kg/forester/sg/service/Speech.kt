@@ -65,7 +65,8 @@ object Speech {
         TtsVoice("system", "голос Android", Engine.SYSTEM)
 
     fun voice(id: String) = ALL.firstOrNull { it.id == id } ?: ALL.first()
-    val current get() = voice(kg.forester.sg.data.Repo.settings.ttsVoice)
+    /** The chosen voice; with «Голоса предупреждений» off in «Дополнениях» (or not chosen yet), the head unit's own. */
+    val current get() = if (kg.forester.sg.addons.Addons.naturalVoices()) voice(kg.forester.sg.data.Repo.settings.ttsVoice) else voice("system")
 
     /** "Ирина", "Ирина, высокое качество", "Supertonic, женский 2", "голос Android". */
     fun title(v: TtsVoice) = when {
@@ -255,12 +256,17 @@ object Speech {
         main.postDelayed(unloadIfIdle, SpeechIdle.IDLE_MS)
     }
 
+    /** The add-on was switched off: the voice in memory goes now. */
+    fun unloadNow() {
+        worker.execute { unload() }
+    }
+
     /**
      * Memory is short: an unused voice goes now, not in a minute; while the ECU is connected only when it is [critical]
      * (the process itself is next).
      */
     fun trim(critical: Boolean = false) {
-        worker.execute { if (tts != null && idle.due(now(), pressure = true) && (critical || !linkUp())) { unload(); SsmTrace.log("speech: memory short, voice unloaded") } }
+        worker.execute { if (SpeechMemory.unloads(tts != null, idle.due(now(), pressure = true), critical, linkUp())) { unload(); SsmTrace.log("speech: memory short, voice unloaded") } }
     }
 
     private fun linkUp() = kg.forester.sg.data.Repo.link.value == kg.forester.sg.data.LinkState.CONNECTED

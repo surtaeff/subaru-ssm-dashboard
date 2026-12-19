@@ -13,6 +13,8 @@ data class NavHint(
     val text: String,
     val sub: String,
     val icon: Bitmap?,
+    /** The street of the manoeuvre, when its words name one (see NavText); also inside [text]. */
+    val street: String = "",
 )
 
 /**
@@ -47,23 +49,53 @@ object NavGuidance {
         // guidance runs as an ongoing notification; reviews, offers and traffic news are not
         if (n.flags and Notification.FLAG_ONGOING_EVENT == 0) { diag(sbn.packageName, "not ongoing, skipped"); return@runCatching }
         val ex = n.extras
-        var title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        var text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString()?.trim().orEmpty()
-        var sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        fun str(k: String) = ex.getCharSequence(k)?.toString()?.trim().orEmpty()
+        // every text the standard templates show: a navigator may print its turn in the big text or the lines only
+        var f = kg.forester.sg.data.NavText.Fields(
+            title = str(Notification.EXTRA_TITLE).ifEmpty { str(Notification.EXTRA_TITLE_BIG) },
+            text = str(Notification.EXTRA_TEXT),
+            big = str(Notification.EXTRA_BIG_TEXT),
+            sub = str(Notification.EXTRA_SUB_TEXT),
+            info = str(Notification.EXTRA_INFO_TEXT),
+            summary = str(Notification.EXTRA_SUMMARY_TEXT),
+            lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.mapNotNull { it?.toString()?.trim() }.orEmpty(),
+        )
         var icon = n.getLargeIcon()?.loadDrawable(ctx)?.let(::bitmapOf)
-        // nothing in the text: the navigator's own layout (Yandex)
-        if (!(title + text).any { it.isDigit() }) fromViews(ctx, sbn.packageName, n)?.let { v ->
-            title = v.title; text = v.text; sub = v.sub; icon = v.icon ?: icon
+        val app = kg.forester.sg.data.NavFace.appName(sbn.packageName)
+        // nothing in the texts: the navigator's own layout (Yandex)
+        if (!f.digits(app) && kg.forester.sg.data.NavText.parts(f, app) == null) fromViews(ctx, sbn.packageName, n)?.let { v ->
+            f = kg.forester.sg.data.NavText.Fields(title = v.title, text = v.text, sub = v.sub); icon = v.icon ?: icon
         }
-        // a manoeuvre always comes with a distance or a time; "Навигатор работает в фоне" does not
-        if (!(title + text).any { it.isDigit() }) {
+        // the distance, the words, the street and the arrival wherever this navigator puts them (see NavText); one
+        // it cannot read but with digits in its title or text goes as before: title the distance, text the words
+        val p = kg.forester.sg.data.NavText.parts(f, app)
+        if (p == null && !f.digits(app, all = false)) {
             if (sbn.key == key) clear()
+            // the fields it has, and which carry digits, for the next look at this navigator: never their words
+            if (lastViews.isEmpty()) lastViews = shape(f, n)
             diag(sbn.packageName, "no manoeuvre in it")
             return@runCatching
         }
         key = sbn.key
-        if (hint.value == null) diag(sbn.packageName, "manoeuvre read", force = true)
-        hint.value = NavHint(sbn.packageName, title, text, sub, icon)
+        if (hint.value == null) diag(sbn.packageName, "manoeuvre read" + if (p == null) " (as before: title, text)" else "", force = true)
+        hint.value = if (p == null) NavHint(sbn.packageName, f.title, f.text, f.sub, icon)
+            // no distance in it («Вы на месте»): none shown rather than a street's number where the distance goes
+            else NavHint(sbn.packageName, p.distance, p.instruction, p.eta.ifEmpty { f.sub }, icon, p.street)
+    }
+
+    /**
+     * What a notification with no manoeuvre in it is made of, for the log: «title(4) text(17) big(17#) style BigText,
+     * 2 actions» (# a field with digits). 2GIS's guidance notification has not been seen yet; its shape is how to read it.
+     */
+    internal fun shape(f: kg.forester.sg.data.NavText.Fields, n: Notification?): String {
+        fun one(name: String, s: String) = if (s.isEmpty()) null else "$name(${s.length}${if (s.any { it.isDigit() }) "#" else ""})"
+        val parts = listOfNotNull(one("title", f.title), one("text", f.text), one("big", f.big), one("sub", f.sub),
+            one("info", f.info), one("summary", f.summary), f.lines.takeIf { it.isNotEmpty() }?.let { l ->
+                "lines(${l.size}${if (l.any { s -> s.any { it.isDigit() } }) "#" else ""})" })
+        val style = n?.extras?.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')?.removeSuffix("Style")
+        val actions = n?.actions?.size ?: 0
+        return (parts.ifEmpty { listOf("no text") } + listOfNotNull(style?.let { "style $it" }, "$actions actions".takeIf { actions > 0 },
+            n?.category?.let { "category $it" })).joinToString(" ")
     }
 
     private class Views(val title: String, val text: String, val sub: String, val icon: Bitmap?)

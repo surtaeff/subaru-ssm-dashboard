@@ -36,6 +36,12 @@ object TorrentCatalog {
         }
     }
 
+    /** «Видео» switched off in «Дополнениях»: a running TorrServer goes with its memory; the next click starts a new one. */
+    fun shutdown() {
+        val e = synchronized(this) { engine.also { engine = null } } ?: return
+        e.shutdown()
+    }
+
     /** jacred fan-out, deduped by btih and sorted for a head unit ([headUnitOrder]). Cached 2 min per query. */
     suspend fun search(c: Context, query: String): List<TorrentRelease> = withContext(Dispatchers.IO) {
         val q = query.trim()

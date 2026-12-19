@@ -195,20 +195,22 @@ private class EngineFrames(val dir: String, val count: Int, val w: Int, val h: I
     private val cache = android.util.LruCache<Int, android.graphics.Bitmap>(14)
 
     fun bitmap(ctx: android.content.Context, i: Int): android.graphics.Bitmap? = cache.get(i) ?: runCatching {
-        ctx.assets.open("$dir/engine_%03d.webp".format(i)).use { android.graphics.BitmapFactory.decodeStream(it) }
+        kg.forester.sg.packs.PackFs.open(ctx, "$dir/engine_%03d.webp".format(i)).use { android.graphics.BitmapFactory.decodeStream(it) }
     }.getOrNull()?.also { cache.put(i, it) }
 
     companion object {
         /** The rendered model for [e]'s family, if the app has one: EJ turbo, EJ without the turbo parts, FA. */
         fun load(ctx: android.content.Context, e: kg.forester.sg.ssm.EngineInfo): EngineFrames? {
-            val dir = when {
+            val pack = when {
                 e.family.startsWith("EJ") && e.turbo -> "engine_ej_t"
                 e.family.startsWith("EJ") -> "engine_ej_na"
                 e.family == "FA20" || e.family == "FB" -> "engine_fa"
                 else -> return null
             }
+            // the rendered engines come as packs: the drawn one stands in until this one is downloaded (AutoPacks)
+            val dir = kg.forester.sg.packs.PackFs.locate(ctx, pack) ?: run { kg.forester.sg.packs.AutoPacks.want(ctx, pack); return null }
             return runCatching {
-                val o = org.json.JSONObject(ctx.assets.open("$dir/anchors.json").bufferedReader().readText())
+                val o = org.json.JSONObject(kg.forester.sg.packs.PackFs.open(ctx, "$dir/anchors.json").bufferedReader().use { it.readText() })
                 val size = o.getJSONArray("size")
                 val an = o.getJSONObject("anchors")
                 EngineFrames(dir, o.getInt("frames"), size.getInt(0), size.getInt(1), an.keys().asSequence().associateWith { k ->
@@ -231,7 +233,8 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
     val engine = remember(init, guardTurbo, demoOn) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
     // the real model when the app has it rendered for this family, else the one drawn here; its JSON is read off the
     // main thread, and the room stands empty until then (which one it is decides where everything goes)
-    val read by androidx.compose.runtime.produceState<Pair<kg.forester.sg.ssm.EngineInfo, EngineFrames?>?>(null, engine) {
+    val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
+    val read by androidx.compose.runtime.produceState<Pair<kg.forester.sg.ssm.EngineInfo, EngineFrames?>?>(null, engine, packs) {
         value = engine to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { EngineFrames.load(appCtx, engine) }
     }
     val loaded = read

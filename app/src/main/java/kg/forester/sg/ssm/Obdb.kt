@@ -94,8 +94,18 @@ object Obdb {
 
     /**
      * A signal's value out of [payload] (the answer after its response code and PID): [Signal.len] bits from bit
-     * [Signal.bix], most significant first (bytes reversed first when [Signal.blsb]), then × mul ÷ div + add, held
-     * within min…max; null on a null bound or when the answer is too short.
+     * [Signal.bix], most significant first (bytes reversed first when [Signal.blsb]), then × mul ÷ div + add; null on a
+     * null bound or when the answer is too short.
+     *
+     * O-09, against OBDb's own decoder (.schemas, python/can/signals.py), which clamps to min…max and then tests the
+     * null bounds, with min 0 when a signal has none: the null bounds are tested on the value itself (the schema: «values
+     * at or above nullmax are null»; a bound beyond max never caught anything once clamped); a value past min…max is
+     * held at the bound as OBDb does (a max is often a gauge's range: 8500 rpm on «max 8000»), except a unit's «not
+     * available», all bits set, more than [OVER] of the range past it (2047 km/h): no reading; a signal that can go
+     * below zero (signed, a negative offset or factor) has no floor of 0 when it gives no min (an oil temperature at
+     * «add −40, max 215» read −10 °C as 0); and with no max nothing is held at all, as before (the review: a min alone
+     * turned a signed value under it into «—»). [Signal.blsb]'s bytes are counted from bix's byte
+     * as OBDb counts them: the sets are written and checked against its decoder.
      */
     fun decode(s: Signal, payload: ByteArray): Double? {
         val end = s.bix + s.len
@@ -115,13 +125,30 @@ object Obdb {
             raw = (raw shl 1) or bit.toLong()
         }
         if (s.sign && s.len < 64 && raw and (1L shl (s.len - 1)) != 0L) raw -= 1L shl s.len
-        var v = raw * s.mul / s.div + s.add
-        val lo = s.min ?: 0.0
-        if (s.max != null && s.max > lo) v = v.coerceIn(lo, s.max)
+        val v = raw * s.mul / s.div + s.add
         if (s.nullMin != null && v <= s.nullMin + 1e-12) return null
         if (s.nullMax != null && v >= s.nullMax - 1e-12) return null
-        return v
+        // no max: nothing held, as before (a min alone never clamped: a signed value under it passes)
+        val hi = s.max ?: return v
+        val negative = s.sign || s.add < 0 || s.mul / s.div < 0
+        val lo = s.min ?: if (negative) Double.NEGATIVE_INFINITY else 0.0
+        if (hi <= lo) return v
+        // past the range by more than [OVER] of it, a unit's «not available» (all bits set; a signed value's sign bit
+        // alone) is no reading; anything else is held at the bound as OBDb's decoder does (a max is often a gauge's)
+        val range = if (lo.isInfinite()) kotlin.math.abs(hi) else hi - lo
+        val slack = range * OVER
+        if ((v > hi + slack + 1e-9 || v < lo - slack - 1e-9) && notAvailable(s, raw)) return null
+        return v.coerceIn(lo, hi)
     }
+
+    /** [raw] (signed already where [Signal.sign]) is the all-ones «not available» of its width (signed: 100…0). */
+    private fun notAvailable(s: Signal, raw: Long): Boolean {
+        if (s.len >= 63) return false
+        return if (s.sign) raw == -(1L shl (s.len - 1)) else raw == (1L shl s.len) - 1
+    }
+
+    /** How far past min…max, a share of the range, a value has to be before an all-ones answer counts as none (see [decode]). */
+    const val OVER = 0.05
 
     private val UNITS = mapOf(
         "celsius" to "°C", "fahrenheit" to "°F", "percent" to "%", "volts" to "В", "millivolts" to "мВ", "amps" to "А",

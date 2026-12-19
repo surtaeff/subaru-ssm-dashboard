@@ -94,6 +94,8 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
             else Box(Modifier.fillMaxSize()) {
                 CarViewer(live, Modifier.fillMaxSize().graphicsLayer(), carShare = 1f, carScale = carScale)
                 SceneOverlay(live, if (mode != NavFace.Mode.NEVER) toggle else null, guiding, span, !dialSpeed)
+                // the body still on its way after the update (a pack, «Дополнения»): which, how far, a retry
+                CarPackStatus(Modifier.align(Alignment.BottomCenter))
             }
         }
     }
@@ -193,7 +195,7 @@ internal fun SceneSettingsBlock() {
     }
     T(
         when (style) {
-            SceneStyle.NIGHT -> "Машина сзади под светящимся горизонтом, пол из точек, на скорости — лучи, горят фонари. Цвета из темы"
+            SceneStyle.NIGHT -> "Машина сзади на своей полосе под светящимся горизонтом, по бокам пол из точек, на скорости бегут разметка и световые линии, горят фонари. Цвета из темы"
             SceneStyle.CLASSIC -> "Дорога и сетка, как раньше; машину можно крутить пальцем на стоянке"
             SceneStyle.AUTO -> "Ночная в тёмных темах, классика в светлых"
         }, 11.sp, C.Sub,

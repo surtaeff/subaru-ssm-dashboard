@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import kg.forester.sg.data.LinkState
+import kotlinx.coroutines.flow.first
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.Wideband
 import kg.forester.sg.data.WidebandCandidate
@@ -53,7 +54,12 @@ object InnovateLink {
                     delay(100)
                     continue
                 }
-                if (!cfg.enabled) { drop(); state(WidebandLinkState.DISABLED, "Выключено"); delay(1000); continue }
+                // L3 («Дополнения»): switched off, it waits for the switch (the status test is seen within 2 s)
+                if (!cfg.enabled) {
+                    drop(); state(WidebandLinkState.DISABLED, "Выключено")
+                    kotlinx.coroutines.withTimeoutOrNull(2000) { Wideband.config.first { it.enabled } }
+                    continue
+                }
                 if (!cfg.chosen) { drop(); state(WidebandLinkState.WAITING, "Выберите USB-адаптер ШДК ниже"); delay(1000); continue }
                 if (Repo.demoOn.value || Repo.linkDemo.value) {
                     drop()

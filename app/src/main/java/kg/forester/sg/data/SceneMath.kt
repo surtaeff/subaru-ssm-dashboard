@@ -6,7 +6,8 @@ import kotlin.math.sin
 /**
  * The look behind the 3D car on the home screen:
  * - [CLASSIC]: the road, the grid floor and the NFS blur, as it always was;
- * - [NIGHT]: «Ночная сцена», the car from behind under a glowing horizon over a floor of dots, speed streaks, lit tail-lights;
+ * - [NIGHT]: «Ночная сцена», the car from behind on a lane under a glowing horizon, a floor of dots beside it, light
+ *   trails on the road while driving, lit tail-lights;
  * - [AUTO]: «Ночная» on the dark themes, «Классика» on the light ones.
  */
 enum class SceneStyle(val id: String) {
@@ -30,9 +31,12 @@ enum class SceneStyle(val id: String) {
 }
 
 /**
- * The arithmetic of «Ночная сцена» (ui/CarScene.kt): where the dots of the floor are, where each speed streak runs, the
- * tail-lights at the drawn size of the car. Sizes are pixels of the widget; a depth t along the floor runs from 0 at the
- * horizon to 1 at the widget's bottom edge, and the floor's y is horizon + (bottom − horizon)·t² (the road's perspective).
+ * The arithmetic of «Ночная сцена» (ui/CarScene.kt): the road the car stands on, its markings, the dots of the floor
+ * beside it, the light trails lying on the road while driving, the tail-lights at the drawn size of the car. Sizes are
+ * pixels of the widget. A depth s on the ground runs from 0 at the horizon to 1 at the widget's bottom edge, which is
+ * [Z0] metres from the camera: a point [z] metres away is at s = Z0 / z, at y = horizon + (bottom − horizon)·s, and x
+ * metres to the side is x·[Road.mPx]·s pixels off the centre (the road's own perspective, so a dash 3 m long is short far
+ * away and long near). The dots of the floor keep their own depth t (y = horizon + (bottom − horizon)·t²).
  * Nothing here allocates: it runs for every frame, into arrays the caller keeps.
  */
 object SceneMath {
@@ -54,12 +58,51 @@ object SceneMath {
     /** Room for every dot: x and y of each. */
     const val CAPACITY = (ROWS + 1) * MAX_PER_ROW * 2
 
-    /** Speed streaks: none at a crawl, all of them from [FULL_KMH]. */
-    const val STREAKS = 46
-    const val STREAK_FROM_KMH = 3
+    /** The row the car's tyres stand on, as a part of the widget's height: every model stands on the same line. */
+    const val CONTACT = 0.87f
+
+    /** The frame drawn this many widget heights wide at most (the car itself is about half of it). */
+    const val FRAME_W = 1.5f
+
+    /** The width the car has where it meets the road ("ground" in meta.json), in metres: it sets the road's scale. */
+    const val TRACK_M = 1.8f
+
+    /** Half the lane: its glowing edges are this far from the centre line. */
+    const val EDGE_M = 1.3f
+
+    /** The dashed markings, inside the edges, just outside the tyres. */
+    const val MARK_M = 1.0f
+
+    /** The dots keep this far from the road's edge. */
+    const val VERGE_M = 0.25f
+
+    /** Metres from the camera to the widget's bottom edge (s = 1). With [ROW_M] the dashes and the dots near the
+     *  bottom pass at the same pace. */
+    const val Z0 = 30f
+
+    /** A dash and the gap after it (a dashed lane line: 2 m on, 4 m off; two or three beside the car). */
+    const val DASH_M = 2f
+    const val GAP_M = 4f
+    const val PERIOD_M = DASH_M + GAP_M
+
+    /** Dashes on each side at most; past [FAR_S] they are a pixel and behind the car. */
+    const val DASHES = 48
+    const val FAR_S = 0.1f
+
+    /** The distance driven is kept within this loop: a multiple of [ROW_M], [PERIOD_M] and the trails' run. */
+    const val LOOP_M = 1152f
+
+    /** Light trails on the road: none below [TRAIL_FROM_KMH], all of them from [FULL_KMH]. */
+    const val TRAILS = 32
+    const val TRAIL_FROM_KMH = 25
     const val FULL_KMH = 100f
 
-    /** A weak head unit draws the scene as one still picture: no dots moving, no streaks, no rim light. */
+    /** A trail runs from [TRAIL_FAR_M] to [TRAIL_NEAR_M] (under the bottom edge), [TRAIL_PACE] times the car's speed. */
+    const val TRAIL_FAR_M = 306f
+    const val TRAIL_NEAR_M = 18f
+    const val TRAIL_PACE = 1.5f
+
+    /** A weak head unit draws the scene as one still picture: nothing moving on the road, no trails, no rim light. */
     fun still(tier: Tier): Boolean = tier == Tier.LOW
 
     /** The night scene's most frames a second, on any unit (spec F1: 30 on HIGH and MID). */
@@ -98,9 +141,6 @@ object SceneMath {
     /** The gap between neighbouring dots at depth [t]. */
     fun dotSpacing(h: Float, t: Float): Float = h * (0.016f + 0.18f * t * t)
 
-    /** Half the width of the lane the car stands in, where no dot lies, at depth [t] of a widget [w] wide. */
-    fun laneHalf(w: Float, h: Float, t: Float): Float = minOf(w * (0.10f + 0.05f * t), h * (0.02f + 0.40f * t * t) + w * 0.035f)
-
     /** The size bucket of depth [t]. */
     fun bucket(t: Float): Int = when {
         t < 0.30f -> 0
@@ -116,11 +156,11 @@ object SceneMath {
     fun dotAlpha(b: Int): Float = when (b) { 0 -> 0.30f; 1 -> 0.48f; 2 -> 0.70f; else -> 0.92f }
 
     /**
-     * The floor's dots for a widget [w]×[h] with the rows moved on by [phase] (0..1 of a row): x, y pairs into
-     * [out][bucket], their counts into [counts]. The rows are put in from the horizon towards the viewer, so within a
-     * bucket the y values only grow.
+     * The floor's dots for a widget [w]×[h] with the rows moved on by [phase] (0..1 of a row), none on [road] (its far end
+     * swung to [vx]) or near its edges: x, y pairs into [out][bucket], their counts into [counts]. The rows are put in
+     * from the horizon towards the viewer, so within a bucket the y values only grow.
      */
-    fun dots(w: Float, h: Float, phase: Float, out: Array<FloatArray>, counts: IntArray) {
+    fun dots(w: Float, h: Float, phase: Float, road: Road, vx: Float, out: Array<FloatArray>, counts: IntArray) {
         for (b in 0 until BUCKETS) counts[b] = 0
         // a card with no room (squeezed to nothing) has no floor: a gap of 0 below would never end a row
         if (!(w >= 1f && h >= 1f)) return
@@ -129,11 +169,13 @@ object SceneMath {
             val t = (k + phase) / ROWS
             if (t <= 0.015f || t > 1f) continue
             val y = floorY(h, t)
+            val s = t * t
             var gap = dotSpacing(h, t)
             // the far rows thinned to their share: as many on each side as fit, never more than the row may have
             // (counted in floats: a tiny gap made the Int count wrap round negative and skip the thinning)
             if (kotlin.math.floor((w / 2f) / gap) * 2f > MAX_PER_ROW) gap = (w / 2f) / (MAX_PER_ROW / 2)
-            val lane = laneHalf(w, h, t)
+            val mid = road.centre(s, vx)
+            val hole = road.half(s, EDGE_M + VERGE_M) + 2f
             val b = bucket(t)
             val arr = out[b]
             var n = counts[b]
@@ -142,67 +184,102 @@ object SceneMath {
                 val dx = (j + 0.5f) * gap
                 if (dx > w / 2f) break
                 j++
-                if (dx < lane) continue
                 if (n + 4 > arr.size) break
-                arr[n] = cx - dx; arr[n + 1] = y
-                arr[n + 2] = cx + dx; arr[n + 3] = y
-                n += 4
+                val l = cx - dx
+                val r = cx + dx
+                if (kotlin.math.abs(l - mid) >= hole) { arr[n] = l; arr[n + 1] = y; n += 2 }
+                if (kotlin.math.abs(r - mid) >= hole) { arr[n] = r; arr[n + 1] = y; n += 2 }
             }
             counts[b] = n
         }
     }
 
-    /** The floor's phase after [dt] seconds at [kmh]: one row every [ROW_M] metres, kept within 0..1. */
-    fun phaseAfter(phase: Float, kmh: Float, dt: Float): Float {
-        if (kmh < 0.5f || dt <= 0f) return phase
-        // more than half a row in one frame reads as dots going backwards
-        val step = (kmh / 3.6f * dt / ROW_M).coerceAtMost(0.45f)
-        val p = (phase + step) % 1f
-        return if (p < 0f) p + 1f else p
+    /**
+     * The distance driven after [dt] seconds at [kmh], from [m] metres, within [LOOP_M]. One frame moves at most 45 % of
+     * a row of dots: more reads as the floor going backwards.
+     */
+    fun metresAfter(m: Float, kmh: Float, dt: Float): Float {
+        if (kmh < 0.5f || dt <= 0f) return m
+        val step = (kmh / 3.6f * dt).coerceAtMost(0.45f * ROW_M)
+        val r = (m + step) % LOOP_M
+        return if (r < 0f) r + LOOP_M else r
     }
 
-    /** How strong the streaks are (0..1): none below 3 km/h, all from 100 km/h, more while pulling hard. */
-    fun streakAmount(kmh: Int, accel: Float, nitro: Float): Float {
-        if (kmh < STREAK_FROM_KMH) return 0f
-        val bySpeed = ((kmh - STREAK_FROM_KMH) / (FULL_KMH - STREAK_FROM_KMH)).coerceIn(0f, 1f)
+    /** The floor's rows moved on (0..1 of a row) after [m] metres. */
+    fun rowPhase(m: Float): Float = (m % ROW_M) / ROW_M
+
+    /**
+     * Dash [k] of a lane line after [m] metres driven: its near and far depth into [out] (s, 1 at the bottom edge, near
+     * first). False once it is past [FAR_S]: the dashes after it are farther still. A dash comes towards the viewer as
+     * the car drives on, and comes back one period further when it has passed under the bottom edge.
+     */
+    fun dash(k: Int, m: Float, out: FloatArray): Boolean {
+        val near = Z0 * 0.8f + k * PERIOD_M - (m % PERIOD_M)
+        val far = near + DASH_M
+        val sFar = Z0 / far
+        if (sFar < FAR_S) return false
+        out[0] = Z0 / near
+        out[1] = sFar
+        return true
+    }
+
+    /** How strong the trails are (0..1): none below 25 km/h, all from 100 km/h, more while pulling hard. */
+    fun trailAmount(kmh: Int, accel: Float, nitro: Float): Float {
+        if (kmh < TRAIL_FROM_KMH) return 0f
+        val bySpeed = ((kmh - TRAIL_FROM_KMH + 1) / (FULL_KMH - TRAIL_FROM_KMH + 1)).coerceIn(0f, 1f)
         return (bySpeed + accel.coerceAtLeast(0f) / 30f + nitro * 0.4f).coerceIn(0f, 1f)
     }
 
-    /** How many streaks at [amount]: a few at a walk, all of them at full. */
-    fun streakCount(amount: Float): Int = if (amount <= 0.01f) 0 else (6 + (STREAKS - 6) * amount).toInt().coerceAtMost(STREAKS)
+    /** How many trails at [amount]: a few at 25 km/h, all of them at full. */
+    fun trailCount(amount: Float): Int = if (amount <= 0.01f) 0 else (6 + (TRAILS - 6) * amount).toInt().coerceAtMost(TRAILS)
 
-    /** Directions of the streaks, x and y in turn; flattened, so they fan out along the floor more than up the sky. */
-    val rays = FloatArray(STREAKS * 2).also { a ->
-        for (i in 0 until STREAKS) {
-            val rad = Math.toRadians(((i * 137.508f + 9f) % 360f).toDouble())
-            a[i * 2] = cos(rad).toFloat()
-            a[i * 2 + 1] = sin(rad).toFloat() * 0.5f
-        }
-    }
-
-    /** Streak [i]'s own place in its run at road phase [road]: 0 at the vanishing point, 1 at the edge; wraps. */
-    fun streakPhase(road: Float, i: Int): Float {
-        val p = (road * 2f + i * 0.37f) % 1f
-        return if (p < 0f) p + 1f else p
+    /**
+     * Where each trail runs: metres to the side of the centre line. Four on the lane, under the car (seen in front of
+     * it); the rest beside the road, more of them near it, a few far out on the floor.
+     */
+    val trailX = FloatArray(TRAILS) { i ->
+        val side = if (i % 2 == 0) 1f else -1f
+        if (i < 4) side * (if (i < 2) 0.3f else 0.75f)
+        else side * (1.7f + 7.8f * Math.pow(((i * 0.618034f + 0.1f) % 1f).toDouble(), 1.3).toFloat())
     }
 
     /**
-     * Streak [i] at road phase [road] for a widget [w] wide with the vanishing point at [vx], [vy]: start and end into
-     * [out] (x0, y0, x1, y1). [pull] lengthens it while accelerating (1 = plain).
+     * Each trail's own start along its run (0..1): scattered, and not in step with [trailX] (a sequence tied to it
+     * made the far-out trails come and go together, the floor empty for seconds); a left one half a run behind its
+     * right neighbour, so neither side of the road is ever bare.
      */
-    fun streak(i: Int, road: Float, amount: Float, pull: Float, w: Float, vx: Float, vy: Float, out: FloatArray) {
-        val ph = streakPhase(road, i)
-        val dx = rays[i * 2]
-        val dy = rays[i * 2 + 1]
-        // in perspective: slow out of the vanishing point, rushing past at the edges (as lamp posts do)
-        val r0 = w * 0.045f / (1f - 0.92f * ph)
-        val r1 = r0 * (1f + (0.25f + 0.75f * amount) * 0.9f * pull)
-        out[0] = vx + dx * r0; out[1] = vy + dy * r0
-        out[2] = vx + dx * r1; out[3] = vy + dy * r1
+    private val trailOff = FloatArray(TRAILS) { i ->
+        val v = kotlin.math.sin((i / 2 * 7 + 3) * 12.9898 + 0.74) * 43758.5453
+        ((v - kotlin.math.floor(v) + 0.5 * (i % 2)) % 1.0).toFloat()
     }
 
-    /** What colour streak [i] gets: 0 the accent, 1 the theme's second hue, 2 the neighbouring hue, 3 white (one in seven). */
-    fun streakHue(i: Int): Int = if (i % 7 == 3) 3 else i % 3
+    /**
+     * Trail [i] after [m] metres at [amount]: the depth of its head (near, bright) and its tail into [out] (s, head
+     * first), then how far it has come in (0 just born far away … 1), to fade it in. It lies on the road at [trailX] and
+     * runs towards the viewer at [TRAIL_PACE] times the car's speed, longer the faster the car goes.
+     */
+    fun trail(i: Int, m: Float, amount: Float, out: FloatArray) {
+        val run = TRAIL_FAR_M - TRAIL_NEAR_M
+        val u = ((m * TRAIL_PACE) / run + trailOff[i]) % 1f
+        val head = TRAIL_FAR_M - u * run
+        val tail = head + 20f + 110f * amount
+        out[0] = Z0 / head
+        out[1] = Z0 / tail
+        out[2] = (u / 0.15f).coerceAtMost(1f)
+    }
+
+    /** What colour trail [i] gets: 0 the accent, 1 the theme's second hue, 2 the neighbouring hue, 3 white (one in seven). */
+    fun trailHue(i: Int): Int = if (i % 7 == 3) 3 else i % 3
+
+    /**
+     * The width of the frame drawn in the night scene, at the camera's rest: [FRAME_W] heights, less where the car
+     * ([carW] of its frame) must fit [carShare] of the width; [carScale] is the size picked in the settings.
+     */
+    fun frameWidth(w: Float, h: Float, carShare: Float, carW: Float, carScale: Float): Float =
+        minOf(w * carShare / carW.coerceAtLeast(0.35f), h * FRAME_W) * carScale
+
+    /** The top of a frame [dh] tall whose car stands ([groundY] of the frame) on the road's [CONTACT] row. */
+    fun frameTop(h: Float, dh: Float, groundY: Float): Float = h * CONTACT - groundY * dh
 
     /**
      * The tail-lights' sideways move, as a part of the frame's width, when the chase view turns [off] frames away from
@@ -249,6 +326,55 @@ object SceneMath {
         range != null -> range
         else -> estimated
     }
+}
+
+/**
+ * The road under the car in a widget of one size: where the lane is at each depth s (see [SceneMath]). Set from the car
+ * as it is drawn, so every model's tyres stand on it with room to spare. Kept by the drawing and set again only when
+ * the size or the car changes; nothing here allocates.
+ */
+class Road {
+    var w = 0f; private set
+    var h = 0f; private set
+    /** The horizon's row. */
+    var hz = 0f; private set
+    /** The car's centre line. */
+    var cx = 0f; private set
+    /** The row the tyres stand on, and its depth. */
+    var contactY = 0f; private set
+    var contactS = 1f; private set
+    /** Pixels a metre to the side at the bottom edge (s = 1); 0: no road (no room, or no car to stand on it). */
+    var mPx = 0f; private set
+
+    val ok: Boolean get() = mPx > 0f
+
+    /** For a widget [w]×[h] with the car [carPx] wide where it meets the road. */
+    fun set(w: Float, h: Float, carPx: Float) {
+        this.w = w; this.h = h
+        hz = h * SceneMath.HORIZON
+        cx = w / 2f
+        contactY = h * SceneMath.CONTACT
+        contactS = (SceneMath.CONTACT - SceneMath.HORIZON) / (1f - SceneMath.HORIZON)
+        mPx = if (w >= 1f && h >= 1f && carPx > 0f) carPx / (SceneMath.TRACK_M * contactS) else 0f
+    }
+
+    /** The row of depth [s]. */
+    fun y(s: Float): Float = hz + (h - hz) * s
+
+    /** The depth of row [y] (below the horizon). */
+    fun s(y: Float): Float = if (h > hz) (y - hz) / (h - hz) else 0f
+
+    /** The centre line at depth [s]: at the car it is the car's, far away it swings to [vx] (a turn ahead). */
+    fun centre(s: Float, vx: Float): Float {
+        val k = (1f - s).coerceIn(0f, 1f)
+        return cx + (vx - cx) * k * k
+    }
+
+    /** Half of a width [m] metres either side of the centre, at depth [s], in pixels. */
+    fun half(s: Float, m: Float): Float = m * mPx * s
+
+    /** x of a line [m] metres right of the centre line (left: negative) at depth [s]. */
+    fun x(s: Float, m: Float, vx: Float): Float = centre(s, vx) + m * mPx * s
 }
 
 /** The scene's two settings as states, so the widget follows a change at once; written through Repo.settings. */

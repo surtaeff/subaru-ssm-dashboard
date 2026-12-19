@@ -318,3 +318,189 @@ meta.json `tail`/`bar` into packs-src/ and re-run build_packs.py; PresetFit.extr
 - Nothing run on a device: the presets page's thumbnails in «Графит»/own themes and the try-on are unit-tested only.
 - The theme editor previews the live app: with the scene on the home board it draws the live CarSceneTile there (not
   a still picture as in the presets' thumbnails) — fine by design, worth a look on a weak unit.
+
+# Round 3 (part 4: wip/d2-scene again, the road)
+
+Order still to come (coordinator): addons → sensors2 → d2-theme2, logs2 → wip/3d last.
+For addons: meta.json now has `tail`, `bar` (GT3R) AND `ground` (all 14 bodies) — all three must reach
+packs-src/car_*/meta.json (or re-run tools/car_tails.py --write there), then build_packs.py.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 16 | wip/d2-scene@e58387e (8e595b2, e58387e on top of 86934de) | ca83553 | none | full run below |
+
+## Checks
+- No conflicts. The integration's own edits in the scene's files survived the auto-merge: SceneStyle.initial(stored,
+  newInstall) (c462058) and SceneMathTest's three calls with `newInstall` (the scene rewrote much of that test file).
+- meta.json: all 14 car*/meta.json have `tail` + `ground`, car_gt3r also `bar`.
+- en.tsv: the scene's one line replaced in place inside its own block; tsv_resolve.py: 0 duplicate keys. scan.py
+  stats unchanged (3681 pending chars).
+- Theme: the road's edge lines, dashes and trails take SceneColours (C.Violet / C.Purple / C.theme.second); the fixed
+  colours added are the asphalt's dark blues/blacks. Nitro overlay now only off the night scene (`!night`).
+- Presets' thumbnails unaffected: a preset's picture draws FrozenCar, not CarViewer (PresetsThemeSceneTest).
+
+## Build / test status (round 3, part 4)
+- FINAL (ca83553): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (3m16s) —
+  231 classes, 2220 tests, 0 failures, 0 errors, 0 skipped (all fresh; SceneMathTest 16 → 19); debug APK
+  173 458 990 bytes (165.4 MiB, before addons moves the bodies out).
+
+## Status (round 3, part 4): DONE — the road merged, green. Next: wip/addons.
+
+# Round 4 (wip/addons)
+
+Order still to come (coordinator): sensors2 → d2-theme2, logs2 → wip/3d last.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 17 | wip/addons@d3b41db | a734499 | en.tsv, MainActivity, Backup, Speech, HomeScreen, PresetsUi | OK 2m10s (main + unit tests) |
+
+## Conflict resolutions
+- en.tsv → both blocks (`// wip/addons`, `// wip/addons review` at the end); tsv_resolve: 0 duplicates. scan.py stats
+  unchanged: 3681 pending chars (every addons string translated).
+- MainActivity → addons' `skipSetup` (+ `Addons.controller.skipSetup()`, every add-on on) and `settingsTab` moved into
+  logs' debug-only `testExtras()`; "settingsTab" added to TEST_EXTRAS (a release build logs and ignores it). The
+  profile-step hook (`setup` also while `profilePending`), AddonGateHost, the microphone ask, the mini player gate and
+  availableScreens' filter came in clean.
+- Backup → addons' PREFS (+ AddonStore.FILE) and `remigrate` + d2-theme's pictures (FILES with PICTURES, the caps,
+  `restoreFiles`); on restore: the addons file dropped when the copy had none, then `restoreFiles`.
+- Speech → addons' `unloadNow()` + the integration's `trim(critical)` with the link check; `current` gated by
+  `Addons.naturalVoices()`; SpeechPipeline untouched.
+- HomeScreen `LiveCar` → a preset picture's `FrozenCar` first (d2-presets), else CarViewer + `CarPackStatus` (addons).
+- PresetsUi → the old `PresetWindow` dropped (d2-presets rewrote it as PresetsPage; HEAD side empty). The gate is wired in
+  the new page instead: `AddonNeedsBadge(addonCards(e))` round each PresetCard; `applyNow` (the sheet's «Применить
+  сразу» and the import) goes through `applyWithAddons`; `TryOnUi.commit()` (the try-on bar's «Применить») too —
+  «Отмена» leaves the trial on. `addonCards(e)` = the preset's cards as written + as fitted (addons' own rule).
+
+## Auto-merged, checked by hand
+- meta.json: every packs-src/car_*/meta.json is byte-identical to int's assets/car_*/meta.json (tail + ground, GT3R's
+  bar stays in assets with SG5). build_packs.py rebuilt the catalog (the 12 body packs get new sha/file names; engines
+  and boards unchanged); `--check` ok; `verify_release.py --dir build/packs` all 16 ok (offline; the «packs» release
+  does not exist yet). car_thumbs/ committed (12).
+- CarViewer/CarLookSettings: every frame/meta/plates read goes through `car3dDir` → PackFs (FrameSource, carStill,
+  CarFrames keyed by PackFs.version, CarLookSettings thumbs); d2-scene's tail/bar/ground parsed from the same meta.
+- Rail: the calm rail and the plain one both draw `visibleScreens()` → `availableScreens()` (addons' filter), so a
+  switched-off add-on's screen leaves both.
+- EcuService: addons' ModuleHost replaced the direct starts; the integration's SlowRound untouched.
+- New-install rules: addons' InstallKind signals are read before Settings writes the «Графит» theme (Repo init order).
+
+## Fixes made in the merge
+- CarSceneTile (d2-scene's 3D card, which replaced LiveCar in the home tile) gets `CarPackStatus` as LiveCar has.
+- Preset pictures: ThumbEnv extras carry `body=1/0` (is the body pack here, `car3dDir != null`, re-read on
+  PackFs.version) — a picture drawn with the SG5 stand-in is not taken off the disk once the body arrives; PreviewCar's
+  still is keyed by PackFs.version too.
+- AddonsIntegrationTest (4): the presets page gate, CarPackStatus on the scene card, the debug-only extras, the
+  pictures' body key.
+
+## Build / test status (round 4)
+- First full run (a734499): 2334 tests, 2 failed — SceneMathTest `everyModelHasItsLampsWhereACarsTailIs` and
+  `everyModelStandsOnTheRoadWithRoomBesideItsWheels` still listed the bodies in src/main/assets only; addons moved 12
+  of them to packs-src/ (the test found 2 < 13). Updated to read assets + packs-src (one `bodyDirs()`, as addons did in
+  CarPoseTest); the same checks on all 14 bodies, nothing weakened.
+- FINAL: `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL — 250 classes, 2334
+  tests, 0 failures, 0 errors, 0 skipped (all fresh). build_packs.py `--check` ok.
+- Debug APK: the file is 168 204 560 bytes, but that is AGP's incremental packaging (the removed bodies leave holes in
+  the zip): its 1333 entries hold 119.2 MB compressed (lib 74.4 MB for two ABIs, dex 23 MB, assets/usbscreen 4.1, car
+  2.7, car_gt3r 2.7). A clean build ≈ 114 MiB (was 165.4 MiB at f81b692). No car_<body> other than car/car_gt3r in it.
+- tools/car_tails.py takes the root: `python3 -I tools/car_tails.py packs-src --write` for the pack bodies (default
+  is app/src/main/assets), then build_packs.py.
+
+## Status (round 4): DONE — addons merged, green. Next: sensors2.
+
+# Round 5 (wip/3d)
+
+wip/3d branches from 7ae1bf9 (beta19), not from int; it already put its four new bodies in packs-src/.
+Order still to come (coordinator): sensors2 → d2-theme2, logs2, addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 18 | wip/3d@1c95021 | 13eaef5 | none | full run below |
+
+## What came in, and the merge work
+- CarHeader `car3dFor`: SF for Foresters ≤2001 (and non-JDM 2002), BH for Legacy/Outback/Lancaster ≤2003 (USDM 2004);
+  GH/BP only by hand. CarViewer `CarModels3d` gains SF, BP, BH, GH (the generated three marked «(из фото, бета)»).
+  int's PackFs `car3dDir`/FrameSource/scene/PreviewCar code untouched (auto-merge, no conflict).
+- packs-src/car_{gh,bh,bp,sf}: 72 car/white/mask frames each, plates.json, meta.json.
+- tools/car_tails.py: the REVIEWED boxes for car_gh, car_bh (+bar), car_sf added (BP keeps what is found).
+  `python3 -I tools/car_tails.py packs-src --write`: all 16 pack bodies' meta.json byte-identical to before (wip/3d had
+  written the same values) — the tool now reproduces them.
+- Packs: build_packs.py → 20 packs (56.3 MB), the 4 new ones 2.4–2.6 MB each (under AutoPacks' 8 MB, so the SF and BH
+  are fetched by themselves once the ECU names the car), titles straight from CarModels3d; 4 new car_thumbs; `--check`
+  ok; `verify_release.py --dir build/packs` all 20 ok (offline).
+- en.tsv `// wip/3d` block at the end: the three «(из фото, бета)» model names and the four «Кузов …» pack titles.
+  scan.py stats back to 3681 pending chars.
+- README «3D-модели» credits came in with the branch (SF by goldenblack4, CC BY 4.0; the photo sources). Not edited
+  here. Stale since addons, not touched: README line ~237 still says `app/src/main/assets/car_va, car_22b, car_gc`
+  (now packs-src/).
+- AddonsIntegrationTest +1: SF/BH cars → their pack, the 3D add-on's, ≤ AUTO_MAX, a thumbnail, not in the APK; GH/BP
+  titles marked. SceneMathTest's bodyDirs() now sees 18 bodies.
+
+## Build / test status (round 5)
+- FINAL (13eaef5): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (2m36s) — 250
+  classes, 2339 tests, 0 failures, 0 errors, 0 skipped (all fresh). Car3dChoiceTest 19 (wip/3d's 4 new cases),
+  SceneMathTest 19 on 18 bodies, PackCatalogTest 4, AutoPacksTest 8, AddonsIntegrationTest 5, I18nCoverageTest 4.
+- Debug APK: 1337 entries, 119.3 MB compressed (the 4 bodies are packs: only their thumbnails, ~41 KB, in it); the file
+  168 204 860 bytes is the incremental packaging's (see round 4).
+
+## Status (round 5): DONE — wip/3d merged, green. Next: sensors2.
+
+# Round 6 (wip/sensors2)
+
+Base 8657144 (int after round 2). Order still to come: d2-theme2, logs2 (after its review), addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 19 | wip/sensors2@1b76f91 | af87d85 | en.tsv | full run below |
+
+## Conflicts / checks
+- en.tsv → both (`// wip/sensors2` block last); tsv_resolve 0 duplicates; scan.py stats 3681 pending chars (unchanged).
+- EcuService (auto): HandBits (`decodeEcu`, `skipping`/`skippingJunk`, `withoutHandJunk`), LockWatch, Ssm1Values,
+  `carNotFromRom`, the OBD PID 0B scale memo sit beside addons' ModuleHost and the integration's SlowRound
+  (`later`, `slowRound.answered/lost`) untouched. EngineGuard drops hand-set-bit misfire roles before `slowRoles()`
+  sees them, so the slow round never asks for an address the ECU lacks.
+- Repo: `obdMapScales` beside the d2-theme/addons settings; no pref key read twice. Backup copies the whole
+  "settings" prefs file, so it is in a copy.
+- LogColumns: misfire_c1…c6 after every other column, only as many as the guard reads (LogHeaderBeta19Test below).
+- EcuCapsUi/SensorBoxUi: d2-theme has not restyled these files in int (SensorBoxUi: 3 lines since round 2); the new
+  BoxVccTrim panel uses the file's own pattern (C.CardHi/C.Border, 12 dp, Chip, SettingHint). For d2-theme2.
+- AlertKinds: no new id missing (tyre$wheel/leak$wheel are the old templated ones).
+
+## Build / test status (round 6)
+- FINAL (af87d85): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (6m43s, the
+  queue shared) — 259 classes, 2407 tests, 0 failures, 0 errors, 0 skipped (all fresh). LogHeaderBeta19Test 3,
+  Sensors2ReviewTest 9, HandBitsTest 10, ObdRound2Test 19, SlowRoundTest 9, AlertMuteTest 11, I18nCoverageTest 4.
+- Debug APK: 1337 entries, 119.3 MB compressed (file 168 204 860 bytes, incremental packaging).
+
+## Status (round 6): DONE — sensors2 merged, green. Next: d2-theme2, logs2, addons2.
+
+# Round 7 (wip/logs2)
+
+Base 24a88f4. Order still to come: d2-theme2, addons2.
+
+## Progress
+| step | branch@hash | merge commit | conflicts | compile |
+|---|---|---|---|---|
+| 20 | wip/logs2@9e5bfbd | 0c0c031 | EcuService (1 hunk) | full run below |
+
+## Conflict / checks
+- EcuService, the dyno short list: sensors2's `dynoSkip` (HandBits' junk-only skip) kept, with logs2's
+  `modeScore.at(…)` moved after it (null for a side job's reads, the dyno's short list, CodeWatch's plain hold).
+- Auto-merged, checked by hand: StreamPlan (atConnection / streamAgain / afterSilent / tcuBeforeStart / tcuInStream),
+  CodeWatch's hold, MuteSeen, `silentCountInDrive`. A held or refused stream falls to the plain branch, which still
+  goes through SlowRound (`later` out of the extras, `answered/lost`) and `decodeEcu(…, skip)` (HandBits); the stream
+  path decodes with the same `skip`. No StreamPlan decision reads values outside those two branches.
+- Speech: logs2's `SpeechMemory.unloads(…)` inside the integration's `trim(critical)`; addons' `unloadNow()` and
+  `naturalVoices()` kept; MemoryTrim calls `trim(critical = VOICE_EVEN_LINKED)`.
+- SceneNav (d2-scene) uses `NavFace.etaOf`; NavGuidance keeps the integration's `disconnected()`.
+- i18n_allowlist: both sides; scan.py stats 3681 pending chars.
+
+## Build / test status (round 7)
+- FINAL (0c0c031): `:app:testDebugUnitTest :app:assembleDebug --continue` via gbuild.sh BUILD SUCCESSFUL (4m43s) — 268
+  classes, 2461 tests, 0 failures, 0 errors, 0 skipped (all fresh). Logs2Fixes 13, Logs2Review* 11, StreamReplay 8,
+  NavText 9, MemoryTrim 4, SlowRound 9, HandBits 10, NavAccess 2, I18nCoverage 4.
+- Debug APK: 1337 entries, 119.3 MB compressed.
+
+## Status (round 7): DONE — logs2 merged, green. Next: d2-theme2, addons2.

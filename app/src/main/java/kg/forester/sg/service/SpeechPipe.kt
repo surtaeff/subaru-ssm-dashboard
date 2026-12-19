@@ -122,11 +122,17 @@ object SpeechPipeline {
         try {
             for (p in parts) {
                 if (failed.get() != null) break
-                make(p)?.let { q.put(it) }
+                // offer: the queue has no bound, so it never waits, and an interrupted caller can't make it throw
+                make(p)?.let { q.offer(it) }
             }
         } finally {
-            q.put(end)
-            player.join()
+            // the player's end always goes in: put() threw on a caller with its interrupt flag set (a make() that failed
+            // while interrupted), the end was lost and the player thread waited on take() for good, one per phrase
+            q.offer(end)
+            // the caller interrupted while the parts play: the player stops after its clip, the flag kept for the caller
+            var interrupted = false
+            while (player.isAlive) try { player.join() } catch (e: InterruptedException) { interrupted = true; player.interrupt() }
+            if (interrupted) Thread.currentThread().interrupt()
         }
         failed.get()?.let { throw it }
     }
@@ -146,4 +152,13 @@ object SpeechPipeline {
             held.get()?.let(give)
         }
     }
+}
+
+/** When memory is short (MemoryTrim, the service's onTrimMemory): whether the voice model goes. */
+object SpeechMemory {
+    /**
+     * [loaded] a model in memory, [unused] no phrase for a few seconds (SpeechIdle, pressure), [critical] Android about to
+     * kill, [linkUp] the ECU connected (warnings may come any moment: the model stays then, unless [critical]).
+     */
+    fun unloads(loaded: Boolean, unused: Boolean, critical: Boolean, linkUp: Boolean): Boolean = loaded && unused && (critical || !linkUp)
 }

@@ -74,6 +74,10 @@ fun VoiceToast(modifier: Modifier = Modifier) {
 
 @Composable
 fun VoiceSettings() {
+    // the assistant is an add-on: switched off, the sound settings alone and a way to it
+    if (!kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.VOICE_ASSISTANT)) {
+        VoiceSettingsWithoutAssistant(); return
+    }
     val ctx = LocalContext.current
     val status by Voice.status.collectAsState()
     val heard by Voice.lastHeard.collectAsState()

@@ -42,6 +42,8 @@ data class RrParam(
     val more: List<Int> = emptyList(),
     /** RomRaider's gauge scale for [units] (gauge_min, gauge_max of its conversion), where the definition has one. */
     val gauge: Pair<Float, Float>? = null,
+    /** What a coded whole number means (an OBD-II PID's fuel type, «4» = diesel): [text] says the word instead. */
+    val labels: Map<Int, String>? = null,
 ) {
     enum class Kind { STD, SWITCH, EXT }
 
@@ -84,6 +86,7 @@ data class RrParam(
     /** Value text with this parameter's format ("0.00" → 2 decimals). */
     fun text(v: Double?): String {
         if (v == null || v.isNaN() || v.isInfinite()) return "—"
+        if (labels != null && v == Math.rint(v)) labels[v.toInt()]?.let { return it }
         if (kind == Kind.SWITCH) return if (v != 0.0) "вкл" else "выкл"
         if (kotlin.math.abs(v) >= 1e7) return "%.3g".format(v) // a float address read on the wrong ROM is junk
         val dec = format.substringAfter('.', "").count { it == '0' || it == '#' }

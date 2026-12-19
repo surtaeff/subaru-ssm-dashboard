@@ -323,7 +323,8 @@ private fun PageBody(start: String, onClose: () -> Unit) {
         onClose()
     }
 
-    fun applyNow(e: Entry) {
+    // the cards of add-ons that are off: «Нужно: …» on the card, and the question before it goes on (AddonPresetGate)
+    fun applyNow(e: Entry) = applyWithAddons(addonCards(e)) {
         applyEntry(e, presetShapes)
         Repo.openScreen.value = System.nanoTime() to boardScreen(board)
         onClose()
@@ -403,7 +404,9 @@ private fun PageBody(start: String, onClose: () -> Unit) {
                         }
                         item(key = "p:" + e.p.id) {
                             val job = jobs[e]
-                            PresetCard(e, job, kit, env.area, isOn(e), onTap = { tryOn(e) }, onMore = { acting = e }, scrolling = { grid.isScrollInProgress })
+                            AddonNeedsBadge(addonCards(e)) {
+                                PresetCard(e, job, kit, env.area, isOn(e), onTap = { tryOn(e) }, onMore = { acting = e }, scrolling = { grid.isScrollInProgress })
+                            }
                         }
                     }
                 }
@@ -804,10 +807,13 @@ internal fun thumbEnv(board: String): ThumbEnv {
     val carVersion by Repo.carVersion.collectAsState()
     val english = kg.forester.sg.data.I18n.english
     val gearbox = remember(carVersion) { Repo.settings.gearbox }
-    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda, themeSig, english, gearbox) {
+    // a body still on its way (a pack, «Дополнения») is drawn as the SG5 stand-in: once it is here, its pictures are new ones
+    val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
+    val bodyHere = remember(model, packs) { car3dDir(ctx, model) != null }
+    return remember(board, area, look, cluster, dials, model, paint, turbo, obd, other, small, palette, accent, flat, text, inches, engine, miles, lambda, themeSig, english, gearbox, bodyHere) {
         ThumbEnv(
             board, area, small, palette, accent, flat, look, pictureMtime(ctx, look), cluster, dials, model, paint, turbo,
-            thumbExtras(turbo, obd, other, english, flat, gearbox, text, inches, miles, lambda, engine.key, themeSig),
+            thumbExtras(turbo, obd, other, english, flat, gearbox, text, inches, miles, lambda, engine.key, themeSig) + ("body" to if (bodyHere) "1" else "0"),
         )
     }
 }

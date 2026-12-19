@@ -58,6 +58,13 @@ class TorrEngine(context: Context, val port: Int = TorrClient.DEFAULT_PORT) {
         up
     }
 
+    /** For good: the watchdog stops and the server process goes. This engine isn't used again. */
+    fun shutdown() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        runCatching { process?.destroy() }
+        process = null
+    }
+
     /** Wipe the on-disk cache. Called from the Настройки screen; safe to run while the server is up (it recreates). */
     fun clearCache() {
         cacheDir.listFiles()?.forEach { it.deleteRecursively() }

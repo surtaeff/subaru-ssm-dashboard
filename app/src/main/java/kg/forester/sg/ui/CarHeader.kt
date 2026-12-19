@@ -43,8 +43,12 @@ fun car3dFor(car: String): String? {
     val e = EngineId.fromCar(car)
     val u = car.uppercase()
     val year = u.split(' ').mapNotNull { it.toIntOrNull() }.firstOrNull { it in 1990..2030 }
+    // of the bodies generated from photos («из фото, бета») only the BH is chosen here (no modelled BH exists);
+    // GH and BP are only ever picked by hand, a car of their years gets the nearest modelled body
     return when {
         "FORESTER" in u -> when {
+            // SF 1997–2002 (a modelled body); the JDM SG came out in February 2002, so a JDM 2002 stays an SG
+            year != null && (year <= 2001 || (year == 2002 && "JDM" !in u)) -> "SF"
             (year ?: 2005) <= 2007 -> if (e.turbo) "SG" else "SGNA"
             (year ?: 2010) <= 2012 -> if (e.turbo) "SH" else "SHNA"
             else -> "SK"
@@ -54,7 +58,12 @@ fun car3dFor(car: String): String? {
             (year ?: 2010) <= 2014 -> "GV"
             else -> "VA"
         }
-        "LEGACY" in u || "LIBERTY" in u || "OUTBACK" in u -> "BM"
+        "LEGACY" in u || "LIBERTY" in u || "OUTBACK" in u || "LANCASTER" in u -> when {
+            // BH wagon / Lancaster 1998–2003 (USDM sold it as the 2004 model year too); the older Legacies are
+            // nearer to it than to the BM
+            (year ?: 2010) <= 2003 || (year == 2004 && "USDM" in u) -> "BH"
+            else -> "BM"
+        }
         else -> null
     }
 }

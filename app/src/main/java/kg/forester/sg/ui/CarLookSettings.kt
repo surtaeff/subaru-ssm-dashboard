@@ -74,12 +74,18 @@ private object CarThumbs {
     }
 
     private fun read(ctx: Context, id: String): Bitmap? {
-        val dir = car3dDir(ctx, id) ?: return null
-        val frame = runCatching {
-            org.json.JSONObject(ctx.assets.open("$dir/meta.json").bufferedReader().readText()).optInt("driveFrame", 0)
-        }.getOrDefault(0)
         val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-        val b = ctx.assets.open("$dir/car_%03d.webp".format(frame)).use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val dir = car3dDir(ctx, id)
+        // a body not downloaded yet: its rear view built into the app (tools/packs/build_packs.py writes car_thumbs/)
+        val b = if (dir == null) runCatching {
+            ctx.assets.open("car_thumbs/car_${id.lowercase()}.webp").use { BitmapFactory.decodeStream(it, null, opts) }
+        }.getOrNull() ?: return null
+        else {
+            val frame = runCatching {
+                org.json.JSONObject(kg.forester.sg.packs.PackFs.open(ctx, "$dir/meta.json").bufferedReader().use { it.readText() }).optInt("driveFrame", 0)
+            }.getOrDefault(0)
+            kg.forester.sg.packs.PackFs.open(ctx, "$dir/car_%03d.webp".format(frame)).use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        }
         var x0 = b.width; var y0 = b.height; var x1 = 0; var y1 = 0
         for (y in 0 until b.height step 2) for (x in 0 until b.width step 2) {
             if ((b.getPixel(x, y) ushr 24) > 16) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
@@ -97,6 +103,8 @@ private fun CarThumb(id: String, modifier: Modifier) {
     val pic by produceState(CarThumbs.cached(id), id) { value = CarThumbs.load(ctx, id) }
     Box(modifier, contentAlignment = Alignment.Center) {
         pic?.let { Image(it, null, Modifier.fillMaxSize().padding(3.dp), contentScale = ContentScale.Fit) }
+        // a body that comes as a pack and isn't here yet: picked, it downloads by itself (the SG5 stands in meanwhile)
+        CarPackMark(id, Modifier.align(Alignment.BottomEnd))
     }
 }
 

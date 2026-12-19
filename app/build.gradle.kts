@@ -49,6 +49,9 @@ android {
 
     // the SensorBox sketch ships inside the app (assets/sensorbox/sensorbox.ino): saved from Настройки → «Доп датчики»
     sourceSets["main"].assets.srcDir("../hardware")
+    // the content packs (3D bodies, engines, the boards' 3D views) are downloaded from the «packs» release
+    // (tools/packs/build_packs.py, PackManager); -PbundlePacks=true builds them into the APK as before, for a unit offline
+    if (project.findProperty("bundlePacks")?.toString() == "true") sourceSets["main"].assets.srcDir("../packs-src")
     // a local arduino-cli compile leaves build/ (elf, map: tens of MB) next to the sketches: never into the APK
     androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:<dir>build"
 

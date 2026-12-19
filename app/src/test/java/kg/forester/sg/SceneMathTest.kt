@@ -1,5 +1,6 @@
 package kg.forester.sg
 
+import kg.forester.sg.data.Road
 import kg.forester.sg.data.SceneMath
 import kg.forester.sg.data.SceneStyle
 import kg.forester.sg.data.Tier
@@ -12,14 +13,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** «Ночная сцена» (design spec F1): the floor, the streaks, the lamps, the gear pill, the style and the weak-unit fallback. */
+/**
+ * «Ночная сцена» (design spec F1): the road and its markings, the floor, the trails, the lamps, the gear pill, the style
+ * and the weak-unit fallback.
+ */
 class SceneMathTest {
-    private fun floor(w: Float, h: Float, phase: Float): Pair<Array<FloatArray>, IntArray> {
+    /** The road of a widget [w]×[h] under the SG5 (its frame 1.5 heights wide, the car 46 % of it where it meets the road). */
+    private fun road(w: Float, h: Float) = Road().apply { set(w, h, 0.4641f * SceneMath.frameWidth(w, h, 1f, 0.463f, 1f)) }
+
+    private fun floor(w: Float, h: Float, phase: Float, vx: Float = w / 2f): Pair<Array<FloatArray>, IntArray> {
         val out = Array(SceneMath.BUCKETS) { FloatArray(SceneMath.CAPACITY) }
         val n = IntArray(SceneMath.BUCKETS)
-        SceneMath.dots(w, h, phase, out, n)
+        SceneMath.dots(w, h, phase, road(w, h), vx, out, n)
         return out to n
     }
+
+    /**
+     * The models shipped: the SG5 and the GT3 R in the APK's assets, the other bodies as content packs (packs-src/, since
+     * wip/addons; tools/packs/build_packs.py), each with its meta.json.
+     */
+    private fun bodyDirs(): List<File> {
+        val assets = File("src/main/assets")
+        val packs = File("../packs-src")
+        val dirs = (assets.listFiles()!! + (packs.listFiles() ?: emptyArray()))
+            .filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").exists() }
+        assertTrue(dirs.size >= 13)
+        return dirs
+    }
+
+    private fun bodies(): List<Pair<String, JSONObject>> = bodyDirs().map { it.name to JSONObject(File(it, "meta.json").readText()) }
 
     @Test fun theDotsGoDeeperRowByRowAndTheBucketsByDepth() {
         for ((w, h) in listOf(700f to 260f, 1100f to 330f, 460f to 300f)) for (phase in listOf(0f, 0.3f, 0.99f)) {
@@ -42,83 +64,194 @@ class SceneMathTest {
         }
     }
 
-    @Test fun theDotsLieOnTheFloorAndOutOfTheCarsLane() {
+    @Test fun theDotsLieOnTheFloorBesideTheRoad() {
         val w = 700f; val h = 260f
-        val (out, n) = floor(w, h, 0.5f)
-        val hz = h * SceneMath.HORIZON
-        for (b in 0 until SceneMath.BUCKETS) {
-            var i = 0
-            while (i < n[b]) {
-                val x = out[b][i]; val y = out[b][i + 1]
-                assertTrue("on the floor", y > hz && y <= h + 0.01f)
-                assertTrue("in the widget", x in 0f..w)
-                // the depth back from y, and the lane there
-                val t = kotlin.math.sqrt((y - hz) / (h - hz))
-                assertTrue("out of the lane at $x,$y", kotlin.math.abs(x - w / 2f) >= SceneMath.laneHalf(w, h, t) - 0.01f)
-                i += 2
+        val road = road(w, h)
+        assertTrue(road.ok)
+        for (vx in listOf(w / 2f, w / 2f + 60f)) {
+            val (out, n) = floor(w, h, 0.5f, vx)
+            val hz = h * SceneMath.HORIZON
+            for (b in 0 until SceneMath.BUCKETS) {
+                var i = 0
+                while (i < n[b]) {
+                    val x = out[b][i]; val y = out[b][i + 1]
+                    assertTrue("on the floor", y > hz && y <= h + 0.01f)
+                    assertTrue("in the widget", x in 0f..w)
+                    val s = road.s(y)
+                    assertTrue("off the road at $x,$y (turn $vx)", kotlin.math.abs(x - road.centre(s, vx)) >= road.half(s, SceneMath.EDGE_M) - 0.01f)
+                    i += 2
+                }
+            }
+            val xs = (0 until SceneMath.BUCKETS).flatMap { b -> (0 until n[b] step 2).map { out[b][it] } }
+            assertTrue("dots on both sides", xs.any { it < w / 2f - 100f } && xs.any { it > w / 2f + 100f })
+        }
+    }
+
+    @Test fun everyModelStandsOnTheRoadWithRoomBesideItsWheels() {
+        // the card of a 1280×720 screen, the band between the dials, a 1024×600 card, a 1920×720 card, a tall one
+        val sizes = listOf(628f to 335f, 1130f to 205f, 500f to 290f, 950f to 335f, 420f to 330f)
+        for ((name, meta) in bodies()) {
+            assertTrue("$name says where it meets the road", meta.has("ground"))
+            val g = meta.getJSONArray("ground")
+            val g0 = g.getDouble(0).toFloat(); val g1 = g.getDouble(1).toFloat(); val gy = g.getDouble(2).toFloat()
+            assertTrue("$name: a span and a row low in the frame", g0 < g1 && gy in 0.85f..1f)
+            val carX = meta.optDouble("carX", 0.5).toFloat()
+            assertEquals("$name: the car on its centre line", carX, (g0 + g1) / 2f, 0.01f)
+            for ((w, h) in sizes) for (share in listOf(1f, 0.5f)) for (scale in listOf(1f, 0.6f)) {
+                val frameW = SceneMath.frameWidth(w, h, share, g1 - g0 + 0.01f, scale)
+                val road = Road().apply { set(w, h, (g1 - g0) * frameW) }
+                // as the car is drawn: at rest, and smaller on a hard pull (the camera lags)
+                for (zoom in listOf(1f, 0.93f)) {
+                    val dw = frameW * zoom
+                    val ox = kg.forester.sg.ui.carFrameLeft(w, dw, carX)
+                    val dh = dw / 2.05f
+                    val y = SceneMath.frameTop(h, dh, gy) + gy * dh
+                    assertEquals("$name $w×$h: on the road's row", h * SceneMath.CONTACT, y, 0.01f)
+                    val l = ox + g0 * dw
+                    val r = ox + g1 * dw
+                    val s = road.s(y)
+                    val room = (r - l) * 0.1f
+                    val vx = w / 2f
+                    val what = "$name $w×$h share $share scale $scale zoom $zoom"
+                    assertTrue("$what: left edge clear of the wheel", road.x(s, -SceneMath.EDGE_M, vx) < l - room)
+                    assertTrue("$what: right edge clear of the wheel", road.x(s, SceneMath.EDGE_M, vx) > r + room)
+                    assertTrue("$what: the markings outside the wheels", road.x(s, -SceneMath.MARK_M, vx) < l && road.x(s, SceneMath.MARK_M, vx) > r)
+                    assertTrue("$what: a lane, not a motorway", road.x(s, SceneMath.EDGE_M, vx) - road.x(s, -SceneMath.EDGE_M, vx) < (r - l) * 1.8f)
+                }
             }
         }
+    }
+
+    @Test fun theDashesShortenAndCloseUpTowardsTheHorizon() {
+        val out = FloatArray(2)
+        for (m in listOf(0f, 2.5f, 8.99f, 100f, 1151f)) {
+            var k = 0
+            var lastNear = Float.MAX_VALUE
+            var lastFar = Float.MAX_VALUE
+            var lastLen = Float.MAX_VALUE
+            var lastGap = Float.MAX_VALUE
+            while (SceneMath.dash(k, m, out)) {
+                val near = out[0]; val far = out[1]
+                assertTrue("$m dash $k: near end below the far one", near > far)
+                assertTrue("$m dash $k: farther than the one before", near < lastNear)
+                val len = near - far
+                if (k > 0) {
+                    assertTrue("$m dash $k shorter than the one nearer", len < lastLen)
+                    val gap = lastFar - near
+                    assertTrue("$m dash $k: a gap before it", gap > 0f)
+                    assertTrue("$m dash $k: the gap twice the dash, near enough", gap > len * 1.5f)
+                    if (k > 1) assertTrue("$m dash $k: the gaps close up too", gap < lastGap)
+                    lastGap = gap
+                }
+                assertTrue("$m dash $k: within the horizon's limit", far >= SceneMath.FAR_S)
+                lastNear = near; lastFar = far; lastLen = len
+                k++
+            }
+            assertTrue("$m: a road full of dashes ($k)", k >= 20)
+            assertFalse("$m: the cap never cuts one off", SceneMath.dash(SceneMath.DASHES, m, out))
+        }
+    }
+
+    @Test fun theDashesComeTowardsTheViewerWithTheSpeedAndStandStillParked() {
+        val a = FloatArray(3); val b = FloatArray(3)
+        assertEquals("parked: still", 37f, SceneMath.metresAfter(37f, 0f, 1f / 30f), 0f)
+        assertEquals("72 km/h: 20 m a second", 20f / 30f, SceneMath.metresAfter(0f, 72f, 1f / 30f), 1e-5f)
+        assertEquals("twice as fast, twice as far", 2 * SceneMath.metresAfter(0f, 60f, 1f / 30f), SceneMath.metresAfter(0f, 120f, 1f / 30f), 1e-5f)
+        assertTrue("a long frame moves the dots less than half a row", SceneMath.metresAfter(0f, 250f, 2f) <= 0.45f * SceneMath.ROW_M + 1e-4f)
+        var m = 0f
+        repeat(20_000) { m = SceneMath.metresAfter(m, 187f, 1f / 30f); assertTrue(m in 0f..SceneMath.LOOP_M) }
+        // a metre on: the dash is nearer (lower on the screen), both ends
+        SceneMath.dash(3, 10f, a); SceneMath.dash(3, 11f, b)
+        assertTrue(b[0] > a[0] && b[1] > a[1])
+        // near the bottom edge the dashes and the dots pass at one pace (Z0 and ROW_M go together)
+        val dashPace = 1f / SceneMath.Z0                    // ds per metre at s = 1 (s = Z0 / z)
+        val dotPace = 2f / SceneMath.ROWS / SceneMath.ROW_M // d(t²) per metre at t = 1
+        assertEquals(dotPace, dashPace, dotPace * 0.1f)
+        // the loop's end meets its start: no jump in the dashes, the dots or the trails
+        for (k in 0 until 5) { SceneMath.dash(k, 0f, a); SceneMath.dash(k, SceneMath.LOOP_M, b); assertEquals(a[0], b[0], 1e-3f) }
+        assertEquals(SceneMath.rowPhase(0f), SceneMath.rowPhase(SceneMath.LOOP_M), 1e-4f)
+        for (i in 0 until SceneMath.TRAILS) {
+            SceneMath.trail(i, 0f, 0.5f, a); SceneMath.trail(i, SceneMath.LOOP_M - 1e-3f, 0.5f, b)
+            assertEquals("trail $i", a[0], b[0], 2e-3f)
+        }
+    }
+
+    @Test fun aRoadWithNoRoomOrNoCarIsNoRoad() {
+        for ((w, h, car) in listOf(Triple(0f, 0f, 100f), Triple(700f, 0f, 100f), Triple(0f, 260f, 100f), Triple(700f, 260f, 0f), Triple(700f, 0.0001f, 5f))) {
+            val road = Road().apply { set(w, h, car) }
+            assertFalse("$w×$h car $car", road.ok)
+            assertEquals(0f, road.half(0.5f, SceneMath.EDGE_M), 0f)
+            assertFalse(road.s(h * 0.5f).isNaN() || road.y(0.5f).isNaN() || road.x(0.5f, 1f, w / 2f).isNaN())
+        }
+        assertEquals(0f, SceneMath.frameWidth(0f, 0f, 1f, 0.46f, 1f), 0f)
+        assertTrue(road(700f, 260f).ok)
     }
 
     @Test fun theDotsFillTheArraysTheyAreGivenAndNoMore() {
         val out = Array(SceneMath.BUCKETS) { FloatArray(SceneMath.CAPACITY) }
         val keep = out.map { it }
         val n = IntArray(SceneMath.BUCKETS)
-        SceneMath.dots(2400f, 600f, 0.2f, out, n) // a wide one
+        SceneMath.dots(2400f, 600f, 0.2f, road(2400f, 600f), 1200f, out, n) // a wide one
         for (b in 0 until SceneMath.BUCKETS) {
             assertSame("the caller's own array", keep[b], out[b])
-            assertTrue(n[b] <= SceneMath.CAPACITY && n[b] % 4 == 0)
+            assertTrue(n[b] <= SceneMath.CAPACITY && n[b] % 2 == 0)
         }
         assertTrue("within the spec's budget of points", n.sum() / 2 <= (SceneMath.ROWS + 1) * SceneMath.MAX_PER_ROW)
         // the same input, the same dots (nothing left over from a previous call)
         val again = IntArray(SceneMath.BUCKETS)
-        SceneMath.dots(2400f, 600f, 0.2f, out, again)
+        SceneMath.dots(2400f, 600f, 0.2f, road(2400f, 600f), 1200f, out, again)
         assertEquals(n.toList(), again.toList())
     }
 
     @Test fun theDotsComeTowardsTheViewerWithTheRoad() {
-        // a row at depth t moves to a larger t (lower on the screen) as the phase grows
         assertTrue(SceneMath.floorY(260f, (3 + 0.6f) / SceneMath.ROWS) > SceneMath.floorY(260f, (3 + 0.2f) / SceneMath.ROWS))
-        assertEquals("standing: no move", 0.3f, SceneMath.phaseAfter(0.3f, 0f, 0.1f), 0f)
-        // 72 km/h is 20 m/s: five rows a second; 1/30 s is a sixth of a row
-        assertEquals(20f / SceneMath.ROW_M / 30f, SceneMath.phaseAfter(0f, 72f, 1f / 30f), 1e-5f)
-        var p = 0f
-        repeat(10_000) { p = SceneMath.phaseAfter(p, 187f, 1f / 30f); assertTrue(p in 0f..0.99999f) }
-        assertTrue("a long frame never looks like going back", SceneMath.phaseAfter(0f, 250f, 2f) <= 0.45f)
+        assertEquals(0.25f, SceneMath.rowPhase(SceneMath.ROW_M * 7.25f), 1e-4f)
+        var m = 0f
+        repeat(10_000) { m = SceneMath.metresAfter(m, 187f, 1f / 30f); assertTrue(SceneMath.rowPhase(m) in 0f..0.99999f) }
     }
 
-    @Test fun theStreakPhaseWraps() {
-        for (i in 0 until SceneMath.STREAKS) for (road in listOf(0f, 0.25f, 0.999f, 1.7f, 12.3f, -0.4f)) {
-            assertTrue("$i $road", SceneMath.streakPhase(road, i) in 0f..0.99999f)
-        }
-        assertEquals(SceneMath.streakPhase(0.1f, 5), SceneMath.streakPhase(0.6f, 5), 1e-5f) // road runs twice as fast
-    }
-
-    @Test fun theStreaksStartAtTheVanishingPointsSideAndGrowWithSpeed() {
-        val out = FloatArray(4)
-        val w = 700f; val vx = 350f; val vy = 96f
-        SceneMath.streak(3, 0.2f, 0.3f, 1f, w, vx, vy, out)
-        val slow = kotlin.math.hypot(out[2] - out[0], out[3] - out[1])
-        val r0 = kotlin.math.hypot(out[0] - vx, out[1] - vy)
-        SceneMath.streak(3, 0.2f, 1f, 1f, w, vx, vy, out)
-        val fast = kotlin.math.hypot(out[2] - out[0], out[3] - out[1])
-        assertTrue("longer at speed", fast > slow)
-        assertEquals("same start", r0, kotlin.math.hypot(out[0] - vx, out[1] - vy), 1e-3f)
-        SceneMath.streak(3, 0.2f, 1f, 2f, w, vx, vy, out)
-        assertTrue("longer while pulling", kotlin.math.hypot(out[2] - out[0], out[3] - out[1]) > fast)
-    }
-
-    @Test fun noStreaksAtACrawlAllOfThemAt100() {
-        assertEquals(0f, SceneMath.streakAmount(0, 0f, 0f), 0f)
-        assertEquals(0f, SceneMath.streakAmount(2, 5f, 0f), 0f)
-        assertEquals(0, SceneMath.streakCount(SceneMath.streakAmount(2, 0f, 0f)))
-        assertEquals(1f, SceneMath.streakAmount(100, 0f, 0f), 0f)
-        assertEquals(SceneMath.STREAKS, SceneMath.streakCount(SceneMath.streakAmount(130, 0f, 0f)))
+    @Test fun noTrailsBelow25AllOfThemAt100() {
+        assertEquals(0f, SceneMath.trailAmount(0, 0f, 0f), 0f)
+        assertEquals("a crawl, even pulling", 0f, SceneMath.trailAmount(24, 8f, 0f), 0f)
+        assertEquals(0, SceneMath.trailCount(SceneMath.trailAmount(10, 0f, 0f)))
+        assertTrue(SceneMath.trailCount(SceneMath.trailAmount(25, 0f, 0f)) in 1..8)
+        assertEquals(1f, SceneMath.trailAmount(100, 0f, 0f), 0f)
+        assertEquals(SceneMath.TRAILS, SceneMath.trailCount(SceneMath.trailAmount(130, 0f, 0f)))
         var last = 0f
-        for (v in 3..120) { val a = SceneMath.streakAmount(v, 0f, 0f); assertTrue(a >= last); last = a }
-        assertTrue("pulling adds", SceneMath.streakAmount(40, 8f, 0f) > SceneMath.streakAmount(40, 0f, 0f))
-        // the hues cycle, white one in seven
-        assertEquals(SceneMath.STREAKS / 7 + 1, (0 until SceneMath.STREAKS).count { SceneMath.streakHue(it) == 3 })
+        for (v in 25..120) { val a = SceneMath.trailAmount(v, 0f, 0f); assertTrue(a >= last); last = a }
+        assertTrue("pulling adds", SceneMath.trailAmount(40, 8f, 0f) > SceneMath.trailAmount(40, 0f, 0f))
+        assertEquals("white one in seven", (0 until SceneMath.TRAILS).count { it % 7 == 3 }, (0 until SceneMath.TRAILS).count { SceneMath.trailHue(it) == 3 })
+    }
+
+    @Test fun theTrailsLieOnTheRoadAndRunTowardsTheViewer() {
+        val a = FloatArray(3); val b = FloatArray(3)
+        assertTrue("both sides", SceneMath.trailX.any { it < -2f } && SceneMath.trailX.any { it > 2f })
+        assertTrue("some far out on the floor", SceneMath.trailX.any { kotlin.math.abs(it) > 6f })
+        for (i in 0 until SceneMath.TRAILS) {
+            SceneMath.trail(i, 200f, 0.3f, a)
+            assertTrue("$i: head nearer than its tail", a[0] > a[1])
+            assertTrue("$i: past the horizon, at most under the bottom edge", a[1] > 0f && a[0] <= SceneMath.Z0 / SceneMath.TRAIL_NEAR_M + 1e-4f)
+            SceneMath.trail(i, 200f, 1f, b)
+            assertEquals("$i: the same head", a[0], b[0], 1e-6f)
+            assertTrue("$i: longer at speed", b[1] < a[1])
+            SceneMath.trail(i, 200.5f, 1f, b)
+            // half a metre on: nearer, unless it went round to the start again
+            assertTrue("$i: comes on", b[0] > a[0] || b[0] <= SceneMath.Z0 / (SceneMath.TRAIL_FAR_M - 1f))
+            assertTrue("$i: fades in", a[2] in 0f..1f)
+        }
+        // never a bare side: over a whole loop at full speed, at least three on each side lie where they are seen on a
+        // card (beside the car: |x|·s past the car's half, 0.9 m at its depth; inside the card's half-width, ~1.9 m·s)
+        var m = 0f
+        while (m < SceneMath.LOOP_M) {
+            val seen = IntArray(2)
+            for (i in 0 until SceneMath.TRAILS) {
+                SceneMath.trail(i, m, 1f, a)
+                val x = kotlin.math.abs(SceneMath.trailX[i])
+                if (x * minOf(a[0], 1f) > 0.79f && x * a[1] < 1.9f) seen[if (SceneMath.trailX[i] < 0f) 0 else 1]++
+            }
+            assertTrue("at $m: ${seen[0]} left, ${seen[1]} right", seen[0] >= 3 && seen[1] >= 3)
+            m += 1.5f
+        }
     }
 
     @Test fun theLampsScaleWithTheDrawnFrame() {
@@ -152,10 +285,7 @@ class SceneMathTest {
     }
 
     @Test fun everyModelHasItsLampsWhereACarsTailIs() {
-        val assets = File("src/main/assets")
-        val dirs = assets.listFiles()!!.filter { it.isDirectory && (it.name == "car" || it.name.startsWith("car_")) && File(it, "meta.json").exists() }
-        assertTrue(dirs.size >= 13)
-        for (d in dirs) {
+        for (d in bodyDirs()) {
             val meta = JSONObject(File(d, "meta.json").readText())
             assertTrue("${d.name} has tail-lights", meta.has("tail"))
             val t = meta.getJSONArray("tail")
