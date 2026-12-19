@@ -13,16 +13,16 @@ import kotlin.math.abs
  * - a full lock-up command, duty ≥ [FULL_DUTY] %;
  * - over [SLIP_PCT] % slip above [MIN_RPM] rpm;
  * - the two speeds read within [ALIGN_MS] of each other;
- * - a steady speed, under [ACCEL_KMHS] km/h a second over [ACCEL_MIN_MS]…[ACCEL_SPAN_MS];
+ * - a steady speed, under [ACCEL_KMHS] km/h a second against the newest sample at least [ACCEL_MIN_MS] old (the
+ *   review: over 0.5 s one whole-km/h tick of a steady 90.5 read 2 km/h a second and started the count over);
  * - all of that for [HOLD_MS].
  * A sample with the speeds read too far apart says nothing either way; any other sample that fails resets the
  * count. The alert is a WARN (Analyzer's `lockSlipF` tells the same fault over 10 s).
  */
 class LockWatch {
     private var sinceMs = 0L
-    private var lastSpeed: Int? = null
-    private var lastSpeedMs = 0L
-    private var lastAccel: Float? = null
+    /** The engine unit's speed samples (time, km/h) of the last [ACCEL_SPAN_MS]. */
+    private val speeds = ArrayDeque<Pair<Long, Int>>()
 
     data class Out(val slipPct: Float?, val lock: LockState)
 
@@ -32,16 +32,14 @@ class LockWatch {
      */
     fun step(duty: Float?, turbineRpm: Int?, rpm: Int?, speedKmh: Int?, rpmAtMs: Long, now: Long): Out {
         val slip = turbineRpm?.let { tr -> if (rpm != null && rpm > 800) (rpm - tr) * 100f / rpm else null }
-        // the speed's change against a reference sample at least ACCEL_MIN_MS old (km/h are whole numbers: a shorter
-        // span says nothing); a TCU read sooner than that after it (a fast round) takes the last figure
+        // the speed's change against the newest sample at least ACCEL_MIN_MS old: km/h are whole numbers, and one tick
+        // over 2 s is 0.5 km/h a second; the same engine sample seen by several TCU reads (a fast round) counts once
         val accel = speedKmh?.let { v ->
-            val prev = lastSpeed
-            val dt = rpmAtMs - lastSpeedMs
-            when {
-                prev == null || dt < 0 || dt > ACCEL_SPAN_MS -> { lastSpeed = v; lastSpeedMs = rpmAtMs; lastAccel = null; null }
-                dt >= ACCEL_MIN_MS -> ((v - prev) * 1000f / dt).also { lastSpeed = v; lastSpeedMs = rpmAtMs; lastAccel = it }
-                else -> lastAccel
-            }
+            if (speeds.isNotEmpty() && rpmAtMs < speeds.last().first) speeds.clear()
+            if (speeds.isEmpty() || rpmAtMs > speeds.last().first) speeds.addLast(rpmAtMs to v)
+            while (speeds.isNotEmpty() && rpmAtMs - speeds.first().first > ACCEL_SPAN_MS) speeds.removeFirst()
+            val ref = speeds.lastOrNull { rpmAtMs - it.first >= ACCEL_MIN_MS } ?: return@let null
+            (speeds.last().second - ref.second) * 1000f / (speeds.last().first - ref.first)
         }
         val aligned = abs(now - rpmAtMs) < ALIGN_MS
         val slipping = (duty ?: 0f) >= FULL_DUTY && (slip ?: 0f) > SLIP_PCT && (rpm ?: 0) > MIN_RPM &&
@@ -56,7 +54,7 @@ class LockWatch {
         return Out(slip, LockState.of(duty, slip, held))
     }
 
-    fun reset() { sinceMs = 0L; lastSpeed = null; lastSpeedMs = 0L; lastAccel = null }
+    fun reset() { sinceMs = 0L; speeds.clear() }
 
     companion object {
         const val FULL_DUTY = 90f
@@ -64,7 +62,7 @@ class LockWatch {
         const val MIN_RPM = 1200
         const val ALIGN_MS = 300L
         const val ACCEL_KMHS = 1.5f
-        const val ACCEL_MIN_MS = 500L
+        const val ACCEL_MIN_MS = 2000L
         const val ACCEL_SPAN_MS = 5000L
         const val HOLD_MS = 3000L
     }

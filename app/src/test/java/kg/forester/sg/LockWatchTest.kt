@@ -35,7 +35,8 @@ class LockWatchTest {
     }
 
     @Test fun fullLockUpSlippingAtASteadySpeedFor3s() {
-        val s = run(95f, 12f, 4000)
+        // (the speed is judged over 2 s since the review: the 3 s count starts 2 s in)
+        val s = run(95f, 12f, 5000)
         assertNotEquals(LockState.SLIPPING, s[1])
         assertEquals(LockState.SLIPPING, s.last())
     }
@@ -50,12 +51,12 @@ class LockWatchTest {
         val s = run(95f, 12f, 6000, lagMs = 1000L)
         assertTrue(s.toString(), LockState.SLIPPING !in s)
         // 250 ms apart is close enough
-        assertEquals(LockState.SLIPPING, run(95f, 12f, 4000, lagMs = 250L).last())
+        assertEquals(LockState.SLIPPING, run(95f, 12f, 5000, lagMs = 250L).last())
     }
 
     @Test fun aFastTcuRoundStillTellsASteadySpeed() {
-        // the TCU read every 250 ms (tcuEvery 1 on a fast cable): the speed is judged over half a second or more
-        assertEquals(LockState.SLIPPING, run(95f, 12f, 4000, everyMs = 250L).last())
+        // the TCU read every 250 ms (tcuEvery 1 on a fast cable): the speed is judged over 2 s or more
+        assertEquals(LockState.SLIPPING, run(95f, 12f, 5000, everyMs = 250L).last())
         assertTrue(LockState.SLIPPING !in run(95f, 12f, 6000, everyMs = 250L, accel = 3f))
     }
 
@@ -63,11 +64,11 @@ class LockWatchTest {
         val w = LockWatch()
         fun step(t: Long, lag: Long, speed: Int = 90) = w.step(95f, 2200, 2500, speed, t - lag, t).lock
         step(10_000, 100)
-        step(11_000, 100)
+        step(12_000, 100) // the first count: a steady speed over 2 s
         // read apart: no verdict of its own
-        assertNotEquals(LockState.SLIPPING, step(13_500, 900))
+        assertNotEquals(LockState.SLIPPING, step(14_500, 900))
         // the next one together: the 3 s since the first count
-        assertEquals(LockState.SLIPPING, step(14_000, 100))
+        assertEquals(LockState.SLIPPING, step(15_000, 100))
     }
 
     @Test fun theAlertIsAWarnNow() {

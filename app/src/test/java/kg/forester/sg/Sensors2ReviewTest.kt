@@ -1,6 +1,8 @@
 package kg.forester.sg
 
 import kg.forester.sg.service.HandBits
+import kg.forester.sg.service.LockWatch
+import kg.forester.sg.ssm.LockState
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Obd2
@@ -161,6 +163,27 @@ class Sensors2ReviewTest {
         car.data[0x11] = b(204) // 80 % absolute, floored
         obd.poll(400)
         assertEquals(100f, obd.poll(600)!!.openingPct!!, 0.1f)
+    }
+
+    // ---- S-07: a whole km/h tick of the speed is no change of speed
+
+    @Test fun aOneKmhTickOfTheSpeedDoesNotStartTheLockUpCountOver() {
+        val w = LockWatch()
+        var t = 10_000L
+        var last = LockState.UNKNOWN
+        // a steady 90.5 km/h, read in whole km/h: 90 and 91 by turns every 1.5 s; the ECU and the TCU read together twice a second
+        for (i in 0 until 16) {
+            val speed = if ((i / 3) % 2 == 0) 90 else 91
+            last = w.step(95f, 2200, 2500, speed, t - 100, t).lock
+            t += 500
+        }
+        assertEquals(LockState.SLIPPING, last)
+        // a real 3 km/h a second still isn't a steady speed
+        val a = LockWatch()
+        t = 10_000L
+        val seen = ArrayList<LockState>()
+        for (i in 0 until 16) { seen += a.step(95f, 2200, 2500, 90 + (i * 3) / 2, t - 100, t).lock; t += 500 }
+        assertTrue(seen.toString(), LockState.SLIPPING !in seen)
     }
 
     // ---- S-05: a cold A/F sensor's 0 at key-on is no junk
