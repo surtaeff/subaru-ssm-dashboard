@@ -19,11 +19,13 @@ enum class SceneStyle(val id: String) {
         fun resolve(s: SceneStyle, dark: Boolean): SceneStyle = if (s == AUTO) (if (dark) NIGHT else CLASSIC) else s
 
         /**
-         * The stored choice, or the start one: a fresh install (setup not done yet) gets [AUTO], someone updating keeps
-         * the [CLASSIC] scene they know and can switch in the settings.
+         * The stored choice, or the start one: a new install ([newInstall]: the same rule as its «Графит»,
+         * ThemeDefaults.firstTheme) gets [AUTO]; everyone else keeps the [CLASSIC] scene they know and can switch in the
+         * settings. (It was «setup not done yet» before the merge with the themes: read when the 3D car first showed,
+         * after the setup, a new install got the classic scene, and an update with the setup never finished the night one.)
          */
-        fun initial(stored: String?, setupDone: Boolean): SceneStyle =
-            stored?.let { of(it) } ?: if (setupDone) CLASSIC else AUTO
+        fun initial(stored: String?, newInstall: Boolean): SceneStyle =
+            stored?.let { of(it) } ?: if (newInstall) AUTO else CLASSIC
     }
 }
 

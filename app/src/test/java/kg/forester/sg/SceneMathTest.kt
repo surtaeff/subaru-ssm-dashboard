@@ -186,9 +186,9 @@ class SceneMathTest {
         assertEquals(SceneStyle.NIGHT, SceneStyle.resolve(SceneStyle.AUTO, dark = true))
         assertEquals(SceneStyle.CLASSIC, SceneStyle.resolve(SceneStyle.AUTO, dark = false))
         assertEquals(SceneStyle.NIGHT, SceneStyle.resolve(SceneStyle.NIGHT, dark = false))
-        assertEquals("a new install", SceneStyle.AUTO, SceneStyle.initial(null, setupDone = false))
-        assertEquals("an update", SceneStyle.CLASSIC, SceneStyle.initial(null, setupDone = true))
-        assertEquals(SceneStyle.NIGHT, SceneStyle.initial("night", setupDone = true))
+        assertEquals("a new install", SceneStyle.AUTO, SceneStyle.initial(null, newInstall = true))
+        assertEquals("an update", SceneStyle.CLASSIC, SceneStyle.initial(null, newInstall = false))
+        assertEquals(SceneStyle.NIGHT, SceneStyle.initial("night", newInstall = false))
         assertEquals("an unknown value", SceneStyle.CLASSIC, SceneStyle.of("disco"))
     }
 

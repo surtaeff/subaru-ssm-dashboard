@@ -92,9 +92,12 @@ class Settings(ctx: Context) {
         val empty = p.all.isEmpty()
         // installs from before the currency setting priced fuel in KGS: keep that for them
         if (!p.contains("currency") && p.contains("price")) p.edit().putString("currency", "KGS").apply()
-        // a new install starts in «Графит»; an updated one, or one with a driver's settings restored into it, keeps its look (see ThemeDefaults)
+        // a new install starts in «Графит», with «Авто по теме» behind the 3D car (the night scene in a dark theme); an
+        // updated one, or one with a driver's settings restored into it, keeps its look and the classic scene (see ThemeDefaults)
         val times = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).let { it.firstInstallTime to it.lastUpdateTime } }.getOrNull()
-        ThemeDefaults.firstTheme(empty, times?.first ?: 0L, times?.second ?: 0L)?.let { p.edit().putString("uiTheme", it).apply() }
+        ThemeDefaults.firstTheme(empty, times?.first ?: 0L, times?.second ?: 0L)?.let {
+            p.edit().putString("uiTheme", it).putString("car3dScene", SceneStyle.initial(null, newInstall = true).id).apply()
+        }
     }
 
     var tankL: Double
@@ -859,9 +862,12 @@ class Settings(ctx: Context) {
     var splashLast: String
         get() = p.getString("splashLast", "")!!
         set(v) { p.edit().putString("splashLast", v).apply() }
-    /** «Сцена» behind the 3D car: "classic", "night", "auto" (see data/SceneMath.kt SceneStyle); unset until first read. */
+    /**
+     * «Сцена» behind the 3D car: "classic", "night", "auto" (see data/SceneMath.kt SceneStyle). A new install has "auto"
+     * from its first start (init, beside «Графит»); unset is every other install's classic scene.
+     */
     var car3dScene: String
-        get() = p.getString("car3dScene", null) ?: SceneStyle.initial(null, setupDone).id.also { p.edit().putString("car3dScene", it).apply() }
+        get() = p.getString("car3dScene", null) ?: SceneStyle.initial(null, newInstall = false).id
         set(v) { p.edit().putString("car3dScene", v).apply(); SceneSettings.style.value = SceneStyle.of(v) }
     /** «Навигация в виджете»: "auto", "button", "never" (see data/NavFace.kt). */
     var navFace: String
