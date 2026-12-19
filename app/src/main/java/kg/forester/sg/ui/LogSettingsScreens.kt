@@ -502,23 +502,29 @@ private fun FuelSenderMarks() {
 @Composable
 internal fun FuelSettings() {
     val s = Repo.settings
-    var tank by remember { mutableStateOf(fmt(s.tankL, 0)) }
-    var price by remember { mutableStateOf(fmt(s.pricePerL, 1)) }
-    var currency by remember { mutableStateOf(s.currency) }
+    // what was typed waits until «Сохранить», also when the tab is left (uxfix #9); the rest is read from the settings
+    val d = rememberDraft("fuel", "Топливо: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»")
     // the coefficient as the form shows it: written back only when the driver changed it (a refill may calibrate it meanwhile)
-    var kShown by remember { mutableStateOf(fmt(s.fuelK, 3)) }
-    var k by remember { mutableStateOf(kShown) }
-    var cc by remember { mutableStateOf(s.injectorCc.takeIf { it > 0 }?.toString() ?: "") }
-    var dead by remember { mutableStateOf(s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: "") }
-    var left by remember { mutableStateOf("") }
+    val kShown = fmt(s.fuelK, 3)
+    val savedTank = fmt(s.tankL, 0)
+    val savedPrice = fmt(s.pricePerL, 1)
+    val savedCc = s.injectorCc.takeIf { it > 0 }?.toString() ?: ""
+    val savedDead = s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: ""
+    val tank = d.value("tank", savedTank)
+    val price = d.value("price", savedPrice)
+    val currency = d.value("currency", s.currency)
+    val k = d.value("k", kShown)
+    val cc = d.value("cc", savedCc)
+    val dead = d.value("dead", savedDead)
+    val left = d.value("left", "")
     var saved by remember { mutableStateOf("" to false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field("Объём бака, л (0 — не учитывать)", tank) { tank = it }
+        Field("Объём бака, л (0 — не учитывать)", tank) { d.set("tank", it, savedTank) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Field("Цена топлива за литр", price) { price = it } }
+            Box(Modifier.weight(1f)) { Field("Цена топлива за литр", price) { d.set("price", it, savedPrice) } }
             Box(Modifier.width(120.dp)) {
                 OutlinedTextField(
-                    value = currency, onValueChange = { currency = it.take(6) }, singleLine = true,
+                    value = currency, onValueChange = { d.set("currency", it.take(6), s.currency) }, singleLine = true,
                     label = { FieldLabel("Валюта") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = C.Text, unfocusedTextColor = C.Text,
@@ -527,7 +533,7 @@ internal fun FuelSettings() {
                 )
             }
         }
-        Field("Коэффициент расхода, ${kg.forester.sg.service.FuelInput.span(kg.forester.sg.service.FuelCal.K_RANGE)}", k) { k = it }
+        Field("Коэффициент расхода, ${kg.forester.sg.service.FuelInput.span(kg.forester.sg.service.FuelCal.K_RANGE)}", k) { d.set("k", it, kShown) }
         SettingHint(
             "Множитель расчётного расхода. Приложение показывает меньше, чем заправляете, — увеличьте: заправили 50 л, " +
                 "а расчёт 40 л → 1,25 × текущий. Уточняется сам по двум заправкам до полного бака",
@@ -537,12 +543,12 @@ internal fun FuelSettings() {
             // 380/260 are the Subaru's own; another car's size the driver has to know
             if (kg.forester.sg.data.CarKind.other.collectAsState().value) "Форсунки, cc/мин (для расхода без MAF; впишите свои)"
             else "Форсунки, cc/мин (пусто — штатные 380 у турбо, 260 у атмо)", cc,
-        ) { t -> cc = t.filter { it.isDigit() }.take(4) }
+        ) { t -> d.set("cc", t.filter { it.isDigit() }.take(4), savedCc) }
         // as in the Link's injector setup: the time at 14 V, the app follows the battery voltage by itself
-        Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> dead = t.filter { it.isDigit() || it == '.' || it == ',' }.take(5) }
+        Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> d.set("dead", t.filter { it.isDigit() || it == '.' || it == ',' }.take(5), savedDead) }
         // the same injector size is in the CAN adapter's block and shown in Система → «Доработки машины» (uxfix #6)
         SettingHint("Ещё: размер форсунок виден в Система → «Доработки машины»")
-        Field("Сейчас в баке, л (если знаете точно)", left) { left = it }
+        Field("Сейчас в баке, л (если знаете точно)", left) { d.set("left", it, "") }
     }
     Spacer(Modifier.height(14.dp))
     ActionButton("Сохранить", true) {
@@ -555,10 +561,7 @@ internal fun FuelSettings() {
         f.tankL?.let { s.tankL = it }
         f.price?.let { s.pricePerL = it }
         s.currency = currency
-        f.k?.let {
-            s.fuelK = it; s.fuelOddK = 0.0
-            kShown = fmt(s.fuelK, 3); k = kShown
-        }
+        f.k?.let { s.fuelK = it; s.fuelOddK = 0.0 }
         s.injectorCc = f.injectorCc
         s.injectorDeadMs = f.deadMs
         f.leftL?.let {
@@ -567,12 +570,13 @@ internal fun FuelSettings() {
             synchronized(kg.forester.sg.service.RefillBook.lock) { s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true }
             // the ECU reports the sender: the litres known now are a point of it too (see FuelSenderMarks)
             if (Repo.live.value.fuelSensorV != null || Repo.live.value.fuelSensorOhm != null) Repo.fuelSenderMark.value = it
-            left = ""
         }
+        d.saved()
         Repo.touch()
         saved = "Сохранено" to false
     }
-    if (saved.first.isNotEmpty()) {
+    UnsavedNote(d)
+    if (saved.first.isNotEmpty() && !(d.dirty && !saved.second)) {
         Spacer(Modifier.height(8.dp))
         T(saved.first, 13.sp, if (saved.second) C.Red else C.Green)
     }

@@ -6930,3 +6930,8 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 Имя помощника (на что он откликается)	Assistant name (what it answers to)
 Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.	Silence doesn't go to recognition. If the assistant stopped hearing its name, turn this off.
 Как будто сказали «{}, …»: шар покажет фразу, помощник ответит и выполнит	As if you said “{}, …”: the orb shows the phrase, the assistant answers and acts
+Топливо: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»	Fuel: changes not saved. They wait in “Car and adapter”: press “Save” there
+ГБО: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»	LPG: changes not saved. They wait in “Car and adapter”: press “Save” there
+Имя помощника не сохранено: оно ждёт в «Звук и голос», нажмите там «Сохранить имя»	The assistant's name is not saved: it waits in “Sound and voice”, press “Save name” there
+Не сохранено: нажмите «Сохранить имя»	Not saved: press “Save name”
+Не сохранено: нажмите «Сохранить»	Not saved: press “Save”

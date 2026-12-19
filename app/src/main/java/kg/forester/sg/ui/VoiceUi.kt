@@ -82,7 +82,10 @@ fun VoiceSettings() {
     val status by Voice.status.collectAsState()
     val heard by Voice.lastHeard.collectAsState()
     var on by remember { mutableStateOf(Voice.enabled(ctx)) }
-    var wake by remember { mutableStateOf(Voice.wakeWord(ctx)) }
+    // the typed name waits until «Сохранить имя», also when the tab is left (uxfix #9)
+    val nameDraft = rememberDraft("wake", "Имя помощника не сохранено: оно ждёт в «Звук и голос», нажмите там «Сохранить имя»")
+    val savedWake = Voice.wakeWord(ctx)
+    val wake = nameDraft.value("wake", savedWake)
     // the language may have been changed a moment ago in another tab of Settings
     LaunchedEffect(Unit) { Voice.ensure(ctx) }
     Row(Modifier.fillMaxSize()) {
@@ -104,7 +107,7 @@ fun VoiceSettings() {
             }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
-                value = wake, onValueChange = { wake = it }, singleLine = true,
+                value = wake, onValueChange = { nameDraft.set("wake", it, savedWake) }, singleLine = true,
                 label = { FieldLabel("Имя помощника (на что он откликается)") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = C.Text, unfocusedTextColor = C.Text,
@@ -117,8 +120,10 @@ fun VoiceSettings() {
             Spacer(Modifier.height(8.dp))
             ActionButton("Сохранить имя", wake.isNotBlank()) {
                 Voice.setWakeWord(ctx, wake)
+                nameDraft.saved()
                 if (on) { Voice.stop(); Voice.start(ctx) }
             }
+            if (nameDraft.dirty) T("Не сохранено: нажмите «Сохранить имя»", 13.sp, C.Orange)
             Spacer(Modifier.height(12.dp))
             var gain by remember { mutableStateOf(Voice.gain(ctx)) }
             var sens by remember { mutableStateOf(Voice.sensitive(ctx)) }
