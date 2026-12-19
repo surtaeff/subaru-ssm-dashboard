@@ -1605,8 +1605,9 @@ class EcuService : Service() {
             val restartsOff = streamRestarts.off(init.romId)
             // its restarts fell silent this drive, but plain requests have given this ECU far less than the stream did
             // (the A41009: 0.6-0.9 samples a second against 12): the stream again, the restarts spared (StreamCare)
-            val scoreSaysStream = restartsOff && !usbGuilty && !never && modeScore.preferStream(init.romId) == true
-            val streamOff = (restartsOff && !scoreSaysStream) || usbGuilty || never
+            val plan = StreamPlan.atConnection(restartsOff, usbGuilty, never, modeScore.preferStream(init.romId))
+            val scoreSaysStream = plan.byScore
+            val streamOff = plan.off
             if (scoreSaysStream && Repo.settings.fastPoll) SsmTrace.log("fast poll: ROM ${init.romId}'s restarts fell silent this drive, " +
                 "but ${modeScore.describe(init.romId)}: the stream again")
             var fast = Repo.settings.fastPoll && transport is kg.forester.sg.ssm.KLineTransport && !streamOff
@@ -1682,7 +1683,7 @@ class EcuService : Service() {
                     restartPause.kept(init.romId)
                     recoveredAtCycle = cycle
                     // plain requests went mute on an ECU whose stream has given far more: the stream again
-                    if (!fast && fastOffByRestarts && Repo.settings.fastPoll && modeScore.preferStream(init.romId) == true) {
+                    if (StreamPlan.streamAgain(fast, fastOffByRestarts, Repo.settings.fastPoll, modeScore.preferStream(init.romId))) {
                         fast = true; fastOffByRestarts = false; fastFrameSeen = false; silentInRow = 0
                         SsmTrace.log("fast poll: plain requests went mute, ${modeScore.describe(init.romId)}: the stream again")
                     }
@@ -1792,6 +1793,12 @@ class EcuService : Service() {
                                 "the stream after the look again in ${CodeWatch.FIRST_MS / 1000} s")
                             continue
                         }
+                        // and its transmission turn when due: not right after the stream's first frame (see StreamPlan)
+                        if (!fastShort && StreamPlan.tcuBeforeStart(System.currentTimeMillis(), fastTcuMs,
+                                streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), Repo.settings.gearbox == "mt")) {
+                            pollTcu(client, System.currentTimeMillis())
+                            fastTcuMs = System.currentTimeMillis()
+                        }
                         // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
                         restarting = fastFrameSeen
                         if (restarting) restartPause.pauseMs(init.romId).let { if (it > 0) delay(it) }
@@ -1845,17 +1852,18 @@ class EcuService : Service() {
                             // the next restart of this ROM waits longer (its pause is learnt over drives)
                             val pause = if (n > 0 && restarting) restartPause.silent(init.romId) else -1L
                             val prefer = modeScore.preferStream(init.romId)
-                            if (n >= StreamRestarts.MAX && prefer == true && silentInRow < SILENT_IN_ROW_MAX) {
+                            val verdict = StreamPlan.afterSilent(n, prefer, silentInRow)
+                            if (verdict == StreamPlan.AfterSilent.STAYS) {
                                 // fallen silent twice, but plain requests have given this ECU far less: the stream stays,
                                 // the restarts spared (no code look, the transmission once a minute)
                                 SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, but ${modeScore.describe(init.romId)}: " +
                                     "the stream stays" + if (pause >= 0) ", the next restart after $pause ms" else "")
-                            } else if (n >= StreamRestarts.MAX || silentInRow >= SILENT_IN_ROW_MAX) {
+                            } else if (verdict == StreamPlan.AfterSilent.OFF) {
                                 fast = false
                                 fastOffByRestarts = true
                                 SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive" +
                                     if (prefer != null) " (${modeScore.describe(init.romId)})" else "")
-                            } else if (n > 0) SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every " +
+                            } else if (verdict == StreamPlan.AfterSilent.NOTED) SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every " +
                                 "${StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow()) / 1000} s" +
                                 if (pause >= 0) ", the next restart after $pause ms" else "")
                             failures++
@@ -1894,8 +1902,8 @@ class EcuService : Service() {
                     // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between (a minute
                     // on a fragile ECU, see StreamCare)
                     val fragile = fragileNow()
-                    if (!fastShort && Repo.settings.gearbox != "mt" &&
-                        now - fastTcuMs >= StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragile)) {
+                    if (!fastShort && StreamPlan.tcuInStream(now, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
+                            fragile, Repo.settings.gearbox == "mt")) {
                         pollTcu(client, now)
                         fastTcuMs = System.currentTimeMillis()
                     }
@@ -3369,8 +3377,6 @@ class EcuService : Service() {
         private const val LISTEN_FIRST_MS = 1000L
         /** A sample with the engine turning this long before the ECU's silence: it ran up to it (see engineRanBefore). */
         private const val ENGINE_RAN_MS = 5000L
-        /** Silent stream restarts running with no frame between them after which the connection goes on plain requests. */
-        private const val SILENT_IN_ROW_MAX = 3
         /** After the head unit's ACC off: the quiet init this often until the ECU answers or ACC is back. */
         private const val ACC_OFF_INIT_MS = 5000L
 

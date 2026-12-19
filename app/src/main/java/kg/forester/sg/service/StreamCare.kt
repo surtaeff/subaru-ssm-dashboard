@@ -177,3 +177,54 @@ object MuteMemory {
     /** A mute at [atMs] still counts at [nowMs] (both SystemClock.elapsedRealtime). */
     fun recent(atMs: Long, nowMs: Long): Boolean = nowMs - atMs in 0..DRIVE_MS
 }
+
+/**
+ * The stream's decisions in the poll loop, apart from the line: EcuService asks these at the same points, and
+ * StreamReplayTest replays the A41009 drives of the logs (B73CBUF9, Q5255HMQ, Z259PJUQ) through them.
+ */
+internal object StreamPlan {
+    /** Silent restarts in a row with not one frame between them: the stream goes for the connection whatever the score. */
+    const val SILENT_IN_ROW_MAX = 3
+
+    /** At a connection: [off] no stream; [byScore] its restarts fell silent this drive, but the score says stream. */
+    data class Start(val off: Boolean, val byScore: Boolean)
+
+    fun atConnection(restartsOff: Boolean, usbGuilty: Boolean, never: Boolean, prefer: Boolean?): Start {
+        val byScore = restartsOff && !usbGuilty && !never && prefer == true
+        return Start((restartsOff && !byScore) || usbGuilty || never, byScore)
+    }
+
+    enum class AfterSilent {
+        /** Not counted (the key, a first mute going on): nothing changes. */
+        NOT_COUNTED,
+        /** Counted, the stream goes on (the transmission less often, the next restart after a pause). */
+        NOTED,
+        /** Counted to the limit, but plain requests give this ECU far less ([ModeScore]): the stream stays. */
+        STAYS,
+        /** Plain requests for this ROM this drive. */
+        OFF,
+    }
+
+    /** A silent stream restart: [n] this drive's count with it (0: not counted), [prefer] ModeScore's say, [inRow] see [SILENT_IN_ROW_MAX]. */
+    fun afterSilent(n: Int, prefer: Boolean?, inRow: Int): AfterSilent = when {
+        n >= StreamRestarts.MAX && prefer == true && inRow < SILENT_IN_ROW_MAX -> AfterSilent.STAYS
+        n >= StreamRestarts.MAX || inRow >= SILENT_IN_ROW_MAX -> AfterSilent.OFF
+        n > 0 -> AfterSilent.NOTED
+        else -> AfterSilent.NOT_COUNTED
+    }
+
+    /** A mute brought back on plain requests that the restarts turned on: the stream again when it gives far more. */
+    fun streamAgain(fast: Boolean, offByRestarts: Boolean, fastPollOn: Boolean, prefer: Boolean?): Boolean =
+        !fast && offByRestarts && fastPollOn && prefer == true
+
+    /** The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, a minute on a fragile ECU. */
+    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
+        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile)
+
+    /**
+     * Before the stream (re)starts, the line quiet anyway: a fragile ECU's transmission turn when it is due, so the first
+     * one doesn't stop the stream right after its first frame (it did at every connection, Z259PJUQ 2026-12-03).
+     */
+    fun tcuBeforeStart(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
+        fragile && tcuInStream(now, lastTcuMs, baseGapMs, fragile, manual)
+}
