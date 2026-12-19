@@ -3,6 +3,7 @@ package kg.forester.sg.ui
 import androidx.compose.foundation.layout.padding
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedContent
@@ -73,6 +74,9 @@ fun TransmissionScreen() {
     val t by tcuState()
     val live = liveState()
     val status by Repo.tcuStatus.collectAsState()
+    // «Сброс адаптаций» only where «Ошибки» has the «АКПП» side
+    val resetOffered = DtcRequest.offered(Repo.obdMode.collectAsState().value, kg.forester.sg.data.CarKind.other.collectAsState().value,
+        Repo.ssm1.collectAsState().value != null, Repo.carVersion.collectAsState().value.let { Repo.settings.gearbox })
 
     // read in the one card that shows it: the ECU's several readings a second don't compose the whole screen again
     val rpm by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.rpm ?: 0 } }
@@ -89,7 +93,9 @@ fun TransmissionScreen() {
             }
         when (cfg.id) {
             "range" -> Panel(m) {
-                CardHeader(Lucide.Cog, "Селектор", C.Violet, info)
+                // the adaptations' reset lives with the transmission's codes on «Ошибки»: a way there from here (uxfix #18),
+                // a line under the title (a chip beside it left the title no room in a third of the width)
+                if (resetOffered) SelectorHeader(info) else CardHeader(Lucide.Cog, "Селектор", C.Violet, info)
                 val range = t?.range
                 // M: the SportShift manual gate (TcuParams.selector); no position at all still shows the gear
                 val driving = range == "D" || range == "3" || range == "2" || range == "1" || range == "M" || (range == null && t?.gear != null)
@@ -310,5 +316,25 @@ private fun AwdTile(duty: Float?, front: Int?, rear: Int?, fwd: Boolean, modifie
         }
     }
     InfoButton("Муфта полного привода", "tcu.awd", Modifier.align(Alignment.TopEnd))
+    }
+}
+
+/** [CardHeader] of «Селектор» with «⟲ Адаптации» under the title: a tap there opens «Ошибки» → «АКПП» (uxfix #18). */
+@Composable
+private fun SelectorHeader(info: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).background(C.Violet.copy(alpha = 0.15f)),
+            contentAlignment = Alignment.Center) { Icon(Lucide.Cog, null, tint = C.Violet, modifier = Modifier.size(17.dp)) }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { DtcRequest.openTcu() }) {
+            FitText("Селектор", LocalCar.current.label, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // no «›» after it: in a third of 1024 px it cost the words their last letters
+                Icon(Lucide.RotateCcw, null, tint = C.Violet, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                FitText(TCU_RESET_LINK, LocalCar.current.secondary, Modifier.weight(1f, fill = false), C.Violet)
+            }
+        }
+        InfoButton("Селектор", info)
     }
 }

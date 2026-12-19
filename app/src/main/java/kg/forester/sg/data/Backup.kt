@@ -47,7 +47,16 @@ object Backup {
 
     private fun dataDir(ctx: Context) = File(ctx.applicationInfo.dataDir)
 
-    fun write(ctx: Context, out: OutputStream) {
+    /**
+     * The line after a copy is saved: with [newerOnly] (the database kept version 5, it has gas refills, see [write]) it
+     * says which versions can't open it (uxfix #22).
+     */
+    fun savedText(newerOnly: Boolean): String =
+        if (newerOnly) "Копия сохранена. Эту копию не открыть в версиях до 1.0-beta20: в ней есть заправки газом (ГБО)" else "Копия сохранена"
+
+    /** Writes the copy; true when the older versions can't open it (the database kept version 5: gas refills, or unchecked). */
+    fun write(ctx: Context, out: OutputStream): Boolean {
+        var newerOnly = false
         // fold the write-ahead log into the database file before copying it
         runCatching { Repo.db.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() } }
         ZipOutputStream(out.buffered()).use { zip ->
@@ -67,7 +76,7 @@ object Backup {
                     val head = ByteArray(100)
                     var n = 0
                     while (n < head.size) { val r = input.read(head, n, head.size - n); if (r < 0) break; n += r }
-                    if (older && n == head.size) Db.relabel(head, Db.BACKUP_FROM, Db.BACKUP_AS)
+                    newerOnly = !(older && n == head.size && Db.relabel(head, Db.BACKUP_FROM, Db.BACKUP_AS))
                     zip.write(head, 0, n)
                     input.copyTo(zip)
                 }
@@ -83,6 +92,7 @@ object Backup {
                 } else put(f, "files/$name")
             }
         }
+        return newerOnly
     }
 
     /**

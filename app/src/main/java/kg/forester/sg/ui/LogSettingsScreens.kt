@@ -261,8 +261,8 @@ fun SettingsScreen() {
     val tabs = settingsTabs()
     AddonsTabRequest(tabs) { tab = it }
     if (tab >= tabs.size) tab = 0
-    // Back from a tab goes to the first one, then out; it was out to Home at once
-    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
+    // Back leaves the settings from any tab, to the screen before them (MainActivity's App, uxfix #12); it went to the
+    // first tab first, and a driver in «Система» needed two presses and saw «Внешний вид» flash by
     val tabsScroll = androidx.compose.foundation.rememberScrollState()
     LaunchedEffect(tab) { if (tab == 0) tabsScroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize()) {
@@ -502,23 +502,29 @@ private fun FuelSenderMarks() {
 @Composable
 internal fun FuelSettings() {
     val s = Repo.settings
-    var tank by remember { mutableStateOf(fmt(s.tankL, 0)) }
-    var price by remember { mutableStateOf(fmt(s.pricePerL, 1)) }
-    var currency by remember { mutableStateOf(s.currency) }
+    // what was typed waits until «Сохранить», also when the tab is left (uxfix #9); the rest is read from the settings
+    val d = rememberDraft("fuel", "Топливо: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»")
     // the coefficient as the form shows it: written back only when the driver changed it (a refill may calibrate it meanwhile)
-    var kShown by remember { mutableStateOf(fmt(s.fuelK, 3)) }
-    var k by remember { mutableStateOf(kShown) }
-    var cc by remember { mutableStateOf(s.injectorCc.takeIf { it > 0 }?.toString() ?: "") }
-    var dead by remember { mutableStateOf(s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: "") }
-    var left by remember { mutableStateOf("") }
+    val kShown = fmt(s.fuelK, 3)
+    val savedTank = fmt(s.tankL, 0)
+    val savedPrice = fmt(s.pricePerL, 1)
+    val savedCc = s.injectorCc.takeIf { it > 0 }?.toString() ?: ""
+    val savedDead = s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: ""
+    val tank = d.value("tank", savedTank)
+    val price = d.value("price", savedPrice)
+    val currency = d.value("currency", s.currency)
+    val k = d.value("k", kShown)
+    val cc = d.value("cc", savedCc)
+    val dead = d.value("dead", savedDead)
+    val left = d.value("left", "")
     var saved by remember { mutableStateOf("" to false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Field("Объём бака, л (0 — не учитывать)", tank) { tank = it }
+        Field("Объём бака, л (0 — не учитывать)", tank) { d.set("tank", it, savedTank) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { Field("Цена топлива за литр", price) { price = it } }
+            Box(Modifier.weight(1f)) { Field("Цена топлива за литр", price) { d.set("price", it, savedPrice) } }
             Box(Modifier.width(120.dp)) {
                 OutlinedTextField(
-                    value = currency, onValueChange = { currency = it.take(6) }, singleLine = true,
+                    value = currency, onValueChange = { d.set("currency", it.take(6), s.currency) }, singleLine = true,
                     label = { FieldLabel("Валюта") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = C.Text, unfocusedTextColor = C.Text,
@@ -527,7 +533,7 @@ internal fun FuelSettings() {
                 )
             }
         }
-        Field("Коэффициент расхода, ${kg.forester.sg.service.FuelInput.span(kg.forester.sg.service.FuelCal.K_RANGE)}", k) { k = it }
+        Field("Коэффициент расхода, ${kg.forester.sg.service.FuelInput.span(kg.forester.sg.service.FuelCal.K_RANGE)}", k) { d.set("k", it, kShown) }
         SettingHint(
             "Множитель расчётного расхода. Приложение показывает меньше, чем заправляете, — увеличьте: заправили 50 л, " +
                 "а расчёт 40 л → 1,25 × текущий. Уточняется сам по двум заправкам до полного бака",
@@ -537,10 +543,12 @@ internal fun FuelSettings() {
             // 380/260 are the Subaru's own; another car's size the driver has to know
             if (kg.forester.sg.data.CarKind.other.collectAsState().value) "Форсунки, cc/мин (для расхода без MAF; впишите свои)"
             else "Форсунки, cc/мин (пусто — штатные 380 у турбо, 260 у атмо)", cc,
-        ) { t -> cc = t.filter { it.isDigit() }.take(4) }
+        ) { t -> d.set("cc", t.filter { it.isDigit() }.take(4), savedCc) }
         // as in the Link's injector setup: the time at 14 V, the app follows the battery voltage by itself
-        Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> dead = t.filter { it.isDigit() || it == '.' || it == ',' }.take(5) }
-        Field("Сейчас в баке, л (если знаете точно)", left) { left = it }
+        Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> d.set("dead", t.filter { it.isDigit() || it == '.' || it == ',' }.take(5), savedDead) }
+        // the same injector size is in the CAN adapter's block and shown in Система → «Доработки машины» (uxfix #6)
+        SettingHint("Ещё: размер форсунок виден в Система → «Доработки машины»")
+        Field("Сейчас в баке, л (если знаете точно)", left) { d.set("left", it, "") }
     }
     Spacer(Modifier.height(14.dp))
     ActionButton("Сохранить", true) {
@@ -553,10 +561,7 @@ internal fun FuelSettings() {
         f.tankL?.let { s.tankL = it }
         f.price?.let { s.pricePerL = it }
         s.currency = currency
-        f.k?.let {
-            s.fuelK = it; s.fuelOddK = 0.0
-            kShown = fmt(s.fuelK, 3); k = kShown
-        }
+        f.k?.let { s.fuelK = it; s.fuelOddK = 0.0 }
         s.injectorCc = f.injectorCc
         s.injectorDeadMs = f.deadMs
         f.leftL?.let {
@@ -565,12 +570,13 @@ internal fun FuelSettings() {
             synchronized(kg.forester.sg.service.RefillBook.lock) { s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true }
             // the ECU reports the sender: the litres known now are a point of it too (see FuelSenderMarks)
             if (Repo.live.value.fuelSensorV != null || Repo.live.value.fuelSensorOhm != null) Repo.fuelSenderMark.value = it
-            left = ""
         }
+        d.saved()
         Repo.touch()
         saved = "Сохранено" to false
     }
-    if (saved.first.isNotEmpty()) {
+    UnsavedNote(d)
+    if (saved.first.isNotEmpty() && !(d.dirty && !saved.second)) {
         Spacer(Modifier.height(8.dp))
         T(saved.first, 13.sp, if (saved.second) C.Red else C.Green)
     }
@@ -692,7 +698,7 @@ private fun CarModsSettings() {
     }
     Spacer(Modifier.height(6.dp))
     // set where they are used: the fuel count and the dyno
-    InfoRow("Форсунки, cc/мин («Машина и адаптер» → расход)", if (s.injectorCc > 0) "${s.injectorCc}" else "штатные")
+    InfoRow("Форсунки, cc/мин («Машина и адаптер» → «Топливо»)", if (s.injectorCc > 0) "${s.injectorCc}" else "штатные")
     InfoRow("Масса машины («Замеры» → «Диностенд»)", "${s.massKg} кг")
 }
 
@@ -748,8 +754,20 @@ private fun UpdateSettings() {
         T(r.notes.replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "").replace("**", "").trim().take(700), 11.sp, C.Sub, maxLines = 12)
     }
     Spacer(Modifier.height(4.dp))
-    SettingHint("Данные сохраняются: версии подписаны одним ключом. Приложение раз в день само проверяет, нет ли новой версии.")
+    Repo.featureVersion.collectAsState().value
+    SettingHint("Данные сохраняются: версии подписаны одним ключом. «Скачать и установить» скачивает файл (оборванная загрузка " +
+        "продолжается с того же места) и открывает установщик Android, установку подтверждаете вы.")
+    SettingHint(updateHint(Repo.settings.feature("update")))
 }
+
+/**
+ * What «Обновление приложения» really does (uxfix #5): the daily look goes by «Проверять обновления» in «Функции»
+ * (Updater.checkDaily returns at once when it is off); the install is Android's, the person confirms it.
+ */
+internal fun updateHint(daily: Boolean): String =
+    if (daily) "Раз в сутки, при запуске приложения или работе службы, оно само смотрит на GitHub, нет ли новой версии, " +
+            "и показывает уведомление. Ещё: Функции → «Проверять обновления»"
+        else "Само приложение новую версию не ищет: выключено «Проверять обновления». Ещё: Функции → «Проверять обновления»"
 
 /** Manual backup to a file the user picks, restore from one, and the daily automatic copy. */
 @Composable
@@ -766,8 +784,8 @@ private fun BackupSettings() {
         if (uri == null) return@rememberLauncherForActivityResult
         failed = false
         msg = runCatching {
-            ctx.contentResolver.openOutputStream(uri)!!.use { kg.forester.sg.data.Backup.write(ctx, it) }
-            "Копия сохранена"
+            // a copy with gas refills keeps the database's version: 1.0-beta19 and older can't open it (uxfix #22)
+            kg.forester.sg.data.Backup.savedText(ctx.contentResolver.openOutputStream(uri)!!.use { kg.forester.sg.data.Backup.write(ctx, it) })
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("backup: $it"); failed = true; "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
     val open = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -785,6 +803,11 @@ private fun BackupSettings() {
     SwitchRow("Автокопия раз в сутки", "В папку Download/CarPulse, хранятся последние 7", auto, status = "Последняя: ${kg.forester.sg.data.Backup.lastAutoText()}") {
         auto = it; s.autoBackup = it
     }
+    // the daily copies are made with no one looking: the same warning here once there are gas refills (uxfix #22)
+    val gas by androidx.compose.runtime.produceState(false) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Repo.db.refills(gas = true).isNotEmpty() }.getOrDefault(false) }
+    }
+    if (gas) SettingHint("Копии с заправками газом (ГБО) не открыть в версиях до 1.0-beta20")
     restoreUri?.let { uri ->
         CarAlertDialog(
             onDismissRequest = { restoreUri = null },
@@ -829,7 +852,7 @@ private fun BackgroundSettings() {
 
     SettingTitle("Фон и автозапуск")
     Spacer(Modifier.height(6.dp))
-    SwitchRow("Работать в фоне", "Опрос ЭБУ, расход, поездки, логи и голосовой ассистент продолжаются, когда приложение свёрнуто или открыто другое", bg) {
+    SwitchRow("Работать в фоне", "Опрос ЭБУ, расход, поездки, логи и голосовой помощник продолжаются, когда приложение свёрнуто или открыто другое", bg) {
         bg = it; s.backgroundWork = it
     }
     SwitchRow("Запускать при включении", "Служба стартует при включении магнитолы или телефона и после сна (ACC)", auto) {
@@ -988,13 +1011,24 @@ private fun FeatureSettings() {
                 F("sensors", "Экран «Датчики»", "Все параметры ЭБУ из базы RomRaider")
                 F("health", "Экран «Мониторинг»", "Мотор, ТО, шины и журнал предупреждений (сами предупреждения настраиваются слева)")
                 F("mine", "Экран «Мой экран»", "Свой экран из любых карточек; выключите, если хватает главного")
-                if (s.feature("video")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { Column { VideoRegionSetting() } }
+                if (s.feature("video")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) {
+                    Column {
+                        // uxfix #15: on for a new install, off for an updated one (as it played before)
+                        var stop by remember { mutableStateOf(s.videoStopMoving) }
+                        SwitchRow("Останавливать видео на ходу", "Выше 5 км/ч фильм, сериал или ролик встаёт на паузу, после остановки — кнопка " +
+                            "«Продолжить». Выключено: видео идёт и на ходу, нельзя только выбрать новый торрент", stop) {
+                            stop = it; s.videoStopMoving = it
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        VideoRegionSetting()
+                    }
+                }
                 // SSM only (the fast poll, the transmission unit): another make has neither
                 if (!kg.forester.sg.data.CarKind.other.collectAsState().value) TcuRateSetting()
                 F("minmax", "Мин/макс за поездку на виджетах", "Справа от значения на карточках и метками на полосах и шкалах тахометра/спидометра")
                 if (s.feature("minmax")) Box(Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi).padding(10.dp)) { MinMaxLegend() }
                 WarnColorSetting()
-                F("update", "Проверять обновления", "Раз в день смотреть, нет ли новой версии на GitHub, и сообщить")
+                F("update", "Проверять обновления", "Раз в день смотреть, нет ли новой версии на GitHub, и сообщить. Ещё: Система → «Обновление приложения»")
                 if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.TPMS))
                 SwitchRow("Давление в шинах (TPMS)", "Слушать Bluetooth-датчики давления. Разрешение и порог — в «Мониторинг» → «Шины»", tpms) {
                     tpms = it; s.tpms = it
@@ -1072,13 +1106,15 @@ private fun DefogLogSwitch() {
         !on -> null to C.Sub
         st.recording -> "идёт запись" to C.Green
         avail.isEmpty() -> "нет связи с ЭБУ" to C.Sub
-        !listed -> "ЭБУ не сообщает эту кнопку: лог пишется как обычно" to C.Orange
+        !listed -> "ЭБУ не сообщает эту кнопку: отдельного файла не будет" to C.Orange
         st.on == true -> "обогрев уже включён: выключите и включите" to C.Sub
         else -> "ждёт нажатия" to C.Sub
     }
-    SwitchRow("Запись лога кнопкой обогрева заднего стекла", "Включили обогрев заднего стекла: начался новый файл, выключили: файл закрыт, " +
-        "голос и баннер это подтверждают. Пока включено, лог пишется только так, на работающем моторе. Обогрев обычно сам гаснет минут через 15, " +
-        "с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах: без неё лог пишется как обычно", on, status, color) {
+    // uxfix #19: the button's file comes next to the usual log, it no longer replaces it
+    SwitchRow("Запись лога кнопкой обогрева заднего стекла", "Включили обогрев заднего стекла на работающем моторе: начался отдельный " +
+        "файл «…_defog», выключили: он закрыт, голос и баннер это подтверждают. Обычный лог по переключателю выше пишется как шёл, " +
+        "этот файл — в дополнение к нему. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт " +
+        "не на всех машинах", on, status, color) {
         on = it; Repo.settings.logByDefogger = it
     }
 }
@@ -1162,7 +1198,11 @@ private fun TcuRateSetting() {
     var atf by remember { mutableStateOf(s.tcuAtfOnly) }
     var fast by remember { mutableStateOf(s.fastPoll) }
     var avcs by remember { mutableStateOf(s.avcsBoth) }
+    val mt = Repo.carVersion.collectAsState().value.let { s.gearbox == "mt" }
     Column {
+        // the link itself (adapter, bus) is in «Машина и адаптер»; the poll's own settings stay here (uxfix #3)
+        SettingHint("Ещё: Машина и адаптер → «Адаптер» и «Шина»")
+        Spacer(Modifier.height(6.dp))
         SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. " +
             "Если ЭБУ так не умеет, приложение само вернётся к обычному опросу", fast) {
             fast = it; s.fastPoll = it
@@ -1194,6 +1234,8 @@ private fun TcuRateSetting() {
                 T("Этот ЭБУ отдаёт ещё: " + sides.joinToString(", "), 12.sp, C.Sub)
             }
         }
+        // a manual gearbox has no transmission unit to poll (EcuService skips pollTcu with gearbox "mt")
+        if (!mt) {
         Spacer(Modifier.height(10.dp))
         SettingTitle("Опрос АКПП")
         SettingHint("Каждый N-й опрос двигателя (при быстром опросе: раз в N × 0,25 с). Реже — быстрее обновляются данные ЭБУ (K-Line медленная).")
@@ -1204,6 +1246,7 @@ private fun TcuRateSetting() {
         Spacer(Modifier.height(6.dp))
         SwitchRow("Только температура ATF", "Читать с АКПП лишь ATF и селектор: запрос короче, двигатель опрашивается чаще", atf) {
             atf = it; s.tcuAtfOnly = it
+        }
         }
         StreamCareSwitch()
     }

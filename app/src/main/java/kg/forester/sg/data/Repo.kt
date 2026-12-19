@@ -28,6 +28,8 @@ data class GpsFix(
     val arrivedMs: Long = 0L,
     /** From the network provider, not GPS: good for the map only, passed over when poor soon after a good fix. */
     val network: Boolean = false,
+    /** False when the receiver gave no accuracy: [accuracyM] is then a stand-in (99). */
+    val accuracyKnown: Boolean = true,
 ) {
     companion object {
         /** A network fix: a place and no speed ([speedKnown] false), never better than 50 m. */
@@ -578,6 +580,15 @@ class Settings private constructor(
      * Master switch for the «Торрент» section in Видео. On by default since 2026-11-18 (the owner: jacred on by default,
      * so the screen outside Kyrgyzstan is not empty with Rutube off); a driver who turned it off keeps it off.
      */
+    /**
+     * «Останавливать видео на ходу» (uxfix #15). Never set: on for a new install, off for an updated one, where the
+     * video went on playing on the move until now ([kg.forester.sg.ui.VideoMoving.defaultOn]).
+     */
+    var videoStopMoving: Boolean
+        get() = if (p.contains("videoStopMoving")) p.getBoolean("videoStopMoving", false)
+            else kg.forester.sg.ui.VideoMoving.defaultOn(kg.forester.sg.addons.Addons.state.value.kind)
+        set(v) = p.edit().putBoolean("videoStopMoving", v).apply()
+
     var torrentEnabled: Boolean
         get() = p.getBoolean("torrentEnabled", true)
         set(v) = p.edit().putBoolean("torrentEnabled", v).apply()
@@ -1223,6 +1234,8 @@ object Repo {
     val lpgVersion = MutableStateFlow(0)
     val dataVersion = MutableStateFlow(0L) // bump to make screens re-query the DB
     val logFile = MutableStateFlow<String?>(null)
+    /** The defogger button's own file while it is written (service.DefogLog, uxfix #19). */
+    val defogLogFile = MutableStateFlow<String?>(null)
 
     /** Last ~60 s of samples for the live charts. */
     val history = SampleLog<EcuSnapshot>(300)

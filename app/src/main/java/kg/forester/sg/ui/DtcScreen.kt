@@ -284,7 +284,8 @@ fun DtcScreen() {
     val tcuInit by Repo.tcuInit.collectAsState()
     val obdMode by Repo.obdMode.collectAsState()
     val ssm1 by Repo.ssm1.collectAsState()
-    var unitTcu by remember { mutableStateOf(false) }
+    // opened from «АКПП» → «Сброс адаптаций»: the transmission's side straight away (uxfix #18)
+    var unitTcu by remember { mutableStateOf(DtcRequest.take()) }
     // another make: no Subaru transmission unit to ask, no SSM ids to show
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if ((obdMode || other || ssm1 != null) && unitTcu) unitTcu = false
@@ -302,11 +303,29 @@ fun DtcScreen() {
     var status by remember { mutableStateOf("Нажмите «Прочитать ошибки»") }
     var busy by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // the demo as it was when «Сбросить ошибки» was pressed: a demo that ends under the dialog sends nothing to the car
+    // that just came on line (wip/uxfix review)
+    var clearInDemo by remember { mutableStateOf(false) }
+    // the demo's made-up codes must not stay on the screen as the car's, nor the car's in the demo
+    val demoNow by Repo.demoOn.collectAsState()
+    var codesOfDemo by remember { mutableStateOf(demoNow) }
+    if (codesOfDemo != demoNow) {
+        codesOfDemo = demoNow
+        hits = null
+        status = "Нажмите «Прочитать ошибки»"
+    }
     var diag by remember { mutableStateOf<DtcRepo.ObdDiag?>(null) }
     var tests by remember { mutableStateOf<List<kg.forester.sg.ssm.ObdPids.TestResult>?>(null) }
     var testsStatus by remember { mutableStateOf("") }
 
     fun readNow() {
+        // the demo (uxfix #24): its own made-up codes, nothing asked of a unit
+        if (Repo.demoOn.value) {
+            val r = DtcDemo.hits(unitTcu)
+            hits = r
+            status = DtcDemo.status(r)
+            return
+        }
         // a sports ECU keeps its codes to its own software: say how many it reports, nothing to read here
         if (kg.forester.sg.data.CanEcu.active) {
             val n = kg.forester.sg.data.CanEcu.values()["${kg.forester.sg.data.CanEcu.PREFIX}FAULTS"]?.toInt()
@@ -406,7 +425,7 @@ fun DtcScreen() {
             Spacer(Modifier.height(10.dp))
             // a Link's codes are cleared in PCLink: the Subaru clear command means nothing to it
             // the old units' clear is a write into their memory: not done here until it is checked on a car
-            ActionButton("Сбросить ошибки", !busy && !kg.forester.sg.data.CanEcu.active && ssm1 == null, danger = true) { confirmClear = true }
+            ActionButton("Сбросить ошибки", !busy && !kg.forester.sg.data.CanEcu.active && ssm1 == null, danger = true) { clearInDemo = Repo.demoOn.value; confirmClear = true }
             if (ssm1 != null) {
                 Spacer(Modifier.height(6.dp))
                 T("У старых ЭБУ (SSM1) сброс отсюда пока не делается. Обычно коды стирают, отключив минусовую клемму АКБ " +
@@ -512,7 +531,14 @@ fun DtcScreen() {
             },
             confirmButton = {
                 TextButton({
-                    confirmClear = false; busy = true; status = "Сброс…"
+                    confirmClear = false
+                    // the demo forgets its own codes: nothing is sent to a car (uxfix #24)
+                    when (DtcDemo.clearAction(clearInDemo, Repo.demoOn.value)) {
+                        DtcDemo.Clear.DEMO -> { DtcDemo.clear(unitTcu); hits = null; status = DtcDemo.CLEARED; return@TextButton }
+                        DtcDemo.Clear.NONE -> { hits = null; status = DtcDemo.ENDED; return@TextButton }
+                        DtcDemo.Clear.CAR -> Unit
+                    }
+                    busy = true; status = "Сброс…"
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.clearObd() else DtcRepo.clear(dest) }
                         hits = null
@@ -604,3 +630,62 @@ private fun ObdDiagView(d: DtcRepo.ObdDiag) {
     }
 }
 
+/**
+ * The line under «Селектор» on «АКПП» that leads to the adaptations' reset on «Ошибки» → «АКПП» (uxfix #18), named as
+ * the section there, «Адаптации АКПП» («Сброс адаптаций» lost its last letters in a third of the screen).
+ */
+internal const val TCU_RESET_LINK = "Адаптации"
+
+/** «Ошибки» opened on the transmission's side, asked for from another screen (uxfix #18). */
+internal object DtcRequest {
+    @Volatile private var tcu = false
+
+    /** The transmission's side asked for: once, the next «Ошибки» takes it. */
+    fun take(): Boolean = tcu.also { tcu = false }
+
+    fun openTcu() {
+        tcu = true
+        Repo.openScreen.value = System.nanoTime() to "Dtc"
+    }
+
+    /** Only where «Ошибки» has the «АКПП» side: a Subaru over SSM2 with an automatic, not OBD-II, another make or SSM1. */
+    fun offered(obd: Boolean, other: Boolean, ssm1: Boolean, gearbox: String): Boolean = !obd && !other && !ssm1 && gearbox != "mt"
+}
+
+/**
+ * «Ошибки» in the demo (uxfix #24): two made-up engine codes, one current (pending) and one in memory (stored), from
+ * the Subaru table, so the list, its hints and «Сбросить ошибки» can be tried with no car. The transmission has none.
+ * «Сбросить ошибки» forgets them until the demo is started again; nothing is ever sent to a unit.
+ */
+internal object DtcDemo {
+    const val CLEARED = "Демо: коды стёрты, в машину ничего не отправлялось. Прочитайте ошибки снова"
+    const val ENDED = "Демо закончилось, пока был открыт вопрос: в машину ничего не отправлено. Прочитайте ошибки снова"
+
+    enum class Clear { DEMO, NONE, CAR }
+
+    /**
+     * What «Сбросить» does, by the demo when «Сбросить ошибки» was pressed ([atPress]) and now: the car is cleared only
+     * when neither was the demo (wip/uxfix review).
+     */
+    fun clearAction(atPress: Boolean, now: Boolean): Clear = when {
+        now -> Clear.DEMO
+        atPress -> Clear.NONE
+        else -> Clear.CAR
+    }
+
+    private val ENGINE = listOf(
+        DtcHit(DtcDef("P0171", "SYSTEM TOO LEAN", 0xA0, 0xC0, 6, "Слишком бедная смесь"), current = true, memorized = false),
+        DtcHit(DtcDef("P0420", "CAT EFFICIENCY BELOW THRESHOLD", 0xA0, 0xC0, 0, "Эффективность катализатора ниже порога"), current = false, memorized = true),
+    )
+
+    @Volatile private var cleared = false
+
+    fun hits(tcu: Boolean): List<DtcHit> = if (tcu || cleared) emptyList() else ENGINE
+
+    fun status(hits: List<DtcHit>): String = if (hits.isEmpty()) "Демо: ошибок нет" else "Демо: найдено ${hits.size}, коды выдуманы"
+
+    fun clear(tcu: Boolean) { if (!tcu) cleared = true }
+
+    /** The demo started again: its codes are back. */
+    fun reset() { cleared = false }
+}

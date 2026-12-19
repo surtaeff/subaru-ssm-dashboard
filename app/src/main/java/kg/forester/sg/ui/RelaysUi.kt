@@ -455,7 +455,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
     var shown by remember(ch) { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Chip("Показать на «Мой экран»", false, {
-            shown = if (Relays.showOnMine(ch)) "Добавлено на «Мой экран»" else "Уже там. На главную: долгое нажатие, Добавить виджет, Выходы"
+            shown = if (Relays.showOnMine(ch)) "Добавлено на «Мой экран»" else "Уже там. На главную: долгое нажатие, «Добавить», «Выходы: кнопки и регуляторы»"
         }, Lucide.LayoutDashboard)
         Spacer(Modifier.width(8.dp))
         if (shown.isNotEmpty()) T(shown, 13.sp, C.Green)

@@ -219,16 +219,25 @@ internal fun LpgSettings() {
         if (v && saved.isNotBlank() && !FuelBoard.isFree(saved) && FuelBoard.parse(saved).none { it.id == LPG_CARD && it.on }) FuelEdit.add(LPG_CARD)
     }
     if (!on) return
-    var methane by remember { mutableStateOf(s.lpgMethane) }
-    var switchC by remember { mutableStateOf(s.lpgSwitchC.toString()) }
-    var delay by remember { mutableStateOf(s.lpgDelayS.toString()) }
-    var rpm by remember { mutableStateOf(s.lpgMinRpm.toString()) }
-    var tank by remember { mutableStateOf(s.lpgTankL.takeIf { it > 0 }?.let { fmt(it, 0) } ?: "") }
-    var fill by remember { mutableStateOf(s.lpgFillPct.toString()) }
-    var kShown by remember { mutableStateOf(fmt(s.lpgK, 3)) }
-    var k by remember { mutableStateOf(kShown) }
-    var price by remember { mutableStateOf(s.lpgPrice.takeIf { it > 0 }?.let { fmt(it, 2) } ?: "") }
-    var left by remember { mutableStateOf("") }
+    // what was typed waits until «Сохранить», also when the tab is left (uxfix #9); the rest is read from the settings
+    val d = rememberDraft("lpg", "ГБО: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»")
+    val savedMethane = if (s.lpgMethane) "1" else "0"
+    val methane = d.value("methane", savedMethane) == "1"
+    val savedSwitchC = s.lpgSwitchC.toString()
+    val savedDelay = s.lpgDelayS.toString()
+    val savedRpm = s.lpgMinRpm.toString()
+    val savedTank = s.lpgTankL.takeIf { it > 0 }?.let { fmt(it, 0) } ?: ""
+    val savedFill = s.lpgFillPct.toString()
+    val kShown = fmt(s.lpgK, 3)
+    val savedPrice = s.lpgPrice.takeIf { it > 0 }?.let { fmt(it, 2) } ?: ""
+    val switchC = d.value("switchC", savedSwitchC)
+    val delay = d.value("delay", savedDelay)
+    val rpm = d.value("rpm", savedRpm)
+    val tank = d.value("tank", savedTank)
+    val fill = d.value("fill", savedFill)
+    val k = d.value("k", kShown)
+    val price = d.value("price", savedPrice)
+    val left = d.value("left", "")
     var note by remember { mutableStateOf("" to false) }
     val choice by Repo.lpgVersion.collectAsState()
     val mode = remember(choice) { s.lpgOverride }
@@ -240,9 +249,9 @@ internal fun LpgSettings() {
                 Chip(label, methane == m, {
                     if (methane != m) {
                         // the other gas: its own coefficient and filling, the old ones mean nothing for it
-                        methane = m
-                        k = fmt(LpgCalc.defaultK(m), 3)
-                        fill = LpgCalc.defaultFill(m).toString()
+                        d.set("methane", if (m) "1" else "0", savedMethane)
+                        d.set("k", fmt(LpgCalc.defaultK(m), 3), kShown)
+                        d.set("fill", LpgCalc.defaultFill(m).toString(), savedFill)
                     }
                 })
             }
@@ -253,17 +262,17 @@ internal fun LpgSettings() {
                 Chip(label, mode == o, { s.lpgOverride = o })
             }
         }
-        Field("Температура ОЖ для перехода на газ, °C", switchC) { t -> switchC = t.filter { it.isDigit() }.take(3) }
-        Field("Задержка после запуска, с", delay) { t -> delay = t.filter { it.isDigit() }.take(3) }
-        Field("Обороты для перехода, об/мин (0 — любые)", rpm) { t -> rpm = t.filter { it.isDigit() }.take(4) }
+        Field("Температура ОЖ для перехода на газ, °C", switchC) { t -> d.set("switchC", t.filter { it.isDigit() }.take(3), savedSwitchC) }
+        Field("Задержка после запуска, с", delay) { t -> d.set("delay", t.filter { it.isDigit() }.take(3), savedDelay) }
+        Field("Обороты для перехода, об/мин (0 — любые)", rpm) { t -> d.set("rpm", t.filter { it.isDigit() }.take(4), savedRpm) }
         SettingHint("Как в настройках блока ГБО: обычно 30–40 °C, 30–90 с и переход при наборе оборотов. На холостых после перехода газ остаётся")
-        Field(if (methane) "Газа в полных баллонах, м³" else "Объём баллона по шильдику, л", tank) { tank = it }
-        Field("Заправка до, % объёма", fill) { t -> fill = t.filter { it.isDigit() }.take(3) }
+        Field(if (methane) "Газа в полных баллонах, м³" else "Объём баллона по шильдику, л", tank) { d.set("tank", it, savedTank) }
+        Field("Заправка до, % объёма", fill) { t -> d.set("fill", t.filter { it.isDigit() }.take(3), savedFill) }
         if (!methane) SettingHint("Мультиклапан пропанового баллона отсекает заправку на 80 % объёма: баллон 60 л берёт около 48 л газа")
-        Field(if (methane) "Коэффициент газа: м³ на 1 л бензина" else "Коэффициент газа: л газа на 1 л бензина", k) { k = it }
+        Field(if (methane) "Коэффициент газа: м³ на 1 л бензина" else "Коэффициент газа: л газа на 1 л бензина", k) { d.set("k", it, kShown) }
         SettingHint("Пропан обычно 1,15–1,25, метан около 1,0. Уточняется сам по двум заправкам газа «до отсечки», как бензиновый по полным бакам")
-        Field("Цена газа за ${if (methane) "м³" else "литр"}, ${s.currency}", price) { price = it }
-        Field("Сейчас в баллоне, $u (если знаете)", left) { left = it }
+        Field("Цена газа за ${if (methane) "м³" else "литр"}, ${s.currency}", price) { d.set("price", it, savedPrice) }
+        Field("Сейчас в баллоне, $u (если знаете)", left) { d.set("left", it, "") }
     }
     Spacer(Modifier.height(14.dp))
     ActionButton("Сохранить", true) {
@@ -278,18 +287,19 @@ internal fun LpgSettings() {
         f.minRpm?.let { s.lpgMinRpm = it }
         s.lpgTankL = f.tank ?: 0.0
         f.fillPct?.let { s.lpgFillPct = it }
-        f.k?.let { s.lpgK = it; s.lpgOddK = 0.0; kShown = fmt(s.lpgK, 3); k = kShown }
+        f.k?.let { s.lpgK = it; s.lpgOddK = 0.0 }
         s.lpgPrice = f.price ?: 0.0
         f.left?.let { v ->
             // what the tracker counted up to now goes first, then the level starts from what the driver says
             RefillBook.flush?.invoke()
             synchronized(RefillBook.lock) { s.lpgAtRefillL = v; s.lpgUsedSinceRefillL = 0.0 }
-            left = ""
         }
+        d.saved()
         Repo.touch()
         note = "Сохранено" to false
     }
-    if (note.first.isNotEmpty()) {
+    UnsavedNote(d)
+    if (note.first.isNotEmpty() && !(d.dirty && !note.second)) {
         Spacer(Modifier.height(8.dp))
         T(note.first, 13.sp, if (note.second) C.Red else C.Green)
     }

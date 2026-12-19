@@ -1,0 +1,31 @@
+# wip/uxfix: state
+
+Branch `wip/uxfix` from `beta20-int` @ d39377b, worktree `~/AndroidStudioProjects/cpwt-uxfix`. Not pushed.
+The items are the manual author's «Found while writing» list (cpwt-manual/docs/handoff/manual-state.md), numbered as there.
+Version, README, changelog and latest.json are unchanged. New and changed strings: the `// wip/uxfix` block at the end of en.tsv.
+
+| # | Item | Status | What changed |
+|---|---|---|---|
+| 1 | Wrong paths in hints | done | Add-on «Видео» → Функции → Регион видео; ГБО → Машина и адаптер → ГБО (газ); Медиа → Система → Включать музыку при запуске; Голоса предупреждений → Звук и голос → Голосовые предупреждения; 3D → Мониторинг → Мотор. SSM1 «Отправьте журнал (Настройки → Система → Журнал обмена)». «Найден OpenPort 2.0: … Настройки → Машина и адаптер → Адаптер». «Крен и уклон» / G-метр notes: «Дополнения» and «Замеры» → «G-метр и крен». Empty screens: «кнопкой «Добавить»». Relay card: «долгое нажатие, «Добавить», «Выходы: кнопки и регуляторы»». Система → Доработки: «Форсунки («Машина и адаптер» → «Топливо»)». `UxPathsTest` checks every «Настройки → X», «Замеры» → «X», «Мониторинг» → X in string literals and every add-on settings path against the code. |
+| 2 | «ЭБУ молчит» | done | Names OpenPort 2.0 / ELM327 (bus «Авто» or CAN), not the CAN adapter. One wording «Subaru примерно с 2008 года (Forester SH и новее)» in the hint, the ELM327 notes and the bus line. `NoAnswerTextTest` updated. |
+| 3, 4, 6 | Settings split across tabs | done | Nothing moved. «Ещё: …» lines: Машина и адаптер → «Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»»; Функции (poll block) → «Ещё: Машина и адаптер → «Адаптер» и «Шина»»; Функции «Проверять обновления» ↔ Система «Обновление приложения»; Мониторинг → Шины → «Ещё: Настройки → Функции → «Давление в шинах (TPMS)», тот же переключатель»; Топливо → «Ещё: размер форсунок виден в Система → «Доработки машины»»; CAN block → «Это же поле — слева в «Топливо»». «Опрос АКПП» and «Только температура ATF» hidden with a manual gearbox. `UxCrossRefTest`. |
+| 5 | «Обновление приложения» hint | done | Two lines: what the button does (download resumes, Android's installer, you confirm) and, by the «Проверять обновления» switch, whether the app looks by itself once a day. `UxUpdateHintTest`. |
+| 7 | «3D-модель, цвет и номер» | done | Shown only with the 3D add-on on. `UxSmallTest`. |
+| 8 | Names | done | «Голосовой помощник» for the switch and all hints («Имя помощника»…). CSV = «лог» (the «Запись лога» info said «журнал»), adapter = «журнал обмена». Tabs unchanged. `UxSmallTest`. |
+| 9 | Unsaved fuel / LPG / assistant name | done | Draft kept in memory until «Сохранить» (`ui/FormDraft.kt`): only changed fields, the rest re-read; «Не сохранено: нажмите «Сохранить»» beside the button; a toast when the form leaves the screen with changes. `UxFormDraftTest`. |
+| 10 | LPG «Перейти к настройкам» | done | LPG → «Машина и адаптер», media → «Система». `UxPathsTest`. |
+| 11 | SSM1 as info | done | Tinted info card «Справка: Subaru до 1999 года (SSM1)». `UxSmallTest`. |
+| 12 | Back in Settings | done | One press leaves Settings to the screen before (`data/SettingsBack.kt`); `SettingsMapTest` updated. `UxSettingsBackTest`. |
+| 14 | First run | done | No permission asks in onCreate any more: after «Первый запуск» (or at once on an installed app) one at a time, each after a line «Сейчас Android спросит разрешение» with why — Местоположение (скорость и пробег по GPS, карта, день/ночь), Микрофон (голосовой помощник; only with the voice add-on on), Уведомления (Android 13+). «Не сейчас» skips one; asked ones are not asked again. Media's spectrum no longer triggers the mic ask (it stays empty without it). «CAN-адаптер» and Multitronics marked «· экспериментально» in the first-run and settings adapter lists. Language question: left out, as decided. `ui/PermissionSteps.kt`, `UxFirstRunTest`. |
+| 15 | Video on the move | done | Функции (with «Видео» on): switch «Останавливать видео на ходу», on for a new install, off for an updated one (InstallKind). On: above 5 km/h every player of «Видео» (ts.kg/oc.kg, Rutube/YouTube, torrents) pauses, «Смотреть» on the move is paused again; once stopped «Продолжить» (no auto-start). Add-on text no longer says «на стоянке». Torrent strip text follows the switch. `ui/VideoMoving.kt`, `UxVideoMovingTest`. |
+| 16 | Names on Home / bars | done | Home cards «Расход, л/ч» and «Расход, л/100 км» (miles: «Расход, миль/гал»), knock card «Откат по детонации» as in the menu; bar value «Запас хода» (was «Топливо» with km); oil without a sensor «Масло, оценка» / «Темп. масла, оценка» (was a lone «≈»). `UxNamesTest`. |
+| 17 | ATF on the compact screen | done | No «ATF» card with a manual gearbox or another make. `UxSmallTest`. |
+| 18 | ATF adaptation reset on «АКПП» | done | A line «⟲ Адаптации» under the «Селектор» card title opens «Ошибки» on the «АКПП» side, where «Сбросить адаптации АКПП» stays. Only for a Subaru over SSM2 with an automatic. `UxSmallTest`. |
+| 19 | Defogger log | done | Both: the usual log follows «Писать лог при работе двигателя» alone; a press of the rear defogger writes a separate `<date>_defog.csv` next to it until release. Both closed on every disconnect; the button file protected from delete/cleanup while written. Switch text and «Запись лога» info rewritten. `DefogLogTest` (old rule test replaced, see commit). |
+| 20 | «Датчики» in demo | done | 29 real RomRaider parameters/switches with values following the demo drive, 8 ticked; ticks in the demo stay on the screen (car's list untouched). `ui/SensorsDemo.kt`, `UxDemoSensorsTest`. |
+| 22 | Backup with LPG refills | done | «Сохранить копию…» says «Копия сохранена. Эту копию не открыть в версиях до 1.0-beta20: в ней есть заправки газом (ГБО)» when the DB kept version 5 (fuel-review's relabel not applied); under «Автокопия» a hint while gas refills exist. `UxBackupNoteTest`. |
+| 24 | Demo trouble codes | done | Demo «Прочитать ошибки»: P0171 (current/pending) and P0420 (stored) for the engine, none for the gearbox; «Сбросить ошибки» clears the demo list until the demo restarts. Both return before any DtcRepo call: nothing reaches a unit. `UxDemoDtcTest`. |
+| 13, 21, 23, 25, 26 | — | left alone | As decided. |
+
+## Commits
+See `git log d39377b..wip/uxfix`.

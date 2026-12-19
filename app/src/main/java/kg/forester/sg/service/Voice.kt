@@ -315,7 +315,7 @@ object Voice {
                     val left = CallGuard.holdMinutesLeft()
                     status.value = when {
                         // the unit showed only the call's start: the microphone stays the call's for a while (see CallGuard)
-                        left > 0 -> "после звонка микрофон свободен ещё $left мин. Вернуть сейчас: выключите и включите ассистента"
+                        left > 0 -> "после звонка микрофон свободен ещё $left мин. Вернуть сейчас: выключите и включите помощника"
                         CallGuard.otherAppOnly -> "микрофон занят другим приложением, жду…"
                         else -> "идёт звонок: микрофон отдан телефону"
                     }

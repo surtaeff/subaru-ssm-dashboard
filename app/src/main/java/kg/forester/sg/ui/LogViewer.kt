@@ -245,7 +245,8 @@ fun logLabel(name: String): String {
 @Composable
 fun LogFileActions(file: File, small: Boolean = false, onDeleted: (() -> Unit)? = null) {
     val ctx = LocalContext.current
-    val writing = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name
+    val writing = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name ||
+        kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name
     var ask by remember(file) { mutableStateOf(false) }
     if (small) {
         IconTap(Lucide.Download, "Скачать", { saveLog(ctx, file) }, tint = C.Text)

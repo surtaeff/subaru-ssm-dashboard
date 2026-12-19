@@ -86,7 +86,7 @@ fun CanablePanel() {
         Spacer(Modifier.width(10.dp))
         T("Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В " +
             "(как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. " +
-            "Точнее станет после заправок до полного", 11.sp, C.Sub, modifier = Modifier.weight(1f))
+            "Точнее станет после заправок до полного. Это же поле — слева в «Топливо»", 11.sp, C.Sub, modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

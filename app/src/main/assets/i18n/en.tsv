@@ -6896,3 +6896,86 @@ TripoSG (VAST-AI, MIT) в Modly (MIT)	TripoSG (VAST-AI, MIT) in Modly (MIT)
 Жду сеть: скачаю, когда она появится	Waiting for the network: the download starts when it is back
 Жду сеть: скачано {} %, продолжу, когда она появится	Waiting for the network: {} % downloaded, it goes on when the network is back
 Вышла новая прошивка для этой версии приложения: скачайте её	There is new firmware for this app version: download it
+// wip/uxfix
+Если в магнитоле есть акселерометр — по нему (обнулите на ровном месте в «Замеры» → «G-метр и крен»). Иначе продольная — по скорости ЭБУ, боковая — по датчику VDC (SH и новее, если блок отдаёт) или по скорости и повороту GPS (раз в секунду, грубее).	If the head unit has an accelerometer, by it (zero it on level ground in “Measure” → “G-meter and roll”). Otherwise longitudinal by ECU speed, lateral by the VDC sensor (SH and newer, if the unit gives it) or by speed and GPS turn (once a second, coarser).
+Уже там. На главную: долгое нажатие, «Добавить», «Выходы: кнопки и регуляторы»	Already there. To Home: long press, “Add”, “Outputs: buttons and controls”
+Форсунки, cc/мин («Машина и адаптер» → «Топливо»)	Injectors, cc/min (“Car and adapter” → “Fuel”)
+Мониторинг → Мотор	Monitoring → Engine
+Система → Включать музыку при запуске	System → Play music on start
+Функции → Регион видео	Features → Video region
+Звук и голос → Голосовые предупреждения	Sound and voice → Voice warnings
+Машина и адаптер → ГБО (газ)	Car and adapter → LPG (gas)
+Найден OpenPort 2.0: выберите его в Настройки → Машина и адаптер → Адаптер (или «Авто»)	OpenPort 2.0 found: choose it in Settings → Car and adapter → Adapter (or “Auto”)
+Старый ЭБУ (SSM1), ROM {}: такого ЭБУ пока нет в базе приложения. Отправьте журнал (Настройки → Система → Журнал обмена), его добавят	Old ECU (SSM1), ROM {}: the app has no such ECU in its base yet. Send the log (Settings → System → Exchange log) and it will be added
+Датчик есть: обнулите его в «Замеры» → «G-метр и крен» на ровном месте	Sensor exists: zero it in “Measure” → “G-meter and roll” on level ground
+Добавьте виджеты кнопкой «Добавить»	Add widgets with the “Add” button
+Нужен обнулённый акселерометр: включите «G-метр и крен» в «Дополнениях» и обнулите датчик в «Замеры» → «G-метр и крен». Во многих магнитолах FYT датчика нет	Needs a zeroed accelerometer: turn on “G-meter and roll” in “Add-ons” and zero the sensor in “Measure” → “G-meter and roll”. Many FYT units have no such sensor
+ELM327 с USB-шнуром. SSM по CAN (Subaru примерно с 2008 года, Forester SH и новее); K-Line только у оригинальных ELM327 v1.4+. Если SSM не отвечает — стандартный OBD-II.	ELM327 with a USB cord. SSM over CAN (Subarus from about 2008, Forester SH and newer); K-Line only on genuine ELM327 v1.4+. If SSM doesn't answer: standard OBD-II.
+Bluetooth-свисток ELM327. SSM по CAN (Subaru примерно с 2008 года, Forester SH и новее); K-Line только у оригинальных ELM327 v1.4+, многие клоны не умеют. Если SSM не отвечает — стандартный OBD-II. Данные обновляются примерно раз в секунду.	Bluetooth ELM327 dongle. SSM over CAN (Subarus from about 2008, Forester SH and newer); K-Line only on genuine ELM327 v1.4+, many clones can't. If SSM doesn't answer: standard OBD-II. Data updates about once a second.
+«Авто»: сначала K-Line, если ЭБУ молчит, то CAN (Subaru примерно с 2008 года, Forester SH и новее).	“Auto”: K-Line first, if the ECU is silent then CAN (Subarus from about 2008, Forester SH and newer).
+K-линия в порядке, но ЭБУ молчит ({}). Зажигание включено? У Subaru примерно с # года (Forester SH и новее) ЭБУ отвечает только по CAN: выберите OpenPort # или ELM327 (шина «Авто» или CAN)	The K-line is fine, but the ECU is silent ({}). Ignition on? On Subarus from about # (Forester SH and newer) the ECU answers over CAN only: pick an OpenPort # or an ELM327 (bus “Auto” or CAN)
+Данные сохраняются: версии подписаны одним ключом. «Скачать и установить» скачивает файл (оборванная загрузка продолжается с того же места) и открывает установщик Android, установку подтверждаете вы.	Your data stays: all versions are signed with one key. “Download and install” downloads the file (a broken download goes on from where it stopped) and opens the Android installer; you confirm the install.
+Раз в сутки, при запуске приложения или работе службы, оно само смотрит на GitHub, нет ли новой версии, и показывает уведомление. Ещё: Функции → «Проверять обновления»	Once a day, when the app starts or while its service runs, it looks on GitHub for a new version by itself and shows a notice. More: Features → “Check for updates”
+Само приложение новую версию не ищет: выключено «Проверять обновления». Ещё: Функции → «Проверять обновления»	The app does not look for a new version by itself: “Check for updates” is off. More: Features → “Check for updates”
+Ещё: размер форсунок виден в Система → «Доработки машины»	More: the injector size is shown in System → “Car mods”
+Раз в день смотреть, нет ли новой версии на GitHub, и сообщить. Ещё: Система → «Обновление приложения»	Once a day look for a new version on GitHub and say so. More: System → “App update”
+Ещё: Машина и адаптер → «Адаптер» и «Шина»	More: Car and adapter → “Adapter” and “Bus”
+Ещё: Настройки → Функции → «Давление в шинах (TPMS)», тот же переключатель	More: Settings → Features → “Tyre pressure (TPMS)”, the same switch
+Ещё: Функции → «Быстрый опрос», «AVCS»	More: Features → “Fast polling”, “AVCS”
+Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»	More: Features → “Fast polling”, “AVCS”, “Transmission polling”
+Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. Точнее станет после заправок до полного. Это же поле — слева в «Топливо»	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 260 NA, 0.6 ms. More accurate after full refills. The same field is on the left in “Fuel”
+Подробный лог всех параметров, пока работает двигатель.	A detailed log of all parameters while the engine runs.
+Опрос ЭБУ, расход, поездки, логи и голосовой помощник продолжаются, когда приложение свёрнуто или открыто другое	ECU polling, consumption, trips, logs and the voice assistant continue when the app is minimised or another one is open
+после звонка микрофон свободен ещё {} мин. Вернуть сейчас: выключите и включите помощника	after a call the microphone stays free for {} more min. To get it back now, switch the assistant off and on
+Имя помощника (на что он откликается)	Assistant name (what it answers to)
+Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.	Silence doesn't go to recognition. If the assistant stopped hearing its name, turn this off.
+Как будто сказали «{}, …»: шар покажет фразу, помощник ответит и выполнит	As if you said “{}, …”: the orb shows the phrase, the assistant answers and acts
+Топливо: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»	Fuel: changes not saved. They wait in “Car and adapter”: press “Save” there
+ГБО: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»	LPG: changes not saved. They wait in “Car and adapter”: press “Save” there
+Имя помощника не сохранено: оно ждёт в «Звук и голос», нажмите там «Сохранить имя»	The assistant's name is not saved: it waits in “Sound and voice”, press “Save name” there
+Не сохранено: нажмите «Сохранить имя»	Not saved: press “Save name”
+Не сохранено: нажмите «Сохранить»	Not saved: press “Save”
+Справка: Subaru до 1999 года (SSM1)	Note: Subarus before 1999 (SSM1)
+{} · экспериментально	{} · experimental
+экспериментально	experimental
+CAN-адаптер · экспериментально	CAN adapter · experimental
+Multitronics Bluetooth · экспериментально	Multitronics Bluetooth · experimental
+Местоположение: скорость и пробег по GPS, карта и смена дня и ночи по солнцу	Location: speed and distance by GPS, the map and day/night by the sun
+Микрофон: голосовой помощник слышит своё имя и команды	Microphone: the voice assistant hears its name and your commands
+Уведомления: значок работающей службы и предупреждения о машине	Notifications: the icon of the running service and the car's warnings
+Сейчас Android спросит разрешение	Android will now ask for a permission
+Не сейчас	Not now
+Останавливать видео на ходу	Pause video while driving
+Выше 5 км/ч фильм, сериал или ролик встаёт на паузу, после остановки — кнопка «Продолжить». Выключено: видео идёт и на ходу, нельзя только выбрать новый торрент	Above 5 km/h a film, series or clip pauses; once stopped there is a “Continue” button. Off: video plays on the move too, only a new torrent can't be picked
+Фильмы и сериалы: ts.kg и oc.kg, YouTube, торренты (TorrServer). На ходу видео встаёт на паузу, если включено «Останавливать видео на ходу» (у новых установок включено); выключено — идёт и на ходу, нельзя только выбрать новый торрент.	Films and series: ts.kg and oc.kg, YouTube, torrents (TorrServer). On the move the video pauses if “Pause video while driving” is on (on for new installs); off, it plays on the move too, only a new torrent can't be picked.
+Функции → Останавливать видео на ходу	Features → Pause video while driving
+Машина едет: выбрать и открыть новую раздачу нельзя, видео на ходу стоит на паузе. Остановитесь, и можно будет смотреть дальше.	The car is moving: a new release can't be picked or opened, and video is paused on the move. Stop, and you can watch on.
+Пауза на ходу	Paused while driving
+Машина стоит	The car has stopped
+Видео остановлено, пока машина едет. После остановки его можно продолжить	The video is paused while the car is moving. Once you stop you can continue it
+Можно смотреть дальше с того же места	You can watch on from the same place
+Фильмы и сериалы: ts.kg, oc.kg, YouTube, торренты	Films and series: ts.kg, oc.kg, YouTube, torrents
+, оценка	, estimate
+Масло, оценка	Oil, estimate
+Темп. масла, оценка	Oil temp, estimate
+Расход, л/100 км	Consumption, l/100 km
+оценка	estimate
+Новый файл-таблица (CSV) начинается при запуске двигателя и закрывается, когда он заглушен. В нём параметры двигателя, АКПП и GPS на каждом опросе. С «Запись лога кнопкой обогрева» нажатие обогрева заднего стекла пишет ещё и отдельный файл «…_defog», обычный лог при этом не прерывается. Старые файлы удаляются по сроку хранения, папка — не больше 200 МБ.	A new spreadsheet file (CSV) starts when the engine starts and closes when it stops. It holds the engine, gearbox and GPS values of every poll. With “Log by the defogger button”, pressing the rear window defogger also writes a separate “…_defog” file; the usual log is not interrupted. Old files are deleted after the keep time; the folder stays under 200 MB.
+ЭБУ не сообщает эту кнопку: отдельного файла не будет	The ECU doesn't report this button: there will be no separate file
+Включили обогрев заднего стекла на работающем моторе: начался отдельный файл «…_defog», выключили: он закрыт, голос и баннер это подтверждают. Обычный лог по переключателю выше пишется как шёл, этот файл — в дополнение к нему. Обогрев обычно сам гаснет минут через 15, с ним закончится и файл. Кнопку ЭБУ отдаёт не на всех машинах	Rear window defogger on with the engine running: a separate “…_defog” file starts; off: it is closed, the voice and a banner confirm it. The usual log, by the switch above, goes on as before; this file comes in addition to it. The defogger usually turns itself off after about 15 minutes, and the file ends with it. Not every ECU reports the button
+Демо: обычные параметры ЭБУ Forester, значения выдуманы. Отметки в демо не сохраняются. С машиной список зависит от её ЭБУ и прошивки.	Demo: a Forester ECU's usual parameters, the values are made up. Ticks are not kept in the demo. With a car the list depends on its ECU and firmware.
+Список зависит от ЭБУ и его прошивки: подключитесь к машине.	The list depends on the ECU and its firmware: connect to the car.
+Демо: коды стёрты, в машину ничего не отправлялось. Прочитайте ошибки снова	Demo: codes cleared, nothing was sent to a car. Read the codes again
+Слишком бедная смесь	System too lean
+Эффективность катализатора ниже порога	Catalyst efficiency below threshold
+Демо: ошибок нет	Demo: no codes
+Демо: найдено {}, коды выдуманы	Demo: {} found, the codes are made up
+Копии с заправками газом (ГБО) не открыть в версиях до 1.0-beta20	Copies with gas (LPG) refills can't be opened in versions before 1.0-beta20
+Копия сохранена. Эту копию не открыть в версиях до 1.0-beta20: в ней есть заправки газом (ГБО)	Copy saved. This copy can't be opened in versions before 1.0-beta20: it has gas (LPG) refills
+Эту копию не открыть в версиях до 1.0-beta20	This copy can't be opened in versions before 1.0-beta20
+в ней есть заправки газом (ГБО)	it has gas (LPG) refills
+Адаптации	Adaptations
+// wip/uxfix review
+Демо закончилось, пока был открыт вопрос: в машину ничего не отправлено. Прочитайте ошибки снова	The demo ended while the question was open: nothing was sent to the car. Read the codes again
+Спектру нужен доступ к микрофону	The spectrum needs microphone access
+Микрофон: без этого разрешения Android не даёт показать спектр музыки. Сам микрофон для спектра не слушается	Microphone: without this permission Android does not let the app show the music spectrum. The microphone itself is not listened to for it

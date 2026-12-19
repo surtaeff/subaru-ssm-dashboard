@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Activity
 import com.composables.icons.lucide.Car
+import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Usb
 import kg.forester.sg.data.Repo
@@ -53,6 +54,12 @@ private val adapters = listOf(
     "mt_bt" to "Multitronics Bluetooth",
 )
 
+/** The adapters whose support is still experimental (their notes say so): marked in the lists (uxfix #14). */
+internal val EXPERIMENTAL_ADAPTERS = setOf("canable", "mt_bt")
+
+/** The adapters as the lists show them: the experimental ones with the mark. */
+private val adapterChoices = adapters.map { (k, l) -> k to if (k in EXPERIMENTAL_ADAPTERS) "$l · экспериментально" else l }
+
 private fun adapterNote(k: String) = when (k) {
     "auto" -> "Приложение само найдёт адаптер: USB (KKL, OpenPort 1.3/2.0, ELM327), Wi-Fi ELM327, к сети которого " +
         "подключена магнитола, или сопряжённый Bluetooth-адаптер. Если ЭБУ не отвечает по протоколу Subaru (SSM), " +
@@ -63,9 +70,9 @@ private fun adapterNote(k: String) = when (k) {
         "распознаётся сам, остальное добавляется своими значениями. Ничего не запрашивает, только слушает; передача выключена " +
         "и возможна лишь вручную через шлюз с ограничениями. Вместо CANable подойдёт SensorBox на ESP32-S3 с трансивером CAN " +
         "(«Датчики и экраны», шаг «CAN-шина»). Коды ошибок Subaru, IAM и проверки по заводским таблицам при этом недоступны."
-    "elm_usb" -> "ELM327 с USB-шнуром. SSM по CAN (SH 2009+); K-Line только у оригинальных ELM327 v1.4+. " +
+    "elm_usb" -> "ELM327 с USB-шнуром. SSM по CAN (Subaru примерно с 2008 года, Forester SH и новее); K-Line только у оригинальных ELM327 v1.4+. " +
         "Если SSM не отвечает — стандартный OBD-II."
-    "elm_bt" -> "Bluetooth-свисток ELM327. SSM по CAN (SH 2009+); K-Line только у оригинальных ELM327 v1.4+, многие " +
+    "elm_bt" -> "Bluetooth-свисток ELM327. SSM по CAN (Subaru примерно с 2008 года, Forester SH и новее); K-Line только у оригинальных ELM327 v1.4+, многие " +
         "клоны не умеют. Если SSM не отвечает — стандартный OBD-II. Данные обновляются примерно раз в секунду."
     "mt_bt" -> "Экспериментально. Бортовой компьютер Multitronics MPC-800 с Bluetooth: он сам читает машину по своему протоколу, " +
         "приложение берёт у него скорость, обороты, температуры, напряжение, расход и остальное, что он отдаёт (около 5 раз в секунду). " +
@@ -142,9 +149,12 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 }
                 SettingHint("MP-T: большинство 4EAT (Forester SG, Impreza). VTD: 5EAT турбо Legacy/Outback и др.")
             }
-            // what the car looks like on the screens has moved to the design tab; here a way to it
-            Spacer(Modifier.height(16.dp))
-            Chip("3D-модель, цвет и номер: Внешний вид", false, onOpenLook, Lucide.Car)
+            // what the car looks like on the screens has moved to the design tab; here a way to it, while the 3D car is
+            // on (off, «Машина на экране» is not there to go to)
+            if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.CAR3D)) {
+                Spacer(Modifier.height(16.dp))
+                Chip("3D-модель, цвет и номер: Внешний вид", false, onOpenLook, Lucide.Car)
+            }
             Spacer(Modifier.height(14.dp))
             if (!otherCar) OilCorrectionRow()
             SettingsSection("Топливо")
@@ -172,7 +182,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 if (loggerProfile == "carberry42" && obdMode) T("В режиме OBD-II профиль SSM не применяется.", 12.sp, C.Orange)
                 Spacer(Modifier.height(10.dp))
             }
-            ChoiceRow("Адаптер", adapters, adapter) { k ->
+            ChoiceRow("Адаптер", adapterChoices, adapter) { k ->
                 adapter = k
                 s.adapter = k
                 if (k == "auto") Repo.autoBtPause.reset()
@@ -203,7 +213,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 }
                 Spacer(Modifier.height(6.dp))
                 T(
-                    if (multiBus) "«Авто»: сначала K-Line, если ЭБУ молчит, то CAN (Forester SH 2009+)."
+                    if (multiBus) "«Авто»: сначала K-Line, если ЭБУ молчит, то CAN (Subaru примерно с 2008 года, Forester SH и новее)."
                     else "KKL-кабель работает только по K-Line.",
                     12.sp, C.Sub,
                 )
@@ -257,7 +267,12 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             // the pre-1999 cars: another protocol on other pins, a plain KKL does not reach them
             if (!otherCar && (adapter == "kkl" || adapter == "auto")) {
                 Spacer(Modifier.height(10.dp))
-                SettingTitle("Subaru до 1999 года (SSM1)")
+                // nothing to set here, only how such a car is wired: an info box, not a settings row (uxfix #11)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Violet.copy(alpha = 0.10f)).padding(10.dp)) {
+                Icon(Lucide.Info, null, tint = C.Violet, modifier = Modifier.size(18.dp).padding(top = 1.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                T("Справка: Subaru до 1999 года (SSM1)", 13.sp, C.Text, FontWeight.Medium)
                 SettingHint("Impreza GC/GF и Forester SF5 по 1998 год, ранние Legacy, SVX: старый протокол SSM1, приложение узнаёт его само. " +
                     "Он идёт по контактам 12 и 13 разъёма OBD сигналом 5 В, а линия K у таких машин не подключена, поэтому обычный " +
                     "KKL-кабель (и VAG KKL с переключателем) их не видит. Нужен USB-UART на FT232R или CH340 с уровнем 5 В: TX адаптера " +
@@ -266,6 +281,13 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                     "grove-design-service.com/ssm")
                 val rom = remember(msg) { s.ssm1Rom }
                 if (rom.isNotEmpty()) T("Найден старый ЭБУ, ROM $rom", 12.sp, C.Green)
+                }
+                }
+            }
+            // the poll's own settings live in «Функции» (uxfix #3): a way there, SSM only
+            if (!otherCar && adapter != "canable" && adapter != "mt_bt") {
+                Spacer(Modifier.height(10.dp))
+                SettingHint(if (gearbox == "mt") "Ещё: Функции → «Быстрый опрос», «AVCS»" else "Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»")
             }
             Spacer(Modifier.height(14.dp))
             InfoLine("Связь", msg)
@@ -447,7 +469,7 @@ fun FirstRunSetup(onDone: () -> Unit) {
             SettingTitle("Адаптер")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                adapters.forEach { (k, l) -> Chip(l, adapter == k, { adapter = k }) }
+                adapterChoices.forEach { (k, l) -> Chip(l, adapter == k, { adapter = k }) }
             }
             Spacer(Modifier.height(4.dp))
             SettingHint(if (adapter == "auto") "Не знаете, какой у вас адаптер, — оставьте «Авто»." else adapterNote(adapter))

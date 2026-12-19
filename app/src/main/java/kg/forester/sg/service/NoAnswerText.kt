@@ -17,7 +17,10 @@ object NoAnswerText {
         false -> "Кабель не слышит сам себя ($adapter): проверьте, что он до конца вставлен в разъём OBD и получает питание " +
             "(контакт 16), попробуйте другой USB-порт или кабель"
         true -> if (obdFailed) "K-линия в порядке, но ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ($adapter). Зажигание включено?"
-            else "K-линия в порядке, но ЭБУ молчит ($adapter). Зажигание включено? На Subaru 2008+ без K-линии выберите адаптер CAN или ELM327"
+            // the CAN on a stock Subaru is the ECU's own SSM over CAN: an OpenPort 2.0 or an ELM327 does it; «CAN-адаптер»
+            // (CANable, RealDash) only listens to a Link ECU's dash stream and gets nothing from a stock ECU
+            else "K-линия в порядке, но ЭБУ молчит ($adapter). Зажигание включено? У Subaru примерно с 2008 года (Forester SH и новее) ЭБУ " +
+                "отвечает только по CAN: выберите OpenPort 2.0 или ELM327 (шина «Авто» или CAN)"
         null -> if (obdFailed) "ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ($adapter). Зажигание включено?"
             else "ЭБУ не отвечает ($adapter). Зажигание включено?"
     }

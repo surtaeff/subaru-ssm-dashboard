@@ -498,12 +498,15 @@ private fun DetailBlock(title: String, lines: List<String>) {
     lines.forEach { T(it, 14.sp, C.Sub) }
 }
 
-/** The settings tab an add-on's own settings live in. */
-private fun settingsTabOf(id: String): String? = when (id) {
+/** The settings tab an add-on's own settings live in («Перейти к настройкам»); the same as its «Настройки:» line. */
+internal fun settingsTabOf(id: String): String? = when (id) {
     AddonCatalog.CAR3D -> "look"
     AddonCatalog.VOICE_ALERTS, AddonCatalog.VOICE_ASSISTANT -> "voice"
     AddonCatalog.SENSORBOX, AddonCatalog.WIDEBAND, AddonCatalog.USB_SCREEN -> "sensors"
     AddonCatalog.TPMS, AddonCatalog.VIDEO -> "features"
+    // «Машина и адаптер → ГБО (газ)», «Система → Включать музыку при запуске»
+    AddonCatalog.LPG -> "car"
+    AddonCatalog.MEDIA -> "system"
     else -> null
 }
 

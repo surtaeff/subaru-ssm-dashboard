@@ -479,7 +479,7 @@ fun BoardScreen(
         }
         if (rows.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth().then(longPress), contentAlignment = Alignment.Center) {
-                T(if (editing) "Добавьте виджеты кнопкой «Добавить виджет»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", 16.sp, C.Sub)
+                T(if (editing) "Добавьте виджеты кнопкой «Добавить»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", 16.sp, C.Sub)
             }
         }
     }
@@ -641,7 +641,7 @@ fun FreeArea(
         }
         ghosts.forEach { t -> AddonGhost(t, names[t.id]?.first ?: "", w, h) }
         if (tiles.isEmpty()) T(
-            if (editing) "Добавьте виджеты кнопкой «Добавить виджет»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить",
+            if (editing) "Добавьте виджеты кнопкой «Добавить»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить",
             16.sp, C.Sub, modifier = Modifier.align(Alignment.Center),
         )
     }

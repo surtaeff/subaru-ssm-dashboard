@@ -18,19 +18,19 @@ object Housekeeping {
     /** Long-lived journals, trimmed by lines instead of deleted by age. */
     private val journals = setOf("battery.csv", "knock.csv")
 
-    fun run(ctx: Context, currentLog: String?) {
+    fun run(ctx: Context, currentLog: String?, defogLog: String? = null) {
         val now = System.currentTimeMillis()
-        runCatching { cleanLogs(ctx, now, currentLog) }
+        runCatching { cleanLogs(ctx, now, setOfNotNull(currentLog, defogLog)) }
         runCatching { trimCsv(ctx, "battery.csv", 5000) }
         runCatching { trimCsv(ctx, "knock.csv", 2000) }
         runCatching { Repo.db.compact(now - 2 * DAY, now - 35 * DAY) }
         runCatching { kg.forester.sg.data.Backup.autoBackupIfDue(ctx) }
     }
 
-    private fun cleanLogs(ctx: Context, now: Long, currentLog: String?) {
+    private fun cleanLogs(ctx: Context, now: Long, open: Set<String>) {
         val dir = File(ctx.getExternalFilesDir(null), "logs")
         val keepMs = Repo.settings.logRetentionHours * 3600_000L
-        val files = dir.listFiles { f -> f.name.endsWith(".csv") && f.name !in journals && f.name != currentLog }
+        val files = dir.listFiles { f -> f.name.endsWith(".csv") && f.name !in journals && f.name !in open }
             ?.sortedBy { it.lastModified() } ?: return
         val remaining = files.filter { f ->
             val old = now - f.lastModified() > keepMs

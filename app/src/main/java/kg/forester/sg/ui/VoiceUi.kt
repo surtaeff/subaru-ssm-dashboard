@@ -82,7 +82,10 @@ fun VoiceSettings() {
     val status by Voice.status.collectAsState()
     val heard by Voice.lastHeard.collectAsState()
     var on by remember { mutableStateOf(Voice.enabled(ctx)) }
-    var wake by remember { mutableStateOf(Voice.wakeWord(ctx)) }
+    // the typed name waits until «Сохранить имя», also when the tab is left (uxfix #9)
+    val nameDraft = rememberDraft("wake", "Имя помощника не сохранено: оно ждёт в «Звук и голос», нажмите там «Сохранить имя»")
+    val savedWake = Voice.wakeWord(ctx)
+    val wake = nameDraft.value("wake", savedWake)
     // the language may have been changed a moment ago in another tab of Settings
     LaunchedEffect(Unit) { Voice.ensure(ctx) }
     Row(Modifier.fillMaxSize()) {
@@ -97,15 +100,15 @@ fun VoiceSettings() {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    SettingTitle("Голосовой ассистент")
+                    SettingTitle("Голосовой помощник")
                     T("Офлайн, слушает своё имя. Модель ~45 МБ скачается один раз", 11.sp, C.Sub)
                 }
                 Switch(on, { on = it; Voice.setEnabled(ctx, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
             }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
-                value = wake, onValueChange = { wake = it }, singleLine = true,
-                label = { FieldLabel("Имя ассистента (на что он откликается)") },
+                value = wake, onValueChange = { nameDraft.set("wake", it, savedWake) }, singleLine = true,
+                label = { FieldLabel("Имя помощника (на что он откликается)") },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = C.Text, unfocusedTextColor = C.Text,
                     focusedBorderColor = C.Purple, unfocusedBorderColor = C.Border,
@@ -117,8 +120,10 @@ fun VoiceSettings() {
             Spacer(Modifier.height(8.dp))
             ActionButton("Сохранить имя", wake.isNotBlank()) {
                 Voice.setWakeWord(ctx, wake)
+                nameDraft.saved()
                 if (on) { Voice.stop(); Voice.start(ctx) }
             }
+            if (nameDraft.dirty) T("Не сохранено: нажмите «Сохранить имя»", 13.sp, C.Orange)
             Spacer(Modifier.height(12.dp))
             var gain by remember { mutableStateOf(Voice.gain(ctx)) }
             var sens by remember { mutableStateOf(Voice.sensitive(ctx)) }
@@ -142,7 +147,7 @@ fun VoiceSettings() {
                 Switch(gate, { gate = it; Voice.setGate(ctx, it); if (on) Voice.restart(ctx) },
                     colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
             }
-            SettingHint("Тишина не идёт в распознавание. Если ассистент перестал слышать имя, выключите.")
+            SettingHint("Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.")
             Spacer(Modifier.height(10.dp))
             T("Статус: $status", 13.sp, if (status.startsWith("слушаю")) C.Green else if (kg.forester.sg.data.Failure.looksFailed(status)) C.Orange else C.Sub)
             T("Услышано: ${heard.ifBlank { "—" }}", 13.sp, C.Sub)
@@ -165,7 +170,7 @@ fun VoiceSettings() {
                 // the grey example looks typed in, so with the field empty the button says the example instead of greying out
                 Box(Modifier.width(120.dp)) { ActionButton("Сказать", true) { Voice.rehearse(ctx, typed.trim().ifEmpty { Voice.grammar.SAMPLE_ASK }) } }
             }
-            SettingHint("Как будто сказали «${Voice.wakeWord(ctx)}, …»: шар покажет фразу, ассистент ответит и выполнит")
+            SettingHint("Как будто сказали «${Voice.wakeWord(ctx)}, …»: шар покажет фразу, помощник ответит и выполнит")
             Spacer(Modifier.height(12.dp))
             MediaAccessRow()
         }
