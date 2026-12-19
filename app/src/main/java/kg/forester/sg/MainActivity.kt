@@ -142,6 +142,10 @@ private fun android.app.Activity.lookTest(i: android.content.Intent) {
         val f = listOfNotNull(getExternalFilesDir(null), filesDir).map { java.io.File(it, name) }.firstOrNull { it.isFile }
         if (f != null) kg.forester.sg.ui.Wallpapers.onPicked(this, v.substringBefore('='), android.net.Uri.fromFile(f))
     }
+    // the theme editor's shots: … --es uiTheme light; … --es themeEditor Home (opens it on the look that is on)
+    i.getStringExtra("uiTheme")?.let { Repo.settings.uiTheme = it }
+    if (i.hasExtra("themeTab")) kg.forester.sg.ui.ThemeEditor.tab = i.getIntExtra("themeTab", 0)
+    i.getStringExtra("themeEditor")?.let { kg.forester.sg.ui.ThemeEditor.previewScreen = it; kg.forester.sg.ui.ThemeEditor.openForCurrent() }
 }
 
 /** Debug builds only, to see the check-engine icon with no car: adb … --ei pretendcodes 2 (0 takes them away); … --es openscreen Sensors. */

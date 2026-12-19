@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,6 +81,9 @@ object ThemeEditor {
     /** The screen shown in the preview, kept between openings. */
     var previewScreen by mutableStateOf("Home")
 
+    /** The tab on the right, kept between openings. */
+    var tab by mutableStateOf(0)
+
     /** Opens the editor on [spec]; [isNew] for a theme not saved yet. The screens' looks it has none for are taken as they are now. */
     fun open(spec: ThemeSpec, isNew: Boolean) {
         val now = LOOK_BOARDS.associateWith { BoardLooks.get(it) }
@@ -137,8 +141,9 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     var comparing by remember { mutableStateOf(false) }
     val before = remember(session) { ThemeBuild.palette(session.before) }
     // the draft is the look of everything while the editor is open, the editor's own panels included
-    LaunchedEffect(palette, comparing) {
-        C.applyPalette(if (comparing) before else palette)
+    LaunchedEffect(palette, comparing) { C.applyPalette(if (comparing) before else palette) }
+    // the screens' looks apart: a card style or a background changes no colour, so the palette alone would miss it
+    LaunchedEffect(draft.looks, comparing) {
         val looks = if (comparing) session.beforeLooks else draft.looks
         looks.forEach { (b, l) -> if (BoardLooks.get(b) != l) BoardLooks.set(b, l, persist = false) }
     }
@@ -155,7 +160,9 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
     }
 
     val speed = Repo.live.collectAsState().value.speedKmh ?: 0
-    val moving = speed > ThemeEditor.MOVING_KMH
+    // the demo's drive is made up: the car stands
+    val demo by Repo.demoOn.collectAsState()
+    val moving = !demo && speed > ThemeEditor.MOVING_KMH
     var confirmLeave by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var full by remember { mutableStateOf(false) }
@@ -174,9 +181,10 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
                 onClose = { if (dirty) confirmLeave = true else ThemeEditor.cancel() },
             )
             Row(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (wide) Column(Modifier.weight(0.58f).fillMaxHeight()) {
-                    PreviewFrame(ThemeEditor.previewScreen, Modifier.weight(1f).fillMaxWidth(), { comparing = it }, preview)
-                    Spacer(Modifier.height(10.dp))
+                // the preview as wide as its half, as tall as the screen's proportion; it, the switcher and the hint together, centred
+                if (wide) Column(Modifier.weight(0.55f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                    PreviewFrame(ThemeEditor.previewScreen, Modifier.weight(1f, fill = false).fillMaxWidth().aspectRatio(screenRatio()), { comparing = it }, preview)
+                    Spacer(Modifier.height(12.dp))
                     Segmented(PREVIEW_SCREENS.map { it.second }, PREVIEW_SCREENS.indexOfFirst { it.first == ThemeEditor.previewScreen }) {
                         ThemeEditor.previewScreen = PREVIEW_SCREENS[it].first
                     }
@@ -191,7 +199,7 @@ fun ThemeEditorPage(wide: Boolean, preview: @Composable (String) -> Unit) {
                         T("Удерживайте превью — покажу, как было", 15.sp, C.Sub, maxLines = 1)
                     }
                 }
-                Box(Modifier.weight(if (wide) 0.42f else 1f).fillMaxHeight().clip(RoundedCornerShape(Ui.rL)).background(C.Sheet)
+                Box(Modifier.weight(if (wide) 0.45f else 1f).fillMaxHeight().clip(RoundedCornerShape(Ui.rL)).background(C.Sheet)
                     .border(1.dp, Ui.hair(onSheet = true), RoundedCornerShape(Ui.rL))) {
                     EditorPanel(draft, palette, fixes, ::push, ::replace, { pictureFor = it })
                     if (moving) Box(Modifier.matchParentSize().background(C.Veil).pointerInput(Unit) {
@@ -300,7 +308,7 @@ fun Segmented(items: List<String>, selected: Int, modifier: Modifier = Modifier,
             Box(
                 Modifier.weight(1f).heightIn(min = maxOf(52.dp, LocalMinTap.current - 8.dp)).clip(RoundedCornerShape(Ui.rS + 2.dp))
                     .background(if (on) C.CardHi else Color.Transparent)
-                    .tapClickable { onPick(i) }.padding(horizontal = 8.dp),
+                    .tapClickable { onPick(i) }.padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 FitText(t, 17.sp, color = if (on) C.Text else C.Sub, weight = if (on) FontWeight.SemiBold else FontWeight.Medium,
@@ -342,15 +350,22 @@ private fun PreviewFrame(screen: String, modifier: Modifier, onCompare: (Boolean
     }
 }
 
+/** The app's width over its height, as it is laid out on this screen. */
+@Composable
+private fun screenRatio(): Float {
+    val root = LocalView.current.rootView
+    return if (root.width <= 0 || root.height <= 0) 16f / 9f else (root.width.toFloat() / root.height).coerceIn(1.2f, 3.6f)
+}
+
 /** The right half: the tabs and the one shown. */
 @Composable
 private fun EditorPanel(
     draft: ThemeSpec, palette: Palette, fixes: List<ContrastFix.Fix>,
     push: (ThemeSpec) -> Unit, replace: (ThemeSpec) -> Unit, pictureFor: (List<String>) -> Unit,
 ) {
-    var tab by remember { mutableStateOf(0) }
+    val tab = ThemeEditor.tab
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Segmented(TABS, tab, Modifier.fillMaxWidth()) { tab = it }
+        Segmented(TABS, tab, Modifier.fillMaxWidth()) { ThemeEditor.tab = it }
         Spacer(Modifier.height(14.dp))
         Column(Modifier.weight(1f).fillMaxWidth().cueScroll()) {
             when (tab) {

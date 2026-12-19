@@ -112,15 +112,16 @@ internal fun ColoursTab(draft: ThemeSpec, palette: Palette, fixes: List<Contrast
     Section("Акцент")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // the base's own accent, or the hue chosen in «Цвет интерфейса»
-        Dot(Brush.sweepGradient(listOf(C.theme.second, C.theme.main, C.theme.second)), "Как в теме", draft.accent == null) { push(draft.copy(accent = null)) }
+        val own = Palette.byId(draft.base).accentFor(C.chosen)
+        Dot(Brush.sweepGradient(listOf(own.second, own.main, own.second)), "Как в теме", draft.accent == null) { push(draft.copy(accent = null)) }
         ACCENTS.forEach { (rgb, name) -> Dot(androidx.compose.ui.graphics.SolidColor(ThemeBuild.color(rgb)), name, draft.accent == rgb) { push(draft.copy(accent = rgb)) } }
-        val own = draft.accent != null && ACCENTS.none { it.first == draft.accent }
+        val picked = draft.accent != null && ACCENTS.none { it.first == draft.accent }
         Box(
-            Modifier.size(52.dp).clip(CircleShape).background(if (own) ThemeBuild.color(draft.accent!!) else C.CardHi)
-                .then(if (own) Modifier.border(3.dp, C.Text, CircleShape) else Modifier)
+            Modifier.size(52.dp).clip(CircleShape).background(if (picked) ThemeBuild.color(draft.accent!!) else C.CardHi)
+                .then(if (picked) Modifier.border(3.dp, C.Text, CircleShape) else Modifier)
                 .tapClickable { editing = if (editing == "accent") null else "accent" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Lucide.Plus, "Свой цвет", tint = if (own) C.OnAccent else C.Text, modifier = Modifier.size(24.dp)) }
+        ) { Icon(Lucide.Plus, "Свой цвет", tint = if (picked) C.OnAccent else C.Text, modifier = Modifier.size(24.dp)) }
     }
     if (editing == "accent") {
         Spacer(Modifier.height(10.dp))
@@ -260,7 +261,7 @@ private val SCOPES = listOf(LOOK_BOARDS to "Все экраны") + LOOK_BOARDS.
 
 @Composable
 private fun ScopeRow(scope: Int, onScope: (Int) -> Unit) {
-    Segmented(SCOPES.map { it.second }, scope, Modifier.fillMaxWidth(), onScope)
+    ChipRow(SCOPES.indices.map { it to SCOPES[it].second }, scope, onScope)
 }
 
 private fun ThemeSpec.withLooks(boards: List<String>, change: (BoardLook) -> BoardLook): ThemeSpec =

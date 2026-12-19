@@ -963,13 +963,17 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier) {
         "Выключить демо?", "Демо-данные пропадут с экранов, приложение снова будет искать машину.",
         "Выключить", { kg.forester.sg.data.Repo.settings.demo = false }, { ask = false }, danger = false,
     )
+    // the calm themes: a neutral plate, no accent frame (it is a state, not an action)
+    val calm = C.palette.calm
+    val shape = RoundedCornerShape(if (calm) Ui.rS else 10.dp)
     Row(
-        modifier.padding(horizontal = 6.dp).heightIn(min = LocalCar.current.tap).clip(RoundedCornerShape(10.dp)).background(C.Violet.copy(alpha = 0.22f))
-            .border(1.dp, C.Violet, RoundedCornerShape(10.dp)).clickable { ask = true }
+        modifier.padding(horizontal = 6.dp).heightIn(min = LocalCar.current.tap).clip(shape)
+            .background(if (calm) C.CardHi else C.Violet.copy(alpha = 0.22f))
+            .border(1.dp, if (calm) Ui.hair(onSheet = true) else C.Violet, shape).clickable { ask = true }
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Lucide.MonitorPlay, null, tint = C.Violet, modifier = Modifier.size(16.dp))
+        Icon(Lucide.MonitorPlay, null, tint = if (calm) C.Sub else C.Violet, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         T(if (short) "Демо" else "Демо: не ваша машина", LocalCar.current.secondary, C.Text, FontWeight.SemiBold, maxLines = 1)
         Spacer(Modifier.width(6.dp))

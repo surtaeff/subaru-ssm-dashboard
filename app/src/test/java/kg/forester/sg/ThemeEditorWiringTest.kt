@@ -25,7 +25,8 @@ class ThemeEditorWiringTest {
     @Test fun editingIsForAParkedCar() {
         val e = src("ui/ThemeEditor.kt")
         assertTrue(e.contains("const val MOVING_KMH = 5"))
-        assertTrue(e.contains("val moving = speed > ThemeEditor.MOVING_KMH"))
+        // the demo's made-up drive doesn't lock it: the car stands
+        assertTrue(e.contains("val moving = !demo && speed > ThemeEditor.MOVING_KMH"))
         assertTrue(e.contains("Редактор доступен на стоянке"))
     }
 
@@ -36,7 +37,8 @@ class ThemeEditorWiringTest {
         assertTrue(cancel.contains("C.applyPalette(s.before)"))
         // the draft's looks never reach the settings while editing
         assertTrue(e.contains("BoardLooks.set(b, l, persist = false)"))
-        assertFalse(e.substringAfter("LaunchedEffect(palette, comparing)").substringBefore("}\n").contains("uiTheme ="))
+        // a look change with no colour change still reaches the preview
+        assertTrue(e.contains("LaunchedEffect(draft.looks, comparing)"))
     }
 
     @Test fun theDraftIsAppliedWithoutBeingStored() {
