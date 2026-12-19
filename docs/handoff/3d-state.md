@@ -45,7 +45,9 @@ credits in the existing format. Photos only CC0 / public domain / CC BY (record 
   - `render/render_turntable.py` — `.blend` import + `fix_gen_model()` for any id listed in bodies.json
     (plates at `render.plate_front_z/plate_rear_z`, exhausts at `render.exhausts`).
 
-## IN PROGRESS (exact next step) — updated 2026-12-19
+## IN PROGRESS (exact next step) — updated 2026-12-19 (late)
+Nothing running. All four passing bodies are packed and committed; see «Merge notes» for what the merge must do.
+
 Owner/coordinator decisions: bodies must be GENERATED (TripoSG), quality bar high ("not children's drawings"); compare
 stills side by side with a shipped body; don't ship toy-like ones (record them + stills in
 `cpwt-3d-work/review/<id>/`). NEW bodies go to `packs-src/car_<id>/` at the repo root (same files as assets/car_<id>),
@@ -104,6 +106,12 @@ Pipeline as it stands (all in `render/gen3d/`):
   BM + generated BH/GH, clay, outlines, inputs). Honest: a recognisable BP Legacy wagon, on a par with GH/BH; the
   front is plainer than the real one (headlights are flat patches). Mapping: Legacy/Outback/Liberty 2003–2009
   (USDM 2005–2009) → BP; the BL sedan of those years gets the wagon.
+- SF — SHIPPED to `packs-src/car_sf/` (2.8 MB; meta driveFrame 43). Generated from the REAR photo (seed 42;
+  "sf" = rear variant, "sf_front" the rejected generic-SUV try). Outlines `regions/sf.json`: side glass + B/C
+  pillars, windscreen, back window, mesh grille + square headlights, bumper slot, fog lamps, corner tail lamps,
+  roof rails. `flatten_side.xmin` 0.55 (open quarter windows), `glass_alpha` 0.85. Stills `review/sf/`. Honest: a
+  boxy SF Forester at turntable size, on a par with GH/BH; front grille lumpy, the tail lamps have a dark dent.
+  Mapping: Forester ≤2001, and 2002 outside JDM → SF.
 - BL — REJECTED: only a front photo on Commons under CC0/PD; the mesh is a fastback, not the B4 sedan
   (`review/bl/`). BP stands in.
 - First look at the raw meshes from the FRONT photos (`ortho/<id>_all.jpg` in scratch, clay with a 5 cm grid):
@@ -112,13 +120,25 @@ Pipeline as it stands (all in `render/gen3d/`):
   view, far camera) gives a much better wagon silhouette: `gen/bhr/raw_s42.glb` (variant `bhr` in bodies.json).
   Order now: BH (owner's car) from the rear photo → BP rerun → the others only if they pass the gate.
 
+## Merge notes (wip/addons, wip/d2-scene)
+- Layout matches wip/addons' `tools/packs/build_packs.py`: `packs-src/car_<id>/` = 72× car_/white_/mask_ webp +
+  plates.json + meta.json; build_packs wants each id in `CarModels3d` (GH, BH, BP, SF added). After the merge run
+  `python3 tools/packs/build_packs.py` (catalog + `assets/car_thumbs/<id>.webp`) and commit the catalog.
+  `car3dDir` here still checks assets only: take wip/addons' PackFs version at the merge (until the pack is there
+  the SG5 stands in, AutoPacks fetches it).
+- meta.json already carries wip/d2-scene's `tail` (and BH's `bar`, the red garnish across the tailgate):
+  BP/SF from `tools/car_tails.py` (detector, checked on overlays), GH/BH set by hand (the detector caught only the
+  red edge of GH's grey-and-red lenses, and does not make bars). At the merge add to `REVIEWED` in
+  tools/car_tails.py, or a later `--write` puts the detector's guesses back:
+  `"car_gh": {"tail": [[0.288, 0.472, 0.375, 0.556], [0.625, 0.472, 0.712, 0.556]]}`,
+  `"car_bh": {"tail": [[0.312, 0.49, 0.39, 0.60], [0.61, 0.49, 0.688, 0.60]], "bar": [0.33, 0.505, 0.67, 0.567]}`.
+  Boxes drawn: `cpwt-3d-work/review/tail_lamp_boxes_gh_bh_bp_sf.jpg`.
+
 ## REMAINS
-- Every body: prep boxes (badge/plate positions; grids in `prep/<id>/grid{0,1}.jpg`), generate, clean, quality gate.
-  SF front boxes already read off the grid: `--box 1022,488,1072,530 --box 1012,596,1148,684 --box 335,438,408,478`.
-- Mapping: `car3dFor()` (Impreza 2008–2011 → GH/GE; Legacy/Outback 2003–2009 → BP/BL; 1998–2003 → BH; Forester
-  ≤2002 → SF; Forester 2013–2018 → SJ; Outback 2010–2014 → BR), `CarModels3d` entries, `render_models.sh` file_of,
-  `Car3dChoiceTest`, README credits (photo authors + "TripoSG (MIT)"), compile + unit tests via
-  `/private/tmp/claude-501/s/941442678238/tools/gbuild.sh`.
+- Done: GH, BH, BP, SF shipped; GE, BL, BR, SJ rejected (stills in `cpwt-3d-work/review/<id>/`). Mapping in
+  `car3dFor()` + `CarModels3d` + `Car3dChoiceTest` (incl. `theBodiesMadeFromPhotosArePacks`), README credits.
+- If the owner wants SJ/BR/BL/GE anyway: the CC BY Sketchfab models below (need the owner's login), rendered with
+  `render_models.sh` like the other CAD bodies.
 - Alternative worth telling the owner: Sketchfab has CC BY artist models of most of these bodies (much better than
   generated ones; need the owner's Sketchfab login to download): GH `462192e741974d6c8fae4dcf74bd7e20` (szymonpasterczyk,
   Impreza MK3 GH 2007-2013), `ced2b84aeeb940389efa085508aec231` (niev, Impreza Wagon 2009); BP
