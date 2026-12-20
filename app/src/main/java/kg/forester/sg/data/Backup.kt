@@ -32,6 +32,13 @@ object Backup {
     /** Prefs files worth keeping; "gauge_images" only holds a pending gallery request. */
     internal val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice", kg.forester.sg.addons.AddonStore.FILE)
 
+    /** The settings a restore leaves out (see [withoutPrefs]): the fuel level last shown, which the sender gives fresh. */
+    internal val RESTORE_DROP = setOf("fuelShownL")
+
+    /** A SharedPreferences file's XML [xml] without the entries named [keys] (one self-closed element a line, as Android writes them). */
+    internal fun withoutPrefs(xml: String, keys: Set<String>): String =
+        xml.lines().filterNot { line -> keys.any { line.trimStart().startsWith("<") && line.contains("name=\"${it}\"") } }.joinToString("\n")
+
     /** A copy made before the add-ons has no addons file: the current one goes, and the next start migrates from the copy. */
     internal fun remigrate(restored: Set<String>): Boolean = "shared_prefs/${kg.forester.sg.addons.AddonStore.FILE}.xml" !in restored
     /**
@@ -122,6 +129,8 @@ object Backup {
         val db = ctx.getDatabasePath(DB)
         listOf(db, File(db.path + "-wal"), File(db.path + "-shm"), File(db.path + "-journal")).forEach { it.delete() }
         File(tmp, "databases/$DB").copyTo(db, overwrite = true)
+        // the settings without the last fuel level shown: the backup's may be days old, the sender gives it fresh
+        File(tmp, "shared_prefs/settings.xml").takeIf { it.isFile }?.let { f -> runCatching { f.writeText(withoutPrefs(f.readText(), RESTORE_DROP)) } }
         File(tmp, "shared_prefs").listFiles()?.forEach { it.copyTo(File(dataDir(ctx), "shared_prefs/${it.name}"), overwrite = true) }
         if (remigrate(File(tmp, "shared_prefs").listFiles().orEmpty().map { "shared_prefs/${it.name}" }.toSet()))
             File(dataDir(ctx), "shared_prefs/${kg.forester.sg.addons.AddonStore.FILE}.xml").delete()
