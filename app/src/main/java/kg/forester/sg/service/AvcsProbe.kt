@@ -40,8 +40,22 @@ object AvcsProbe {
     /** The description's start for a value this ECU doesn't list but answered: «Датчики» tags it. */
     const val NOTE = "нет в списке ЭБУ, адрес проверен чтением"
 
-    /** The most an OCV draws, mA: a 7 Ω coil on 14 V is 2 A at full duty; 0xFF (8160 mA) is a byte nothing fills. */
-    const val OCV_MAX_MA = 2500f
+    /**
+     * A valve current byte of 0xFF reads this, mA: a byte the ECU doesn't fill, never a current. The only reading taken
+     * out of a parameter the ECU lists: a shorted coil reads far above the 2 A a 7 Ω one draws on 14 V at full duty,
+     * and the info text tells the driver to look for exactly that.
+     */
+    const val OCV_FF_MA = 0xFF * 32f
+
+    /**
+     * The most a probed (unlisted) valve current reads, mA: more is a RAM byte, not a coil. Twice and a half a healthy
+     * coil's full duty, so a short shows before it is called junk.
+     */
+    const val OCV_PROBED_MAX_MA = 5000f
+
+    /** A valve current of [mA] worth showing: not 0xFF; a [probed] one ([NOTE]) within [OCV_PROBED_MAX_MA] too. */
+    fun ocvSane(mA: Float, probed: Boolean): Boolean =
+        !mA.isNaN() && mA >= 0f && mA != OCV_FF_MA && (!probed || mA <= OCV_PROBED_MAX_MA)
 
     /** Readings in a row out of range before a probed value is let go (a byte that changed into junk). */
     const val JUNK_READS = 10
@@ -68,7 +82,7 @@ object AvcsProbe {
     /** A byte a camshaft or a valve current can read: not 0x00 / 0xFF for an angle, nor out of its range. */
     fun plausible(p: RrParam, raw: Int): Boolean = when (p.id) {
         in SIDES -> raw != 0x00 && raw != 0xFF && (raw - 50f) in EngineGuard.AVCS_SANE
-        in CURRENTS -> raw != 0xFF && raw * 32f <= OCV_MAX_MA
+        in CURRENTS -> ocvSane(raw * 32f, probed = true)
         else -> false
     }
 
@@ -82,12 +96,50 @@ object AvcsProbe {
         return ok.filter { p -> p.id in SIDES || CURRENTS[p.id] in cams }.map { marked(it) }
     }
 
+    /** Of the candidates read one by one: those [got] with their byte, and those [silent] (unanswered). */
+    data class Singles(val got: List<Pair<RrParam, Byte>>, val silent: List<RrParam>)
+
+    /** Unanswered reads in a row after which the rest of a probe waits for the next one. */
+    const val SILENT_IN_ROW = 2
+
+    /**
+     * [cands] read one by one with [read] (null: unanswered), stopped after [SILENT_IN_ROW] silent ones in a row: an ECU
+     * that ignores unknown addresses (or a line gone quiet) costs a timeout each, and enough of them look like its mute.
+     * The ones not read are neither got nor silent: the next probe tries them.
+     */
+    inline fun singles(cands: List<RrParam>, read: (RrParam) -> Byte?): Singles {
+        val got = ArrayList<Pair<RrParam, Byte>>()
+        val silent = ArrayList<RrParam>()
+        var row = 0
+        for (p in cands) {
+            if (row >= SILENT_IN_ROW) break
+            val b = read(p)
+            if (b != null) { got += p to b; row = 0 } else { silent += p; row++ }
+        }
+        return Singles(got, silent)
+    }
+
+    /**
+     * What a probe keeps for the ROM, by id: each of [read] (answered) as its [kept] parameter or null (junk), and each
+     * of [refused] (unanswered while the ECU answered a known address) null. One left out of both — not tried, or
+     * silent with the line silent — is not kept at all: the next probe tries it again.
+     */
+    fun outcome(read: List<RrParam>, kept: List<RrParam>, refused: List<RrParam>): Map<String, RrParam?> {
+        val out = LinkedHashMap<String, RrParam?>()
+        for (p in read) out[p.id] = kept.firstOrNull { it.id == p.id }
+        for (p in refused) out[p.id] = null
+        return out
+    }
+
     fun marked(p: RrParam): RrParam = if (p.desc.startsWith(NOTE)) p else p.copy(desc = "$NOTE. ${p.desc}".trimEnd())
 
-    /** A value of a probed parameter in its units out of what it can be (the decoded reading). */
+    /**
+     * A value of a probed parameter in its units out of what it can be (the decoded reading). A current within
+     * [OCV_PROBED_MAX_MA] never is, however high: a shorted valve must not be let go as junk.
+     */
     fun junk(id: String, value: Double): Boolean = when (id) {
         in SIDES -> value.isNaN() || value.toFloat() !in EngineGuard.AVCS_SANE
-        in CURRENTS -> value.isNaN() || value < 0.0 || value > OCV_MAX_MA
+        in CURRENTS -> !ocvSane(value.toFloat(), probed = true)
         else -> false
     }
 

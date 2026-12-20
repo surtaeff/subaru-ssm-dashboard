@@ -1776,7 +1776,7 @@ class EcuService : Service() {
                     avcsAsked = avcsWant
                     if (avcsWant.first || avcsWant.second) {
                         if (client.streaming) EcuLink.mutex.withLock { client.stopStream() }
-                        runCatching { probeAvcs(client, init) }.onFailure { SsmTrace.log("avcs probe: $it") }
+                        runCatching { probeAvcs(client, init, addrs.firstOrNull()) }.onFailure { SsmTrace.log("avcs probe: $it") }
                     }
                 }
                 if (fast && !Repo.settings.fastPoll) { fast = false; EcuLink.mutex.withLock { client.stopStream() } }
@@ -2819,9 +2819,11 @@ class EcuService : Service() {
     /**
      * «AVCS: обе стороны» or «Ток клапанов AVCS» on: the values of those this ECU's capability bits leave out are read
      * once per ROM and run (see [AvcsProbe]), one request, each address alone if it is refused; the sane ones join the
-     * ECU's list.
+     * ECU's list. An ECU that ignores an unknown address costs at most the request and two single ones (then the rest
+     * wait for the next probe); its silence there sets no long gap for the connection, and a silence that isn't the
+     * ECU's ([known], an address of the regular list, unanswered too: the cable, a mute) is not kept as «refused».
      */
-    private suspend fun probeAvcs(client: SsmClient, init: EcuInit) {
+    private suspend fun probeAvcs(client: SsmClient, init: EcuInit, known: Int?) {
         val s = Repo.settings
         val rom = init.romId.uppercase()
         val found = synchronized(avcsFound) { avcsFound.getOrPut(rom) { HashMap() } }
@@ -2830,15 +2832,26 @@ class EcuService : Service() {
             val cands = AvcsProbe.candidates(rom, init.capabilities, RomRaider.load(this), listed, s.avcsBoth, s.avcsCurrent)
                 .filter { synchronized(avcsFound) { it.id !in found } }
             if (cands.isNotEmpty()) {
+                val kl = client.transport as? kg.forester.sg.ssm.KLineTransport
+                val gapBefore = kl?.longGap
                 val raw = EcuLink.mutex.withLock { client.read(cands.map { it.addr }.toIntArray()) }
-                // an ECU that lets a request with one unknown address pass in silence: each one alone
-                val got = if (raw != null) cands.zip(raw.toList()) else cands.mapNotNull { p ->
-                    EcuLink.mutex.withLock { client.read(intArrayOf(p.addr)) }?.firstOrNull()?.let { p to it }
+                // an ECU that lets a request with one unknown address pass in silence: each one alone, two silent in a row
+                // and the rest wait
+                val each = if (raw != null) AvcsProbe.Singles(cands.zip(raw.toList()), emptyList())
+                    else AvcsProbe.singles(cands) { p -> EcuLink.mutex.withLock { client.read(intArrayOf(p.addr)) }?.firstOrNull() }
+                // the silence the ECU's own refusal only if it still answers a known address now
+                val alive = raw != null || (known != null && EcuLink.mutex.withLock { client.read(intArrayOf(known)) } != null)
+                // the probe's own timeouts are no mute of the ECU's: its long gap off again once the ECU answers
+                if (alive && kl != null && gapBefore == false && kl.longGap) {
+                    kl.longGap = false
+                    SsmTrace.log("AVCS: the probe's unanswered addresses, not a mute: no long gap")
                 }
+                val got = each.got
                 val kept = AvcsProbe.accepted(got.map { it.first }, got.map { it.second }.toByteArray(), listed)
-                synchronized(avcsFound) { cands.forEach { p -> found[p.id] = kept.firstOrNull { it.id == p.id } } }
+                synchronized(avcsFound) { found.putAll(AvcsProbe.outcome(got.map { it.first }, kept, if (alive) each.silent else emptyList())) }
                 SsmTrace.log("AVCS: ${cands.joinToString(" ") { it.id }} not in ROM $rom's capability bits, read " +
                     (if (raw == null) "one by one: " else "once: ") + got.joinToString(" ") { "${it.first.id}=%02X".format(it.second) } +
+                    (if (each.silent.isNotEmpty()) ", silent ${each.silent.joinToString(" ") { it.id }}" + (if (alive) "" else " (the ECU silent to a known address too: tried again later)") else "") +
                     ", kept ${kept.joinToString(" ") { it.id }.ifEmpty { "none" }}", keep = true)
             }
         }

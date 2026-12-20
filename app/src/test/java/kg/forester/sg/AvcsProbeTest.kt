@@ -108,7 +108,65 @@ class AvcsProbeTest {
         // 0 mA is a valve at rest, 8160 mA (0xFF) a byte nothing fills
         assertFalse(AvcsProbe.junk("P52", 0.0))
         assertTrue(AvcsProbe.junk("P88", 8160.0))
-        assertTrue(EngineGuard.OCV_SANE.contains(1200f) && !EngineGuard.OCV_SANE.contains(8160f))
+        assertTrue(AvcsProbe.junk("P88", 6400.0))
+    }
+
+    @Test fun aShortedValveIsShownNotHidden() {
+        // a listed current: only the 0xFF byte is taken out, a short of 4 A or 6 A shows
+        assertTrue(AvcsProbe.ocvSane(1200f, probed = false))
+        assertTrue(AvcsProbe.ocvSane(4000f, probed = false))
+        assertTrue(AvcsProbe.ocvSane(6400f, probed = false))
+        assertFalse(AvcsProbe.ocvSane(8160f, probed = false))
+        assertFalse(AvcsProbe.ocvSane(-32f, probed = false))
+        // a probed one up to 5 A
+        assertTrue(AvcsProbe.ocvSane(4000f, probed = true))
+        assertFalse(AvcsProbe.ocvSane(6400f, probed = true))
+        // and a probed valve drawing 4 A for good is never let go as junk
+        val j = AvcsProbe.Junk()
+        repeat(AvcsProbe.JUNK_READS * 3) { assertTrue(j.see(setOf("P52"), mapOf("P52" to 4000.0)).isEmpty()) }
+        // a probed read of 4 A at the probe is kept
+        val p52 = defs.first { it.id == "P52" }
+        assertTrue(AvcsProbe.plausible(p52, 125))
+        assertFalse(AvcsProbe.plausible(p52, 0xFF))
+    }
+
+    @Test fun singleReadsStopAfterTwoSilentOnes() {
+        val byId = defs.associateBy { it.id }
+        val c = listOf("P49", "P83", "P84", "P52", "P53", "P87", "P88").map { byId.getValue(it) }
+        // an ECU that ignores unknown addresses: two timeouts, not seven
+        var asked = 0
+        val none = AvcsProbe.singles(c) { asked++; null }
+        assertEquals(2, asked)
+        assertEquals(2, none.silent.size)
+        assertTrue(none.got.isEmpty())
+        // an answer in between starts the count over
+        asked = 0
+        val some = AvcsProbe.singles(c) { p -> asked++; if (p.id in setOf("P83", "P52", "P87")) 0x40.toByte() else null }
+        assertEquals(listOf("P83", "P52", "P87"), some.got.map { it.first.id })
+        assertEquals(listOf("P49", "P84", "P53", "P88"), some.silent.map { it.id })
+        assertEquals(7, asked)
+    }
+
+    @Test fun aSilentLineIsNotKeptAsRefused() {
+        val byId = defs.associateBy { it.id }
+        val p49 = byId.getValue("P49"); val p83 = byId.getValue("P83"); val p84 = byId.getValue("P84")
+        val kept = listOf(AvcsProbe.marked(p49))
+        // P49 answered and kept, P83 answered junk, P84 silent while the ECU answered a known address: refused
+        val o = AvcsProbe.outcome(listOf(p49, p83), kept, listOf(p84))
+        assertEquals(kept[0], o["P49"])
+        assertTrue("P83" in o && o["P83"] == null)
+        assertTrue("P84" in o && o["P84"] == null)
+        // the line silent too: P84 not kept at all, tried again by the next probe
+        assertFalse("P84" in AvcsProbe.outcome(listOf(p49), kept, emptyList()))
+    }
+
+    @Test fun theProbesTimeoutsSetNoLongGap() {
+        val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        val probe = src.substringAfter("private suspend fun probeAvcs(").substringBefore("/** [EcuParams.decode]")
+        assertTrue(probe.contains("AvcsProbe.singles(cands)"))
+        assertTrue(probe.contains("kl.longGap = false"))
+        assertFalse("no mute ladder from the probe", probe.contains("ecuMuteOnLine") || probe.contains("recoverMute"))
+        assertTrue(probe.contains("if (alive) each.silent else emptyList()"))
     }
 
     @Test fun theCurrentsAreCardsAndLogColumns() {
@@ -122,7 +180,7 @@ class AvcsProbeTest {
 
     @Test fun theServiceProbesAndListsWhatItFound() {
         val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        assertTrue(src.contains("probeAvcs(client, init)"))
+        assertTrue(src.contains("probeAvcs(client, init, addrs.firstOrNull())"))
         assertTrue(src.contains("AvcsProbe.candidates("))
         assertTrue(src.contains("AvcsProbe.accepted("))
         assertTrue("the probed ones join the ECU's list", src.contains("withProbed(RomRaider.available("))

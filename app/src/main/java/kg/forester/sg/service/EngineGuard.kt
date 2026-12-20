@@ -494,7 +494,7 @@ class EngineGuard {
         val avcsExL = v("avcsExL")?.takeIf { it in AVCS_SANE }
         val avcsExR = v("avcsExR")?.takeIf { it in AVCS_SANE }
         val warmRulesC = Warmup.rulesWarmC(s.carMods.thermostat)
-        fun ocv(role: String) = v(role)?.takeIf { it in OCV_SANE }
+        fun ocv(role: String) = v(role)?.takeIf { AvcsProbe.ocvSane(it, roles[role]?.desc?.startsWith(AvcsProbe.NOTE) == true) }
         camCheck(v("camInL") ?: avcsInL, v("camInR") ?: e.avcsDeg?.takeIf { avcsInL != null && it in AVCS_SANE },
             v("camExL") ?: avcsExL, v("camExR") ?: avcsExR, e, dt, warmRulesC)
 
@@ -832,8 +832,6 @@ class EngineGuard {
         /** The valve current roles to read: none unless the driver asked for them. */
         fun ocvRoles(on: Boolean): Map<String, String> = if (on) OCV_ROLES else emptyMap()
 
-        /** A valve current out of this, mA, is a byte the ECU doesn't fill (0xFF reads 8160 mA), not a current. */
-        val OCV_SANE = 0f..AvcsProbe.OCV_MAX_MA
 
         /**
          * A trim (%) from the ROM's fine parameter [hi] (E82/E30/E81 correction, E83/E17/E48 learning) in place of the
