@@ -98,14 +98,38 @@ private fun readPermission(kind: InAppPicks.Kind): String? = when {
     else -> android.Manifest.permission.READ_EXTERNAL_STORAGE
 }
 
+/**
+ * Whether the list may read with [perm]: granted, or on Android 14 the pictures the driver chose in the system's dialog
+ * («Выбрать фото»: READ_MEDIA_VISUAL_USER_SELECTED alone, MediaStore then lists only those).
+ */
+internal fun mayRead(sdk: Int, perm: String?, has: (String) -> Boolean): Boolean =
+    perm == null || has(perm) ||
+        (sdk >= 34 && perm == android.Manifest.permission.READ_MEDIA_IMAGES && has("android.permission.READ_MEDIA_VISUAL_USER_SELECTED"))
+
 @Composable
 private fun InAppPickerDialog(r: InAppPicks.Request) {
     val ctx = LocalContext.current
     val perm = remember(r) { readPermission(r.kind) }
-    var granted by remember { mutableStateOf(perm == null || ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    fun check() = mayRead(Build.VERSION.SDK_INT, perm) { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    var granted by remember { mutableStateOf(check()) }
+    // the lists read again on the permission's answer and on coming back to the app (the system's dialog or its
+    // settings, where the grant may change with no answer to us): a list read before the grant stayed empty
+    var reload by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it || check(); reload++ }
     fun askNow() { if (perm != null) runCatching { ask.launch(perm) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("pick: permission: $it") } }
     LaunchedEffect(Unit) { if (!granted) askNow() }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(owner) {
+        var first = true
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                // the first resume is the one the dialog opened in
+                if (first) first = false else { granted = check(); reload++ }
+            }
+        }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
     val image = r.kind == InAppPicks.Kind.IMAGE
     var folders by remember { mutableStateOf(!image) }
     CarAlertDialog(
@@ -130,7 +154,7 @@ private fun InAppPickerDialog(r: InAppPicks.Request) {
                     Chip("Галерея", !folders, { folders = false }, Lucide.Image)
                     Chip("Папки", folders, { folders = true }, Lucide.Folder)
                 }
-                if (folders) FolderList(r, granted) else Gallery(r, granted)
+                if (folders) FolderList(r, granted, reload) else Gallery(r, granted, reload)
             }
         },
         confirmButton = { androidx.compose.material3.TextButton({ InAppPicks.finish(r, null) }) { Text("Отмена", color = C.Sub) } },
@@ -140,12 +164,28 @@ private fun InAppPickerDialog(r: InAppPicks.Request) {
 
 private val LIST_MAX = 460.dp
 
+/** Reads of the gallery before it counts as empty: a failed query (see [pictures]) is tried again a second later. */
+private const val PICTURE_TRIES = 3
+
+/** [read] up to [tries] times while it fails (null), a second apart; empty after the last failure. */
+internal suspend fun <T> readPictures(tries: Int, gapMs: Long = 1000L, read: suspend () -> List<T>?): List<T> {
+    repeat(tries) { i ->
+        read()?.let { return it }
+        if (i < tries - 1) kotlinx.coroutines.delay(gapMs)
+    }
+    return emptyList()
+}
+
 // ---- the gallery: MediaStore's pictures, newest first ----
 
 private class Picture(val id: Long, val uri: Uri, val name: String)
 
-/** At most [max] of the pictures MediaStore knows, newest first; empty without the permission. Slow: off the main thread. */
-private fun pictures(ctx: Context, max: Int = 600): List<Picture> = runCatching {
+/**
+ * At most [max] of the pictures MediaStore knows, newest first; empty without the permission, null when the query
+ * failed (a MediaProvider just started throws «Volume external_primary not found» until it has the volume). Slow: off
+ * the main thread.
+ */
+private fun pictures(ctx: Context, max: Int = 600): List<Picture>? = runCatching {
     val base = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val cols = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME)
     ctx.contentResolver.query(base, cols, null, null, "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use { c ->
@@ -156,7 +196,7 @@ private fun pictures(ctx: Context, max: Int = 600): List<Picture> = runCatching 
         }
         out
     }.orEmpty()
-}.onFailure { kg.forester.sg.ssm.SsmTrace.log("pick: gallery: $it") }.getOrDefault(emptyList())
+}.onFailure { kg.forester.sg.ssm.SsmTrace.log("pick: gallery: $it") }.getOrNull()
 
 /** A small copy of [p] for the grid. Slow: off the main thread. */
 @Suppress("DEPRECATION")
@@ -178,9 +218,23 @@ private fun decodeSmall(ctx: Context, uri: Uri): android.graphics.Bitmap? {
 }
 
 @Composable
-private fun Gallery(r: InAppPicks.Request, granted: Boolean) {
+private fun Gallery(r: InAppPicks.Request, granted: Boolean, reload: Int) {
     val ctx = LocalContext.current
-    val list by produceState<List<Picture>?>(null, granted) { value = withContext(Dispatchers.IO) { pictures(ctx.applicationContext) } }
+    // MediaStore's changes while the list is open (a picture saved or scanned after it was read): read again
+    var changes by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val cr = ctx.applicationContext.contentResolver
+        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { changes++ }
+        }
+        runCatching { cr.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, obs) }
+        onDispose { runCatching { cr.unregisterContentObserver(obs) } }
+    }
+    val list by produceState<List<Picture>?>(null, granted, reload, changes) {
+        // a scan's burst of changes: one read after it settles (a new key cancels this one)
+        if (changes > 0) kotlinx.coroutines.delay(400)
+        value = readPictures(PICTURE_TRIES) { withContext(Dispatchers.IO) { pictures(ctx.applicationContext) } }
+    }
     val cache = remember { android.util.LruCache<Long, ImageBitmap>(90) }
     val l = list
     when {
@@ -231,9 +285,9 @@ private val DATE = java.text.SimpleDateFormat("dd.MM.yy HH:mm", java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FolderList(r: InAppPicks.Request, granted: Boolean) {
+private fun FolderList(r: InAppPicks.Request, granted: Boolean, reload: Int) {
     val ctx = LocalContext.current
-    val roots by produceState<List<FilePick.Root>?>(null, granted) { value = withContext(Dispatchers.IO) { deviceRoots(ctx.applicationContext) } }
+    val roots by produceState<List<FilePick.Root>?>(null, granted, reload) { value = withContext(Dispatchers.IO) { deviceRoots(ctx.applicationContext) } }
     var root by remember { mutableStateOf<FilePick.Root?>(null) }
     var dir by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(roots) { if (root == null) roots?.firstOrNull()?.let { root = it; dir = it.dir } }
@@ -248,7 +302,7 @@ private fun FolderList(r: InAppPicks.Request, granted: Boolean) {
     if (r.kind == InAppPicks.Kind.DOCUMENT && r.exts.isNotEmpty()) Chip("Все файлы", all, { all = !all })
     val exts = if (all) emptySet() else r.exts
     val d = dir ?: return
-    val entries by produceState<List<FilePick.Entry>?>(null, d, granted, exts) { value = withContext(Dispatchers.IO) { FilePick.list(d, exts) } }
+    val entries by produceState<List<FilePick.Entry>?>(null, d, granted, exts, reload) { value = withContext(Dispatchers.IO) { FilePick.list(d, exts) } }
     val top = root?.dir
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (top != null && d.absolutePath != top.absolutePath) {
