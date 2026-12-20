@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta20",
- "name": "1.0-beta20",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta20/subaru-ssm-dashboard.apk",
- "size": 89887926,
- "notes": "Большое обновление: конструктор тем, новое окно пресетов, ночная сцена с дорогой, «Дополнения», ГБО, новые проверки датчиков. Приложение стало меньше: 3D-кузова скачиваются отдельно.",
+ "tag": "v1.0-beta21",
+ "name": "1.0-beta21",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta21/subaru-ssm-dashboard.apk",
+ "size": 89931034,
+ "notes": "Исправления по вашим сообщениям: вылет при выборе картинки на магнитолах без галереи, мобильная сеть с USB-модемом, остаток в баке на ходу, значки приложений в верхней строке, «На N с» у выходов, AVCS: все четыре фазы и ток клапанов.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "4b45f95c9725226207e67d018f91261ac5f53a731ee10430b063697f87852590"
+ "sha256": "c4caed92f4c9f9d6c020fca8327f39ccc9080575b23d9ba2c100f2ef1809bad7"
 }
