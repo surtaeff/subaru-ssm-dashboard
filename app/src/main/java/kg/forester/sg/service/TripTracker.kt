@@ -285,18 +285,24 @@ class FuelLevelFilter(initial: Double? = null) {
     private var settleS = 0.0
     /** The level when this stop's pull began: the rise at one stop is counted from it. */
     private var settleFrom: Double? = null
+    /** Seconds of the sender gone in a row (null samples): a short gap leaves the counts above as they are. */
+    private var goneS = 0.0
 
     /** The next reading is shown as it is (a point of the sender marked by hand). */
-    fun reset() { shown = null; highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null }
+    fun reset() { shown = null; highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null; goneS = 0.0 }
 
     /** [standing]: speed 0 with the engine running; the pull towards the sender waits for [SETTLE_S] of it. */
     fun feed(sender: Double?, burntL: Double, dtS: Double, standing: Boolean = false): Double? {
         if (sender == null) {
             // the sender gone for a moment: what was shown goes on by the burnt fuel, and comes back with it
             shown = shown?.let { (it - burntL).coerceAtLeast(0.0) }
-            highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null
+            // a dropped sample or two (a read missed) must not start the minute's hold or the stop's pull over: only a
+            // gap of [GONE_S] in a row does
+            goneS += dtS
+            if (goneS >= GONE_S) { highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null }
             return null
         }
+        goneS = 0.0
         val was = shown ?: return sender.also { shown = it }
         var v = (was - burntL).coerceAtLeast(0.0)
         if (sender > v + REFILL_L) {
@@ -334,6 +340,8 @@ class FuelLevelFilter(initial: Double? = null) {
         const val SETTLE_S = 30.0
         const val PULL_S = 300.0
         const val RISE_MAX_L = 2.0
+        /** The sender gone this long in a row (s): the hold and pull counts start over. */
+        const val GONE_S = 5.0
     }
 }
 

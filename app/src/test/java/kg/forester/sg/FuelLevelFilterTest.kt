@@ -36,6 +36,42 @@ class FuelLevelFilterTest {
 
     @Test fun noSenderNoLevel() = assertNull(FuelLevelFilter().feed(null, 0.1, 1.0))
 
+    @Test fun aMissedSampleDoesNotStartTheRefillHoldOver() {
+        val f = FuelLevelFilter()
+        f.feed(10.0, 0.0, 1.0)
+        var v = 0.0
+        // a read missed every 15 s (a null of 1 s): the refill is still taken after a minute of it
+        for (t in 0 until 59) v = if (t % 15 == 14) { f.feed(null, 0.0, 1.0); v } else f.feed(55.0, 0.0, 1.0)!!
+        assertTrue(v < 15.0)
+        repeat(4) { v = f.feed(55.0, 0.0, 1.0)!! }
+        assertEquals(55.0, v, 0.001)
+    }
+
+    @Test fun aLongGapStartsTheHoldOver() {
+        val f = FuelLevelFilter()
+        f.feed(10.0, 0.0, 1.0)
+        var v = 0.0
+        repeat(40) { v = f.feed(55.0, 0.0, 1.0)!! }
+        repeat(5) { assertNull(f.feed(null, 0.0, 1.0)) }
+        repeat(40) { v = f.feed(55.0, 0.0, 1.0)!! }
+        assertTrue("the hold counted from the gap's end: $v", v < 15.0)
+        repeat(20) { v = f.feed(55.0, 0.0, 1.0)!! }
+        assertEquals(55.0, v, 0.001)
+    }
+
+    @Test fun aShortGapKeepsTheStopsPull() {
+        val a = FuelLevelFilter(40.0)
+        val b = FuelLevelFilter(40.0)
+        var va = 0.0
+        var vb = 0.0
+        repeat(60) { va = a.feed(43.0, 0.0, 1.0, standing = true)!! }
+        repeat(30) { vb = b.feed(43.0, 0.0, 1.0, standing = true)!! }
+        b.feed(null, 0.0, 2.0)
+        repeat(30) { vb = b.feed(43.0, 0.0, 1.0, standing = true)!! }
+        assertTrue("pulled on: $vb", vb > 40.0)
+        assertEquals(va, vb, 0.01)
+    }
+
     /** Maxim's SG: left with 45, after 12 km it showed 46. Up and down hills the sender swings ±4 L; the litres only fall. */
     @Test fun drivingUpAndDownHillsNeverRaisesTheLevel() {
         val f = FuelLevelFilter()
