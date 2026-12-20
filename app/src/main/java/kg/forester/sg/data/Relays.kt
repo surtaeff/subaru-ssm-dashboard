@@ -268,10 +268,16 @@ object Relays {
 
     fun stopPulse(ch: Int) { if (ch in timed.value) timed.update { it - ch } }
 
-    fun pulsing(ch: Int, now: Long = System.currentTimeMillis()) = (timed.value[ch] ?: 0L) > now
+    fun pulsing(ch: Int, now: Long = System.currentTimeMillis()) = running(timed.value[ch], now)
 
-    /** The widget's tap on a timed button: on for its time, or off again before it. */
-    fun togglePulse(ch: Int) { if (pulsing(ch)) stopPulse(ch) else pulse(ch) }
+    /**
+     * A press until [until] still on at [now]. An entry whose time is up stays in [timed] until the rule engine's next
+     * round, which runs only with the box connected: it counts as over all the same.
+     */
+    fun running(until: Long?, now: Long): Boolean = until != null && until > now
+
+    /** The widget's tap on a timed button: on for its time, or off again before it (a press whose time is up: on again). */
+    fun togglePulse(ch: Int, now: Long = System.currentTimeMillis()) { if (pulsing(ch, now)) stopPulse(ch) else pulse(ch, now) }
     fun channel(ch: Int) = channels.value.firstOrNull { it.ch == ch }
 
     /** A widget button press: on and off by hand. */

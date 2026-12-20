@@ -81,6 +81,23 @@ class RelayPulseTest {
         assertNull(Relays.timed.value[7])
     }
 
+    /** The box away: no engine round drops the press whose time is up, it must not read as running («Стоп» stuck). */
+    @Test fun aPressWhoseTimeIsUpIsOverWithoutTheEngine() {
+        val c = tpl("empty").copy(pulseS = 5)
+        Relays.channels.value = listOf(c)
+        Relays.pulse(1, now = 1_000)
+        assertTrue(Relays.running(Relays.timed.value[1], 5_999))
+        assertFalse(Relays.running(Relays.timed.value[1], 6_000))
+        assertFalse(Relays.running(null, 0))
+        // the entry still there: a tap after the end starts a new press, it doesn't stop the old one
+        assertEquals(6_000L, Relays.timed.value[1])
+        Relays.togglePulse(1, now = 7_000)
+        assertEquals(12_000L, Relays.timed.value[1])
+        // a tap while it runs stops it
+        Relays.togglePulse(1, now = 8_000)
+        assertNull(Relays.timed.value[1])
+    }
+
     @Test fun noPressUnderAllOff() {
         Relays.channels.value = listOf(tpl("empty"))
         Relays.allOff.value = true

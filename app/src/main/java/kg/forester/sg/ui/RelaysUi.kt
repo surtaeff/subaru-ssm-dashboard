@@ -147,13 +147,14 @@ fun OutputWidget(id: String, m: Modifier) {
     val on = s?.want == true
     val col = Color(if (on) c.onColor else c.offColor)
     val until = Relays.timed.collectAsState().value[ch]
+    val clock = pulseClock(until)
     Panel(m, padding = 10.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(outIcon(c.icon), null, tint = col, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             T(c.label.ifBlank { c.name }, 13.sp, C.Sub, maxLines = 1, modifier = Modifier.weight(1f))
             // a timed press counts down: the engine's status, new each second while it runs, recomposes this
-            val left = until?.let { (it - System.currentTimeMillis() + 999) / 1000 }?.takeIf { it > 0 && on }
+            val left = until?.let { (it - clock + 999) / 1000 }?.takeIf { it > 0 && on }
             T(left?.let { "ещё $it с" } ?: when (c.manual) { Manual.AUTO -> "по правилам"; else -> "вручную" }, 12.sp,
                 if (left != null) C.Green else if (c.manual == Manual.AUTO) C.Violet else C.Orange)
         }
@@ -183,6 +184,24 @@ fun OutputWidget(id: String, m: Modifier) {
             }, blinking = s?.blink == true && on)
         }
     }
+}
+
+/**
+ * The clock a timed press until [until] is shown by: new each second while it runs and once at its end. Only the rule
+ * engine drops a press whose time is up, and only with the box connected: read at composition alone, «Стоп» stayed.
+ */
+@Composable
+private fun pulseClock(until: Long?): Long {
+    var now by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(until) {
+        while (true) {
+            now = System.currentTimeMillis()
+            val left = (until ?: return@LaunchedEffect) - now
+            if (left <= 0) return@LaunchedEffect
+            kotlinx.coroutines.delay(minOf(left, 1000L))
+        }
+    }
+    return now
 }
 
 /** The lamp: what the box says it is doing (the app's wish while there is no box). */
@@ -239,7 +258,7 @@ fun OutputsSection(board: BoxBoard, selected: String?, onSelect: (String) -> Uni
                     T(txt + if (c.manual != Manual.AUTO) " · вручную" else "", 12.sp, if (c.manual != Manual.AUTO) C.Orange else col, FontWeight.SemiBold, maxLines = 1)
                 }
                 // «Включить на время» right on the row, not only inside the output's page (Yaroslav didn't find it there)
-                val pulsing = (timed[c.ch] ?: 0L) > System.currentTimeMillis()
+                val pulsing = Relays.running(timed[c.ch], pulseClock(timed[c.ch]))
                 Chip(if (pulsing) "Стоп" else "На ${Relays.pulseSeconds(c)} с", pulsing, { Relays.togglePulse(c.ch) }, if (pulsing) Lucide.Square else Lucide.Timer)
             }
         }
@@ -519,7 +538,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
 @Composable
 private fun PulseControl(c: OutChannel) {
     val until = Relays.timed.collectAsState().value[c.ch]
-    val running = until != null && until > System.currentTimeMillis()
+    val running = Relays.running(until, pulseClock(until))
     val secs = Relays.pulseSeconds(c)
     Spacer(Modifier.height(8.dp))
     T("Включить на время", 14.sp, C.Sub)
