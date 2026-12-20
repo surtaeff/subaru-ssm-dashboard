@@ -267,31 +267,74 @@ object FuelCalc {
 
 /**
  * The fuel left as shown, from a sender that swings by litres on a slope and in turns (Ruen16, SG: 38, 34, 38 again
- * over a week). It goes down by the fuel counted as burnt and is pulled to the sender slowly (about 10 min), so a
- * dip doesn't show; a rise of over [REFILL_L] that holds a minute is a refill and is taken at once.
+ * over a week; Maxim, SG: «выезжал 45, проехав 12 км 46 стало»). On the move it only goes down, by the fuel counted as
+ * burnt: whatever the sender says, the litres never rise while driving. It is set by the sender only
+ *  - standing still with the engine running for [SETTLE_S] (the fuel has settled): pulled towards the sender over
+ *    about [PULL_S], up by at most [RISE_MAX_L] per stop (a bigger rise is a refill);
+ *  - a refill: the sender over [REFILL_L] higher for [HOLD_S], taken at once;
+ *  - a real drop: the sender over [DROP_L] lower for [HOLD_S] standing, five times that on the move (a wrong level
+ *    carried over, fuel drawn off).
+ * [initial] is the level shown at the last stop (kept in the settings): a restart on a slope starts from it, not from
+ * the slope's reading.
  */
-class FuelLevelFilter {
-    var shown: Double? = null
+class FuelLevelFilter(initial: Double? = null) {
+    var shown: Double? = initial
         private set
     private var highS = 0.0
+    private var lowS = 0.0
+    private var settleS = 0.0
+    /** The level when this stop's pull began: the rise at one stop is counted from it. */
+    private var settleFrom: Double? = null
 
     /** The next reading is shown as it is (a point of the sender marked by hand). */
-    fun reset() { shown = null; highS = 0.0 }
+    fun reset() { shown = null; highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null }
 
-    fun feed(sender: Double?, burntL: Double, dtS: Double): Double? {
-        if (sender == null) { shown = null; highS = 0.0; return null }
+    /** [standing]: speed 0 with the engine running; the pull towards the sender waits for [SETTLE_S] of it. */
+    fun feed(sender: Double?, burntL: Double, dtS: Double, standing: Boolean = false): Double? {
+        if (sender == null) {
+            // the sender gone for a moment: what was shown goes on by the burnt fuel, and comes back with it
+            shown = shown?.let { (it - burntL).coerceAtLeast(0.0) }
+            highS = 0.0; lowS = 0.0; settleS = 0.0; settleFrom = null
+            return null
+        }
         val was = shown ?: return sender.also { shown = it }
         var v = (was - burntL).coerceAtLeast(0.0)
         if (sender > v + REFILL_L) {
             highS += dtS
-            if (highS >= 60.0) { highS = 0.0; shown = sender; return sender }
+            if (highS >= HOLD_S) return jump(sender)
         } else highS = 0.0
-        v += (sender - v) * (dtS / 600.0).coerceIn(0.0, 1.0)
+        if (sender < v - DROP_L) {
+            // a long climb holds the sender low for minutes: on the move it takes five times as long
+            lowS += if (standing) dtS else dtS / 5
+            if (lowS >= HOLD_S) return jump(sender)
+        } else lowS = 0.0
+        if (standing) {
+            settleS += dtS
+            if (settleS >= SETTLE_S) {
+                val from = settleFrom ?: v.also { settleFrom = it }
+                v += (sender - v) * (dtS / PULL_S).coerceIn(0.0, 1.0)
+                // the rise of one stop is bounded; the fall by the sender is not (it only goes where the sender is)
+                v = minOf(v, from + RISE_MAX_L)
+            }
+        } else { settleS = 0.0; settleFrom = null }
         shown = v
         return v
     }
 
-    companion object { const val REFILL_L = 5.0 }
+    private fun jump(to: Double): Double {
+        highS = 0.0; lowS = 0.0; settleFrom = null
+        shown = to
+        return to
+    }
+
+    companion object {
+        const val REFILL_L = 5.0
+        const val DROP_L = 6.0
+        const val HOLD_S = 60.0
+        const val SETTLE_S = 30.0
+        const val PULL_S = 300.0
+        const val RISE_MAX_L = 2.0
+    }
 }
 
 /** The SensorBox fuel line's learning: points ready, share of the tank covered (null: no such input). */
@@ -338,7 +381,8 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         Repo.fuelSenderMarks.value = sensorCal.marked
     }
     private var sensorLeftL: Double? = null
-    private val levelFilter = FuelLevelFilter()
+    /** Starts from the level shown at the last stop: a restart on a slope or after an ignition cycle doesn't jump. */
+    private val levelFilter = FuelLevelFilter(s.fuelShownL.takeIf { it >= 0 })
     private var lhShown = 0.0
     /** Petrol burnt and not yet added to the settings' counters; on gas nothing comes here. */
     private var pendingFuel = 0.0
@@ -501,7 +545,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
             boxProgress.value = if (line == null) null else boxCal.progress(s.tankL)
         }
         // the sender's level goes down by the petrol only: on gas the tank's level holds
-        sensorLeftL = levelFilter.feed(sensorLeftL, split.petrolL, dt)
+        sensorLeftL = levelFilter.feed(sensorLeftL, split.petrolL, dt, standing = engineOn && speed < 1)
 
         if (now - lastSaveMs > 30_000) save(now)
         // the number on screen is smoothed over ~1.5 s; the trip totals above use the raw flow. By time, not per
@@ -570,6 +614,9 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     private fun save(now: Long) {
         lastSaveMs = now
         flushFuel()
+        // the level shown, for the next start (see FuelLevelFilter); -1: none to carry over (marked anew, no sender)
+        val shown = levelFilter.shown ?: -1.0
+        if (kotlin.math.abs(shown - s.fuelShownL) >= 0.05) s.fuelShownL = shown
         pastTrips = null
         val t = trip ?: return
         if (t.distanceKm < 0.05 && t.fuelL < 0.02) return

@@ -241,6 +241,11 @@ class Settings private constructor(
         set(v) = p.edit().putFloat("speedK", v.toFloat()).apply()
 
     /** Litres in the tank at the moment of the last refill. */
+    /** The fuel level last shown from the sender (service.FuelLevelFilter), carried over restarts; -1: none. */
+    var fuelShownL: Double
+        get() = p.getFloat("fuelShownL", -1f).toDouble()
+        set(v) = p.edit().putFloat("fuelShownL", v.toFloat()).apply()
+
     var fuelAtRefillL: Double
         get() = p.getFloat("fuelAtRefill", -1f).toDouble()
         set(v) = p.edit().putFloat("fuelAtRefill", v.toFloat()).apply()
