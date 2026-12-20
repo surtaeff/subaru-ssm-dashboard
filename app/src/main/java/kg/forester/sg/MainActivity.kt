@@ -220,14 +220,13 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { Repo.keepScreenOn.collect { applyKeepScreenOn(it) } }
         setContent {
             if (!kg.forester.sg.ui.languageReady()) return@setContent
-            // one gallery launcher for gauge pictures at the root, so the result survives the closed picker dialog
-            val pickGauge = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.GetContent()
-            ) { kg.forester.sg.data.GaugeImages.onPicked(this, it) }
+            // one gallery launcher for gauge pictures at the root, so the result survives the closed picker dialog; a head
+            // unit with no gallery gets the next picker or the app's own list (beta20: it crashed)
+            val pickGauge = kg.forester.sg.ui.rememberFilePicker { kg.forester.sg.data.GaugeImages.onPicked(this, it) }
             androidx.compose.runtime.CompositionLocalProvider(
                 kg.forester.sg.ui.LocalPickGaugeImage provides { target ->
                     kg.forester.sg.data.GaugeImages.setTarget(this, target)
-                    pickGauge.launch("image/*")
+                    pickGauge.pickImage()
                 },
             ) {
                 ScaledDensity {
@@ -244,6 +243,7 @@ class MainActivity : ComponentActivity() {
                             kg.forester.sg.ui.AddonGateHost()
                         }
                         kg.forester.sg.ui.StartSplash(appOn) { appOn = true }
+                        kg.forester.sg.ui.InAppPickHost()
                     }
                 }
             }

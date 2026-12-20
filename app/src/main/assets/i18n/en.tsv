@@ -6979,3 +6979,23 @@ Multitronics Bluetooth · экспериментально	Multitronics Bluetoot
 Демо закончилось, пока был открыт вопрос: в машину ничего не отправлено. Прочитайте ошибки снова	The demo ended while the question was open: nothing was sent to the car. Read the codes again
 Спектру нужен доступ к микрофону	The spectrum needs microphone access
 Микрофон: без этого разрешения Android не даёт показать спектр музыки. Сам микрофон для спектра не слушается	Microphone: without this permission Android does not let the app show the music spectrum. The microphone itself is not listened to for it
+// ui/SafePick.kt, ui/InAppPicker.kt, data/FilePick.kt: no gallery or file app on the head unit
+Нет приложения для выбора папки. Файл: {}	No app to choose a folder. File: {}
+Не удалось сохранить: нет доступа к памяти	Could not save: no access to the storage
+Выбор картинки	Choose a picture
+Выбор файла	Choose a file
+Нет приложения для выбора файлов: выберите здесь	No app to choose files: choose here
+Нужен доступ к памяти, чтобы показать файлы	Storage access is needed to show the files
+Галерея	Gallery
+Папки	Folders
+Картинок не найдено. Посмотрите в «Папки»	No pictures found. Look in “Folders”
+Нет доступных папок	No folders available
+Все файлы	All files
+Вверх	Up
+Папка пуста	The folder is empty
+Нет подходящих файлов ({})	No matching files ({})
+Загрузки	Downloads
+Документы	Documents
+Фото (DCIM)	Photos (DCIM)
+Картинки	Pictures
+USB / карта: {}	USB / card: {}

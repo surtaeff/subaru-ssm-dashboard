@@ -3,4 +3,8 @@
 <paths>
     <cache-path name="share" path="share/" />
     <cache-path name="update" path="update/" />
+    <!-- a file chosen in the app's own list (no system picker on the head unit) or saved there: memory, USB, card -->
+    <external-files-path name="own" path="." />
+    <external-path name="memory" path="." />
+    <root-path name="root" path="." />
 </paths>
