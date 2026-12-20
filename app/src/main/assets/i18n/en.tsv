@@ -6151,11 +6151,21 @@ Android снял выбор после аварийного закрытия	And
 Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.	For this, switch on “Run in background” and “Start on power-up” above: without them the app won't learn of the start.
 // ui/LogSettingsScreens.kt
 Мобильная сеть в верхней строке	Mobile network in the top bar
-Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android 10 и новее	Signal level and 2G–5G next to GPS. A tap opens the SIM and mobile network settings. The network type shows on Android 10 and newer
-У этого устройства нет модема: значок показывать нечему	This device has no modem: the icon has nothing to show
-Кнопки запуска в верхней строке	Launch buttons in the top bar
-Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь	No launch buttons yet: add them in Settings → Launch buttons, the first ones show up here
-Первые кнопки из Настройки → Кнопки запуска, в том же порядке: {}. На узком экране они теснят показатели верхней панели	The first buttons from Settings → Launch buttons, in the same order: {}. On a narrow screen they take room from the top bar's values
+Уровень сигнала и #G–#G рядом с GPS. Найден: {}. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android # и новее	Signal level and #G–#G next to GPS. Found: {}. A tap opens the SIM and mobile network settings. The network type shows on Android # and newer
+Модем не найден. Если SIM-карта в USB-модеме, включите всё равно: когда система не отдаёт уровень сигнала, значок покажет только сеть или будет перечёркнут. Нажатие открывает настройки мобильной сети	No modem found. If the SIM card is in a USB modem, switch it on anyway: when the system gives no signal level, the icon shows only the network or is crossed out. A tap opens the mobile network settings
+Приложения в верхней строке	Apps in the top bar
+До {} значков рядом с кнопкой темы: любая кнопка запуска или любое приложение. На узком экране они теснят показатели верхней панели	Up to {} icons next to the theme button: any launch button or any app. On a narrow screen they take room from the top bar's values
+Заменить	Replace
++ Добавить значок	+ Add an icon
+Кнопка запуска «{}»	Launch button “{}”
+Кнопка запуска удалена: замените или уберите	Launch button deleted: replace or remove it
+Значок в верхней строке	Icon in the top bar
+Откроется так же, как из боковой панели, «рядом» тоже	Opens just as from the side panel, “side by side” too
+// data/MobileSignal.kt
+USB-модем {}	USB modem {}
+модем устройства	the device's modem
+SIM-карта	a SIM card
+мобильная сеть	a mobile network
 // ui/RelaysUi.kt
 Кнопка на {} с	Button for {} s
 Включить на время	Switch on for a while
@@ -6175,6 +6185,7 @@ Android снял выбор после аварийного закрытия	And
 Выключено. Кнопка включает на {} с	Off. The button switches it on for {} s
 // ui/StatusIcons.kt
 Мобильная сеть	Mobile network
+Мобильная сеть: нет данных	Mobile network: nothing known
 // data/AlertKinds.kt
 Газ закончился (ГБО)	Gas ran out (LPG)
 По расчёту баллон пуст: дальше расход считается бензином	The tank is empty by the count: consumption is counted as petrol from here on

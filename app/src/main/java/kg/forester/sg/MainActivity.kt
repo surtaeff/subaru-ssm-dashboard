@@ -1261,12 +1261,13 @@ private fun TopBar(screen: Screen, logo: Boolean) {
     val headerValues = C.palette.headerValues
     val wanted = remember(topCfg, headerValues) { if (!headerValues) 0 else kg.forester.sg.ui.BottomBarCfg.parse(topCfg).take(kg.forester.sg.ui.BottomBarCfg.TOP_MAX).size }
     val showLogo = logo && kg.forester.sg.ui.logoShown()
-    // the driver's own icons: the mobile network where there is a modem, the first app shortcuts
+    // the driver's own icons: the mobile network when switched on (a modem found or not: a USB one may hide from
+    // Android, the icon then says what it can), the apps chosen for the header's slots
     val icons by Repo.topIcons.collectAsState()
-    val modem = remember { kg.forester.sg.data.MobileSignal.present(ctx) }
     val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
-    val mobile = icons.mobile && modem
-    val apps = minOf(icons.apps, shortcuts.size)
+    val mobile = icons.mobile
+    val topApps = remember(icons, shortcuts) { icons.resolved(shortcuts) }
+    val apps = topApps.size
     // in a wider face the same name takes more of the row
     // a theme's own wider type needs the room for the caption under the name too, at its smaller size
     val carHeader = kg.forester.sg.ui.rememberCarHeader()
@@ -1311,7 +1312,7 @@ private fun TopBar(screen: Screen, logo: Boolean) {
           }
             if (plan.checkDp > 0f) kg.forester.sg.ui.CheckEngineIcon()
             if (plan.gasDp > 0f) kg.forester.sg.ui.LpgBadge(Modifier.width(plan.gasDp.dp))
-            if (apps > 0) kg.forester.sg.ui.TopShortcuts(apps)
+            if (apps > 0) kg.forester.sg.ui.TopShortcuts(topApps)
             kg.forester.sg.ui.ThemeButton(22.dp)
             Spacer(Modifier.width(16.dp))
             if (plan.readings && headerValues) {

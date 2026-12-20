@@ -969,10 +969,20 @@ class Settings private constructor(
         get() = p.getBoolean("keepScreenOn", true)
         set(v) { p.edit().putBoolean("keepScreenOn", v).apply(); Repo.keepScreenOn.value = v }
 
-    /** The header's own icons: the mobile network (MobileSignal) and how many of the side panel's app shortcuts (0–3). */
+    /**
+     * The header's own icons: the mobile network (MobileSignal) and up to three app slots (TopIcons). Before, only a
+     * count of the side panel's first launch buttons («topShortcuts»): read as those positions until a slot is set.
+     * The count is still written, for an older version put back over this one.
+     */
     var topIcons: TopIcons
-        get() = TopIcons(p.getBoolean("topMobile", false), p.getInt("topShortcuts", 0).coerceIn(0, TopIcons.MAX_APPS))
-        set(v) { p.edit().putBoolean("topMobile", v.mobile).putInt("topShortcuts", v.apps).apply(); Repo.topIcons.value = v }
+        get() = TopIcons(
+            p.getBoolean("topMobile", false),
+            if (p.contains("topApps")) TopIcons.parse(p.getString("topApps", "").orEmpty()) else TopIcons.legacy(p.getInt("topShortcuts", 0)),
+        )
+        set(v) {
+            p.edit().putBoolean("topMobile", v.mobile).putString("topApps", TopIcons.format(v.slots)).putInt("topShortcuts", v.slots.size).apply()
+            Repo.topIcons.value = v
+        }
 
     /** Start the service when the head unit / phone starts or wakes up (ACC on). */
     var autostartService: Boolean

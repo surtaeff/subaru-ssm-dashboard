@@ -125,34 +125,7 @@ private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: 
         Column(Modifier.weight(1f).fillMaxHeight()) {
             T("Приложение", 14.sp, weight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { T("Поиск", 13.sp, C.Sub) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = C.Text, unfocusedTextColor = C.Text,
-                    focusedBorderColor = C.Purple, unfocusedBorderColor = C.Border,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            val filtered = apps.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
-            val found = androidx.compose.foundation.lazy.rememberLazyListState()
-            LazyColumn(Modifier.weight(1f).scrollCue(found), state = found) {
-                items(filtered, key = { it.pkg }) { a ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                            .background(if (a.pkg == pkg) C.Purple.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent)
-                            .clickable { pkg = a.pkg; if (label.isBlank()) label = a.label }
-                            .padding(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val bmp = appIconOf(a.pkg, 64) { a.icon }
-                        if (bmp != null) Image(bmp, null, Modifier.size(28.dp)) else Spacer(Modifier.size(28.dp))
-                        Spacer(Modifier.width(10.dp))
-                        T(a.label, 14.sp, maxLines = 1)
-                    }
-                }
-            }
+            AppSearchList(apps, query, { query = it }, { it.pkg == pkg }, Modifier.weight(1f)) { a -> pkg = a.pkg; if (label.isBlank()) label = a.label }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.width(300.dp).fillMaxHeight()) {
@@ -234,6 +207,47 @@ private fun SplitServiceRow() {
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
             })
+        }
+    }
+}
+
+/**
+ * The installed apps with a search field above them, each with its icon and name: the app of a launch button, and of
+ * a slot in the header (TopIconsSettings). [chosen] is drawn marked; a tap gives the app to [onPick].
+ */
+@Composable
+internal fun AppSearchList(
+    apps: List<InstalledApp>, query: String, onQuery: (String) -> Unit, chosen: (InstalledApp) -> Boolean, modifier: Modifier = Modifier,
+    onPick: (InstalledApp) -> Unit,
+) {
+    Column(modifier) {
+        OutlinedTextField(
+            value = query, onValueChange = onQuery, singleLine = true,
+            placeholder = { T("Поиск", 13.sp, C.Sub) },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = C.Text, unfocusedTextColor = C.Text,
+                focusedBorderColor = C.Purple, unfocusedBorderColor = C.Border,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        val filtered = apps.filter { query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true) }
+        val found = androidx.compose.foundation.lazy.rememberLazyListState()
+        LazyColumn(Modifier.weight(1f).scrollCue(found), state = found) {
+            items(filtered, key = { it.key }) { a ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(if (chosen(a)) C.Purple.copy(alpha = 0.25f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onPick(a) }
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val bmp = appIconOf(a.key, 64) { a.icon }
+                    if (bmp != null) Image(bmp, null, Modifier.size(28.dp)) else Spacer(Modifier.size(28.dp))
+                    Spacer(Modifier.width(10.dp))
+                    T(a.label, 14.sp, maxLines = 1)
+                }
+            }
         }
     }
 }

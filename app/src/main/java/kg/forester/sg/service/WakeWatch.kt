@@ -118,6 +118,8 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
             if (a in ACC_OFF_ACTIONS) { UnitPower.state.accOff(); HeadUnitSign.accSeen() }
             if (a == Intent.ACTION_SCREEN_OFF) UnitPower.state.screenOff()
             val usb = a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED || a == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED
+            // a USB modem plugged in or out: the mobile network's icon and its setting look again
+            if (usb) kg.forester.sg.data.MobileSignal.usbChanged(c)
             if (usb && !usbLines.take(SystemClock.elapsedRealtime())) return
             @Suppress("DEPRECATION")
             val dev = if (usb) i.getParcelableExtra<android.hardware.usb.UsbDevice>(android.hardware.usb.UsbManager.EXTRA_DEVICE) else null
