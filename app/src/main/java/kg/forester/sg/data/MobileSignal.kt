@@ -193,8 +193,16 @@ data class TopIcons(val mobile: Boolean = false, val slots: List<String> = empty
      * The old positions made the buttons they point at now, so moving a launch button no longer moves the header. One
      * pointing past the last button stays as it is: the slots keep their places, the settings' rows their numbers.
      */
-    fun pinned(shortcuts: List<Shortcut>): TopIcons = copy(slots = slots.map { ref ->
+    fun pinned(shortcuts: List<Shortcut>): TopIcons = copy(slots = capped(shortcuts).slots.map { ref ->
         if (ref.startsWith("#")) resolve(ref, shortcuts)?.key ?: ref else ref
+    })
+
+    /**
+     * Without the old count's positions past the last launch button: «3» with one button meant one icon, not two
+     * slots «Кнопка запуска удалена» in the settings. A slot the driver chose stays, its button removed or not.
+     */
+    fun capped(shortcuts: List<Shortcut>): TopIcons = copy(slots = slots.filterNot { ref ->
+        ref.startsWith("#") && (ref.drop(1).toIntOrNull() ?: Int.MAX_VALUE) >= shortcuts.size
     })
 
     /** Slot [i] set to [ref] (pinned first); past the end it is added, up to [MAX_APPS]. */
@@ -213,8 +221,8 @@ data class TopIcons(val mobile: Boolean = false, val slots: List<String> = empty
     companion object {
         const val MAX_APPS = 3
 
-        /** The old setting «the first [count] launch buttons», as slots. */
-        fun legacy(count: Int): List<String> = List(count.coerceIn(0, MAX_APPS)) { "#$it" }
+        /** The old setting «the first [count] launch buttons», as slots: no more than there are [shortcuts]. */
+        fun legacy(count: Int, shortcuts: Int = MAX_APPS): List<String> = List(count.coerceIn(0, minOf(MAX_APPS, shortcuts.coerceAtLeast(0)))) { "#$it" }
 
         fun parse(raw: String): List<String> = raw.split('|').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_APPS)
 

@@ -46,11 +46,19 @@ class TopIconsTest {
         assertEquals(listOf("sc:2", "sc:1"), t.slots)
     }
 
-    @Test fun anOldSlotPastTheButtonsKeepsItsPlace() {
-        // «3» with one launch button: rows 2 and 3 open nothing; clearing row 2 takes that one, not another
+    @Test fun anOldCountPastTheButtonsIsNoSlots() {
+        // «3» with one launch button: one icon, not two false «Кнопка запуска удалена» rows
+        assertEquals(listOf("#0"), TopIcons.legacy(3, shortcuts = 1))
+        assertEquals(0, TopIcons.legacy(3, shortcuts = 0).size)
+        assertEquals(2, TopIcons.legacy(2, shortcuts = 5).size)
         val old = TopIcons(slots = TopIcons.legacy(3))
-        assertEquals(listOf("sc:1", "#2"), old.withoutSlot(1, listOf(nav)).slots)
-        assertEquals(listOf("sc:1", "sc:7", "#2"), old.withSlot(1, "sc:7", listOf(nav)).slots)
+        assertEquals(listOf("#0"), old.capped(listOf(nav)).slots)
+        // changing a slot migrates without them
+        assertEquals(listOf("sc:1"), old.withoutSlot(1, listOf(nav)).slots)
+        assertEquals(listOf("sc:7"), old.withSlot(0, "sc:7", listOf(nav)).slots)
+        assertEquals(listOf("sc:1", "sc:7"), old.withSlot(1, "sc:7", listOf(nav)).slots)
+        // a slot the driver chose stays, its button removed or not
+        assertEquals(listOf("sc:99", "app:x"), TopIcons(slots = listOf("sc:99", "#5", "app:x")).capped(list).slots)
     }
 
     @Test fun aRemovedLaunchButtonLeavesNoIcon() {

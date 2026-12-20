@@ -352,10 +352,12 @@ private fun DistanceUnitChooser() {
 @Composable
 private fun TopIconsSettings() {
     val ctx = LocalContext.current
-    val icons by Repo.topIcons.collectAsState()
+    val stored by Repo.topIcons.collectAsState()
     val usbTick by kg.forester.sg.data.MobileSignal.changes.collectAsState()
     val modem = remember(usbTick) { kg.forester.sg.data.MobileSignal.detect(ctx) }
     val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
+    // the old count's positions past the last launch button are no slots (see TopIcons.capped)
+    val icons = remember(stored, shortcuts) { stored.capped(shortcuts) }
     SwitchRow("Мобильная сеть в верхней строке", if (modem != null) "Уровень сигнала и 2G–5G рядом с GPS. Найден: $modem. Нажатие открывает настройки SIM " +
         "и мобильной сети. Тип сети виден на Android 10 и новее"
         else "Модем не найден. Если SIM-карта в USB-модеме, включите всё равно: когда система не отдаёт уровень сигнала, " +
