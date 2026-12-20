@@ -1834,8 +1834,10 @@ class EcuService : Service() {
                     }
                     // ticked ones that didn't answer get another try now and then, and those left out of the stream a
                     // fresh read (a manual gearbox never stops the stream)
-                    if (dynoShort == null && client.streaming && (!ecuWatch.answers || streamExtras.dropped) && ecuWatch.addresses.isNotEmpty() &&
-                        System.currentTimeMillis() - fastWatchMs > 10_000) EcuLink.mutex.withLock { client.stopStream() }
+                    // (on a fragile ECU only once a minute: each restart risks its silence, see StreamPlan.watchApartDue)
+                    if (dynoShort == null && client.streaming && StreamPlan.watchApartDue((!ecuWatch.answers || streamExtras.dropped) &&
+                            ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - fastWatchMs, fragileNow()))
+                        EcuLink.mutex.withLock { client.stopStream() }
                     if (!client.streaming) {
                         fastWatchMs = System.currentTimeMillis()
                         fastShort = dynoShort != null
@@ -1844,6 +1846,9 @@ class EcuService : Service() {
                             // a list already read on its own needs no second read after each transmission request: that
                             // would leave the stream silent for one more request every N × 250 ms
                             // (the ones left out of the stream are read here each time it starts)
+                            streamExtras.before = watchKey(init.romId, ecuWatch.addresses) in streamedWatch
+                            if (streamExtras.backIn()) SsmTrace.log("fast poll: the watched addresses streamed in an earlier connection, " +
+                                "back in the stream once")
                             if (!ecuWatch.answers || streamExtras.dropped) ecuWatch.poll(client)
                             val inStream = ecuWatch.answers && !streamExtras.dropped
                             val want = if (inStream) ecuWatch.addresses.count { it !in addrs } else 0
@@ -1949,6 +1954,7 @@ class EcuService : Service() {
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
                     }
                     if (!fastShort) streamExtras.framed(fastAddrs.size > addrs.size)
+                    if (!fastShort && fastAddrs.size > addrs.size && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
                     streamInitAtMs = 0L
                     if (!fastFrameSeen) { fastFrameSeen = true; SsmTrace.log("fast poll: ${fastAddrs.size} addresses") }
                     if (cycle == 0) logFirstRead(addrs, raw)
@@ -2784,6 +2790,11 @@ class EcuService : Service() {
     private val ecuWatch = Watch(SsmClient.ECU, tcu = false)
     /** Hand-set capability bits on addresses the ECU lacks: their 0xFF/0x00 answers left out (S-05). */
     private val handBits = HandBits()
+
+    /** The watched lists that streamed, by ROM, in this run of the service (see StreamExtras.before). */
+    private val streamedWatch = HashSet<String>()
+
+    private fun watchKey(rom: String, addrs: IntArray) = rom.uppercase() + ":" + addrs.sorted().joinToString(",")
 
     /** What [probeAvcs] found per ROM in this run of the service, by id: the parameter kept, or null (refused, junk). */
     private val avcsFound = HashMap<String, MutableMap<String, RrParam?>>()
@@ -3820,7 +3831,27 @@ internal class StreamExtras {
     /** [silent] has just put them back: for the log, once. */
     private var cleared = false
 
-    fun listChanged() { dropped = false; trial = false; proven = false }
+    /**
+     * This list of watched addresses streamed for this ECU in an earlier connection of this run (set by the service
+     * before each start): a silence that dropped it in this one is more likely the ECU's mute at the start (Z259PJUQ,
+     * 2026-12-20 07:44: the 13 watched ones that had streamed for 19 minutes stayed out after a reconnect, read apart
+     * every 10 s). It goes back in once ([backIn]).
+     */
+    var before = false
+    /** [backIn] has put the list back once in this connection. */
+    private var backed = false
+
+    fun listChanged() { dropped = false; trial = false; proven = false; backed = false }
+
+    /**
+     * At a start of the stream: a list dropped here though it streamed [before] goes back in, once a connection (true:
+     * for the log). Silent again and [silent] drops it for the connection.
+     */
+    fun backIn(): Boolean {
+        if (!dropped || trial || !before || backed) return false
+        backed = true; dropped = false
+        return true
+    }
 
     /** A frame came on a stream that had watched addresses in it ([withExtras]), or on the regular list alone. */
     fun framed(withExtras: Boolean) {

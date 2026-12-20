@@ -114,4 +114,47 @@ class StreamNeverDriveTest {
         now += kg.forester.sg.service.StreamRestarts.DRIVE_GAP_MS
         org.junit.Assert.assertFalse(n.off("2F04207006"))
     }
+
+    @Test fun aListThatStreamedBeforeGoesBackInOnce() {
+        // Z259PJUQ 2026-12-20: the 13 watched ones streamed 07:20–07:39; after the reconnect of 07:44 they stayed out
+        val x = StreamExtras()
+        assertTrue(x.silent(withExtras = true, run = 0))
+        x.framed(withExtras = false)
+        assertTrue(x.dropped)
+        // not known to have streamed: they stay out
+        assertFalse(x.backIn())
+        x.before = true
+        assertTrue(x.backIn())
+        assertFalse(x.dropped)
+        // silent again with them: out for the connection, no second try
+        assertTrue(x.silent(withExtras = true, run = 0))
+        x.framed(withExtras = false)
+        assertFalse(x.backIn())
+        assertTrue(x.dropped)
+    }
+
+    @Test fun backInWaitsForTheTrial() {
+        val x = StreamExtras()
+        x.before = true
+        assertFalse("nothing dropped", x.backIn())
+        assertTrue(x.silent(withExtras = true, run = 0))
+        // the regular list alone hasn't told yet whose silence it was
+        assertFalse(x.backIn())
+        x.framed(withExtras = false)
+        assertTrue(x.backIn())
+        // framed with them: they stream, a later silence is the ECU's
+        x.framed(withExtras = true)
+        assertFalse(x.silent(withExtras = true, run = 0))
+        assertFalse(x.dropped)
+    }
+
+    @Test fun watchedReadApartOnAFragileEcuOnlyOnceAMinute() {
+        val plan = kg.forester.sg.service.StreamPlan
+        // Z259PJUQ 07:44–07:47: every 10 s the stream stopped for them, each restart after a 2 s pause, until one stayed silent
+        assertTrue(plan.watchApartDue(true, 10_001, fragile = false))
+        assertFalse(plan.watchApartDue(true, 10_001, fragile = true))
+        assertFalse(plan.watchApartDue(true, 59_000, fragile = true))
+        assertTrue(plan.watchApartDue(true, 60_001, fragile = true))
+        assertFalse("all in the stream and answering", plan.watchApartDue(false, 120_000, fragile = false))
+    }
 }

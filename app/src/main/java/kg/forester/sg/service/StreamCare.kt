@@ -222,6 +222,20 @@ internal object StreamPlan {
     /** Silent restarts in a row with not one frame between them: the stream goes for the connection whatever the score. */
     const val SILENT_IN_ROW_MAX = 3
 
+    /** The stream stopped for the watched parameters read apart (left out of it, or not answering): this often at most. */
+    const val WATCH_APART_MS = 10_000L
+
+    /**
+     * The running stream is to be stopped now for the watched parameters ([watchApart]: some are left out of it or
+     * don't answer), [sinceMs] after the last start: every [WATCH_APART_MS], but on a fragile ROM only with the
+     * transmission's turn, at most every [StreamCare.TCU_GAP_MS]. Z259PJUQ (2F04207006, beta20, 2026-12-20 07:44–07:47)
+     * had its 13 watched ones out of the stream after a silence: the stream stopped every 10 s for them, each restart
+     * after the learnt 2 s pause, and at 07:47:34 one restart fell silent for good (plain requests, ~1 sample a
+     * second, for the rest of the drive). Every start reads them anyway (the transmission's turn, a mute).
+     */
+    fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean): Boolean =
+        watchApart && sinceMs > if (fragile) StreamCare.TCU_GAP_MS else WATCH_APART_MS
+
     /** At a connection: [off] no stream; [byScore] its restarts fell silent this drive, but the score says stream. */
     data class Start(val off: Boolean, val byScore: Boolean)
 
