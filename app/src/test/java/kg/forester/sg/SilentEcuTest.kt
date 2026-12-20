@@ -64,8 +64,10 @@ class SilentEcuTest {
 
     @Test fun quickTimeoutGrowsWithTheRequest() {
         // 8 addresses: 31 bytes out, 14 back
-        assertEquals(693L, KLineTransport.readTimeoutMs(31, 8))
-        assertTrue(KLineTransport.readTimeoutMs(199, 64) in 1100L..1300L)
+        assertEquals(493L, KLineTransport.readTimeoutMs(31, 8))
+        assertTrue(KLineTransport.readTimeoutMs(199, 64) in 900L..1100L)
+        // the slowest answer of the logs (DMHB8RKL's CH340, 201 ms past its wire time) still comes inside it
+        assertTrue(KLineTransport.readTimeoutMs(31, 8) - (31 + 14) * 10_000L / 4800 > 201 + 150)
     }
 
     @Test fun aReadAnsweredBeforeTimesOutQuickly() {
@@ -77,8 +79,8 @@ class SilentEcuTest {
         line.mute = false
         assertArrayEquals(ByteArray(8) { (it + 1).toByte() }, c.read(eight))
         line.mute = true
-        // two quick tries (the lost request asked once more), not 2 s each
-        assertTrue(timed { assertNull(c.read(eight)) } in 1300L..1800L)
+        // two quick tries (the lost request asked once more), ~0.5 s each, not 2 s each
+        assertTrue(timed { assertNull(c.read(eight)) } in 900L..1400L)
     }
 
     @Test fun theInitKeepsTwoSeconds() {

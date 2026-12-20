@@ -51,6 +51,14 @@ data class GuardState(
     val avcsExR: Float? = null,
     /** «AVCS: обе стороны» is on, and this ECU lists none of the other camshafts: the card says so instead of nothing. */
     val avcsOthersMissing: Boolean = false,
+    /**
+     * The current through each side's AVCS oil control valve, mA, while «Ток клапанов AVCS» is on and the ECU gives it
+     * (RomRaider P52, P53, P87, P88). Null = not read.
+     */
+    val ocvInR: Float? = null,
+    val ocvInL: Float? = null,
+    val ocvExR: Float? = null,
+    val ocvExL: Float? = null,
     val thermostat: String = "",
     val coolantMax: Int? = null,
     val atfMax: Int? = null,
@@ -66,7 +74,8 @@ data class GuardState(
  * kept is what was learned or decided (IAM, the turbo latch, the cool-down).
  */
 fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null,
-    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false, misfires = null)
+    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false, misfires = null,
+    ocvInR = null, ocvInL = null, ocvExR = null, ocvExL = null)
 
 /** Highest (and lowest) values since the start of the trip or the last reset. */
 data class Peaks(
@@ -229,6 +238,8 @@ class EngineGuard {
             // «AVCS: обе стороны»: the left intake (the standard AVCS byte 0x3C is the right one) and the exhausts where
             // the ECU lists them (its capability bits, RomRaider.available): 1 to 3 bytes more per poll, so only when asked
             *avcsRoles(Repo.settings.avcsBoth).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
+            // «Ток клапанов AVCS»: the valve currents the ECU gives (its bits, or AvcsProbe's read), 1 to 4 bytes more per poll
+            *ocvRoles(Repo.settings.avcsCurrent).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
             // «Запись лога кнопкой обогрева»: the switch byte 0x64, one address for all eight bits, only while the option is on
             *DefogLog.SWITCHES.mapNotNull { (bit, id) -> pick("sw64_$bit", id)?.takeIf { Repo.settings.logByDefogger }?.let { "sw64_$bit" to it } }.toTypedArray(),
         ).toMap() + CustomParam.STAND_IN.mapNotNull { r -> pick(r)?.let { r to it } }
@@ -242,8 +253,11 @@ class EngineGuard {
 
     fun role(name: String): RrParam? = roles[name]
 
-    /** The ids of the «AVCS: обе стороны» roles now read: logged in a column of their own, unlike the other internal ones. */
-    fun avcsIds(): Set<String> = AVCS_ROLES.keys.mapNotNull { roles[it]?.id }.toSet()
+    /**
+     * The ids of the «AVCS: обе стороны» and «Ток клапанов AVCS» roles now read: logged in a column of their own, unlike
+     * the other internal ones.
+     */
+    fun avcsIds(): Set<String> = (AVCS_ROLES.keys + OCV_ROLES.keys).mapNotNull { roles[it]?.id }.toSet()
 
     /**
      * Left and right camshafts of the same kind sit at the same angle on a warm idle and a steady cruise (the EJ20X's real
@@ -480,6 +494,7 @@ class EngineGuard {
         val avcsExL = v("avcsExL")?.takeIf { it in AVCS_SANE }
         val avcsExR = v("avcsExR")?.takeIf { it in AVCS_SANE }
         val warmRulesC = Warmup.rulesWarmC(s.carMods.thermostat)
+        fun ocv(role: String) = v(role)?.takeIf { it in OCV_SANE }
         camCheck(v("camInL") ?: avcsInL, v("camInR") ?: e.avcsDeg?.takeIf { avcsInL != null && it in AVCS_SANE },
             v("camExL") ?: avcsExL, v("camExR") ?: avcsExR, e, dt, warmRulesC)
 
@@ -627,6 +642,7 @@ class EngineGuard {
             warmupMin = warmupMin ?: g.warmupMin, warmC = warmC,
             avcsInL = avcsInL, avcsExL = avcsExL, avcsExR = avcsExR,
             avcsOthersMissing = s.avcsBoth && AVCS_ROLES.keys.none { it in roles } && roles.isNotEmpty(),
+            ocvInR = ocv("ocvInR"), ocvInL = ocv("ocvInL"), ocvExR = ocv("ocvExR"), ocvExL = ocv("ocvExL"),
             thermostat = when {
                 coldStartMs != 0L -> "прогрев: ${(now - coldStartMs) / 60_000} мин, ОЖ ${c ?: "—"}°"
                 warmupMin != null -> "последний прогрев до %d°: %.0f мин".format(warmC, warmupMin)
@@ -796,6 +812,15 @@ class EngineGuard {
 
         /** The roles to read: none unless the driver asked for both sides. */
         fun avcsRoles(both: Boolean): Map<String, String> = if (both) AVCS_ROLES else emptyMap()
+
+        /** The roles of «Ток клапанов AVCS» and the RomRaider ids read for them: intake right/left, exhaust right/left. */
+        val OCV_ROLES = linkedMapOf("ocvInR" to "P52", "ocvInL" to "P53", "ocvExR" to "P87", "ocvExL" to "P88")
+
+        /** The valve current roles to read: none unless the driver asked for them. */
+        fun ocvRoles(on: Boolean): Map<String, String> = if (on) OCV_ROLES else emptyMap()
+
+        /** A valve current out of this, mA, is a byte the ECU doesn't fill (0xFF reads 8160 mA), not a current. */
+        val OCV_SANE = 0f..AvcsProbe.OCV_MAX_MA
 
         /**
          * A trim (%) from the ROM's fine parameter [hi] (E82/E30/E81 correction, E83/E17/E48 learning) in place of the

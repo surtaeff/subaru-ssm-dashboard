@@ -220,6 +220,17 @@ object Metrics {
     )
 
     /**
+     * «Ток клапанов AVCS» (Настройки, опрос): the current through each side's AVCS oil control valve, mA, where the ECU
+     * gives it. Offered in the lists only while that is on.
+     */
+    val ocvCurrents: List<Indicator> = listOf(
+        Indicator("ocvInR", "Ток клапана AVCS: впуск, правый", "OCV вп. П", Lucide.Zap, "мА", "%.0f", 0f, 1500f, "Двигатель") { it.guard.ocvInR },
+        Indicator("ocvInL", "Ток клапана AVCS: впуск, левый", "OCV вп. Л", Lucide.Zap, "мА", "%.0f", 0f, 1500f, "Двигатель") { it.guard.ocvInL },
+        Indicator("ocvExR", "Ток клапана AVCS: выпуск, правый", "OCV вып. П", Lucide.Zap, "мА", "%.0f", 0f, 1500f, "Двигатель") { it.guard.ocvExR },
+        Indicator("ocvExL", "Ток клапана AVCS: выпуск, левый", "OCV вып. Л", Lucide.Zap, "мА", "%.0f", 0f, 1500f, "Двигатель") { it.guard.ocvExL },
+    )
+
+    /**
      * The gas system's values (ГБО): offered in the lists only while it is turned on. The litres are the count's, from
      * the gas refills; the burn on gas as [gasPer100Shown] gives it.
      */
@@ -266,7 +277,7 @@ object Metrics {
         return parts.joinToString(" · ")
     }
 
-    private val byId = (builtIn + avcsSides + lpgValues + derived.map { it.first }).associateBy { it.id }
+    private val byId = (builtIn + avcsSides + ocvCurrents + lpgValues + derived.map { it.first }).associateBy { it.id }
 
     /** A box pressure in bar, whatever unit its sensor was set up in. */
     fun fuelBar(v: Float, unit: String) = Derived.bar(v, unit)
@@ -357,7 +368,7 @@ object Metrics {
         val canIds = can.map { it.id }.toSet()
         // the values of switched-off add-ons (SensorBox, ШДК, ГБО) aren't offered; [of] still gives them for the cards kept
         val box = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
-        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
+        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)).filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     }

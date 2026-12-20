@@ -7019,3 +7019,20 @@ Multitronics Bluetooth · экспериментально	Multitronics Bluetoot
 Фото (DCIM)	Photos (DCIM)
 Картинки	Pictures
 USB / карта: {}	USB / card: {}
+// AVCS valve currents (wip/ecu3)
+Ток клапана AVCS: впуск, правый	AVCS valve current: intake, right
+Ток клапана AVCS: впуск, левый	AVCS valve current: intake, left
+Ток клапана AVCS: выпуск, правый	AVCS valve current: exhaust, right
+Ток клапана AVCS: выпуск, левый	AVCS valve current: exhaust, left
+OCV вп. П	OCV in. R
+OCV вп. Л	OCV in. L
+OCV вып. П	OCV ex. R
+OCV вып. Л	OCV ex. L
+Ток клапанов AVCS	AVCS valve current
+Ток через клапаны AVCS (OCV), мА, где ЭБУ его отдаёт: ещё 1–4 байта в каждом опросе. Видно в текущих значениях, в карточках и в логе. Помогает отличить обрыв или замыкание в цепи клапана от заклинившего клапана	The current through the AVCS valves (OCV), mA, where the ECU gives it: 1–4 more bytes in each poll. Shown in the live values, on cards and in the log. Helps tell a broken or shorted valve circuit from a stuck valve
+Этот ЭБУ не отдаёт ток клапанов AVCS	This ECU doesn't give the AVCS valve current
+Клапанов с током: {}	Valves with current: {}
+не в списке ЭБУ	not in the ECU's list
+Ток через электромагнитный клапан AVCS (OCV): им ЭБУ поворачивает распредвал этой стороны.	The current through the AVCS solenoid valve (OCV): the ECU turns this side's camshaft with it.
+ЭБУ сам измеряет ток клапана и отдаёт его по SSM: байт × 32, мА (RomRaider P52, P53 — впуск, P87, P88 — выпуск). Читается, пока включено «Ток клапанов AVCS» (Настройки → Функции), и только где ЭБУ его отдаёт.	The ECU measures the valve current itself and gives it over SSM: byte × 32, mA (RomRaider P52, P53: intake, P87, P88: exhaust). Read while “AVCS valve current” is on (Settings → Features), and only where the ECU gives it.
+Клапан управляется скважностью: больше — вал поворачивается вперёд, средняя — держит угол, меньше — возвращается. Скважность клапанов можно отметить в «Датчиках» (P50, P51 — впуск, P85, P86 — выпуск). 0 мА при скважности заметно выше нуля — обрыв в цепи клапана (провод, разъём, обмотка). Ток заметно выше, чем у клапана другой стороны при той же скважности, — замыкание в обмотке или проводке. Ток как у другой стороны, а угол AVCS не меняется — клапан заклинило, забита сетка в болте подачи масла или мало масла. 0 мА, а угол AVCS исправно меняется — неисправна цепь измерения тока в самом ЭБУ, клапан работает.	The valve is driven by duty cycle: higher turns the camshaft forward, mid holds the angle, lower brings it back. The valves' duty can be ticked on “Sensors” (P50, P51: intake, P85, P86: exhaust). 0 mA with the duty clearly above zero: a break in the valve circuit (wire, connector, coil). Current clearly higher than the other side's valve at the same duty: a short in the coil or wiring. Current like the other side's but the AVCS angle doesn't change: the valve is stuck, the screen in the oil feed bolt is clogged or the oil is low. 0 mA but the AVCS angle changes normally: the current sense circuit in the ECU itself is faulty, the valve works.
