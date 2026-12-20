@@ -34,6 +34,37 @@ class StatusIconsTest {
     }
 
     /** No permission is asked for the icon: the network type proper would need READ_PHONE_STATE. */
+    @Test fun aModemIsFoundByAnySign() {
+        val none = android.telephony.TelephonyManager.PHONE_TYPE_NONE
+        val unknown = android.telephony.TelephonyManager.SIM_STATE_UNKNOWN
+        val absent = android.telephony.TelephonyManager.SIM_STATE_ABSENT
+        // Maxim's K2401: no telephony feature, nothing from the SIM, a Fibocom MG661 on USB and a CH340 cable beside it
+        assertEquals("USB-модем Fibocom", MobileSignal.detectOf(false, none, unknown, false, listOf(0x1A86 to 0x7523, 0x2CB7 to 0x0A0B)))
+        // the same modem before its mode switch
+        assertEquals("USB-модем Unisoc", MobileSignal.detectOf(false, none, unknown, false, listOf(0x1782 to 0x4D30)))
+        assertEquals("модем устройства", MobileSignal.detectOf(true, none, unknown, false, emptyList()))
+        assertEquals("модем устройства", MobileSignal.detectOf(false, android.telephony.TelephonyManager.PHONE_TYPE_GSM, unknown, false, emptyList()))
+        assertEquals("SIM-карта", MobileSignal.detectOf(false, none, android.telephony.TelephonyManager.SIM_STATE_READY, false, emptyList()))
+        assertEquals("мобильная сеть", MobileSignal.detectOf(false, none, absent, true, emptyList()))
+        assertNull(MobileSignal.detectOf(false, none, absent, false, listOf(0x1A86 to 0x7523)))
+        // a u-blox GPS receiver is no modem; a u-blox LTE module is
+        assertNull(MobileSignal.detectOf(false, none, unknown, false, listOf(0x1546 to 0x01A7)))
+        assertEquals("USB-модем u-blox", MobileSignal.detectOf(false, none, unknown, false, listOf(0x1546 to 0x1141)))
+    }
+
+    @Test fun theIconSaysWhatIsKnown() {
+        val g = MobileSignal::glyphOf
+        assertEquals(MobileSignal.Glyph.BARS, g(MobileSignal.State(level = 3, sim = true)))
+        // a USB modem: no level, no SIM state, only its network up
+        assertEquals(MobileSignal.Glyph.NETWORK, g(MobileSignal.State(cell = true)))
+        assertEquals(MobileSignal.Glyph.NETWORK, g(MobileSignal.State(sim = true, data = true, cell = true)))
+        assertEquals(MobileSignal.Glyph.NO_SERVICE, g(MobileSignal.State(level = 0, sim = true)))
+        assertEquals(MobileSignal.Glyph.NO_SERVICE, g(MobileSignal.State(sim = true)))
+        assertEquals(MobileSignal.Glyph.NONE, g(MobileSignal.State()))
+        // a level without a SIM or a network (emergency calls only) is no service of ours
+        assertEquals(MobileSignal.Glyph.NONE, g(MobileSignal.State(level = 2)))
+    }
+
     @Test fun noPhonePermission() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(!manifest.contains("READ_PHONE_STATE"))

@@ -6151,21 +6151,41 @@ Android снял выбор после аварийного закрытия	And
 Для этого включите выше «Работать в фоне» и «Запускать при включении»: без них приложение не узнает о пуске.	For this, switch on “Run in background” and “Start on power-up” above: without them the app won't learn of the start.
 // ui/LogSettingsScreens.kt
 Мобильная сеть в верхней строке	Mobile network in the top bar
-Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android 10 и новее	Signal level and 2G–5G next to GPS. A tap opens the SIM and mobile network settings. The network type shows on Android 10 and newer
-У этого устройства нет модема: значок показывать нечему	This device has no modem: the icon has nothing to show
-Кнопки запуска в верхней строке	Launch buttons in the top bar
-Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь	No launch buttons yet: add them in Settings → Launch buttons, the first ones show up here
-Первые кнопки из Настройки → Кнопки запуска, в том же порядке: {}. На узком экране они теснят показатели верхней панели	The first buttons from Settings → Launch buttons, in the same order: {}. On a narrow screen they take room from the top bar's values
+Уровень сигнала и #G–#G рядом с GPS. Найден: {}. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android # и новее	Signal level and #G–#G next to GPS. Found: {}. A tap opens the SIM and mobile network settings. The network type shows on Android # and newer
+Модем не найден. Если SIM-карта в USB-модеме, включите всё равно: когда система не отдаёт уровень сигнала, значок покажет только сеть или будет перечёркнут. Нажатие открывает настройки мобильной сети	No modem found. If the SIM card is in a USB modem, switch it on anyway: when the system gives no signal level, the icon shows only the network or is crossed out. A tap opens the mobile network settings
+Приложения в верхней строке	Apps in the top bar
+До {} значков рядом с кнопкой темы: любая кнопка запуска или любое приложение. На узком экране они теснят показатели верхней панели	Up to {} icons next to the theme button: any launch button or any app. On a narrow screen they take room from the top bar's values
+Заменить	Replace
++ Добавить значок	+ Add an icon
+Кнопка запуска «{}»	Launch button “{}”
+Кнопка запуска удалена: замените или уберите	Launch button deleted: replace or remove it
+Значок в верхней строке	Icon in the top bar
+Откроется так же, как из боковой панели, «рядом» тоже	Opens just as from the side panel, “side by side” too
+// data/MobileSignal.kt
+USB-модем {}	USB modem {}
+модем устройства	the device's modem
+SIM-карта	a SIM card
+мобильная сеть	a mobile network
 // ui/RelaysUi.kt
 Кнопка на {} с	Button for {} s
 Включить на время	Switch on for a while
 Включить на {} с	On for {} s
 Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» и защита платы действуют и здесь. Не дольше {} с{}	Switches the output on for the chosen time, then it goes back to its rules. “Never turn on” blocks, “Turn all off” and the board's protection apply here too. No longer than {} s{}
  и не дольше «Не держать включённым» ({} с).	 and no longer than “Don't keep on longer than” ({} s).
+На {} с	For {} s
+«На N с» включает выход на время, потом он возвращается к правилам. Время выбирается в настройках выхода	“For N s” switches the output on for a while, then it goes back to its rules. The time is chosen in the output's settings
+Включить на время можно любой выход: кнопка «На N с» в списке выходов и в настройках выхода. Кнопка только на время: вариант «Включить на время»	Any output can be switched on for a while: the “For N s” button in the list of outputs and in the output's settings. A button for a while only: the “Switch on for a while” option
+У этого выхода есть запрет «никогда не включать, если…» (ниже): пока он действует, кнопка на время выход не включит	This output has a “never turn on if…” block (below): while it holds, the timed button won't switch the output on
+Кнопка на экране тоже на {} с	The button on the screen also for {} s
+// data/Relays.kt
+Распылитель на интеркулер, омыватель, насос: кнопка включает на 10 с и выключает сама	Intercooler sprayer, washer, pump: the button switches it on for 10 s and off by itself
+Распылитель	Sprayer
 // service/RelayEngine.kt
 Включено кнопкой на время: ещё {} с	On by the button for a while: {} s left
+Выключено. Кнопка включает на {} с	Off. The button switches it on for {} s
 // ui/StatusIcons.kt
 Мобильная сеть	Mobile network
+Мобильная сеть: нет данных	Mobile network: nothing known
 // data/AlertKinds.kt
 Газ закончился (ГБО)	Gas ran out (LPG)
 По расчёту баллон пуст: дальше расход считается бензином	The tank is empty by the count: consumption is counted as petrol from here on

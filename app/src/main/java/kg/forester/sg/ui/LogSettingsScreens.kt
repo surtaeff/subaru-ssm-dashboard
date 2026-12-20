@@ -339,26 +339,113 @@ private fun DistanceUnitChooser() {
     }
 }
 
-/** The header's own icons: the mobile network and the first app shortcuts (data.TopIcons). */
+/**
+ * The header's own icons: the mobile network and up to three apps, each slot its own (data.TopIcons). The modem is
+ * looked for again when this opens and when a USB device comes or goes; found or not, the switch works: a USB modem
+ * may not show itself to Android, and the icon then says what it can.
+ */
 @Composable
 private fun TopIconsSettings() {
     val ctx = LocalContext.current
     val icons by Repo.topIcons.collectAsState()
-    val modem = remember { kg.forester.sg.data.MobileSignal.present(ctx) }
+    val usbTick by kg.forester.sg.data.MobileSignal.changes.collectAsState()
+    val modem = remember(usbTick) { kg.forester.sg.data.MobileSignal.detect(ctx) }
     val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
-    SwitchRow("Мобильная сеть в верхней строке", if (modem) "Уровень сигнала и 2G–5G рядом с GPS. Нажатие открывает настройки SIM и мобильной сети. " +
-        "Тип сети виден на Android 10 и новее" else "У этого устройства нет модема: значок показывать нечему", icons.mobile && modem) {
-        if (modem) Repo.settings.topIcons = icons.copy(mobile = it)
+    SwitchRow("Мобильная сеть в верхней строке", if (modem != null) "Уровень сигнала и 2G–5G рядом с GPS. Найден: $modem. Нажатие открывает настройки SIM " +
+        "и мобильной сети. Тип сети виден на Android 10 и новее"
+        else "Модем не найден. Если SIM-карта в USB-модеме, включите всё равно: когда система не отдаёт уровень сигнала, " +
+            "значок покажет только сеть или будет перечёркнут. Нажатие открывает настройки мобильной сети", icons.mobile) {
+        Repo.settings.topIcons = icons.copy(mobile = it)
     }
     Spacer(Modifier.height(10.dp))
-    SettingTitle("Кнопки запуска в верхней строке")
-    SettingHint(if (shortcuts.isEmpty()) "Кнопок запуска пока нет: добавьте их в Настройки → Кнопки запуска, первые появятся здесь"
-        else "Первые кнопки из Настройки → Кнопки запуска, в том же порядке: ${shortcuts.take(kg.forester.sg.data.TopIcons.MAX_APPS).joinToString(", ") { it.label }}. " +
-            "На узком экране они теснят показатели верхней панели")
+    SettingTitle("Приложения в верхней строке")
+    SettingHint("До ${kg.forester.sg.data.TopIcons.MAX_APPS} значков рядом с кнопкой темы: любая кнопка запуска или любое приложение. " +
+        "На узком экране они теснят показатели верхней панели")
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (0..kg.forester.sg.data.TopIcons.MAX_APPS).forEach { n ->
-            Chip(if (n == 0) "Нет" else "$n", icons.apps == n, { Repo.settings.topIcons = icons.copy(apps = n) })
+    // which slot the chooser is open for; the slots' count for a new one
+    var picking by remember { mutableStateOf(-1) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        icons.slots.forEachIndexed { i, ref ->
+            val slot = kg.forester.sg.data.TopIcons.resolve(ref, shortcuts)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi).clickable { picking = i }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                T("${i + 1}", 13.sp, C.Sub)
+                Spacer(Modifier.width(10.dp))
+                TopSlotFace(slot)
+                Spacer(Modifier.width(10.dp))
+                T(topSlotLabel(slot), 14.sp, if (slot == null) C.Orange else C.Text, maxLines = 1, modifier = Modifier.weight(1f))
+                Chip("Заменить", false, { picking = i })
+                IconTap(Lucide.X, "Убрать", { Repo.settings.topIcons = icons.withoutSlot(i, shortcuts) })
+            }
+        }
+        if (icons.slots.size < kg.forester.sg.data.TopIcons.MAX_APPS) {
+            Chip("+ Добавить значок", false, { picking = icons.slots.size }, Lucide.Plus)
+        }
+    }
+    if (picking >= 0) TopAppPicker(
+        current = icons.slots.getOrNull(picking)?.let { kg.forester.sg.data.TopIcons.resolve(it, shortcuts)?.key },
+        onPick = { ref -> Repo.settings.topIcons = Repo.topIcons.value.withSlot(picking, ref, shortcuts); picking = -1 },
+        onClose = { picking = -1 },
+    )
+}
+
+/** A slot's icon in the settings: the launch button's, or the app's own. */
+@Composable
+private fun TopSlotFace(slot: kg.forester.sg.data.TopIcons.Slot?) {
+    val ctx = LocalContext.current
+    when (slot) {
+        is kg.forester.sg.data.TopIcons.Slot.Launch -> Icon(kg.forester.sg.data.Shortcuts.icon(slot.sc.icon), null, tint = C.Blue, modifier = Modifier.size(24.dp))
+        is kg.forester.sg.data.TopIcons.Slot.App -> {
+            val bmp = appIconOf(slot.key, 64) { runCatching { ctx.packageManager.getApplicationIcon(slot.pkg) }.getOrNull() }
+            if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.size(28.dp))
+            else Icon(Lucide.AppWindow, null, tint = C.Sub, modifier = Modifier.size(24.dp))
+        }
+        null -> Icon(Lucide.CircleAlert, null, tint = C.Orange, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun topSlotLabel(slot: kg.forester.sg.data.TopIcons.Slot?): String = when (slot) {
+    is kg.forester.sg.data.TopIcons.Slot.Launch -> "Кнопка запуска «${slot.sc.label}»"
+    is kg.forester.sg.data.TopIcons.Slot.App -> appLabelOf(slot.pkg) ?: slot.pkg
+    null -> "Кнопка запуска удалена: замените или уберите"
+}
+
+/** What a header slot opens: a launch button (opened as set there, split screen too) or any installed app. */
+@Composable
+private fun TopAppPicker(current: String?, onPick: (String) -> Unit, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
+    // every app's name and icon, off the main thread as in «Кнопки запуска»
+    val apps by androidx.compose.runtime.produceState(emptyList<kg.forester.sg.data.InstalledApp>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kg.forester.sg.data.Shortcuts.installedApps(ctx) }
+    }
+    var query by remember { mutableStateOf("") }
+    CarSheet(onClose, 640.dp, 620.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            T("Значок в верхней строке", 20.sp, weight = androidx.compose.ui.text.font.FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconTap(Lucide.X, "Закрыть", onClose)
+        }
+        if (shortcuts.isNotEmpty()) {
+            SettingTitle("Кнопки запуска")
+            SettingHint("Откроется так же, как из боковой панели, «рядом» тоже")
+            Spacer(Modifier.height(4.dp))
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                shortcuts.forEach { sc ->
+                    val ref = kg.forester.sg.data.TopIcons.Slot.Launch(sc).key
+                    Chip(sc.label, current == ref, { onPick(ref) }, kg.forester.sg.data.Shortcuts.icon(sc.icon))
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        SettingTitle("Приложение")
+        Spacer(Modifier.height(4.dp))
+        AppSearchList(apps, query, { query = it }, { kg.forester.sg.data.TopIcons.ofApp(it) == current }, Modifier.weight(1f)) {
+            onPick(kg.forester.sg.data.TopIcons.ofApp(it))
         }
     }
 }

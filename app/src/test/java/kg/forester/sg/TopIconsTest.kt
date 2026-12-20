@@ -1,0 +1,70 @@
+package kg.forester.sg
+
+import kg.forester.sg.data.InstalledApp
+import kg.forester.sg.data.Shortcut
+import kg.forester.sg.data.TopIcons
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** The header's app slots: each chosen by itself, replaced or cleared; the old «first N launch buttons» carried over. */
+class TopIconsTest {
+    private val nav = Shortcut(1, "Навигатор", "ru.yandex.yandexnavi", "navigation", true)
+    private val music = Shortcut(2, "Музыка", "com.syu.music", "music", false)
+    private val tube = Shortcut(7, "Видео", "com.google.android.youtube", "youtube", false)
+    private val list = listOf(nav, music, tube)
+
+    @Test fun theOldCountIsTheFirstLaunchButtons() {
+        val old = TopIcons(slots = TopIcons.legacy(2))
+        assertEquals(listOf(TopIcons.Slot.Launch(nav), TopIcons.Slot.Launch(music)), old.resolved(list))
+        // as before: fewer buttons than the count, fewer icons
+        assertEquals(1, old.resolved(listOf(nav)).size)
+        assertEquals(TopIcons.MAX_APPS, TopIcons.legacy(9).size)
+        assertEquals(0, TopIcons.legacy(0).size)
+    }
+
+    @Test fun changingASlotPinsTheOthers() {
+        val old = TopIcons(slots = TopIcons.legacy(2))
+        val t = old.withSlot(0, TopIcons.ofApp(InstalledApp("Карты", "com.google.android.apps.maps", null)), list)
+        assertEquals(listOf("app:com.google.android.apps.maps", "sc:2"), t.slots)
+        // the launch buttons reordered: the header keeps its choice
+        assertEquals(listOf(TopIcons.Slot.App("com.google.android.apps.maps"), TopIcons.Slot.Launch(music)), t.resolved(listOf(tube, music, nav)))
+    }
+
+    @Test fun addReplaceClear() {
+        var t = TopIcons()
+        t = t.withSlot(0, "sc:7", list)
+        t = t.withSlot(1, TopIcons.ofApp(InstalledApp("Настройки", "com.android.settings", null, "com.android.settings.Settings")), list)
+        t = t.withSlot(2, "sc:1", list)
+        // a fourth is not taken
+        t = t.withSlot(3, "sc:2", list)
+        assertEquals(listOf("sc:7", "app:com.android.settings/com.android.settings.Settings", "sc:1"), t.slots)
+        assertEquals(TopIcons.Slot.App("com.android.settings", "com.android.settings.Settings"), t.resolved(list)[1])
+        t = t.withSlot(1, "sc:2", list)
+        assertEquals(listOf("sc:7", "sc:2", "sc:1"), t.slots)
+        t = t.withoutSlot(0, list)
+        assertEquals(listOf("sc:2", "sc:1"), t.slots)
+    }
+
+    @Test fun anOldSlotPastTheButtonsKeepsItsPlace() {
+        // «3» with one launch button: rows 2 and 3 open nothing; clearing row 2 takes that one, not another
+        val old = TopIcons(slots = TopIcons.legacy(3))
+        assertEquals(listOf("sc:1", "#2"), old.withoutSlot(1, listOf(nav)).slots)
+        assertEquals(listOf("sc:1", "sc:7", "#2"), old.withSlot(1, "sc:7", listOf(nav)).slots)
+    }
+
+    @Test fun aRemovedLaunchButtonLeavesNoIcon() {
+        val t = TopIcons(slots = listOf("sc:2", "sc:99"))
+        assertEquals(listOf(TopIcons.Slot.Launch(music)), t.resolved(list))
+        assertNull(TopIcons.resolve("sc:99", list))
+        assertNull(TopIcons.resolve("rubbish", list))
+        assertNull(TopIcons.resolve("app:", list))
+    }
+
+    @Test fun storedAndReadBack() {
+        val slots = listOf("sc:7", "app:com.android.settings/com.android.settings.Settings", "#0")
+        assertEquals(slots, TopIcons.parse(TopIcons.format(slots)))
+        assertEquals(emptyList<String>(), TopIcons.parse(""))
+        assertEquals(3, TopIcons.parse("a|b|c|d").size)
+    }
+}

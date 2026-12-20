@@ -201,6 +201,13 @@ object OutTemplates {
             OutChannel(ch, pin, "Доп. фары", "button", LoadKind.RELAY, true, 0, 0, 0, LostState.OFF, manual = Manual.OFF, template = "button",
                 rules = listOf(OutRule(id(), RuleKind.BLOCK, main = Threshold("battery", false, 12.0f, 12.3f))))
         },
+        // Yaroslav (drive2, 2026-12-20) looked for «Включить на время» among these and found only the water-methanol:
+        // it is on every output, and here as its own start
+        Tpl("pulse", "Включить на время", "Распылитель на интеркулер, омыватель, насос: кнопка включает на 10 с и выключает сама", "shower", LoadKind.RELAY) { ch, pin ->
+            OutChannel(ch, pin, "Распылитель", "shower", LoadKind.RELAY, true, 0, 0, Relays.MAX_PULSE_S, LostState.OFF, manual = Manual.OFF,
+                template = "pulse", widget = "pulse", pulseS = 10,
+                rules = listOf(OutRule(id(), RuleKind.BLOCK, main = Threshold("battery", false, 11.8f, 12.1f))))
+        },
         Tpl("empty", "Своё правило", "Пустой выход: условие составите сами", "relay", LoadKind.RELAY) { ch, pin ->
             OutChannel(ch, pin, "Выход $ch", "relay", LoadKind.RELAY, true, 5, 5, 0, LostState.OFF, template = "empty",
                 rules = listOf(OutRule(id(), RuleKind.LEVEL, main = Threshold("coolant", true, 95f, 91f))))
