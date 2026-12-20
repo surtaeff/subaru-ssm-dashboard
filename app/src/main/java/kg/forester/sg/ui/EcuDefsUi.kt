@@ -74,9 +74,8 @@ fun EcuDefsBlock() {
     val scope = rememberCoroutineScope()
     // a whole logger.xml takes a moment to read: off the main thread
     LaunchedEffect(version) { files = withContext(Dispatchers.IO) { RomRaider.load(ctx); RomRaider.userFiles } }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val pick = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         val name = displayName(ctx, uri)
         scope.launch {
             val why = withContext(Dispatchers.IO) { EcuDefs.import(ctx, uri, name) }
@@ -97,7 +96,7 @@ fun EcuDefsBlock() {
         "кастомной прошивки со сдвинутыми таблицами. Параметр с номером из базы заменяет её. Номера RomRaider (E51, P90, E39…) приложение само берёт для " +
         "давления, IAM и откатов, своим номерам назначьте роль. Новые параметры отметьте на «Датчиках».")
     Spacer(Modifier.height(6.dp))
-    Chip("Загрузить файл", false, { pick.launch(arrayOf("text/xml", "application/xml", "*/*")) }, Lucide.Upload)
+    Chip("Загрузить файл", false, { pick.open(arrayOf("text/xml", "application/xml", "*/*"), setOf("xml")) }, Lucide.Upload)
     // the open folder: files put there by a file manager apply by themselves
     val folder = remember { EcuDefs.folder(ctx)?.absolutePath?.replace(Regex("^/storage/emulated/0"), "")?.trimStart('/') }
     if (folder != null) {

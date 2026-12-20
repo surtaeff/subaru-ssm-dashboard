@@ -624,8 +624,8 @@ internal fun ImportDialog(
         return
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val open = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         scope.launch {
             // a file with a picture is a couple of megabytes: read off the main thread, the picture kept apart from the text
             val read = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -679,7 +679,7 @@ internal fun ImportDialog(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PresetButton("Вставить из буфера", Lucide.ClipboardPaste) { runCatching { clip.getText()?.text }.getOrNull()?.let { text = it } }
-                PresetButton("Открыть файл", Lucide.FolderOpen) { runCatching { open.launch(arrayOf("*/*")) } }
+                PresetButton("Открыть файл", Lucide.FolderOpen) { open.open(arrayOf("*/*"), setOf("cpreset", "txt")) }
             }
             if (fileNote.isNotEmpty()) T(fileNote, car.secondary, C.Orange)
             when (decoded) {

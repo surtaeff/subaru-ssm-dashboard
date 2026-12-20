@@ -71,9 +71,8 @@ fun CanImportChip() {
     var file by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val pick = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "файл"
         scope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { CanImport.parse(readText(ctx, uri)) } }
@@ -81,7 +80,7 @@ fun CanImportChip() {
             r.onFailure { msg = "$name: " + kg.forester.sg.data.Failure.link(it, "файл не прочитан"); bad = true }
         }
     }
-    Chip("Импорт DBC / RealDash XML", false, { pick.launch(arrayOf("*/*")) }, Lucide.Upload)
+    Chip("Импорт DBC / RealDash XML", false, { pick.open(arrayOf("*/*"), setOf("dbc", "xml")) }, Lucide.Upload)
     db?.let { d ->
         val es = remember(d) { entries(d) }
         CanPickDialog(file, listOfNotNull(

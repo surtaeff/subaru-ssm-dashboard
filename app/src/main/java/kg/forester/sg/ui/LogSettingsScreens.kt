@@ -105,8 +105,7 @@ fun LogScreen() {
             Spacer(Modifier.height(8.dp))
             var pick by remember { mutableStateOf(false) }
             // a CSV from elsewhere (a laptop logger, a spreadsheet, a friend's log) opens in the same charts
-            val openCsv = androidx.activity.compose.rememberLauncherForActivityResult(
-                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            val openCsv = rememberFilePicker { uri ->
                 if (uri != null) listScope.launch {
                     val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                         runCatching {
@@ -125,7 +124,7 @@ fun LogScreen() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Chip("Что писать в лог…", false, { pick = true })
                 Spacer(Modifier.width(6.dp))
-                Chip("Открыть CSV…", false, { runCatching { openCsv.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) } }, Lucide.FolderOpen)
+                Chip("Открыть CSV…", false, { openCsv.open(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"), setOf("csv", "txt")) }, Lucide.FolderOpen)
             }
             if (pick) LogColumnsDialog { pick = false }
             Spacer(Modifier.height(12.dp))
@@ -778,26 +777,22 @@ private fun BackupSettings() {
     var msg by remember { mutableStateOf("") }
     var failed by remember { mutableStateOf(false) }
     var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    val save = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val save = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         failed = false
         msg = runCatching {
             // a copy with gas refills keeps the database's version: 1.0-beta19 and older can't open it (uxfix #22)
             kg.forester.sg.data.Backup.savedText(ctx.contentResolver.openOutputStream(uri)!!.use { kg.forester.sg.data.Backup.write(ctx, it) })
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("backup: $it"); failed = true; "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
-    val open = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri -> restoreUri = uri }
+    val open = rememberFilePicker { uri -> restoreUri = uri }
 
     SettingTitle("Резервная копия")
     SettingHint("Поездки, заправки, калибровка, раскладки экранов, свои дизайны и настройки в одном файле.")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("Сохранить копию…", false, { save.launch(kg.forester.sg.data.Backup.suggestedName()) })
-        Chip("Восстановить из файла…", false, { open.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) })
+        Chip("Сохранить копию…", false, { save.save("application/zip", kg.forester.sg.data.Backup.suggestedName()) })
+        Chip("Восстановить из файла…", false, { open.open(arrayOf("application/zip", "application/octet-stream", "*/*"), setOf("zip")) })
     }
     if (msg.isNotEmpty()) T(msg, 12.sp, if (failed) C.Orange else C.Green)
     SwitchRow("Автокопия раз в сутки", "В папку Download/CarPulse, хранятся последние 7", auto, status = "Последняя: ${kg.forester.sg.data.Backup.lastAutoText()}") {
@@ -941,9 +936,7 @@ internal fun PlateSettings() {
     LaunchedEffect(Unit) { if (plate == null) kg.forester.sg.data.Plate.load(ctx) }
     var text by remember { mutableStateOf(kg.forester.sg.data.Plate.text(ctx)) }
     var msg by remember { mutableStateOf("") }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetContent()
-    ) { uri -> if (uri != null) msg = if (kg.forester.sg.data.Plate.setImage(ctx, uri)) "Картинка номера загружена" else "Не удалось открыть картинку" }
+    val picker = rememberFilePicker { uri -> if (uri != null) msg = if (kg.forester.sg.data.Plate.setImage(ctx, uri)) "Картинка номера загружена" else "Не удалось открыть картинку" }
 
     SettingTitle("Номер на 3D-модели")
     Spacer(Modifier.height(6.dp))
@@ -960,7 +953,7 @@ internal fun PlateSettings() {
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) { ActionButton("Применить текст", text.isNotBlank()) { kg.forester.sg.data.Plate.setText(ctx, text); msg = "Номер обновлён" } }
-        Box(Modifier.weight(1f)) { ActionButton("Загрузить картинку", true) { picker.launch("image/*") } }
+        Box(Modifier.weight(1f)) { ActionButton("Загрузить картинку", true) { picker.pickImage() } }
     }
     if (msg.isNotEmpty()) T(msg, 12.sp, C.Green)
 }

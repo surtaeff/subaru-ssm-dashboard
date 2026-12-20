@@ -374,9 +374,8 @@ private fun LogsPanel() {
         runCatching { shareCanLog(ctx, withContext(Dispatchers.IO) { shareCopy(ctx, f, fmt) }, fmt) }
             .onFailure { msg = "Не удалось отправить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val pick = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         val name = pickedName(ctx, uri)
         msg = "Читаю $name…"
         scope.launch {
@@ -401,7 +400,7 @@ private fun LogsPanel() {
         .border(1.dp, C.Border, RoundedCornerShape(12.dp)).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("Логи CAN", 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Chip("Открыть лог", false, { pick.launch(arrayOf("*/*")) }, Lucide.FileDown)
+            Chip("Открыть лог", false, { pick.open(arrayOf("*/*"), setOf("csv", "log", "txt")) }, Lucide.FileDown)
         }
         T("Запись идёт в CSV SavvyCAN; отправить можно и как candump. Открытый лог (SavvyCAN CSV или candump) воспроизводится " +
             "сюда и в свои значения: удобно разбираться без машины", 12.sp, C.Sub)

@@ -614,13 +614,10 @@ private fun OwnFirmware(board: BoxBoard) {
             "Сохранено: ${fileName(ctx, uri)}"
         }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
     }
-    val saveHex = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { copy(asset, it) }
-    val saveIno = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { copy("sensorbox/sensorbox.ino", it) }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val saveHex = rememberFilePicker { copy(asset, it) }
+    val saveIno = rememberFilePicker { copy("sensorbox/sensorbox.ino", it) }
+    val pick = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         val name = fileName(ctx, uri)
         picked = name to runCatching {
             val bytes = ctx.contentResolver.openInputStream(uri)!!.use { input ->
@@ -644,9 +641,9 @@ private fun OwnFirmware(board: BoxBoard) {
     SettingHint("Готовая прошивка платы и её исходник: чтобы держать копию, поменять скетч под себя в Arduino IDE и залить обратно отсюда же.")
     Spacer(Modifier.height(6.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("Сохранить готовую прошивку ($ext) для ${board.short}", false, { saveHex.launch(asset.substringAfterLast('/')) }, Lucide.Download)
-        Chip("Сохранить исходник sensorbox.ino", false, { saveIno.launch("sensorbox.ino") }, Lucide.FileCode)
-        Chip("Залить свою прошивку ($ext)…", false, { pick.launch(arrayOf("*/*")) }, Lucide.Upload)
+        Chip("Сохранить готовую прошивку ($ext) для ${board.short}", false, { saveHex.save("application/octet-stream", asset.substringAfterLast('/')) }, Lucide.Download)
+        Chip("Сохранить исходник sensorbox.ino", false, { saveIno.save("application/octet-stream", "sensorbox.ino") }, Lucide.FileCode)
+        Chip("Залить свою прошивку ($ext)…", false, { pick.open(arrayOf("*/*"), setOf(ext.removePrefix("."))) }, Lucide.Upload)
     }
     if (msg.isNotEmpty()) T(msg, 13.sp, if (msg.startsWith("Сохранено")) C.Green else C.Orange)
     T(if (esp) "Свой .bin собирается в Arduino IDE: Скетч, Экспорт бинарного файла. Берите sensorbox.ino.merged.bin: в нём и загрузчик, и таблица разделов."
@@ -752,10 +749,8 @@ private fun FlashGuide(onNext: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var msg by remember { mutableStateOf("") }
     var pc by remember { mutableStateOf(false) }
-    val save = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val save = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         msg = runCatching {
             ctx.assets.open("sensorbox/sensorbox.ino").use { i -> ctx.contentResolver.openOutputStream(uri)!!.use { i.copyTo(it) } }
             "Сохранено. Перекиньте файл на компьютер"
@@ -783,7 +778,7 @@ private fun FlashGuide(onNext: () -> Unit) {
     SettingHint("Делается один раз на компьютере (Windows, Mac или Linux), потом плата работает сама.")
     Spacer(Modifier.height(10.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Chip("Сохранить прошивку sensorbox.ino", false, { save.launch("sensorbox.ino") }, Lucide.Download)
+        Chip("Сохранить прошивку sensorbox.ino", false, { save.save("application/octet-stream", "sensorbox.ino") }, Lucide.Download)
         if (msg.isNotEmpty()) T(msg, 13.sp, C.Green)
     }
     SettingHint("Или скачайте её с GitHub: surtaeff/subaru-ssm-dashboard, папка hardware/sensorbox")

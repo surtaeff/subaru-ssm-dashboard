@@ -163,8 +163,8 @@ fun ThemeImportDialog(initial: String? = null, onPreset: ((String) -> Unit)? = n
     var presetFile by remember { mutableStateOf(false) }
     var presetRaw by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val open = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val open = rememberFilePicker { uri ->
+        if (uri == null) return@rememberFilePicker
         scope.launch {
             val read = withContext(Dispatchers.IO) {
                 runCatching {
@@ -216,7 +216,7 @@ fun ThemeImportDialog(initial: String? = null, onPreset: ((String) -> Unit)? = n
                 PageButton("Вставить из буфера", Lucide.ClipboardPaste, ButtonKind.TONAL) {
                     runCatching { clip.getText()?.text }.getOrNull()?.let { field = TextFieldValue(it, TextRange(it.length)); fromFile = null }
                 }
-                PageButton("Открыть файл", Lucide.FolderOpen, ButtonKind.TONAL) { runCatching { open.launch(arrayOf("*/*")) } }
+                PageButton("Открыть файл", Lucide.FolderOpen, ButtonKind.TONAL) { open.open(arrayOf("*/*"), setOf(ThemeCode.FILE_EXT, "cpreset", "txt")) }
             }
             if (note.isNotEmpty()) T(note, 15.sp, C.Warn)
             when {
