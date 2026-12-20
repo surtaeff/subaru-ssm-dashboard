@@ -66,7 +66,11 @@ class RuleRunner {
         if (timedUntil != null && now < timedUntil) return OutStatus(true, false, "Включено кнопкой на время: ещё ${(timedUntil - now + 999) / 1000} с")
         when (c.manual) {
             Manual.ON -> return OutStatus(true, false, "Включено вручную")
-            Manual.OFF -> return OutStatus(false, false, if (c.template == "button") "Выключено. Включается кнопкой" else "Выключено вручную")
+            Manual.OFF -> return OutStatus(false, false, when (c.template) {
+                "button" -> "Выключено. Включается кнопкой"
+                "pulse" -> "Выключено. Кнопка включает на ${Relays.pulseSeconds(c)} с"
+                else -> "Выключено вручную"
+            })
             Manual.AUTO -> Unit
         }
         var on = false

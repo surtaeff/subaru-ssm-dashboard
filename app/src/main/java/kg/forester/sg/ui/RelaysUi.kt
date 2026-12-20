@@ -206,6 +206,7 @@ fun OutputsSection(board: BoxBoard, selected: String?, onSelect: (String) -> Uni
     val status by Relays.status.collectAsState()
     val allOff by Relays.allOff.collectAsState()
     val info by SensorBox.info.collectAsState()
+    val timed by Relays.timed.collectAsState()
     Relays.boxStates.collectAsState().value
     var askPanic by remember { mutableStateOf(false) }
     if (info != null && info!!.via != "демо" && info!!.fw < 3) T("Для выходов нужна прошивка платы версии 3 или новее: обновите её на шаге «Прошивка»", 13.sp, C.Orange)
@@ -232,13 +233,17 @@ fun OutputsSection(board: BoxBoard, selected: String?, onSelect: (String) -> Uni
                 Spacer(Modifier.width(10.dp))
                 Icon(outIcon(c.icon), null, tint = col, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
+                // the lamp's word under the name (the module's kind is on the output's page): room for the timed button
                 Column(Modifier.weight(1f)) {
                     T(c.name, 14.sp, maxLines = 1)
-                    T(c.load.title, 12.sp, C.Sub, maxLines = 1)
+                    T(txt + if (c.manual != Manual.AUTO) " · вручную" else "", 12.sp, if (c.manual != Manual.AUTO) C.Orange else col, FontWeight.SemiBold, maxLines = 1)
                 }
-                T(txt + if (c.manual != Manual.AUTO) " · вручную" else "", 13.sp, if (c.manual != Manual.AUTO) C.Orange else col, FontWeight.SemiBold)
+                // «Включить на время» right on the row, not only inside the output's page (Yaroslav didn't find it there)
+                val pulsing = (timed[c.ch] ?: 0L) > System.currentTimeMillis()
+                Chip(if (pulsing) "Стоп" else "На ${Relays.pulseSeconds(c)} с", pulsing, { Relays.togglePulse(c.ch) }, if (pulsing) Lucide.Square else Lucide.Timer)
             }
         }
+        if (chans.isNotEmpty()) SettingHint("«На N с» включает выход на время, потом он возвращается к правилам. Время выбирается в настройках выхода")
         AddRow("Добавить выход", "вентилятор, насос, свет, кнопка", selected == "out:new") { onSelect("out:new") }
         if (chans.isNotEmpty()) Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (allOff) C.Red.copy(alpha = 0.25f) else C.Red.copy(alpha = 0.08f))
@@ -258,6 +263,7 @@ fun OutputsSection(board: BoxBoard, selected: String?, onSelect: (String) -> Uni
 fun OutputNew(board: BoxBoard, onCreated: (Int) -> Unit) {
     T("Что будет включать плата?", 18.sp, weight = FontWeight.SemiBold)
     SettingHint("Выберите готовый вариант: цифры в нём уже подобраны для Subaru, потом поменяете под себя")
+    SettingHint("Включить на время можно любой выход: кнопка «На N с» в списке выходов и в настройках выхода. Кнопка только на время: вариант «Включить на время»")
     Spacer(Modifier.height(10.dp))
     val free = Relays.free(board)
     if (free == null) { T("Свободных пинов для выходов на этой плате больше нет", 13.sp, C.Orange); return }
@@ -525,6 +531,11 @@ private fun PulseControl(c: OutChannel) {
     SettingHint("Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» " +
         "и защита платы действуют и здесь. Не дольше ${Relays.MAX_PULSE_S} с" +
         if (c.maxOnS in 1 until Relays.MAX_PULSE_S) " и не дольше «Не держать включённым» (${c.maxOnS} с)." else ".")
+    // the water-methanol never runs below 2500 rpm: a press at idle does nothing, and that should not look like a fault
+    if (c.rules.any { it.enabled && it.kind == RuleKind.BLOCK }) Hint(Lucide.Info,
+        "У этого выхода есть запрет «никогда не включать, если…» (ниже): пока он действует, кнопка на время выход не включит")
+    // the button on a screen too, so it is pressed from the road and not only from here
+    if (c.widget != "pulse") Chip("Кнопка на экране тоже на ${secs} с", false, { Relays.put(c.copy(widget = "pulse")) }, Lucide.Timer)
 }
 
 /** A part of a long page that opens on a tap: its title row is a full-width target. */

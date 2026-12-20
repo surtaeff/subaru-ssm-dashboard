@@ -114,5 +114,25 @@ class RelayPulseTest {
         assertEquals("P 3 1", RelayEngine.pulseCmd(3, until = 0, now = 5_000))
     }
 
+    /** «Включить на время» as its own start among «Добавить выход» (Yaroslav found only the water-methanol there). */
+    @Test fun theTimedTemplateIsOnlyAPress() {
+        val t = tpl("pulse")
+        assertEquals("pulse", t.widget)
+        assertEquals(10, Relays.pulseSeconds(t))
+        assertEquals(Manual.OFF, t.manual)
+        val r = RuleRunner()
+        // off until pressed, and says so
+        val idle = r.evaluate(t, { 12.6f }, 0, false, null)
+        assertFalse(idle.want)
+        assertEquals("Выключено. Кнопка включает на 10 с", idle.why)
+        // pressed: on for its time, then off by itself
+        assertTrue(r.evaluate(t, { 12.6f }, 1_000, false, 11_000).want)
+        assertFalse(r.evaluate(t, { 12.6f }, 11_000, false, 11_000).want)
+        // a flat battery: not even pressed
+        assertFalse(r.evaluate(t, { 11.5f }, 2_000, false, 12_000).want)
+        // the box's own guard is the press's cap too
+        assertEquals(Relays.MAX_PULSE_S, t.maxOnS)
+    }
+
     private fun c() = tpl("empty").copy(pulseS = 20, widget = "pulse")
 }

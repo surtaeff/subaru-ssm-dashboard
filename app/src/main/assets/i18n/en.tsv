@@ -6162,8 +6162,17 @@ Android снял выбор после аварийного закрытия	And
 Включить на {} с	On for {} s
 Включает выход на выбранное время, потом он возвращается к правилам. Запреты «никогда не включать», «Всё выключить» и защита платы действуют и здесь. Не дольше {} с{}	Switches the output on for the chosen time, then it goes back to its rules. “Never turn on” blocks, “Turn all off” and the board's protection apply here too. No longer than {} s{}
  и не дольше «Не держать включённым» ({} с).	 and no longer than “Don't keep on longer than” ({} s).
+На {} с	For {} s
+«На N с» включает выход на время, потом он возвращается к правилам. Время выбирается в настройках выхода	“For N s” switches the output on for a while, then it goes back to its rules. The time is chosen in the output's settings
+Включить на время можно любой выход: кнопка «На N с» в списке выходов и в настройках выхода. Кнопка только на время: вариант «Включить на время»	Any output can be switched on for a while: the “For N s” button in the list of outputs and in the output's settings. A button for a while only: the “Switch on for a while” option
+У этого выхода есть запрет «никогда не включать, если…» (ниже): пока он действует, кнопка на время выход не включит	This output has a “never turn on if…” block (below): while it holds, the timed button won't switch the output on
+Кнопка на экране тоже на {} с	The button on the screen also for {} s
+// data/Relays.kt
+Распылитель на интеркулер, омыватель, насос: кнопка включает на 10 с и выключает сама	Intercooler sprayer, washer, pump: the button switches it on for 10 s and off by itself
+Распылитель	Sprayer
 // service/RelayEngine.kt
 Включено кнопкой на время: ещё {} с	On by the button for a while: {} s left
+Выключено. Кнопка включает на {} с	Off. The button switches it on for {} s
 // ui/StatusIcons.kt
 Мобильная сеть	Mobile network
 // data/AlertKinds.kt
