@@ -166,6 +166,8 @@ fun SensorsScreen() {
                                 if (p.target == 2) "АКПП" else null,
                                 // an address not from this ROM's definition: found by the probe on this ECU (RomProbe)
                                 if (p.desc.startsWith(kg.forester.sg.ssm.RomProbe.NOTE)) "подобрано" else null,
+                                // an AVCS value this ECU's capability bits leave out, read and found sane (AvcsProbe)
+                                if (p.desc.startsWith(kg.forester.sg.service.AvcsProbe.NOTE)) "не в списке ЭБУ" else null,
                             ).joinToString(" · "), 11.sp, C.Sub, maxLines = 1)
                         }
                     }

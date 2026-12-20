@@ -1689,6 +1689,8 @@ class EcuService : Service() {
             var slowTold = false
             /** Plain requests: the misfire counters about once a second, not in every round (see SlowRound). */
             val slowRound = SlowRound()
+            /** The AVCS switches as last probed for in this connection (see [probeAvcs]); null: not yet. */
+            var avcsAsked: Pair<Boolean, Boolean>? = null
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
             val streamExtras = StreamExtras()
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
@@ -1763,6 +1765,16 @@ class EcuService : Service() {
                     wasPassive = false
                     SsmTrace.log("the other tester went quiet: polling again")
                     Repo.linkMessage.value = "ROM ${init.romId} · ${client.transport.name}"
+                }
+                // «обе стороны» or the valve currents asked for (at the connection or since): what the ECU's bits leave
+                // out is read once (AvcsProbe), between two rounds; a running stream is stopped for it
+                val avcsWant = Repo.settings.avcsBoth to Repo.settings.avcsCurrent
+                if (avcsWant != avcsAsked) {
+                    avcsAsked = avcsWant
+                    if (avcsWant.first || avcsWant.second) {
+                        if (client.streaming) EcuLink.mutex.withLock { client.stopStream() }
+                        runCatching { probeAvcs(client, init) }.onFailure { SsmTrace.log("avcs probe: $it") }
+                    }
                 }
                 if (fast && !Repo.settings.fastPoll) { fast = false; EcuLink.mutex.withLock { client.stopStream() } }
                 // the Fast Poll switch on again while connected: the stream is tried now, whatever turned it off (until
@@ -2773,6 +2785,45 @@ class EcuService : Service() {
     /** Hand-set capability bits on addresses the ECU lacks: their 0xFF/0x00 answers left out (S-05). */
     private val handBits = HandBits()
 
+    /** What [probeAvcs] found per ROM in this run of the service, by id: the parameter kept, or null (refused, junk). */
+    private val avcsFound = HashMap<String, MutableMap<String, RrParam?>>()
+    private val avcsJunk = AvcsProbe.Junk()
+
+    private fun avcsKept(rom: String): List<RrParam> = synchronized(avcsFound) { avcsFound[rom.uppercase()]?.values?.filterNotNull().orEmpty() }
+
+    private fun avcsDropped(rom: String, ids: Set<String>) = synchronized(avcsFound) {
+        avcsFound[rom.uppercase()]?.let { m -> ids.forEach { m[it] = null } }
+    }
+
+    /**
+     * «AVCS: обе стороны» or «Ток клапанов AVCS» on: the values of those this ECU's capability bits leave out are read
+     * once per ROM and run (see [AvcsProbe]), one request, each address alone if it is refused; the sane ones join the
+     * ECU's list.
+     */
+    private suspend fun probeAvcs(client: SsmClient, init: EcuInit) {
+        val s = Repo.settings
+        val rom = init.romId.uppercase()
+        val found = synchronized(avcsFound) { avcsFound.getOrPut(rom) { HashMap() } }
+        if (s.avcsBoth || s.avcsCurrent) {
+            val listed = RomRaider.available(this, init, false).filter { !it.desc.startsWith(AvcsProbe.NOTE) }.map { it.id }.toSet()
+            val cands = AvcsProbe.candidates(rom, init.capabilities, RomRaider.load(this), listed, s.avcsBoth, s.avcsCurrent)
+                .filter { synchronized(avcsFound) { it.id !in found } }
+            if (cands.isNotEmpty()) {
+                val raw = EcuLink.mutex.withLock { client.read(cands.map { it.addr }.toIntArray()) }
+                // an ECU that lets a request with one unknown address pass in silence: each one alone
+                val got = if (raw != null) cands.zip(raw.toList()) else cands.mapNotNull { p ->
+                    EcuLink.mutex.withLock { client.read(intArrayOf(p.addr)) }?.firstOrNull()?.let { p to it }
+                }
+                val kept = AvcsProbe.accepted(got.map { it.first }, got.map { it.second }.toByteArray(), listed)
+                synchronized(avcsFound) { cands.forEach { p -> found[p.id] = kept.firstOrNull { it.id == p.id } } }
+                SsmTrace.log("AVCS: ${cands.joinToString(" ") { it.id }} not in ROM $rom's capability bits, read " +
+                    (if (raw == null) "one by one: " else "once: ") + got.joinToString(" ") { "${it.first.id}=%02X".format(it.second) } +
+                    ", kept ${kept.joinToString(" ") { it.id }.ifEmpty { "none" }}", keep = true)
+            }
+        }
+        ecuWatch.setProbed(avcsKept(rom))
+    }
+
     /** [EcuParams.decode], with the read shown to [handBits] first. */
     private fun decodeEcu(addrs: IntArray, raw: ByteArray, now: Long, skip: Set<Int>): kg.forester.sg.ssm.EcuSnapshot {
         handBits.see(addrs, raw, now)
@@ -2813,10 +2864,27 @@ class EcuService : Service() {
             }
         }
 
+        /** The AVCS values this ECU's bits leave out but a read found there (AvcsProbe): listed with the rest. */
+        private var probed: List<RrParam> = emptyList()
+
+        private fun withProbed(a: List<RrParam>): List<RrParam> = if (tcu || probed.isEmpty()) a else a + probed.filter { p -> a.none { it.id == p.id } }
+
+        /** [ps] become this ECU's probed AVCS values (see [probeAvcs]): on «Датчики», for the guard's roles and the log. */
+        fun setProbed(ps: List<RrParam>) {
+            if (tcu || ps.map { it.id } == probed.map { it.id }) return
+            probed = ps
+            avail = withProbed(avail.filter { !it.desc.startsWith(AvcsProbe.NOTE) })
+            ecuAvail = avail
+            version = -1
+            publishWatch()
+        }
+
         fun setup(init: EcuInit) {
             all = defs()
             profile = Repo.settings.loggerProfile
-            avail = RomRaider.available(this@EcuService, init, tcu, profile)
+            probed = if (tcu) emptyList() else avcsKept(init.romId)
+            avcsJunk.clear()
+            avail = withProbed(RomRaider.available(this@EcuService, init, tcu, profile))
             this.init = init
             custom = Repo.customVersion.value
             defsSeen = Repo.defsVersion.value
@@ -2863,7 +2931,7 @@ class EcuService : Service() {
                 custom = Repo.customVersion.value
                 defsSeen = Repo.defsVersion.value
                 all = defs()
-                init?.let { avail = RomRaider.available(this@EcuService, it, tcu, profile); if (tcu) tcuAvail = avail else ecuAvail = avail; tickVe() }
+                init?.let { avail = withProbed(RomRaider.available(this@EcuService, it, tcu, profile)); if (tcu) tcuAvail = avail else ecuAvail = avail; tickVe() }
                 // the new ones behind a hand-set capability bit are looked at too (HandBits)
                 if (!tcu) handBits.extend(avail, all)
                 version = -1
@@ -2926,6 +2994,16 @@ class EcuService : Service() {
         /** [v] less what a hand-set capability bit lets in while it is looked at or once found junk (HandBits). */
         private fun withoutHandJunk(v: Map<String, Double>, read: IntArray, raw: ByteArray): Map<String, Double> {
             if (tcu) return v
+            // a probed AVCS value gone out of range for good: RAM that held a likely byte at the probe, let go
+            if (probed.isNotEmpty()) {
+                val drop = avcsJunk.see(probed.filter { it.addr in read }.map { it.id }.toSet(), v)
+                if (drop.isNotEmpty()) {
+                    SsmTrace.log("AVCS: ${drop.joinToString(" ")} out of range ${AvcsProbe.JUNK_READS} reads running, no longer read")
+                    avcsDropped(Repo.ecuInit.value?.romId.orEmpty(), drop)
+                    setProbed(probed.filter { it.id !in drop })
+                    return withoutHandJunk(v - drop, read, raw)
+                }
+            }
             handBits.see(read, raw, System.currentTimeMillis())
             val hidden = handBits.hiddenIds()
             return if (hidden.isEmpty()) v else v - hidden

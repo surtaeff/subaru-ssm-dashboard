@@ -634,6 +634,14 @@ class Settings private constructor(
         get() = p.getBoolean("avcsBoth", false)
         set(v) { p.edit().putBoolean("avcsBoth", v).apply(); Repo.featureVersion.value++ }
 
+    /**
+     * «Ток клапанов AVCS»: the current through each AVCS oil control valve (RomRaider P52, P53, P87, P88, mA) where the
+     * ECU has it, 1 to 4 bytes more per poll; off by default. Tells a broken or shorted valve circuit from a stuck valve.
+     */
+    var avcsCurrent: Boolean
+        get() = p.getBoolean("avcsCurrent", false)
+        set(v) { p.edit().putBoolean("avcsCurrent", v).apply(); Repo.featureVersion.value++ }
+
     /** Beep on a timing pull from this many degrees (0 = off), and only from [knockBeepRpm]: −1° low down beeps all the time. */
     var knockBeepDeg: Float
         get() = p.getFloat("knockBeepDeg", 0f)

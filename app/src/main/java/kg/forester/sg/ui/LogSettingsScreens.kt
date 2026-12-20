@@ -181,6 +181,11 @@ fun LogScreen() {
                 g.avcsInL?.let { LiveRow(Lucide.RotateCw, "AVCS впуск, левый", fmtF(it, 0), "°") },
                 g.avcsExL?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, левый", fmtF(it, 0), "°") },
                 g.avcsExR?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, правый", fmtF(it, 0), "°") },
+                // «Ток клапанов AVCS»: the valve currents, where the ECU gives them
+                g.ocvInR?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, правый", fmtF(it, 0), "мА") },
+                g.ocvInL?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, левый", fmtF(it, 0), "мА") },
+                g.ocvExR?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, правый", fmtF(it, 0), "мА") },
+                g.ocvExL?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, левый", fmtF(it, 0), "мА") },
             )
             val fuel = listOf(
                 LiveRow(Lucide.AirVent, "MAF", e.mafGs?.let { fmtF(it, 2) }, "г/с"),
@@ -1198,6 +1203,7 @@ private fun TcuRateSetting() {
     var atf by remember { mutableStateOf(s.tcuAtfOnly) }
     var fast by remember { mutableStateOf(s.fastPoll) }
     var avcs by remember { mutableStateOf(s.avcsBoth) }
+    var ocv by remember { mutableStateOf(s.avcsCurrent) }
     val mt = Repo.carVersion.collectAsState().value.let { s.gearbox == "mt" }
     Column {
         // the link itself (adapter, bus) is in «Машина и адаптер»; the poll's own settings stay here (uxfix #3)
@@ -1232,6 +1238,21 @@ private fun TcuRateSetting() {
                 // the exhausts only where the ECU's capability bits list them (EJ20X/Y, EJ257 and the like)
                 Spacer(Modifier.height(4.dp))
                 T("Этот ЭБУ отдаёт ещё: " + sides.joinToString(", "), 12.sp, C.Sub)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        // the OCV currents: what tells a broken or shorted valve circuit from a stuck valve (Vlad, «Идеи»)
+        SwitchRow("Ток клапанов AVCS", "Ток через клапаны AVCS (OCV), мА, где ЭБУ его отдаёт: ещё 1–4 байта в каждом опросе. " +
+            "Видно в текущих значениях, в карточках и в логе. Помогает отличить обрыв или замыкание в цепи клапана от заклинившего клапана", ocv) {
+            ocv = it; s.avcsCurrent = it
+        }
+        if (ocv) {
+            val avail = Repo.rrAvailable.collectAsState().value
+            val connected = Repo.ecuInit.collectAsState().value != null
+            val n = kg.forester.sg.service.EngineGuard.OCV_ROLES.values.count { id -> avail.any { it.id == id } }
+            if (connected) {
+                Spacer(Modifier.height(4.dp))
+                T(if (n == 0) "Этот ЭБУ не отдаёт ток клапанов AVCS" else "Клапанов с током: $n", 12.sp, if (n == 0) C.Orange else C.Sub)
             }
         }
         // a manual gearbox has no transmission unit to poll (EcuService skips pollTcu with gearbox "mt")
