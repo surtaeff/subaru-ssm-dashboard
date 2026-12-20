@@ -58,6 +58,64 @@ class StreamExtrasTest {
         assertTrue(x.silent(withExtras = true, run = 0))
     }
 
+    @Test fun theGuardsFewStreamOnWhileTheWatchedListIsReadApart() {
+        val x = StreamExtras()
+        assertFalse("nothing dropped: the whole watched list streams", x.guardIn())
+        assertTrue(x.silent(withExtras = true, run = 0))
+        assertFalse("not while the regular list alone is on trial", x.guardIn())
+        x.framed(withExtras = false)
+        assertTrue("the trial over: the knock roles back in the stream", x.guardIn())
+        // a frame with them: a later silence is the ECU's, they stay
+        x.framed(withExtras = false, withGuard = true)
+        assertFalse(x.silent(withExtras = false, run = 0, withGuard = true))
+        assertTrue(x.guardIn())
+    }
+
+    @Test fun guardAddressesThatSilenceTheStreamGoOut() {
+        val x = StreamExtras()
+        x.silent(withExtras = true, run = 0); x.framed(withExtras = false)
+        assertTrue(x.silent(withExtras = false, run = 0, withGuard = true))
+        assertTrue(x.guardOut)
+        assertFalse(x.guardIn())
+        // the regular list alone frames: theirs, they stay out
+        x.framed(withExtras = false)
+        assertFalse(x.silent(withExtras = false, run = 0))
+        assertTrue(x.guardOut)
+        assertTrue("still dropped", x.dropped)
+    }
+
+    @Test fun theRegularListSilentAfterTheGuardsPutsThemBack() {
+        val x = StreamExtras()
+        x.silent(withExtras = true, run = 0); x.framed(withExtras = false)
+        assertTrue(x.silent(withExtras = false, run = 0, withGuard = true))
+        // the regular list alone silent too: the ECU's mute, not theirs
+        assertFalse(x.silent(withExtras = false, run = 0))
+        assertTrue(x.guardIn())
+        // and new ticks start over
+        x.listChanged()
+        assertFalse(x.guardOut)
+        assertFalse(x.guardIn())
+    }
+
+    @Test fun framesBeforeAGuardSilenceAreNotTheirFault() {
+        val x = StreamExtras()
+        x.silent(withExtras = true, run = 0); x.framed(withExtras = false)
+        assertFalse(x.silent(withExtras = false, run = 4, withGuard = true))
+        assertTrue(x.guardIn())
+    }
+
+    @Test fun knockRolesFirstInTheGuardsStream() {
+        val roles = mapOf("iam" to "P90", "afrTarget" to "E123", "mapAbs" to "E51", "fbkc" to "E39", "flkc" to "E41",
+            "target" to "E36", "mf1" to "P63")
+        org.junit.Assert.assertEquals(listOf("E39", "E41", "P90", "E51", "E123"),
+            kg.forester.sg.service.EngineGuard.streamRolesOf(roles))
+        org.junit.Assert.assertEquals(listOf("E39"), kg.forester.sg.service.EngineGuard.streamRolesOf(mapOf("fbkc" to "E39")))
+        // a 4-byte float of each knock role fits the room: 12 addresses
+        val base = intArrayOf(0x08, 0x0E, 0x0F)
+        val groups = (0 until 4).map { k -> IntArray(4) { 0xFF6000 + k * 4 + it } }
+        org.junit.Assert.assertEquals(12, StreamExtras.fit(base, groups, StreamExtras.GUARD_ROOM).size)
+    }
+
     @Test fun wholeParametersOnly() {
         val base = intArrayOf(0x08, 0x0E, 0x0F)
         // a 1-byte one, a 4-byte RAM float, another 1-byte one; room for 3: the float doesn't fit and is left out whole

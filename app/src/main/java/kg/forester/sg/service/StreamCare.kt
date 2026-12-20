@@ -231,7 +231,8 @@ internal object StreamPlan {
      * transmission's turn, at most every [StreamCare.TCU_GAP_MS]. Z259PJUQ (2F04207006, beta20, 2026-12-20 07:44–07:47)
      * had its 13 watched ones out of the stream after a silence: the stream stopped every 10 s for them, each restart
      * after the learnt 2 s pause, and at 07:47:34 one restart fell silent for good (plain requests, ~1 sample a
-     * second, for the rest of the drive). Every start reads them anyway (the transmission's turn, a mute).
+     * second, for the rest of the drive). Every start reads them anyway (the transmission's turn, a mute). The guard's
+     * knock and boost roles stay in the stream meanwhile (StreamExtras.guardIn), so the knock beeps don't wait a minute.
      */
     fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean): Boolean =
         watchApart && sinceMs > if (fragile) StreamCare.TCU_GAP_MS else WATCH_APART_MS

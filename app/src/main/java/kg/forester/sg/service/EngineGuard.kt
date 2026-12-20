@@ -667,6 +667,12 @@ class EngineGuard {
     fun pedalRoles(): List<RrParam> = listOfNotNull(roles["fbkc"], fastMap(roles), roles["afrTarget"]).distinct()
 
     /**
+     * The guard's few safety-critical values that stream on while the rest of the watched list is read apart (see
+     * StreamExtras.guardIn): the knock FBKC, FLKC and IAM, then the boost pressure and the target AFR of [pedalRoles].
+     */
+    fun streamRoles(): List<RrParam> = streamRolesOf(roles)
+
+    /**
      * What plain requests read in the slow round only, about once a second (EcuService, SlowRound): the misfire counters,
      * whose rises MisfireWatch counts over a minute. Every other role is read every round.
      */
@@ -753,6 +759,13 @@ class EngineGuard {
          */
         /** The direct pressure [withDirectMap] takes over the MAP byte: read it as fresh as the byte, or its old value freezes the boost. */
         fun <T> fastMap(roles: Map<String, T>): T? = roles["mapAbs"] ?: roles["mapRel"] ?: roles["mapRelSea"]
+
+        /** [streamRoles] out of [roles], the knock ones first (a stream with little room takes them before the rest). */
+        fun <T> streamRolesOf(roles: Map<String, T>): List<T> =
+            (STREAM_KNOCK.mapNotNull { roles[it] } + listOfNotNull(fastMap(roles), roles["afrTarget"])).distinct()
+
+        /** The knock roles of [streamRolesOf]. */
+        val STREAM_KNOCK = listOf("fbkc", "flkc", "iam")
 
         fun livePull(p23: Float?, fbkc: Float?, own: Boolean, flkc: Float? = null): Float? = when {
             fbkc == null -> p23

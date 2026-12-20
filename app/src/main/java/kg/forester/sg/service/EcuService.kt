@@ -1693,6 +1693,9 @@ class EcuService : Service() {
             var avcsAsked: Pair<Boolean, Boolean>? = null
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
             val streamExtras = StreamExtras()
+            /** The stream carries the watched list ([fastWatched]), or with it dropped the guard's few ([fastGuard], see StreamExtras.guardIn). */
+            var fastWatched = false
+            var fastGuard = false
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
             var retrySeen = Repo.fastPollRetry.value
             /** A mute ended by [recoverMute] with the engine running up to it: real, the long gap kept for this ROM. */
@@ -1841,7 +1844,7 @@ class EcuService : Service() {
                     if (!client.streaming) {
                         fastWatchMs = System.currentTimeMillis()
                         fastShort = dynoShort != null
-                        if (dynoShort != null) fastAddrs = dynoShort
+                        if (dynoShort != null) { fastAddrs = dynoShort; fastWatched = false; fastGuard = false }
                         else {
                             // a list already read on its own needs no second read after each transmission request: that
                             // would leave the stream silent for one more request every N × 250 ms
@@ -1852,9 +1855,15 @@ class EcuService : Service() {
                             if (!ecuWatch.answers || streamExtras.dropped) ecuWatch.poll(client)
                             val inStream = ecuWatch.answers && !streamExtras.dropped
                             val want = if (inStream) ecuWatch.addresses.count { it !in addrs } else 0
-                            val extra = if (inStream) ecuWatch.extraFor(addrs, (client.transport.maxReadAddrs - addrs.size).coerceAtLeast(0)) else IntArray(0)
+                            val room = (client.transport.maxReadAddrs - addrs.size).coerceAtLeast(0)
+                            val extra = if (inStream) ecuWatch.extraFor(addrs, room) else IntArray(0)
                             if (extra.size < want) SsmTrace.log("fast poll: ${want - extra.size} watched addresses left out")
-                            fastAddrs = addrs + extra
+                            // the rest read apart (once a minute on a fragile ECU): the knock and boost roles stream on
+                            val guardExtra = if (streamExtras.guardIn()) ecuWatch.provenFor(addrs, guard.streamRoles(),
+                                minOf(room, StreamExtras.GUARD_ROOM)) else IntArray(0)
+                            fastWatched = extra.isNotEmpty()
+                            fastGuard = guardExtra.isNotEmpty()
+                            fastAddrs = addrs + extra + guardExtra
                             fullAddrs = fastAddrs
                         }
                         // a fragile ECU: its codes while the stream is down anyway (before the first start, after the
@@ -1897,9 +1906,10 @@ class EcuService : Service() {
                         streamInitAtMs = 0L
                         // not a frame with the ticked parameters in it: the request may be too long for this ECU. The
                         // regular list streams on without them, neither the ECU's mute nor an ECU that doesn't stream
-                        if (!fastShort && streamExtras.silent(fastAddrs.size > addrs.size, fastRun)) {
-                            SsmTrace.log("fast poll: no frame with ${fastAddrs.size - addrs.size} watched addresses in the stream " +
-                                "(${fastAddrs.size} in all), streaming the regular ${addrs.size}, the watched ones read apart")
+                        if (!fastShort && streamExtras.silent(fastWatched, fastRun, fastGuard)) {
+                            SsmTrace.log("fast poll: no frame with ${fastAddrs.size - addrs.size} ${if (fastWatched) "watched" else "guard"} " +
+                                "addresses in the stream (${fastAddrs.size} in all), streaming the regular ${addrs.size}, " +
+                                if (fastWatched) "the watched ones read apart" else "the guard's read apart with the watched ones")
                             continue
                         }
                         if (streamExtras.takeCleared()) SsmTrace.log("fast poll: the regular list was silent too, so it wasn't the watched " +
@@ -1953,8 +1963,8 @@ class EcuService : Service() {
                         if (restarting && restartPause.framed(init.romId))
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
                     }
-                    if (!fastShort) streamExtras.framed(fastAddrs.size > addrs.size)
-                    if (!fastShort && fastAddrs.size > addrs.size && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
+                    if (!fastShort) streamExtras.framed(fastWatched, fastGuard)
+                    if (!fastShort && fastWatched && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
                     streamInitAtMs = 0L
                     if (!fastFrameSeen) { fastFrameSeen = true; SsmTrace.log("fast poll: ${fastAddrs.size} addresses") }
                     if (cycle == 0) logFirstRead(addrs, raw)
@@ -3050,6 +3060,13 @@ class EcuService : Service() {
             return only
         }
 
+        /**
+         * The addresses [base] lacks of those of [list] that are watched, whole parameters within [room] (see
+         * [StreamExtras.fit]), once the watched list has answered in a read: each one known to the ECU.
+         */
+        fun provenFor(base: IntArray, list: List<RrParam>, room: Int): IntArray =
+            if (!answers) IntArray(0) else StreamExtras.fit(base, list.filter { it in params }.map { RomRaider.readList(listOf(it), all) }, room)
+
         /** The addresses of [list], if all of it is watched and has answered in a read: safe for a stream or a short list. */
         fun proven(list: List<RrParam>): IntArray {
             if (!answers) return IntArray(0)
@@ -3841,7 +3858,22 @@ internal class StreamExtras {
     /** [backIn] has put the list back once in this connection. */
     private var backed = false
 
-    fun listChanged() { dropped = false; trial = false; proven = false; backed = false }
+    fun listChanged() { dropped = false; trial = false; proven = false; backed = false; guardOut = false; guardTrial = false; guardProven = false }
+
+    /**
+     * The guard's few safety-critical values (the knock FBKC, FLKC and IAM, the boost pressure and the target AFR, see
+     * EngineGuard.streamRoles) ride in the stream while the rest of the watched list is [dropped]: read apart only once a
+     * minute on a fragile ECU (StreamPlan.watchApartDue), the knock beeps lagged by up to a minute. Not while the regular
+     * list alone is on [trial], nor once they silenced a stream themselves ([guardOut]).
+     */
+    fun guardIn(): Boolean = dropped && !trial && !guardOut
+    /** The guard's addresses silenced the stream of the regular list with them: out for the connection. */
+    var guardOut = false
+        private set
+    /** [guardOut] not yet shown to be theirs: the next stream, the regular list alone, tells (as [trial]). */
+    private var guardTrial = false
+    /** A frame came on a stream with the guard's addresses in it. */
+    private var guardProven = false
 
     /**
      * At a start of the stream: a list dropped here though it streamed [before] goes back in, once a connection (true:
@@ -3854,8 +3886,10 @@ internal class StreamExtras {
     }
 
     /** A frame came on a stream that had watched addresses in it ([withExtras]), or on the regular list alone. */
-    fun framed(withExtras: Boolean) {
+    fun framed(withExtras: Boolean, withGuard: Boolean = false) {
+        if (withGuard) guardProven = true
         if (withExtras) proven = true else if (trial) trial = false
+        if (!withGuard && guardTrial) guardTrial = false
     }
 
     /**
@@ -3864,12 +3898,19 @@ internal class StreamExtras {
      * The regular list alone silent as well on that trial: the watched ones go back in ([takeCleared]) and false,
      * the silence is handled as the ECU's.
      */
-    fun silent(withExtras: Boolean, run: Int): Boolean {
+    fun silent(withExtras: Boolean, run: Int, withGuard: Boolean = false): Boolean {
         if (withExtras) {
             if (run > 0 || proven) return false
             dropped = true; trial = true
             return true
         }
+        // the regular list with the guard's few ([guardIn]): as the watched list, put down to them once
+        if (withGuard) {
+            if (run > 0 || guardProven) return false
+            guardOut = true; guardTrial = true
+            return true
+        }
+        if (guardTrial && run == 0) { guardTrial = false; guardOut = false }
         if (trial && run == 0) { trial = false; dropped = false; cleared = true }
         return false
     }
@@ -3878,6 +3919,9 @@ internal class StreamExtras {
     fun takeCleared(): Boolean = cleared.also { cleared = false }
 
     companion object {
+        /** At most this many of the guard's addresses ride in a stream whose watched list is [dropped] (see [guardIn]). */
+        const val GUARD_ROOM = 12
+
         /**
          * The Fast Poll switch turned on again ([retry] has moved on from [seen]) while this connection polls with
          * plain requests ([fast] off) on a K-line: the stream is tried at once.
