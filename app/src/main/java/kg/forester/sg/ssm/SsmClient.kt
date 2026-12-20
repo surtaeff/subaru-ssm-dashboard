@@ -589,8 +589,13 @@ abstract class KLineTransport : SsmTransport {
         /** Requests running with no echo at all after which an echoing cable counts as gone quiet (see [echoGone]). */
         const val NO_ECHO_REQUESTS = 2
         const val ECU_MUTE_ECHOES = 3
-        /** The margin of a quick read over the time its bytes take on the line. */
-        const val QUICK_MARGIN_MS = 600L
+        /**
+         * The margin of a quick read over the time its bytes take on the line. The answers of 15 cars' logs (about 16,000
+         * plain reads, FTDI and CH340 cables, 1.0-beta14…20) came at most 201 ms after their wire time (p99 under 65 ms
+         * but on one CH340 phone); 600 ms left an ignored request costing ~0.8 s before the retry that answers (Z259PJUQ,
+         * 2026-12-20 07:47–07:50: a third of the plain requests of the A41009, ~1 sample a second).
+         */
+        const val QUICK_MARGIN_MS = 400L
         /** A plain cable's quiet line before a request, and the long one (see [requestGapMs]). */
         const val REQUEST_GAP_MS = 15L
         const val LONG_GAP_MS = 55L
@@ -636,7 +641,7 @@ abstract class KLineTransport : SsmTransport {
 
         /**
          * The wait for the answer to a plain read of [addrs] addresses sent as [packetBytes]: the request's echo and the
-         * answer (6 bytes and one per address) at 4800 baud, 10 bits a byte, plus [QUICK_MARGIN_MS]. 8 addresses: ~0.7 s.
+         * answer (6 bytes and one per address) at 4800 baud, 10 bits a byte, plus [QUICK_MARGIN_MS]. 8 addresses: ~0.5 s.
          */
         fun readTimeoutMs(packetBytes: Int, addrs: Int): Long =
             QUICK_MARGIN_MS + (packetBytes + addrs + 6) * 10_000L / 4800
