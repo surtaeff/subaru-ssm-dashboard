@@ -41,6 +41,8 @@ object Demo {
         val v = speedAt(t)
         val accel = (speedAt(t + 0.5) - v) * 2 // km/h per s
         val load = when {
+            // the last pull just before the stop: the turbo is hot at the light, and the header counts it down
+            t in 132.0..150.0 -> 0.95
             t in 8.0..26.0 -> 0.95 // flat out, then a sharp lift at 26 s (backfire on the screen)
             accel > 3 -> min(1.0, 0.45 + accel / 12)
             v > 1 && accel > -1 -> 0.28
