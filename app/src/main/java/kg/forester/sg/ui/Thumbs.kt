@@ -86,12 +86,23 @@ object Thumbs {
     }
 
     /** True once a picture came out blank this run: the View-based way draws the rest (old Androids, see [captureView]). */
-    @Volatile var viewCapturer = false
+    @Volatile var viewCapturer = oldLayers
+
+    /**
+     * Before Android 9 Compose reads a layer back through an ImageReader surface; a unit's own graphics can give it a
+     * slanted copy of the screen instead (NTKFT86J, sp7731e, Android 8.1, 1.0-beta21), which no check of a blank picture
+     * tells. The View drawn by the processor needs no surface.
+     */
+    private val oldLayers get() = android.os.Build.VERSION.SDK_INT < 28
 
     /** Debug builds: «--ez thumbsView true» tries the second way on any Android. */
     @Volatile var forceView = false
 
-    fun dir(ctx: Context) = File(ctx.cacheDir, "thumbs").apply { mkdirs() }
+    fun dir(ctx: Context) = File(ctx.cacheDir, if (oldLayers) "thumbs2" else "thumbs").apply {
+        // the slanted ones kept by 1.0-beta20 and 21
+        if (oldLayers && !isDirectory) runCatching { File(ctx.cacheDir, "thumbs").deleteRecursively() }
+        mkdirs()
+    }
 
     /** Keeps [img] in memory; the pictures of [inSight] (the cards on the screen) are never the ones let go for it. */
     fun remember(key: String, img: ImageBitmap, inSight: Collection<String> = emptyList()) {

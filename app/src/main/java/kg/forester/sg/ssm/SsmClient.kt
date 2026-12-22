@@ -677,9 +677,10 @@ object OpenPort13 {
 /**
  * Plain USB KKL cable (CH340/FTDI/PL2303/CP210x) or OpenPort 1.3: the K-line is the serial port itself, 4800 8N1.
  * DTR and RTS start on (RTS off for the OpenPort 1.3, as RomRaider does); the other combinations are tried
- * while the ECU stays silent, both off being what Windows programs leave them at.
+ * while the ECU stays silent, both off being what Windows programs leave them at. [fixedLines]: the driver picked the
+ * levels (Settings.kklLevels), nothing changes them.
  */
-class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : KLineTransport(), SsmP1Client.Feed {
+class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val fixedLines: Boolean = false) : KLineTransport(), SsmP1Client.Feed {
     private val modes = if (openPort13) listOf(true to false, true to true, false to false, false to true)
     else listOf(true to true, false to false, true to false, false to true)
     /** The levels this cable answered on before (see [open]): [setLineMode] counts from them. */
@@ -704,7 +705,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     @Volatile private var lentTo: ((ByteArray) -> Unit)? = null
 
     /** The DTR/RTS levels of line mode [i]. */
-    fun lines(i: Int): Pair<Boolean, Boolean> = modes[i.mod(modes.size)]
+    fun lines(i: Int): Pair<Boolean, Boolean> = if (fixedLines) modes[mode] else modes[i.mod(modes.size)]
 
     /**
      * Lends this transport's reader (see [SsmP1Client]: one reader per port, a second one next to it fails). On the
@@ -727,7 +728,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false) : K
     }
 
     /** The [i]-th combination counted from the levels the cable opened with. */
-    override fun setLineMode(i: Int) = applyMode((base + i).mod(modes.size))
+    override fun setLineMode(i: Int) { if (!fixedLines) applyMode((base + i).mod(modes.size)) }
 
     private fun applyMode(m: Int) {
         mode = m

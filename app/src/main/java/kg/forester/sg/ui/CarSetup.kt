@@ -263,6 +263,17 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                     }
                     Switch(gentle, { gentle = it; s.gentleConnect = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
                 }
+                Spacer(Modifier.height(10.dp))
+                var levels by remember { mutableStateOf(s.kklLevels) }
+                SettingTitle("Линии DTR и RTS кабеля KKL")
+                SettingHint("Обычно «Авто». Если при подключении приложения ABS или DCCD уходят в сервисный режим, попробуйте «Обе выключены», " +
+                    "потом остальные. После выбора выньте кабель из USB на несколько секунд, выключите и включите зажигание")
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(-1 to "Авто", 1 to "Обе выключены", 2 to "Только DTR", 3 to "Только RTS", 0 to "Обе включены").forEach { (v, label) ->
+                        Chip(label, levels == v, { levels = v; s.kklLevels = v })
+                    }
+                }
             }
             // the pre-1999 cars: another protocol on other pins, a plain KKL does not reach them
             if (!otherCar && (adapter == "kkl" || adapter == "auto")) {

@@ -96,6 +96,16 @@ internal fun driveRowWeight(t: TileCfg) = when {
 
 @Composable
 fun DriveScreen() {
+    // not a preset's picture of it (LocalFrozen), nor with the app in the background
+    if (LocalFrozen.current == null) {
+        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(owner) {
+            val cycle = owner.lifecycle
+            val seen = androidx.lifecycle.LifecycleEventObserver { _, _ -> kg.forester.sg.data.Repo.graphsShown.value = cycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+            cycle.addObserver(seen)
+            onDispose { cycle.removeObserver(seen); kg.forester.sg.data.Repo.graphsShown.value = false }
+        }
+    }
     // each card reads its own value (see [pick]): a reading recomposes the cards whose number changed
     val live = liveState()
     val engine by Repo.engineProfile.collectAsState()

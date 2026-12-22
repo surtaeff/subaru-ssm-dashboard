@@ -107,7 +107,7 @@ fun LpgModeDialog(onClose: () -> Unit) {
         T(LpgCalc.status(l, s.lpgMinRpm), 15.sp, if (l.mode == FuelMode.GAS) C.Blue else C.Sub)
         Spacer(Modifier.height(12.dp))
         listOf(
-            LpgOverride.AUTO to ("Авто" to "Газ после прогрева: ОЖ от ${s.lpgSwitchC} °C, через ${s.lpgDelayS} с после запуска" +
+            LpgOverride.AUTO to ("Авто" to "Газ после прогрева: ОЖ от ${s.lpgSwitchC} °C" + (if (s.lpgDelayS > 0) ", через ${s.lpgDelayS} с после запуска" else "") +
                 if (s.lpgMinRpm > 0) ", при оборотах от ${s.lpgMinRpm}" else ""),
             LpgOverride.PETROL to ("Всегда бензин" to "Газ не считается: баллон пуст или ГБО выключено кнопкой"),
             LpgOverride.GAS to ("Всегда газ" to "Весь расход считается газом сразу после запуска"),
@@ -263,8 +263,16 @@ internal fun LpgSettings() {
             }
         }
         Field("Температура ОЖ для перехода на газ, °C", switchC) { t -> d.set("switchC", t.filter { it.isDigit() }.take(3), savedSwitchC) }
-        Field("Задержка после запуска, с", delay) { t -> d.set("delay", t.filter { it.isDigit() }.take(3), savedDelay) }
-        Field("Обороты для перехода, об/мин (0 — любые)", rpm) { t -> d.set("rpm", t.filter { it.isDigit() }.take(4), savedRpm) }
+        val byTemp = delay.trim() == "0" && rpm.trim() == "0"
+        T("Газ включается", 13.sp, C.Sub)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("Только по температуре", byTemp, { d.set("delay", "0", savedDelay); d.set("rpm", "0", savedRpm) })
+            Chip("Ещё по времени и оборотам", !byTemp, {
+                if (byTemp) { d.set("delay", LpgCalc.DELAY_S.toString(), savedDelay); d.set("rpm", LpgCalc.MIN_RPM.toString(), savedRpm) }
+            })
+        }
+        if (!byTemp) Field("Задержка после запуска, с (0 — без задержки)", delay) { t -> d.set("delay", t.filter { it.isDigit() }.take(3), savedDelay) }
+        if (!byTemp) Field("Обороты для перехода, об/мин (0 — любые)", rpm) { t -> d.set("rpm", t.filter { it.isDigit() }.take(4), savedRpm) }
         SettingHint("Как в настройках блока ГБО: обычно 30–40 °C, 30–90 с и переход при наборе оборотов. На холостых после перехода газ остаётся")
         Field(if (methane) "Газа в полных баллонах, м³" else "Объём баллона по шильдику, л", tank) { d.set("tank", it, savedTank) }
         Field("Заправка до, % объёма", fill) { t -> d.set("fill", t.filter { it.isDigit() }.take(3), savedFill) }

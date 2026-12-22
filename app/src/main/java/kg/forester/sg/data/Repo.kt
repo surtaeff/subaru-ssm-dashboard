@@ -785,6 +785,15 @@ class Settings private constructor(
     fun setKklLines(id: String, mode: Int) = p.edit().putInt("kklLines:$id", mode).apply()
 
     /**
+     * The DTR/RTS levels of a plain KKL cable picked by hand: an index of KklTransport's list (0 both on, 1 both off, 2
+     * DTR only, 3 RTS only), -1 found by the app. For the cars whose ABS and DCCD go into the service mode as the cable
+     * is opened (MM4VK3FK, EDM Impreza STi 2007: nothing but the engine is asked, only the two levels come up).
+     */
+    var kklLevels: Int
+        get() = p.getInt("kklLevels", -1).takeIf { it in 0..3 } ?: -1
+        set(v) = p.edit().putInt("kklLevels", v).apply()
+
+    /**
      * «Бережное подключение»: on a car that has answered SSM2 (lastRomId) no other protocol is checked (no SSM1 probes,
      * no DTR/RTS cycling, no ELM327 question on a cable known as a KKL): see service.GentleConnect.
      */
@@ -1336,6 +1345,8 @@ object Repo {
     val perf = MutableStateFlow(kg.forester.sg.service.PerfState())
     /** The dyno is on the screen: a pull is polled fast (see kg.forester.sg.service.DynoPoll). */
     val dynoTab = MutableStateFlow(false)
+    /** «Динамика» is on the screen: a fragile ECU's stream is interrupted less (StreamCare.TCU_GAP_GRAPHS_MS). */
+    val graphsShown = MutableStateFlow(false)
     val tyres = MutableStateFlow<Map<String, kg.forester.sg.service.TyreReading>>(emptyMap())
     val shift = MutableStateFlow(false)
     /** Lowest and highest value of each home card since the trip started, by card id. */

@@ -27,23 +27,50 @@ object StreamCare {
     fun fragile(rom: String, silentRestarts: Int, setting: Boolean): Boolean =
         setting && (rom.uppercase() in KNOWN_FRAGILE || silentRestarts > 0)
 
-    /** The stream's run between two transmission reads: [base] as it was, at least [TCU_GAP_MS] on a fragile ROM. */
-    fun tcuGapMs(base: Long, fragile: Boolean): Long = if (fragile) maxOf(base, TCU_GAP_MS) else base
+    /** The same with the graphs of «Динамика» on the screen: each read is a hole of 2–3 s in them (Z259PJUQ, 2026-12-20). */
+    const val TCU_GAP_GRAPHS_MS = 300_000L
+
+    /** The stream runs at least this many times the restart pause between two interruptions. */
+    const val PAUSE_SHARE = 15
+
+    /**
+     * The stream's run between two transmission reads: [base] as it was, at least [TCU_GAP_MS] on a fragile ROM
+     * ([TCU_GAP_GRAPHS_MS] with [graphs] on the screen). A ROM with a learnt restart pause ([pauseMs], [RestartPause])
+     * pays it at every read, so its reads are that much rarer: the pause is kept over drives and [fragile] is not, and
+     * 1.0-beta20 and 21 read the transmission every 3 s with 2 s of silence after each (SVCDLGHS, NBRM9WKE: 0.9 s of
+     * values in every 3.4).
+     */
+    fun tcuGapMs(base: Long, fragile: Boolean, pauseMs: Long = 0L, graphs: Boolean = false): Long {
+        val gap = maxOf(base, pauseMs * PAUSE_SHARE)
+        return if (fragile) maxOf(gap, if (graphs) TCU_GAP_GRAPHS_MS else TCU_GAP_MS) else gap
+    }
 }
 
 /**
  * The pause before a stream is started again after an interruption, learnt per ROM: the restarts came ~50 ms after the
  * last answer, and on the A41009 the ECU fell silent on them. Each silent restart moves the ROM one step up [STEPS];
  * frames after a restart keep the step it is on. Kept over drives ([load]/[save]: "ROM=ms,…").
+ *
+ * [PROVEN] restarts with frames in a row try one step less ([relax]), except on the known fragile ROMs: a silence with
+ * another cause left its pause for good. A step tried so and found too short is never tried again ("ROM=ms!").
  */
 internal class RestartPause(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
+    /** ROMs whose step below the one they are on has been tried and fell silent: they stay (first: [pauses] fills it). */
+    private val held = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val pauses = java.util.concurrent.ConcurrentHashMap<String, Long>().also { m ->
         load().split(',').forEach { e ->
-            val ms = e.substringAfter('=', "").toLongOrNull() ?: return@forEach
+            val v = e.substringAfter('=', "")
+            val ms = v.removeSuffix("!").toLongOrNull() ?: return@forEach
             val rom = e.substringBefore('=').trim()
-            if (rom.isNotEmpty() && ms in STEPS) m[rom] = ms
+            if (rom.isNotEmpty() && ms in STEPS) { m[rom] = ms; if (v.endsWith("!")) held += rom }
         }
     }
+    /** Restarts with frames in a row at the step each ROM is on (see [relax]). */
+    private val proven = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    /** ROMs whose step came down by [relax] and has not been proven yet. */
+    private val trial = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    /** ROMs [held] since their last step, taken back with it (see [forget]). */
+    private val heldByStep = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** ROMs whose pause has been told in the log as working, once a run. */
     private val told = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** The pause each ROM had before its last step, while that step's silence is not known to be the ECU's (see [forget]). */
@@ -53,6 +80,8 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
 
     /** A restart of [rom]'s stream fell silent: the next one waits longer. Returns the new pause. */
     fun silent(rom: String): Long {
+        proven.remove(rom)
+        if (trial.remove(rom) && held.add(rom)) heldByStep += rom else heldByStep.remove(rom)
         val now = pauseMs(rom)
         val next = STEPS.firstOrNull { it > now } ?: STEPS.last()
         if (next != now) { stepFrom[rom] = now; pauses[rom] = next; told.remove(rom); persist() } else stepFrom.remove(rom)
@@ -69,6 +98,7 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
      */
     fun forget(rom: String) {
         val before = stepFrom.remove(rom) ?: return
+        if (heldByStep.remove(rom)) held.remove(rom)
         if (before > 0) pauses[rom] = before else pauses.remove(rom)
         told.remove(rom)
         persist()
@@ -77,9 +107,28 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
     /** Frames came after a restart of [rom]: true the first time a pause has done it (for the log). */
     fun framed(rom: String): Boolean = pauseMs(rom) > 0 && told.add(rom)
 
-    private fun persist() = save(pauses.entries.joinToString(",") { "${it.key}=${it.value}" })
+    /**
+     * Frames came after a restart of [rom]: the [PROVEN]-th in a row at this pause takes it one step down. The new pause
+     * then, null while it stays.
+     */
+    fun relax(rom: String): Long? {
+        val now = pauseMs(rom)
+        if (now == 0L || rom in held || rom.uppercase() in StreamCare.KNOWN_FRAGILE) return null
+        val n = (proven[rom] ?: 0) + 1
+        if (n < PROVEN) { proven[rom] = n; return null }
+        proven.remove(rom); told.remove(rom)
+        val next = STEPS.last { it < now }
+        if (next > 0) pauses[rom] = next else pauses.remove(rom)
+        trial += rom
+        persist()
+        return next
+    }
+
+    private fun persist() = save(pauses.entries.joinToString(",") { "${it.key}=${it.value}${if (it.key in held) "!" else ""}" })
 
     companion object {
+        /** Restarts in a row with frames that a shorter pause is tried after. */
+        const val PROVEN = 5
         val STEPS = listOf(0L, 300L, 1000L, 2000L)
     }
 }
@@ -234,8 +283,8 @@ internal object StreamPlan {
      * second, for the rest of the drive). Every start reads them anyway (the transmission's turn, a mute). The guard's
      * knock and boost roles stay in the stream meanwhile (StreamExtras.guardIn), so the knock beeps don't wait a minute.
      */
-    fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean): Boolean =
-        watchApart && sinceMs > if (fragile) StreamCare.TCU_GAP_MS else WATCH_APART_MS
+    fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean, pauseMs: Long = 0L): Boolean =
+        watchApart && sinceMs > StreamCare.tcuGapMs(WATCH_APART_MS, fragile, pauseMs)
 
     /** At a connection: [off] no stream; [byScore] its restarts fell silent this drive, but the score says stream. */
     data class Start(val off: Boolean, val byScore: Boolean)
@@ -269,8 +318,18 @@ internal object StreamPlan {
         !fast && offByRestarts && fastPollOn && prefer == true
 
     /** The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, a minute on a fragile ECU. */
-    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
-        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile)
+    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, pauseMs: Long = 0L, graphs: Boolean = false): Boolean =
+        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs)
+
+    /** A stream with no frame at all from an ECU that is known to stream is tried again this long after it. */
+    const val NO_STREAM_RETRY_MS = 60_000L
+
+    /**
+     * A connection's first stream gave no frame ([sinceMs] ago) and plain requests go on: tried again when [prefer] says
+     * the stream has given this ECU far more. Z259PJUQ (2F04207006) reconnected at 19:51 into a mute, its first stream was
+     * silent, and that was taken for «doesn't stream»: 40 min at a sample a second after 12 a second.
+     */
+    fun retryNoStream(prefer: Boolean?, sinceMs: Long): Boolean = prefer == true && sinceMs >= NO_STREAM_RETRY_MS
 
     /**
      * Before the stream (re)starts, the line quiet anyway: a fragile ECU's transmission turn when it is due, so the first

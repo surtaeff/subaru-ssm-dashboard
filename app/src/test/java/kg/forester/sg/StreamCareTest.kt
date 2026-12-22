@@ -5,6 +5,7 @@ import kg.forester.sg.service.ModeScore
 import kg.forester.sg.service.MuteMemory
 import kg.forester.sg.service.RestartPause
 import kg.forester.sg.service.StreamCare
+import kg.forester.sg.service.StreamPlan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -107,6 +108,61 @@ class StreamCareTest {
         assertEquals(2000L, top.silent(rom))
         top.forget(rom)
         assertEquals(2000L, top.pauseMs(rom))
+    }
+
+    /**
+     * SVCDLGHS and NBRM9WKE (1.0-beta21, 2026-12-21): the 2 s pause was kept from an earlier drive, this drive had no
+     * silent restart, so the transmission was still read every 3 s: 0.9 s of values, 2.5 s of nothing, all the time.
+     */
+    @Test fun aLearntPauseMakesTheInterruptionsRarer() {
+        assertEquals(3000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 0L))
+        assertEquals(4500L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 300L))
+        assertEquals(30_000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 2000L))
+        assertEquals("a fragile one keeps its minute", 60_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L))
+        assertEquals("graphs on the screen", 300_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L, graphs = true))
+        assertEquals("an ordinary ROM: as ever", 3000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 0L, graphs = true))
+    }
+
+    @Test fun aPauseIsUnlearntWhenTheRestartsHold() {
+        var saved = ""
+        val other = "2F04505406"
+        val p = RestartPause(load = { "$other=2000,$rom=2000" }, save = { saved = it })
+        repeat(RestartPause.PROVEN - 1) { assertNull(p.relax(other)) }
+        assertEquals(1000L, p.relax(other))
+        repeat(RestartPause.PROVEN - 1) { assertNull(p.relax(other)) }
+        assertEquals(300L, p.relax(other))
+        // too short for it: back to the one that worked, and never tried below again
+        assertEquals(1000L, p.silent(other))
+        p.kept(other)
+        repeat(RestartPause.PROVEN * 3) { assertNull(p.relax(other)) }
+        assertEquals(1000L, p.pauseMs(other))
+        // over drives too
+        val again = RestartPause(load = { saved })
+        assertEquals(1000L, again.pauseMs(other))
+        repeat(RestartPause.PROVEN * 3) { assertNull(again.relax(other)) }
+        // a known fragile ROM is not experimented on
+        repeat(RestartPause.PROVEN * 3) { assertNull(p.relax(rom)) }
+        assertEquals(2000L, p.pauseMs(rom))
+    }
+
+    @Test fun aKeyOffDuringTheTrialProvesNothing() {
+        val other = "2F04505406"
+        val p = RestartPause(load = { "$other=1000" })
+        repeat(RestartPause.PROVEN) { p.relax(other) }
+        assertEquals(300L, p.pauseMs(other))
+        assertEquals(1000L, p.silent(other))
+        p.forget(other)
+        assertEquals(300L, p.pauseMs(other))
+        repeat(RestartPause.PROVEN) { p.relax(other) }
+        assertEquals("not held at the step the key made", 0L, p.pauseMs(other))
+    }
+
+    /** Z259PJUQ (2026-12-20 19:51): after a reconnect the first stream was silent, and 40 min of ~1 sample a second followed. */
+    @Test fun aSilentFirstStreamIsTriedAgainOnAnEcuThatStreams() {
+        assertTrue(StreamPlan.retryNoStream(prefer = true, sinceMs = StreamPlan.NO_STREAM_RETRY_MS))
+        assertFalse("not at every mute", StreamPlan.retryNoStream(prefer = true, sinceMs = 5000L))
+        assertFalse("an ECU not known to stream", StreamPlan.retryNoStream(prefer = null, sinceMs = 600_000L))
+        assertFalse(StreamPlan.retryNoStream(prefer = false, sinceMs = 600_000L))
     }
 
     @Test fun restartPauseIgnoresJunk() {

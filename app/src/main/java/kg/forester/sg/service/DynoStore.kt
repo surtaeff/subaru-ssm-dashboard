@@ -49,7 +49,7 @@ fun niceStep(range: Float, n: Int): Float {
 /** The counting of a pull, all of it from the raw samples: a run of any age is counted again by the current code. */
 object DynoCalc {
     /** Raised when the counting changes; the curves are never stored, only counted from the samples. */
-    const val ALGO = 1
+    const val ALGO = 2
     /** A run needs this many cells to be a curve. */
     const val MIN_CELLS = 4
     private const val MIN_CELL_SAMPLES = 3
@@ -132,6 +132,33 @@ object DynoCalc {
         val k = gearK(samples, speedK)
         if (k <= 0.0) return emptyList()
         val half = windowMs(samples)
+        return runs(samples).flatMap { raw(it, k, half, massKg, slopePct, rho) }
+    }
+
+    /**
+     * [samples] cut at the holes a full read leaves in the short stream (DynoPoll.fullDue, every 2 s). The frame of that
+     * read stands alone in the hole and the first one after it comes late: their rpm is older than their time, so the
+     * slope through them has a dip and a spike, and the peak was the tallest spike (746T4Z4J: 364 hp for about 265). No
+     * window reaches across a hole; the lone frames and the first one after a hole are left out.
+     */
+    internal fun runs(samples: List<DynoSample>): List<List<DynoSample>> {
+        if (samples.size < 3) return listOf(samples)
+        val mid = samples.zipWithNext { a, b -> b.tMs - a.tMs }.sorted().let { it[it.size / 2] }
+        val hole = maxOf(mid * 5 / 2, MIN_HOLE_MS)
+        val out = ArrayList<List<DynoSample>>()
+        var from = 0
+        for (i in 1..samples.size) {
+            if (i < samples.size && samples[i].tMs - samples[i - 1].tMs <= hole) continue
+            val part = samples.subList(if (from == 0) 0 else from + 1, i)
+            if (part.size >= MIN_RUN) out += part
+            from = i
+        }
+        return out
+    }
+    private const val MIN_HOLE_MS = 150L
+    private const val MIN_RUN = 4
+
+    private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rho: Double): List<Raw> {
         val m = massKg.toDouble()
         val grade = m * 9.81 * (slopePct ?: 0f) / 100.0
         val out = ArrayList<Raw>(samples.size)

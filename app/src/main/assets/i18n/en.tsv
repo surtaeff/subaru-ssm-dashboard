@@ -7038,3 +7038,15 @@ OCV вып. Л	OCV ex. L
 Клапан управляется скважностью: больше — вал поворачивается вперёд, средняя — держит угол, меньше — возвращается. Скважность клапанов можно отметить в «Датчиках» (P50, P51 — впуск, P85, P86 — выпуск). 0 мА при скважности заметно выше нуля — обрыв в цепи клапана (провод, разъём, обмотка). Ток заметно выше, чем у клапана другой стороны при той же скважности, — замыкание в обмотке или проводке. Ток как у другой стороны, а угол AVCS не меняется — клапан заклинило, забита сетка в болте подачи масла или мало масла. 0 мА, а угол AVCS исправно меняется — неисправна цепь измерения тока в самом ЭБУ, клапан работает.	The valve is driven by duty cycle: higher turns the camshaft forward, mid holds the angle, lower brings it back. The valves' duty can be ticked on “Sensors” (P50, P51: intake, P85, P86: exhaust). 0 mA with the duty clearly above zero: a break in the valve circuit (wire, connector, coil). Current clearly higher than the other side's valve at the same duty: a short in the coil or wiring. Current like the other side's but the AVCS angle doesn't change: the valve is stuck, the screen in the oil feed bolt is clogged or the oil is low. 0 mA but the AVCS angle changes normally: the current sense circuit in the ECU itself is faulty, the valve works.
 нет в списке ЭБУ, адрес проверен чтением	not in the ECU's list, the address was checked by reading
 нет в списке ЭБУ, адрес проверен чтением. {}	not in the ECU's list, the address was checked by reading. {}
+Газ после прогрева: ОЖ от {} °C{}{}	Gas after the warm-up: coolant from {} °C{}{}
+, через {} с после запуска	, {} s after the start
+Задержка после запуска, с (0 — без задержки)	Delay after start, s (0: no delay)
+Газ включается	Gas comes on
+Только по температуре	By temperature only
+Ещё по времени и оборотам	By time and revs too
+Линии DTR и RTS кабеля KKL	DTR and RTS lines of the KKL cable
+Обычно «Авто». Если при подключении приложения ABS или DCCD уходят в сервисный режим, попробуйте «Обе выключены», потом остальные. После выбора выньте кабель из USB на несколько секунд, выключите и включите зажигание	Usually “Auto”. If ABS or DCCD go into the service mode when the app connects, try “Both off”, then the others. After choosing, unplug the cable from USB for a few seconds and turn the ignition off and on
+Обе выключены	Both off
+Только DTR	DTR only
+Только RTS	RTS only
+Обе включены	Both on

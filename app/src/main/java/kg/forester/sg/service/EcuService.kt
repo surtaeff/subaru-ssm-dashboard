@@ -632,7 +632,7 @@ class EcuService : Service() {
                                 if (!ssm1Session(port)) ssm1Skip = true
                             } else {
                                 ssm1Skip = false
-                                session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port).also { it.open(s.kklLines(id) ?: 0) } }
+                                session(klineOnly = true, obd = { kklObd(port) }) { _ -> KklTransport(port, fixedLines = s.kklLevels >= 0).also { it.open(if (s.kklLevels >= 0) s.kklLevels else s.kklLines(id) ?: 0) } }
                             }
                         }
                     }
@@ -1575,7 +1575,7 @@ class EcuService : Service() {
             // the DTR/RTS levels this cable got the answer on: the next connection opens with them (see kklLines)
             (transport as? kg.forester.sg.ssm.KklTransport)?.let { k ->
                 val id = openDevice
-                if (id != null && Repo.settings.kklLines(id) != k.lineMode) { Repo.settings.setKklLines(id, k.lineMode); SsmTrace.log("KKL $id: answered on line levels ${k.levels}, kept for the next connections") }
+                if (id != null && !k.fixedLines && Repo.settings.kklLines(id) != k.lineMode) { Repo.settings.setKklLines(id, k.lineMode); SsmTrace.log("KKL $id: answered on line levels ${k.levels}, kept for the next connections") }
             }
             Repo.obdMode.value = false
             // an SSM2 car on this cable now: the old one remembered goes, or every connection would ask SSM1 first
@@ -1704,6 +1704,8 @@ class EcuService : Service() {
             var restartCounted = false
             /** The stream was turned off in this connection by its silent restarts (not by the switch, a USB fault or no stream at all). */
             var fastOffByRestarts = streamOff && !usbGuilty && !never
+            /** When a stream of this connection gave no frame (elapsed ms); -1: none did. */
+            var noStreamAtMs = -1L
             /** Silent restarts running in this connection with not one frame between them. */
             var silentInRow = 0
             /** The stream is being started again after an interruption (its pause applies, see [RestartPause]). */
@@ -1839,7 +1841,7 @@ class EcuService : Service() {
                     // fresh read (a manual gearbox never stops the stream)
                     // (on a fragile ECU only once a minute: each restart risks its silence, see StreamPlan.watchApartDue)
                     if (dynoShort == null && client.streaming && StreamPlan.watchApartDue((!ecuWatch.answers || streamExtras.dropped) &&
-                            ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - fastWatchMs, fragileNow()))
+                            ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - fastWatchMs, fragileNow(), restartPause.pauseMs(init.romId)))
                         EcuLink.mutex.withLock { client.stopStream() }
                     if (!client.streaming) {
                         fastWatchMs = System.currentTimeMillis()
@@ -1919,7 +1921,10 @@ class EcuService : Service() {
                         // the stream for the connection this way, the ECU mute a moment)
                         if (fastRun < 3 && !fastFrameSeen) {
                             fast = false
-                            if (fastRun == 0) streamNever.silent(init.romId)
+                            // one that has streamed far better than it answers plain requests: a mute at the start, the
+                            // stream is tried again (see StreamPlan.retryNoStream), not off for the drive
+                            noStreamAtMs = android.os.SystemClock.elapsedRealtime()
+                            if (fastRun == 0 && modeScore.preferStream(init.romId) != true) streamNever.silent(init.romId)
                             SsmTrace.log("fast poll: no stream from this ECU ($fastRun answers), plain requests")
                         } else {
                             // silent right after a restart (the transmission read in between): see StreamRestarts
@@ -1946,7 +1951,7 @@ class EcuService : Service() {
                                 SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive" +
                                     if (prefer != null) " (${modeScore.describe(init.romId)})" else "")
                             } else if (verdict == StreamPlan.AfterSilent.NOTED) SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every " +
-                                "${StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow()) / 1000} s" +
+                                "${StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), restartPause.pauseMs(init.romId)) / 1000} s" +
                                 if (pause >= 0) ", the next restart after $pause ms" else "")
                             failures++
                             tracker.tick(now)
@@ -1962,6 +1967,7 @@ class EcuService : Service() {
                         restartPause.kept(init.romId)
                         if (restarting && restartPause.framed(init.romId))
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
+                        if (restarting) restartPause.relax(init.romId)?.let { SsmTrace.log("fast poll: the restarts hold on ROM ${init.romId}, a $it ms pause tried") }
                     }
                     if (!fastShort) streamExtras.framed(fastWatched, fastGuard)
                     if (!fastShort && fastWatched && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
@@ -1986,11 +1992,18 @@ class EcuService : Service() {
                     // on a fragile ECU, see StreamCare)
                     val fragile = fragileNow()
                     if (!fastShort && StreamPlan.tcuInStream(now, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
-                            fragile, Repo.settings.gearbox == "mt")) {
+                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value)) {
                         pollTcu(client, now)
                         fastTcuMs = System.currentTimeMillis()
                     }
                     if (!fastShort) checkCodes(client.streaming, fragile)
+                    continue
+                }
+                if (noStreamAtMs >= 0 && Repo.settings.fastPoll && !cableQuiet &&
+                    StreamPlan.retryNoStream(modeScore.preferStream(init.romId), android.os.SystemClock.elapsedRealtime() - noStreamAtMs)) {
+                    noStreamAtMs = -1L
+                    fast = true; fastFrameSeen = false; silentInRow = 0
+                    SsmTrace.log("fast poll: ${modeScore.describe(init.romId)}: the stream tried again")
                     continue
                 }
                 if (dynoShort != null && !dynoPoll.fullDue(dynoNow)) {

@@ -84,6 +84,31 @@ class DynoTest {
         assertEquals(1, DynoCalc.split(pull(30, 4.0).filterIndexed { i, _ -> i !in 40..50 }).size)
     }
 
+    /**
+     * 746T4Z4J (Legacy spec.B, 2026-12-22): 364 hp at the wheels at 5350 rpm on a car that gives about 265. A full read
+     * every 2 s from the sixth second on left a hole with one late frame in it, its rpm older than its time: a spike of
+     * the slope on each (4150, 5350, 6350, 7200 rpm), and the peak was the tallest of them.
+     */
+    @Test fun aFullReadInThePullMakesNoSpike() {
+        val clean = pull(17, 14.0)
+        val holes = clean.filter { s -> val t = s.tMs - 1000L; t < 6000 || t % 2000 >= 500 }
+        val late = (3..6).map { k ->
+            // the full frame: received 300 ms into the hole, the rpm it carries is 250 ms older
+            val t = k * 2000L + 300
+            val kmh = 60.0 + 2.0 * 3.6 * (t - 250) / 1000.0
+            DynoSample(1000L + t, (kmh * 35).toInt(), kmh.toInt().toFloat(), 100f, 80f)
+        }
+        val real = DynoCalc.curve((holes + late).sortedBy { it.tMs }, 1550f, 1f)
+        val truth = DynoCalc.curve(clean, 1550f, 1f)
+        for (c in real) {
+            val v = c.rpm / 35.0 / 3.6
+            val f = 1550.0 * 2.0 * PerfCalc.rotatingMass(c.rpm, v) + 0.5 * 1.2 * 0.85 * v * v + 0.015 * 1550.0 * 9.81
+            assertEquals("hp at ${c.rpm}", f * v / 735.5, c.hp.toDouble(), f * v / 735.5 * 0.05)
+        }
+        assertEquals(truth.maxOf { it.hp }, real.maxOf { it.hp }, truth.maxOf { it.hp } * 0.05f)
+        assertTrue("the curve still covers the pull: ${real.size} of ${truth.size}", real.size >= truth.size / 2)
+    }
+
     @Test fun peakIgnoresSingleSampleBins() {
         val dense = (0 until 300).map { DynoCalc.Raw(3000 + it * 10 / 3, 100f, 200f) }
         val spike = dense + DynoCalc.Raw(5150, 300f, 500f)
