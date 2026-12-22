@@ -48,7 +48,7 @@ fun ShortcutSettings() {
     var editing by remember { mutableStateOf<Shortcut?>(null) }
     // every app's name and icon: loading them on the main thread held it into an ANR on a phone; an empty list until then
     val apps by androidx.compose.runtime.produceState(emptyList<InstalledApp>()) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Shortcuts.installedApps(ctx) }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Shortcuts.choosable(ctx) }
     }
 
     Row(Modifier.fillMaxSize()) {
@@ -74,7 +74,7 @@ fun ShortcutSettings() {
                         Column(Modifier.weight(1f)) {
                             T(sc.label, 15.sp, maxLines = 1)
                             val mode = if (sc.split) "рядом" else "весь экран"
-                            T(appLabelOf(sc.pkg)?.let { "$it · $mode" } ?: mode, 11.sp, C.Sub, maxLines = 1)
+                            T(appLabelOf(sc.pkg, sc.activity)?.let { "$it · $mode" } ?: mode, 11.sp, C.Sub, maxLines = 1)
                         }
                         IconTap(Lucide.ArrowUp, "Выше", { Shortcuts.save(ctx, items.toMutableList().apply { add(i - 1, removeAt(i)) }) }, enabled = i > 0)
                         IconTap(Lucide.ArrowDown, "Ниже", { Shortcuts.save(ctx, items.toMutableList().apply { add(i + 1, removeAt(i)) }) }, enabled = i < items.size - 1)
@@ -116,6 +116,9 @@ fun ShortcutSettings() {
 private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: (Shortcut) -> Unit) {
     var label by remember(initial.id) { mutableStateOf(initial.label) }
     var pkg by remember(initial.id) { mutableStateOf(initial.pkg) }
+    var activity by remember(initial.id) { mutableStateOf(initial.activity) }
+    val ctx = LocalContext.current
+    val main = remember(pkg) { Shortcuts.mainActivity(ctx, pkg) }
     var icon by remember(initial.id) { mutableStateOf(initial.icon) }
     var split by remember(initial.id) { mutableStateOf(initial.split) }
     var phrase by remember(initial.id) { mutableStateOf(initial.phrase) }
@@ -125,7 +128,7 @@ private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: 
         Column(Modifier.weight(1f).fillMaxHeight()) {
             T("Приложение", 14.sp, weight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
-            AppSearchList(apps, query, { query = it }, { it.pkg == pkg }, Modifier.weight(1f)) { a -> pkg = a.pkg; if (label.isBlank()) label = a.label }
+            AppSearchList(apps, query, { query = it }, { Shortcuts.isChosen(it, pkg, activity, main) }, Modifier.weight(1f)) { a -> pkg = a.pkg; activity = a.activity; if (label.isBlank()) label = a.label }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.width(300.dp).fillMaxHeight()) {
@@ -172,7 +175,7 @@ private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: 
             }
             Spacer(Modifier.height(8.dp))
             ActionButton("Сохранить", pkg.isNotBlank() && label.isNotBlank()) {
-                onSave(initial.copy(label = label.trim(), pkg = pkg, icon = icon, split = split, phrase = phrase.trim()))
+                onSave(initial.copy(label = label.trim(), pkg = pkg, icon = icon, split = split, phrase = phrase.trim(), activity = activity))
             }
         }
     }

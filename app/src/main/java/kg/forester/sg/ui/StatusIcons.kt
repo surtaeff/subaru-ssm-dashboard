@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
 import kg.forester.sg.data.MobileSignal
-import kg.forester.sg.data.InstalledApp
 import kg.forester.sg.data.Shortcuts
 import kg.forester.sg.data.TopIcons
 
@@ -103,11 +102,11 @@ fun TopShortcuts(slots: List<TopIcons.Slot>) {
 @Composable
 private fun TopAppTap(s: TopIcons.Slot.App) {
     val ctx = LocalContext.current
-    val label = appLabelOf(s.pkg) ?: s.pkg
-    val bmp = appIconOf(s.key, 72) { runCatching { ctx.packageManager.getApplicationIcon(s.pkg) }.getOrNull() }
+    val label = appLabelOf(s.pkg, s.activity) ?: s.pkg
+    val bmp = appIconOf(s.key, 72) { Shortcuts.iconOrNull(ctx, s.pkg, s.activity) }
     androidx.compose.foundation.layout.Box(
         Modifier.size(maxOf(LocalCar.current.tap, LocalMinTap.current)).clip(RoundedCornerShape(10.dp)).tapClickable {
-            val i = Shortcuts.launchIntent(ctx, InstalledApp(label, s.pkg, null, s.activity))
+            val i = Shortcuts.launchIntent(ctx, s.pkg, s.activity)
             if (i != null) runCatching { ctx.startActivity(i) }
         },
         contentAlignment = Alignment.Center,

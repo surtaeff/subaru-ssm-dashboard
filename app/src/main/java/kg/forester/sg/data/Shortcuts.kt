@@ -19,6 +19,8 @@ data class Shortcut(
     val split: Boolean,
     /** Extra voice phrase (the label always works too). */
     val phrase: String = "",
+    /** The launcher icon it opens, when [pkg] has several (the head unit's settings and «Перезагрузка»); null: the package's own. */
+    val activity: String? = null,
 )
 
 /** [activity]: the launcher activity of this icon when one package has several (Teyes: settings + reboot); null = the package's own. */
@@ -47,25 +49,33 @@ object Shortcuts {
 
     fun load(ctx: Context) {
         val raw = prefs(ctx).getString("list", null)
-        list.value = if (raw == null) defaults(ctx) else runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).map {
-                val o = arr.getJSONObject(it)
-                Shortcut(
-                    o.getLong("id"), o.getString("label"), o.getString("pkg"), o.optString("icon", "app"),
-                    o.optBoolean("split", true), o.optString("phrase", ""),
-                )
-            }
-        }.getOrDefault(defaults(ctx))
+        list.value = if (raw == null) defaults(ctx) else runCatching { parse(raw) }.getOrDefault(defaults(ctx))
+    }
+
+    internal fun parse(raw: String): List<Shortcut> {
+        val arr = JSONArray(raw)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            Shortcut(
+                o.getLong("id"), o.getString("label"), o.getString("pkg"), o.optString("icon", "app"),
+                o.optBoolean("split", true), o.optString("phrase", ""), o.optString("activity", "").ifEmpty { null },
+            )
+        }
+    }
+
+    internal fun format(items: List<Shortcut>): String {
+        val arr = JSONArray()
+        items.forEach {
+            val o = JSONObject().put("id", it.id).put("label", it.label).put("pkg", it.pkg).put("icon", it.icon).put("split", it.split).put("phrase", it.phrase)
+            if (it.activity != null) o.put("activity", it.activity)
+            arr.put(o)
+        }
+        return arr.toString()
     }
 
     fun save(ctx: Context, items: List<Shortcut>) {
         list.value = items
-        val arr = JSONArray()
-        items.forEach {
-            arr.put(JSONObject().put("id", it.id).put("label", it.label).put("pkg", it.pkg).put("icon", it.icon).put("split", it.split).put("phrase", it.phrase))
-        }
-        prefs(ctx).edit().putString("list", arr.toString()).apply()
+        prefs(ctx).edit().putString("list", format(items)).apply()
     }
 
     private fun defaults(ctx: Context): List<Shortcut> {
@@ -97,10 +107,52 @@ object Shortcuts {
         return (if (perActivity) all.distinctBy { it.key } else all.distinctBy { it.pkg }).sortedBy { it.label.lowercase() }
     }
 
-    /** The icon's own activity when it has one, else the package's launch intent. */
-    fun launchIntent(ctx: Context, a: InstalledApp): Intent? =
-        (if (a.activity != null) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(a.pkg, a.activity)
-        else ctx.packageManager.getLaunchIntentForPackage(a.pkg))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * What a launch button or a header slot is chosen from: every icon of every app (Maxim, beta21: the head unit's
+     * «Перезагрузка» shares a package with its settings and was not in the list).
+     */
+    fun choosable(ctx: Context): List<InstalledApp> = soleAsPackage(installedApps(ctx, perActivity = true))
+
+    /** A package's only icon goes by the package, as it was always kept: an update may rename the activity. */
+    internal fun soleAsPackage(apps: List<InstalledApp>): List<InstalledApp> {
+        val icons = apps.groupingBy { it.pkg }.eachCount()
+        return apps.map { if (icons[it.pkg] == 1) it.copy(activity = null) else it }
+    }
+
+    /** The activity [pkg] opens when only the package is known. */
+    fun mainActivity(ctx: Context, pkg: String): String? =
+        runCatching { ctx.packageManager.getLaunchIntentForPackage(pkg)?.component?.className }.getOrNull()
+
+    /** [a] is what was kept as [pkg] and [activity]; kept without one (before beta22), the icon the package opens: [main]. */
+    internal fun isChosen(a: InstalledApp, pkg: String, activity: String?, main: String?): Boolean =
+        a.pkg == pkg && (a.activity == activity || (activity == null && a.activity == main))
+
+    /** The launch button that opens [pkg] itself: not one of its other icons («open settings» must not reboot the unit). */
+    fun ofPackage(ctx: Context, pkg: String): Shortcut? = ofPackage(list.value, pkg) { mainActivity(ctx, pkg) }
+
+    internal fun ofPackage(items: List<Shortcut>, pkg: String, main: () -> String?): Shortcut? =
+        items.firstOrNull { it.pkg == pkg && (it.activity == null || it.activity == main()) }
+
+    /** The icon's own activity when it has one (and it is still there), else the package's launch intent. */
+    fun launchIntent(ctx: Context, a: InstalledApp): Intent? = launchIntent(ctx, a.pkg, a.activity)
+
+    fun launchIntent(ctx: Context, pkg: String, activity: String?): Intent? {
+        val pm = ctx.packageManager
+        val own = activity != null && runCatching { pm.getActivityInfo(ComponentName(pkg, activity), 0) }.isSuccess
+        return (if (own) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(pkg, activity!!)
+        else pm.getLaunchIntentForPackage(pkg))?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    /** The launcher icon [activity] of [pkg], as the launcher itself finds it: its name may be on the intent filter. */
+    private fun launcherIcon(ctx: Context, pkg: String, activity: String) = ctx.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg), 0)
+        .firstOrNull { it.activityInfo.name == activity }
+
+    /** The picture of [activity]'s icon, else the app's; off the main thread. */
+    fun iconOrNull(ctx: Context, pkg: String, activity: String?): Drawable? = runCatching {
+        val pm = ctx.packageManager
+        activity?.let { launcherIcon(ctx, pkg, it) }?.loadIcon(pm) ?: pm.getApplicationIcon(pkg)
+    }.getOrNull()
 
     fun appLabel(ctx: Context, pkg: String): String = labelOrNull(ctx, pkg) ?: pkg
 
@@ -110,6 +162,10 @@ object Shortcuts {
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrNull()
 
+    /** The name under the launcher icon [activity], the app's own when that icon is gone. */
+    fun labelOrNull(ctx: Context, pkg: String, activity: String?): String? =
+        activity?.let { a -> runCatching { launcherIcon(ctx, pkg, a)?.loadLabel(ctx.packageManager)?.toString() }.getOrNull() } ?: labelOrNull(ctx, pkg)
+
     /**
      * Opens the app. Split mode puts it in the left half (split-screen primary) and our app takes the
      * other half with root (am start --windowingMode 3). Without root: launched adjacent if split screen is
@@ -117,8 +173,7 @@ object Shortcuts {
      * half, the other app to the second); with the service off it opens full screen and says how to enable it.
      */
     fun launch(ctx: Context, s: Shortcut, then: Intent? = null) {
-        val pm = ctx.packageManager
-        val intent = pm.getLaunchIntentForPackage(s.pkg) ?: return
+        val intent = launchIntent(ctx, s.pkg, s.activity) ?: return
         val comp: ComponentName = intent.component ?: return
         if (s.split) {
             // This firmware ignores --windowingMode for a task that already exists, so an existing full-screen
@@ -128,7 +183,7 @@ object Shortcuts {
                 st=${'$'}(am stack list | awk -v p="${s.pkg}/" '/^Stack id=/{id=${'$'}2; sub("id=","",id); mode=""} /mWindowingMode=split-screen-primary/{mode="split"} index(${'$'}0,p) && /taskId=/{print id, mode; exit}')
                 set -- ${'$'}st
                 if [ -n "${'$'}1" ] && [ "${'$'}2" != "split" ]; then am stack remove ${'$'}1; fi
-                am start --windowingMode 3 -n ${comp.flattenToShortString()}
+                am start --windowingMode 3 -n '${comp.flattenToShortString()}'
             """.trimIndent()
             val ok = runCatching { Runtime.getRuntime().exec(arrayOf("su", "-c", script)).waitFor() == 0 }.getOrDefault(false)
             if (ok) {

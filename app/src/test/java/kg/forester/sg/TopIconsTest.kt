@@ -69,6 +69,16 @@ class TopIconsTest {
         assertNull(TopIcons.resolve("app:", list))
     }
 
+    @Test fun aSlotWithAndWithoutAnActivity() {
+        // kept before beta22: the package alone
+        assertEquals(listOf(TopIcons.Slot.App("com.syu.settings")), TopIcons(slots = TopIcons.parse("app:com.syu.settings")).resolved(list))
+        // one of its icons
+        val reboot = TopIcons.Slot.App("com.syu.settings", "com.syu.settings.Reboot")
+        assertEquals("app:com.syu.settings/com.syu.settings.Reboot", reboot.key)
+        assertEquals(listOf(reboot), TopIcons(slots = TopIcons.parse(TopIcons.format(listOf(reboot.key)))).resolved(list))
+        assertEquals("app:com.syu.settings", TopIcons.Slot.App("com.syu.settings").key)
+    }
+
     @Test fun storedAndReadBack() {
         val slots = listOf("sc:7", "app:com.android.settings/com.android.settings.Settings", "#0")
         assertEquals(slots, TopIcons.parse(TopIcons.format(slots)))
