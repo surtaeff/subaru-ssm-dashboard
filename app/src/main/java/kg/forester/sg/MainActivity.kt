@@ -843,36 +843,42 @@ private fun NarrowScreen(screen: Screen, onMenu: () -> Unit) {
 
 /**
  * «Карусель»: a sideways swipe on the screen goes to the next (left) or previous (right) of the screens picked in the
- * settings, round and round. Only a swipe nothing on the screen took for itself (sliders, 3D models, a scrolled
- * row, cards being dragged) counts; dots at the bottom show where in the round the driver is.
+ * settings, round and round; dots at the bottom show where in the round the driver is. The gesture is watched in the
+ * Final pass and decided by [kg.forester.sg.ui.CarouselGesture]: a move a child consumed first (sliders, 3D models, a
+ * scrolled row) leaves it to the child; past the claim distance sideways the carousel consumes the rest, which cancels
+ * the tap of the card or gauge under the finger (the parent is first in the Final pass). Not while a free layout is
+ * edited: a sideways drag there moves or resizes a card.
  */
 @Composable
 private fun Modifier.carouselSwipe(screen: Screen, go: (Screen) -> Unit): Modifier {
     val names by Repo.carousel.collectAsState()
+    val editing by Repo.freeEditing.collectAsState()
     // the screens there are: no АКПП on a manual or on another make, no switched-off ones. Hiding from the menu leaves it in the round picked
     val visible = availableScreens()
     val round = names.mapNotNull { n -> Screen.entries.firstOrNull { it.name == n } }.filter { it in visible }
-    if (round.size < 2 || screen !in round) return this
-    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 110.dp.toPx() }
+    if (round.size < 2 || screen !in round || editing) return this
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val threshold = with(density) { 110.dp.toPx() }
+    val claim = with(density) { 28.dp.toPx() }
     val i = round.indexOf(screen)
     return this
         .pointerInput(round, screen) {
+            val final = androidx.compose.ui.input.pointer.PointerEventPass.Final
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                var dx = 0f
-                var dy = 0f
-                var taken = false
+                val down = awaitFirstDown(requireUnconsumed = false, pass = final)
+                val g = kg.forester.sg.ui.CarouselGesture(claim, threshold)
                 while (true) {
-                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                    if (ev.changes.size > 1) taken = true // two fingers: a pinch, not a swipe
+                    val ev = awaitPointerEvent(final)
                     val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                    if (c.isConsumed) taken = true
-                    dx += c.position.x - c.previousPosition.x
-                    dy += c.position.y - c.previousPosition.y
-                    if (!c.pressed) break
-                }
-                if (!taken && kotlin.math.abs(dx) > threshold && kotlin.math.abs(dx) > 2 * kotlin.math.abs(dy)) {
-                    go(round[(i + if (dx < 0) 1 else round.size - 1) % round.size])
+                    if (!c.pressed) {
+                        if (g.claimed) ev.changes.forEach { it.consume() }
+                        val dir = g.up(c.position.x - c.previousPosition.x, c.position.y - c.previousPosition.y)
+                        if (dir != 0) go(round[(i + dir + round.size) % round.size])
+                        break
+                    }
+                    val fingers = ev.changes.count { it.pressed }
+                    val ours = g.move(c.position.x - c.previousPosition.x, c.position.y - c.previousPosition.y, c.isConsumed, fingers)
+                    if (ours) ev.changes.forEach { it.consume() }
                 }
             }
         }
