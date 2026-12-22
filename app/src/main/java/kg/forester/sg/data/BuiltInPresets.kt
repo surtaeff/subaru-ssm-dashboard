@@ -40,6 +40,15 @@ private fun cockpit(dial: String, left: List<String>, right: List<String>): List
         right.mapIndexed { i, id -> f(id, 0.69f, ys[i].first, 0.30f, ys[i].second) }
 }
 
+/** Two rows of three dials in [style] and the table beside them over the whole height. */
+private fun meters(style: String): List<TileCfg> =
+    listOf("boost", "afr", "coolant", "wgdc", "avcs", "rpm").mapIndexed { i, id ->
+        f(id, 0.005f + 0.215f * (i % 3), if (i < 3) 0.01f else 0.505f, 0.21f, 0.485f, style)
+    } + f(TableCfg.CARD, 0.655f, 0.01f, 0.34f, 0.98f)
+
+/** Without a turbine: the load and the throttle in place of the boost and the wastegate. */
+private val METER_SWAPS = mapOf("boost" to listOf("load"), "wgdc" to listOf("throttle"))
+
 private val ATF_FOR_INTAKE = listOf(Upgrade("intake", Need.TCU, "atf"))
 
 private fun my(
@@ -224,6 +233,29 @@ private val MY = listOf(
         listOf(t("speed", 4), t("coolant", 4), t("oil", 4)) + row(3, "battery", "per100", "range", "boost"),
         swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.CLASSIC, null), short = "Спокойно, без фона", since = 20,
     ),
+    // 1.0-beta23
+    my(
+        "meters", "Приборы и таблица", "Шесть стрелочных приборов с мин и макс за поездку, справа таблица: коррекции, FLKC, IAM, MAF и пропуски по цилиндрам", G_ENGINE,
+        free = true, tiles = meters("meter_needle_dark"), swaps = METER_SWAPS, extras = look(TileStyle.CLASSIC, null),
+        short = "Стрелки с мин/макс и таблица", since = 23,
+    ),
+    my(
+        "ledmeters", "LED-кольца и таблица", "Шесть приборов с кольцом сегментов, мин и макс за поездку, справа таблица: коррекции, FLKC, IAM, MAF и пропуски по цилиндрам", G_LOOKS,
+        free = true, tiles = meters("meter_led_blue"), swaps = METER_SWAPS, extras = look(TileStyle.CLASSIC, null),
+        short = "Кольца с мин/макс и таблица", since = 23,
+    ),
+    my(
+        "nightroad", "Ночная трасса", "Светящиеся обороты и скорость, между ними наддув над горами, внизу восемь карточек с графиками, фон ночной дороги", G_LOOKS,
+        free = true,
+        tiles = listOf(
+            f("rpm", 0.005f, 0.01f, 0.29f, 0.53f, "lumen_silver"), f("boost", 0.30f, 0.01f, 0.40f, 0.44f, "lumen_horizon"),
+            f("speed", 0.705f, 0.01f, 0.29f, 0.53f, "lumen_arc"),
+        ) + listOf("coolant", "oil", "intake", "battery", "afr", "afcorr", "timing", "knock").mapIndexed { i, id ->
+            f(id, 0.005f + 0.2485f * (i % 4), if (i < 4) 0.555f else 0.78f, 0.2445f, 0.215f)
+        },
+        swaps = mapOf("boost" to listOf("load")), extras = look(TileStyle.NIGHT, BuiltInBg.NIGHT_ROAD, 15),
+        short = "Свет, графики и ночная дорога", since = 23,
+    ),
 )
 
 private fun home(
@@ -279,6 +311,13 @@ private val HOME = listOf(
         "neon", "Неон", "Машина и приборы, под ними пять чисел в розовых сегментах, фон «Неоновая волна»", G_LOOKS, 1,
         row(1, "coolant", "oil", "battery", "afr", "boost"),
         swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.NEON, BuiltInBg.WAVE, 40),
+    ),
+    home(
+        "nightroad", "Ночная трасса", "Машина и светящиеся приборы, под ними десять карточек с графиками и отметкой «Норма», фон ночной дороги", G_LOOKS, 1,
+        row(1, "coolant", "intake", "battery", "throttle", "maf", "afr", "afcorr", "aflearn", "timing", "knock"),
+        small = row(1, "coolant", "intake", "battery", "afr", "afcorr", "aflearn", "timing", "knock"),
+        extras = look(TileStyle.NIGHT, BuiltInBg.NIGHT_ROAD, 15) + mapOf("tachStyle" to "lumen_silver", "speedoStyle" to "lumen_arc"),
+        short = "Свет, графики и ночная дорога", since = 23,
     ),
     home(
         "redneon", "Красный неон", "Машина и приборы, пять чисел в красных светящихся рамках, фон «Красные линии»", G_LOOKS, 1,

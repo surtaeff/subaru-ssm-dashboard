@@ -9,7 +9,7 @@ import java.io.File
 class GaugeStyleIdsTest {
     private val src = listOf("src/main/java/kg/forester/sg/ui/GaugePresets.kt", "src/main/java/kg/forester/sg/ui/Gauges.kt")
         .joinToString("\n") { File(it).readText() }
-    private val ids = Regex("""(?:DialStyle\(\s*|artDial\(|lcdDial\()"([a-z0-9_]+)"""").findAll(src).map { it.groupValues[1] }.toList()
+    private val ids = Regex("""(?:DialStyle\(\s*|artDial\(|lcdDial\(|meterDial\(|lumenDial\()"([a-z0-9_]+)"""").findAll(src).map { it.groupValues[1] }.toList()
 
     @Test fun everyIdOnce() {
         assertTrue(ids.size > 60)

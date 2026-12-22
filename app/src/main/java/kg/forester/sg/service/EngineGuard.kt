@@ -335,7 +335,9 @@ class EngineGuard {
         // no more than the engine has: an EJ's ROM listing «cylinder 5» gives no fifth cylinder
         val n = minOf(MISFIRE_IDS.indices.count { roles["mf${it + 1}"] != null }, FuelCalc.cylinders)
         if (n < 2) return null
-        return (1..n).map { i -> v("mf$i")?.takeIf { it in 0f..255f }?.toInt() }
+        val counts = (1..n).map { i -> v("mf$i")?.takeIf { it in 0f..255f }?.toInt() }
+        // 0xFF from every one: an ECU without the counters (its capability bit says otherwise)
+        return if (kg.forester.sg.data.Unread.misfires(counts)) counts.map { null } else counts
     }
 
     /** The manifold pressure last seen with the engine stopped, kPa: the atmosphere where the ECU's barometer is missing. */
@@ -443,6 +445,7 @@ class EngineGuard {
     fun newTrip(now: Long) {
         Repo.peaks.value = Peaks(sinceMs = now)
         Repo.tripRange.value = emptyMap()
+        Repo.tableRange.value = emptyMap()
         tripStats.reset()
         Repo.tripAvg.value = emptyMap()
         avgShownMs = 0L
@@ -656,6 +659,9 @@ class EngineGuard {
             skippedMerged = false
             updatePeaks(e, t)
             updateRange(e, t, now)
+            val ctx = kg.forester.sg.ui.ScreenRenderer.ctxNow()
+            updateTableRange(ctx, rpm)
+            customAlarms(ctx, now)
         }
     }
 
@@ -707,7 +713,61 @@ class EngineGuard {
         }
     }
 
+    private var tableLayouts: List<String> = emptyList()
+    private var tableIds: Set<String> = emptySet()
+
+    /** Min / max over the trip of the «Таблица» card's values that no card of their own keeps, as shown. */
+    private fun updateTableRange(m: kg.forester.sg.ui.MetricCtx, rpm: Int) {
+        if (rpm < 400) return
+        val layouts = listOf(Repo.homeTiles.value, Repo.myTiles.value, Repo.driveTiles.value)
+        if (layouts != tableLayouts) {
+            tableLayouts = layouts
+            tableIds = kg.forester.sg.data.TableCfg.idsIn(layouts) - RANGE_KEYS
+        }
+        val old = Repo.tableRange.value
+        var next: HashMap<String, Pair<Float, Float>>? = null
+        for (id in tableIds) {
+            val ind = kg.forester.sg.ui.Metrics.of(id, avail.orEmpty()) ?: continue
+            val v = ind.read(m)?.takeIf { !it.isNaN() } ?: continue
+            val key = tableKey(ind)
+            val r = old[key]
+            if (r != null && v in r.first..r.second) continue
+            (next ?: HashMap(old).also { next = it })[key] = if (r == null) v to v else minOf(r.first, v) to maxOf(r.second, v)
+        }
+        next?.let { Repo.tableRange.value = it }
+    }
+
+    private val alarmWatch = kg.forester.sg.data.AlarmWatch()
+    private val unitsTold = HashSet<Int>()
+
+    /** «Свои тревоги»: the driver's own limits, judged on the values as shown. */
+    private fun customAlarms(m: kg.forester.sg.ui.MetricCtx, now: Long) {
+        val list = Repo.customAlarms.value
+        alarmWatch.keep(list.mapTo(HashSet()) { it.id }).forEach { Alerts.clear("custom$it") }
+        // the first seconds after the start: the oil pressure is still coming up
+        val runs = engineOnSince > 0L && now - engineOnSince > 5000L
+        for (a in list) {
+            val ind = kg.forester.sg.ui.Metrics.of(a.metric, avail.orEmpty())
+            val otherUnit = ind != null && ind.unit != a.unit
+            if (!a.on || otherUnit || (a.running && !runs)) {
+                if (alarmWatch.rest(a) == kg.forester.sg.data.AlarmWatch.Event.CLEAR) Alerts.clear("custom${a.id}")
+                if (a.on && otherUnit && unitsTold.add(a.id)) Alerts.raise("customUnits", "Своя тревога на паузе: единицы изменились, задайте порог заново", Alerts.Level.INFO, 0L)
+                continue
+            }
+            val v = ind?.read(m)
+            when (alarmWatch.step(a, v, now)) {
+                kg.forester.sg.data.AlarmWatch.Event.RAISE -> Alerts.raise("custom${a.id}", a.text.ifBlank { "${ind?.title}: ${ind?.text(v)} ${ind?.unit}".trim() },
+                    if (a.danger) Alerts.Level.DANGER else Alerts.Level.WARN, 0L)
+                kg.forester.sg.data.AlarmWatch.Event.CLEAR -> Alerts.clear("custom${a.id}")
+                else -> Unit
+            }
+        }
+    }
+
     companion object {
+        /** Where [Repo.tableRange] keeps a value: with its unit, so a range in miles isn't read as kilometres. */
+        fun tableKey(ind: kg.forester.sg.ui.Indicator): String = "${ind.id}@${ind.unit}"
+
         /**
          * One sample of every value whose trip min / max / average is kept (Repo.tripRange, Repo.tripAvg), by card id: the
          * ids of the home, «Мой экран» and «Динамика» cards. A card of an id not here has no trip figures ([RANGE_KEYS]).

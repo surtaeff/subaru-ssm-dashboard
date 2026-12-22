@@ -674,6 +674,19 @@ class Settings private constructor(
             Repo.alertMute.value = v
         }
 
+    /** The name of a round instrument on its face, not in a row over it; also read as [Repo.nameInside]. */
+    var nameInside: Boolean
+        get() = p.getBoolean("nameInside", false)
+        set(v) { p.edit().putBoolean("nameInside", v).apply(); Repo.nameInside.value = v }
+
+    /** The driver's own warnings (see [CustomAlarm]); also read as [Repo.customAlarms]. */
+    var customAlarms: List<CustomAlarm>
+        get() = CustomAlarms.parse(str(CustomAlarms.KEY, ""))
+        set(v) {
+            p.edit().putString(CustomAlarms.KEY, CustomAlarms.format(v)).apply()
+            Repo.customAlarms.value = v
+        }
+
     /** Shift light: the screen edges flash from [shiftRpm]. */
     var shiftLight: Boolean
         get() = p.getBoolean("shiftLight", false)
@@ -1357,16 +1370,23 @@ object Repo {
     val dynoTab = MutableStateFlow(false)
     /** «Динамика» is on the screen: a fragile ECU's stream is interrupted less (StreamCare.TCU_GAP_GRAPHS_MS). */
     val graphsShown = MutableStateFlow(false)
+    /** How many things on the screen show the transmission's fast values (lock-up, slip, the clutch of the all-wheel drive): it is read often for them. */
+    val tcuShown = MutableStateFlow(0)
     val tyres = MutableStateFlow<Map<String, kg.forester.sg.service.TyreReading>>(emptyMap())
     val shift = MutableStateFlow(false)
     /** Lowest and highest value of each home card since the trip started, by card id. */
     val tripRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
+    /** The same for the «Таблица» card's values that no other card keeps, as shown and by [kg.forester.sg.service.EngineGuard.tableKey]. */
+    val tableRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
     /** The trip's average of the same values, by card id, renewed once a second (see EngineGuard.updateRange). */
     val tripAvg = MutableStateFlow<Map<String, Float>>(emptyMap())
     val maintenanceVersion = MutableStateFlow(0)
     val featureVersion = MutableStateFlow(0)
     /** The warnings switched off one by one ([Settings.alertMute]): read by every raise, so kept here rather than parsed each time. */
     val alertMute = MutableStateFlow(AlertMute())
+    val nameInside = MutableStateFlow(false)
+    /** The driver's own warnings ([Settings.customAlarms]), read on every sample. */
+    val customAlarms = MutableStateFlow<List<CustomAlarm>>(emptyList())
     /** The ECU answers only standard OBD-II (no SSM): basic parameters, no transmission data. */
     val obdMode = MutableStateFlow(false)
     /** A pre-1999 engine unit read over SSM1 (the old Select Monitor protocol), or null. */
@@ -1460,6 +1480,8 @@ object Repo {
             lpgOn.value = settings.lpgEnabled && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.LPG)
             topIcons.value = settings.topIcons
             alertMute.value = settings.alertMute
+            customAlarms.value = settings.customAlarms
+            nameInside.value = settings.nameInside
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)
             kg.forester.sg.ui.C.applyTheme(settings.accentTheme)
             kg.forester.sg.ssm.SsmTrace.enabled = settings.traceEnabled

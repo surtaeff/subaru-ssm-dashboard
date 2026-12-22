@@ -1148,6 +1148,9 @@ private fun AlertsTab() {
             }
         }
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+            PanelTitle(Lucide.Bell, "Свои тревоги")
+            CustomAlarmList()
+            Spacer(Modifier.height(16.dp))
             PanelTitle(Lucide.BellOff, "Какие показывать") { AlertMuteReset() }
             AlertMuteList()
         }

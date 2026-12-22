@@ -32,7 +32,7 @@ fun myRowWeight(t: TileCfg) = when {
     // the map and the tall selector want height, the player its cover, title, bar and buttons
     t.id == "navmap" || t.id == "gearsel" -> 2.4f
     t.id == "player" -> 1.6f
-    t.id == "defi" || t.id in kg.forester.sg.data.GAUGE_PANELS -> 2.2f
+    t.id == "defi" || t.id == kg.forester.sg.data.TableCfg.CARD || t.id in kg.forester.sg.data.GAUGE_PANELS -> 2.2f
     t.id in kg.forester.sg.data.EXTRA_CARDS || t.id == kg.forester.sg.data.LPG_CARD -> 1.1f
     t.style.isNotEmpty() -> 1.6f
     t.id.startsWith("outw_") -> 1.0f

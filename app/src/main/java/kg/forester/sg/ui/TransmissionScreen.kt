@@ -71,6 +71,7 @@ private fun tcuChart(vararg lines: ChartLine<kg.forester.sg.ssm.TcuSnapshot>) =
 
 @Composable
 fun TransmissionScreen() {
+    WantsTcu()
     val t by tcuState()
     val live = liveState()
     val status by Repo.tcuStatus.collectAsState()

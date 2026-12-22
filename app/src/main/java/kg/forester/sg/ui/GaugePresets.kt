@@ -593,6 +593,32 @@ val PresetDialStyles: List<DialStyle> = listOf(
     lcdDial("jdm_lcd_red", "JDM цифровой красный", Color(0xFFFF3B3B), Color(0xFFFF8A8A), red = Color(0xFFFFD60A)),
     lcdDial("jdm_lcd_green", "JDM цифровой зелёный", Color(0xFF39FF88), Color(0xFF8DFFC0)),
     lcdDial("jdm_lcd_pink", "JDM цифровой розовый", Color(0xFFFF4FD8), Color(0xFFFF9BE8)),
+
+    // --- Instruments with the trip's min and max on the face, as marks and as numbers: see MeterDial.kt
+    meterDial("meter_needle_dark", "Стрелка: тёмная", Meter.NEEDLE, listOf(Color(0xFF17191E), Color(0xFF0B0C0F), Color(0xFF020203)),
+        ink = Color.White, dim = Color(0xFF8D95A3), pointer = Color(0xFFFF3B30), red = Color(0xFFFF3B30)),
+    meterDial("meter_needle_blue", "Стрелка: синяя", Meter.NEEDLE, listOf(Color(0xFF1B4FA8), Color(0xFF103A85), Color(0xFF07204F)),
+        ink = Color.White, dim = Color(0xFFB4CBF2), pointer = Color(0xFFFFD23F), red = Color(0xFFFF6B5E), low = Color(0xFF8FE3FF)),
+    meterDial("meter_needle_light", "Стрелка: светлая", Meter.NEEDLE, listOf(Color(0xFFFFFFFF), Color(0xFFF5F6F8), Color(0xFFDDE1E7)),
+        ink = Color(0xFF14171C), dim = Color(0xFF59616E), pointer = Color(0xFFD3202A), red = Color(0xFFD3202A), low = Color(0xFF1F6FD6), high = Color(0xFFD96A00)),
+    meterDial("meter_led_white", "LED-кольцо: белое", Meter.LED, listOf(Color(0xFFFFFFFF), Color(0xFFF6F7F9), Color(0xFFE3E7EC)),
+        ink = Color(0xFF14171C), dim = Color(0xFF59616E), pointer = Color(0xFFFF7A00), red = Color(0xFFD3202A), track = Color(0xFFC3CAD4), low = Color(0xFF1F6FD6), high = Color(0xFF5B21B6)),
+    meterDial("meter_led_red", "LED-кольцо: красное", Meter.LED, listOf(Color(0xFF8E1218), Color(0xFF6A0B10), Color(0xFF3A0508)),
+        ink = Color.White, dim = Color(0xFFFFC9C4), pointer = Color(0xFFFFA62B), red = Color(0xFFFFE34D), track = Color(0x55FFFFFF), low = Color(0xFF8FD0FF), high = Color.White),
+    meterDial("meter_led_blue", "LED-кольцо: синее", Meter.LED, listOf(Color(0xFF123A7A), Color(0xFF0B2857), Color(0xFF05142F)),
+        ink = Color.White, dim = Color(0xFFB4CBF2), pointer = Color(0xFFFF9A2E), red = Color(0xFFFF6B5E), track = Color(0x55A9C6F5), low = Color(0xFF6FE0FF), high = Color.White),
+
+    // --- The night instruments of LumenDial.kt: light on a dark face
+    lumenDial("lumen_arc", "Ночь: дуга", Lumen.ARC, italic = true),
+    lumenDial("lumen_fine", "Ночь: тонкая шкала", Lumen.FINE, deep = Color(0xFF1E5BFF), light = Color(0xFF8FC4FF)),
+    lumenDial("lumen_carbon", "Ночь: карбон", Lumen.CARBON, deep = Color(0xFF8D99AB), light = Color(0xFFF1F5F9), rim = Color(0xFFC0C7D1), italic = true),
+    lumenDial("lumen_horizon", "Ночь: горизонт", Lumen.HORIZON, italic = true),
+    lumenDial("lumen_turbine", "Ночь: турбина", Lumen.TURBINE, rim = Color(0xFF9AA5B5), italic = true),
+    lumenDial("lumen_capsule", "Ночь: капсула", Lumen.CAPSULE, deep = Color(0xFF1746D1), light = Color(0xFF3D8BFF), italic = true),
+    lumenDial("lumen_silver", "Ночь: серебро", Lumen.SILVER, deep = Color(0xFF5B7FC4), light = Color(0xFFD7E3F7), rim = Color(0xFFC0C7D1)),
+    lumenDial("lumen_hud", "Ночь: HUD", Lumen.HUD, deep = Color(0xFF0891B2), light = Color(0xFF4DE8FF), italic = true),
+    lumenDial("lumen_octagon", "Ночь: октагон", Lumen.OCTAGON, rim = Color(0xFF1B2433), italic = true),
+    lumenDial("lumen_sunset", "Ночь: закат", Lumen.SUNSET, deep = Color(0xFF2F6BFF), light = Color(0xFFB44CFF)),
 )
 
 /**
@@ -619,4 +645,23 @@ private fun lcdDial(id: String, name: String, lit: Color, unit: Color, red: Colo
     tickMajor = lit, tickMinor = lit.copy(alpha = 0.09f), numbers = lit,
     value = lit, unit = unit, needle = lit, glow = lit, hub = Color(0xFF15181F),
     lcd = true, caption = "メーター",
+)
+
+/** An instrument of MeterDial.kt: [ink] its numbers and ticks, [dim] the small ones, [pointer] the needle or the lit segment. */
+private fun meterDial(
+    id: String, name: String, meter: Meter, face: List<Color>, ink: Color, dim: Color, pointer: Color, red: Color,
+    track: Color = Color.Transparent, low: Color = Color(0xFF4DA3FF), high: Color = Color(0xFFFF9A3D),
+) = DialStyle(id, name,
+    face = face, rim = if (meter == Meter.LED) dim else ink, track = track, arc = null, red = red,
+    tickMajor = ink, tickMinor = dim, numbers = ink, value = ink, unit = dim, needle = pointer, hub = Color(0xFF23262D),
+    meter = meter, lowMark = low, highMark = high,
+)
+
+/** A night instrument of LumenDial.kt: its light goes from [deep] to [light]; [rim] is the metal round it. */
+private fun lumenDial(
+    id: String, name: String, kind: Lumen, deep: Color = Color(0xFF0B63F6), light: Color = Color(0xFF38C6FF), rim: Color = deep, italic: Boolean = false,
+) = DialStyle(id, name,
+    face = listOf(Color(0xFF060C18), Color(0xFF040812), Color(0xFF01030A)), rim = rim, track = Color(0xFF14233F), arc = listOf(deep, light),
+    red = Color(0xFFFF2D3F), tickMajor = Color(0xFFDCE8FA), tickMinor = Color(0xFF50668C), numbers = Color(0xFFE3ECFA), value = Color.White,
+    unit = Color(0xFFA9BCDC), needle = Color(0xFFFF2D3F), glow = deep, italic = italic, lumen = kind,
 )

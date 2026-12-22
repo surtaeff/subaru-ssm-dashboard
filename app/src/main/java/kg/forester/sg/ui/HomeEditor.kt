@@ -331,7 +331,7 @@ private val CARD_GROUPS = listOf(
 
 /** The section a card is offered under in «Добавить виджет». */
 private fun cardGroup(id: String): String = when {
-    id in setOf("defi", "navcluster", "navmap", "tach", "speedo", "car3d", HomeLayout.ROAD, "minimap", "gps", "altitude") -> "Приборы и карта"
+    id in setOf("defi", kg.forester.sg.data.TableCfg.CARD, "navcluster", "navmap", "tach", "speedo", "car3d", HomeLayout.ROAD, "minimap", "gps", "altitude") -> "Приборы и карта"
     id == "player" -> "Медиа"
     id == "gearsel" -> "АКПП"
     id in setOf("gmeter", "incline", "peaks", "run") -> "Динамика и замеры"
@@ -367,7 +367,7 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
         val car = cfg.id == "car3d" // the 3D card: car size instead of a gauge design
         val map = cfg.id == "minimap" // the map card: map design
         val slot = Regex("s[1-6]").matches(cfg.id) // «Датчик k»: which value it shows
-        val own = cfg.id == "defi" || cfg.id == "navcluster" // cards with an editor of their own
+        val own = cfg.id == "defi" || cfg.id == kg.forester.sg.data.TableCfg.CARD || cfg.id == "navcluster" // cards with an editor of their own
         val btn = minOf(56.dp, maxWidth - 8.dp, maxHeight - 6.dp)
         Box {
             EditButton(Lucide.Ellipsis, btn, tint = C.Text, label = "Действия: $title") { menu = true }
@@ -403,6 +403,7 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
     }
     if (picking && cfg.id == "minimap") MapStylePicker(cfg.style, { edit.setStyle(cfg.id, it) }, { picking = false })
     else if (picking && cfg.id == "defi") SportEditor(cfg.style, { edit.setStyle(cfg.id, it) }) { picking = false }
+    else if (picking && cfg.id == kg.forester.sg.data.TableCfg.CARD) TableEditor(cfg.style, { edit.setStyle(cfg.id, it) }) { picking = false }
     else if (picking && cfg.id == "navcluster") NavClusterEditor(cfg.style, { edit.setStyle(cfg.id, it) }) { picking = false }
     else if (picking && Regex("s[1-6]").matches(cfg.id)) SlotPicker(cfg.id.drop(1).toInt()) { picking = false }
     else if (picking) {
@@ -455,7 +456,7 @@ fun BoardScreen(
     PresetUndoBar(edit.board.key)
     if (edit.board.isFree(layout)) {
         FreeFrame(if (editing) ({ BoardEditBar(edit, names, { editing = false }, leading) }) else null, Modifier.fillMaxSize()) { m ->
-            FreeArea(edit, parsed.filter { it.on }, editing, names, longPress, m, card = card)
+            FreeArea(edit, parsed.filter { it.on }, editing, names, longPress, m) { t, mm -> if (wantsTcu(t.id, t.style)) WantsTcu(); card(t, mm) }
         }
         return
     }
@@ -468,6 +469,7 @@ fun BoardScreen(
                     // keyed by the card: one moved along its row takes its state along (the open edit menu stays its own)
                     key(t.id) {
                         Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().then(longPress)) {
+                            if (wantsTcu(t.id, t.style)) WantsTcu()
                             card(t, Modifier.fillMaxSize())
                             if (editing) TileEditOverlay(edit, t, names[t.id]?.first ?: "")
                         }

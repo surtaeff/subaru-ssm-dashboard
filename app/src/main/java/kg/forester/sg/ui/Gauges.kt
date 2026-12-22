@@ -128,6 +128,15 @@ data class DialStyle(
     val glass: Boolean = false,
     /** The driver's «Мигать при превышении»: a ring of light pulsing round the dial over the warning line (see [warnRing]). */
     val alert: Boolean = false,
+    /**
+     * An instrument with the trip's min and max on its face (MeterDial.kt): [needle] is the needle or the glowing segment,
+     * [track] the unlit segments, [lowMark] and [highMark] the marks of the two.
+     */
+    val meter: Meter? = null,
+    /** A night instrument (LumenDial.kt): [arc] is its light from deep to bright, [track] the unlit part, [needle] the short one. */
+    val lumen: Lumen? = null,
+    val lowMark: Color = Color(0xFF4DA3FF),
+    val highMark: Color = Color(0xFFFF9A3D),
 )
 
 /** How a design with built-in indicators shows its number; the other dials go by [DialStyle.readout] as they always did. */
@@ -429,7 +438,10 @@ fun Dial(
     range: () -> Pair<Float, Float>? = { null }, minMark: Boolean = true,
     /** For the design «Линза»: the value's name, its warning line, its gear when it is the speed. Others don't show them. */
     name: String? = null, warn: WarnRule? = null, gear: (() -> String?)? = null,
+    /** [name] goes on the face of the other dials too («Название внутри прибора»). */
+    nameOn: Boolean = false,
 ) {
+    val faceName = name.takeIf { nameOn }
     // a dial's text goes by its own size, also on a parked screen and as a small picture in a picker
     // the glass goes over everything the dial draws, its number and needle included
     val modifier = (if (style.glass) modifier.glassOver(style) else modifier)
@@ -437,9 +449,15 @@ fun Dial(
         .then(if (style.alert || warn != null) Modifier.warnRing(value, style, warn, redFrom, style.alert) else Modifier)
     androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
         if (style.lcd && style.image == null) LcdDial(value, min, max, unit, redFrom, modifier, style, format, name, warn)
+        else if (style.meter != null && style.image == null) MeterDial(value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, warn, faceName)
+        else if (style.lumen != null && style.image == null) LumenDial(style.lumen, value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, warn, faceName, gear)
         else if (style.lens && style.image == null) LensDial(value, max, step, labelDiv, unit, redFrom, modifier, style, min, format, name, warn, gear)
         else if (style.design != null && style.image == null) DesignDial(style.design, value, max, step, labelDiv, unit, redFrom, modifier, style, min, format, warn)
-        else DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, minMark)
+        else if (faceName == null) DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, minMark)
+        else Box(modifier) {
+            DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, Modifier.fillMaxSize(), style, min, format, range, minMark)
+            NameOnFace(faceName, style)
+        }
     }
 }
 
@@ -1042,6 +1060,8 @@ fun StylePicker(
                 }
             }
             if (options != null) DialOptionRows(options, onOptions)
+            // a card has a name to put there; the home's tachometer and speedometer have none
+            if (plain != null && current.isNotEmpty()) NameInsideSwitch()
             androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
             // "" = the card's plain look, then the designs, the user's own ones, a picture already in use,
             // CREATE = new own design, PICK = choose a picture

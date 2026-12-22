@@ -44,12 +44,17 @@ class PresetCatalogTest {
         new.forEach { assertTrue(it.id, it.group.isEmpty() || it.group in PRESET_GROUPS) }
     }
 
+    @Test fun theOnesOfBeta23() {
+        assertEquals(setOf("myTiles/meters", "myTiles/ledmeters", "myTiles/nightroad", "homeTiles/nightroad"),
+            BuiltInPresets.all.filter { it.since == 23 }.map { it.id }.toSet())
+    }
+
     @Test fun theOldOnesKeptTheirIds() {
         listOf(
             "homeTiles/simple", "homeTiles/diag", "myTiles/everyday", "myTiles/blueled", "myTiles/p_brake", "driveTiles/mixture",
             "tcuTiles/factory", "tcuTiles/diag", "fuelTiles/history",
         ).forEach { assertNotNull(it, BuiltInPresets.all.firstOrNull { p -> p.id == it }) }
-        assertEquals(0, BuiltInPresets.all.count { it.since != 0 && it.since != 20 })
+        assertEquals(0, BuiltInPresets.all.count { it.since !in setOf(0, 20, 23) })
     }
 
     @Test fun gridRowsAddUp() {

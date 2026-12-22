@@ -122,7 +122,7 @@ const val LPG_CARD = "lpg"
 val LPG_CARDS = LPG_VALUES + LPG_CARD
 
 /** Engine guard, performance and sensor cards (see ui/ExtraCards.kt), offered on the home and "Динамика" boards. */
-val EXTRA_CARDS = listOf("defi", "navcluster", "gmeter", "incline", "iam", "btarget", "peaks", "run", "turbo", "tyres", "service", "lap") + (1..6).map { "s$it" } + GAUGE_PANELS + WIDGET_CARDS
+val EXTRA_CARDS = listOf("defi", "navcluster", "gmeter", "incline", "iam", "btarget", "peaks", "run", "turbo", "tyres", "service", "lap") + (1..6).map { "s$it" } + GAUGE_PANELS + WIDGET_CARDS + TableCfg.CARD
 
 /**
  * The «Плеер» card is shown on a board whose layout (as shown, after the screen's factory picks) is [layout]: switched
@@ -211,7 +211,7 @@ object HomeLayout {
             "inj", "wgdc", "fuel", "boost", "gps",
         ).map { TileCfg(it, true) } + listOf(
             "pedal", "avcs", "map", "atm", "alt", "atf", "per100", "range", "tach", "speedo", "car3d", "minimap",
-        ).map { TileCfg(it, false) } + TileCfg(ROAD, false, ROAD_SPAN) + EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, COLUMNS) ?: when (it) { "defi", in GAUGE_PANELS -> 2; "navcluster" -> 3; else -> 1 }) } +
+        ).map { TileCfg(it, false) } + TileCfg(ROAD, false, ROAD_SPAN) + EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, COLUMNS) ?: when (it) { "defi", TableCfg.CARD, in GAUGE_PANELS -> 2; "navcluster" -> 3; else -> 1 }) } +
             MORE_VALUES.map { TileCfg(it, false) } +
             OUT_WIDGETS.map { TileCfg(it, false) } +
             LPG_CARDS.map { TileCfg(it, false, if (it == LPG_CARD) 2 else 1) },
@@ -400,7 +400,7 @@ val DriveBoard = Board(
         TileCfg("throttleMotor", true, 2), TileCfg("wgdc", true, 2), TileCfg("pressure", true, 2),
         TileCfg("rpm", false, 2), TileCfg("chartRpm", false, 6), TileCfg("chartTrims", false, 6),
         TileCfg("chartMaf", false, 6),
-    ) + EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, 12) ?: if (it == "navcluster") 12 else if (it == "defi" || it in GAUGE_PANELS) 6 else if (it == "gmeter" || it == "peaks") 4 else 3) },
+    ) + EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, 12) ?: if (it == "navcluster") 12 else if (it == "defi" || it == TableCfg.CARD || it in GAUGE_PANELS) 6 else if (it == "gmeter" || it == "peaks") 4 else 3) },
 )
 
 /** "АКПП": selector 3 + ATF 4 + torque converter 5 columns, the proportions of the fixed layout. */
@@ -461,7 +461,7 @@ val MyBoard: Board by lazy {
         TileCfg("oil", true, 3), TileCfg("battery", true, 3), TileCfg("per100", true, 3), TileCfg("range", true, 3),
     )
     val rest = (kg.forester.sg.ui.Metrics.builtIn.map { it.id } + kg.forester.sg.ui.Metrics.derivedIds).filter { id -> on.none { it.id == id } }.map { TileCfg(it, false, 3) } +
-        EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, 12) ?: when (it) { "navcluster" -> 12; "defi", in GAUGE_PANELS -> 6; else -> 4 }) } + BOX_VALUES.map { TileCfg(it, false, 3) } +
+        EXTRA_CARDS.map { TileCfg(it, false, widgetSpan(it, 12) ?: when (it) { "navcluster" -> 12; "defi", TableCfg.CARD, in GAUGE_PANELS -> 6; else -> 4 }) } + BOX_VALUES.map { TileCfg(it, false, 3) } +
         CAN_VALUES.map { TileCfg(it, false, 3) } + OUT_WIDGETS.map { TileCfg(it, false, 3) } +
         LPG_CARDS.map { TileCfg(it, false, if (it == LPG_CARD) 6 else 3) }
     Board("myTiles", 12, 12, stretch = true, defaults = on + rest)

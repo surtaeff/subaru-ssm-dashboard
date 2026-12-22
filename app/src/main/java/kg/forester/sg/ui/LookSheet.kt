@@ -105,6 +105,9 @@ fun LookSheet(board: String, onClose: () -> Unit) {
                 look.stats) { set(look.copy(stats = it)) }
         }
 
+        Spacer(Modifier.height(4.dp))
+        NameInsideSwitch()
+
         Spacer(Modifier.height(14.dp))
         T("Фон экрана", 15.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))

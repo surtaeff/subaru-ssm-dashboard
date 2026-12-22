@@ -729,6 +729,12 @@ object InfoTexts {
             "на выжатом сцеплении и нейтрали «—». Траектория рисуется по GPS, пока карточка на экране.",
         norm = "Огоньки сверху загораются с 4500 об/мин, все мигают красным с 6500: пора переключаться.",
     )
+    private val table = InfoText(
+        what = "Ваши параметры строками: самое малое за поездку, сейчас и самое большое за поездку.",
+        how = "Строки выбираются в режиме редактирования (долгое нажатие), до ${kg.forester.sg.data.TableCfg.MAX}. Мин и макс считаются при работающем моторе " +
+            "и начинаются заново с новой поездкой.",
+        norm = "Прочерк: ЭБУ этого не отдаёт. Например, счётчики пропусков по цилиндрам есть не у всех прошивок.",
+    )
     private val slot = InfoText(
         what = "Любой параметр с экрана «Датчики»: k-я карточка показывает k-й отмеченный там параметр.",
         how = "Отметьте параметры галочками на «Датчики» — первые шесть можно вывести карточками на Главную и «Динамику».",
@@ -758,7 +764,7 @@ object InfoTexts {
 
     private val extra: Map<String, InfoText> = buildMap {
         val byId = mapOf("defi" to defi, "gmeter" to gmeter, "incline" to incline, "iam" to iamInfo, "btarget" to btarget, "peaks" to peaks,
-            "run" to run, "turbo" to turbo, "tyres" to tyres, "service" to service,
+            "run" to run, kg.forester.sg.data.TableCfg.CARD to table, "turbo" to turbo, "tyres" to tyres, "service" to service,
             "navmap" to navMap, "player" to player, "gearsel" to gearSel) + (1..6).associate { "s$it" to slot }
         for ((id, t) in byId) { put("home.$id", t); put("drive.$id", t) }
         put("perf.gmeter", gmeter); put("perf.incline", incline); put("health.iam", iamInfo); put("health.turbo", turbo)

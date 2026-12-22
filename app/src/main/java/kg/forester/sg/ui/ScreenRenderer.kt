@@ -224,6 +224,10 @@ object ScreenRenderer {
                 drawSportArc(SportCfg.parse(t.style, Repo.engineProfile.value.redlineRpm), m, avail, cell) { kg.forester.sg.data.tr(it) }
                 continue
             }
+            if (t.id == kg.forester.sg.data.TableCfg.CARD) {
+                list(kg.forester.sg.data.TableCfg.parse(t.style).ids.mapNotNull { id -> indicator(id)?.let { it to it.read(m) } }, cell, look)
+                continue
+            }
             val ind = indicator(chartValue[t.id] ?: t.id)
             val item = ind?.let { it to it.read(m) }
             when {
@@ -324,6 +328,16 @@ object ScreenRenderer {
                     val np = paint(disk * 0.17f, st.unit, false, Paint.Align.CENTER)
                     text(fit("${ind.short} ${ind.unit}", np, disk * 1.5f), center.x, center.y + p.textSize * 0.2f + np.textSize * 1.4f, np)
                 }
+                return@inset
+            }
+            if (st.meter != null && st.image == null) {
+                val art = MeterArt(st, lo, hi, step, div, ind.unit, if (div > 1f) "x1000" else null, ind.warnAbove, ind.format, Size(side, side), side / density)
+                with(art) { base(); live(v?.coerceIn(lo, hi), ind.text(v), if (Repo.settings.feature("minmax")) shownTripRange(ind.id, v, Repo.tripRange.value) else null, ind.warn(v)) }
+                return@inset
+            }
+            if (st.lumen != null && st.image == null) {
+                val art = LumenArt(st.lumen, st, lo, hi, step, div, ind.unit, if (div > 1f) "x1000" else null, ind.warnAbove, ind.format, Size(side, side), side / density, ind.short, true)
+                with(art) { base(); live(v?.coerceIn(lo, hi), ind.text(v), if (Repo.settings.feature("minmax")) shownTripRange(ind.id, v, Repo.tripRange.value) else null, ind.warn(v), null) }
                 return@inset
             }
             val ro = st.readout

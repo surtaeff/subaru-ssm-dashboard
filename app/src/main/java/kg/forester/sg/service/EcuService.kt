@@ -1812,6 +1812,8 @@ class EcuService : Service() {
             var slowTold = false
             /** Plain requests: the misfire counters about once a second, not in every round (see SlowRound). */
             val slowRound = SlowRound()
+            /** The transmission read in the stream only when there is a reason to stop it (see TcuCalm). */
+            val tcuCalm = TcuCalm()
             /** The AVCS switches as last probed for in this connection (see [probeAvcs]); null: not yet. */
             var avcsAsked: Pair<Boolean, Boolean>? = null
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
@@ -2110,13 +2112,16 @@ class EcuService : Service() {
                     }
                     modeScore.sample()
                     cycle++
+                    tcuCalm.sample(snap.rpm, snap.speedKmh, now)
                     // the transmission in between; its request stops the stream, the next round starts it again. The gap
                     // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between (a minute
                     // on a fragile ECU, see StreamCare)
                     val fragile = fragileNow()
                     if (!fastShort && StreamPlan.tcuInStream(now, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
-                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value)) {
+                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value) &&
+                        tcuCalm.due(now, now - fastTcuMs, tcuWanted(), Repo.tcu.value, snap)) {
                         pollTcu(client, now)
+                        tcuCalm.read()
                         fastTcuMs = System.currentTimeMillis()
                     }
                     if (!fastShort) checkCodes(client.streaming, fragile)
@@ -3432,6 +3437,9 @@ class EcuService : Service() {
         Repo.tcu.value = t
         Repo.tcuHistory.add(t)
     }
+
+    /** A card on the screen or an own alarm goes by the transmission's fast values. */
+    private fun tcuWanted() = Repo.tcuShown.value > 0 || Repo.customAlarms.value.any { it.on && it.metric in TcuCalm.FAST }
 
     /** What to read from the transmission: all it has, or with "only ATF" the temperature and the selector, a much shorter request. */
     private fun tcuList(init: EcuInit): IntArray {

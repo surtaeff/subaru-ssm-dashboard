@@ -84,7 +84,7 @@ internal val DriveEdit = BoardEdit(
 /** Row heights: gauges 0.9, charts 1.2, small tiles 0.55; a row with a needle gauge gets 1.3 so the dial is readable. */
 internal fun driveRowWeight(t: TileCfg) = when {
     t.id.startsWith("chart") -> 1.2f
-    t.id == "defi" || t.id == "navcluster" || t.id in kg.forester.sg.data.GAUGE_PANELS -> 1.8f
+    t.id == "defi" || t.id == kg.forester.sg.data.TableCfg.CARD || t.id == "navcluster" || t.id in kg.forester.sg.data.GAUGE_PANELS -> 1.8f
     // the map and the tall selector want height, the player its cover, title, bar and buttons
     t.id == "navmap" || t.id == "gearsel" -> 1.8f
     t.id == "player" -> 1.3f

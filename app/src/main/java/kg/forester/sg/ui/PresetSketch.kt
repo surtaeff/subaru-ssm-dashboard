@@ -89,6 +89,16 @@ private fun DrawScope.drawTile(t: TileCfg, r: Rect, names: CardNames) {
             drawLine(Color(0xFFE5262B), Offset(r.right - r.width * 0.2f, r.top + r.height * 0.16f), Offset(r.right - r.width * 0.06f, r.top + r.height * 0.16f), s)
             label("88", Offset(r.left + r.width * 0.62f, r.top + r.height * 0.7f), r.height * 0.3f, Color(0xFFF4F5F8), r.width * 0.5f)
         }
+        t.id == kg.forester.sg.data.TableCfg.CARD -> {
+            drawRoundRect(C.Card, r.topLeft, r.size, corner)
+            for (k in 0 until 7) {
+                val y = r.top + r.height * (0.14f + 0.12f * k)
+                drawLine(C.Sub, Offset(r.left + r.width * 0.07f, y), Offset(r.left + r.width * 0.42f, y), r.height * 0.025f)
+                drawLine(MinMarkColor, Offset(r.left + r.width * 0.50f, y), Offset(r.left + r.width * 0.60f, y), r.height * 0.025f)
+                drawLine(C.Ink, Offset(r.left + r.width * 0.65f, y), Offset(r.left + r.width * 0.78f, y), r.height * 0.04f)
+                drawLine(MaxMarkColor, Offset(r.left + r.width * 0.83f, y), Offset(r.left + r.width * 0.93f, y), r.height * 0.025f)
+            }
+        }
         t.id == "navcluster" || t.id == "navmap" || t.id == "minimap" -> {
             drawRoundRect(Color(0xFF070B14), r.topLeft, r.size, corner)
             val road = Color(0xFF3D5172)

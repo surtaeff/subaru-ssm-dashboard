@@ -269,6 +269,7 @@ private fun HomeTile(
 ) {
     if (id.startsWith("outw_")) { OutputWidget(id, m); return }
     val (title, icon) = HomeTileInfo[id] ?: return
+    if (wantsTcu(id, st)) WantsTcu()
     if (id in ExtraCards) { ExtraCard(id, "home.$id", m, st); return }
     when (id) {
         "minimap" -> if (LocalFrozen.current != null) FrozenMap(m) else MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
@@ -476,15 +477,17 @@ fun tripRangeState(key: String, value: State<Float?>): State<Pair<Float, Float>?
     val all = Repo.tripRange.collectAsState()
     return remember(key, value, on) {
         androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
-            if (!on) null else all.value[key]?.let { kept ->
-                // kept in metric, like all that is kept; the value beside it is as shown
-                val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k -> kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first, kept.second) }
-                    ?: if (key == "afr") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
-                val v = value.value
-                minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
-            }
+            if (!on) null else shownTripRange(key, value.value, all.value)
         }
     }
+}
+
+/** The range [all] keeps for [key], as shown, with [v] (the value beside it, as shown) in it. */
+internal fun shownTripRange(key: String, v: Float?, all: Map<String, Pair<Float, Float>>): Pair<Float, Float>? = all[key]?.let { kept ->
+    // kept in metric, like all that is kept
+    val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k -> kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first, kept.second) }
+        ?: if (key == "afr") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
+    minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
 }
 
 /**

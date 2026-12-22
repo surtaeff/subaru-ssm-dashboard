@@ -10,7 +10,8 @@ enum class TileStyle(val id: String, val title: String, val about: String) {
     ICE("ice", "Лёд", "Голубые сегменты со шкалой, мин и макс под ней"),
     RED("red", "Красный неон", "Светящиеся красные рамки, крупное число"),
     LED("led", "Синий LED", "Плотная сетка, полоска уровня сбоку"),
-    COCKPIT("cockpit", "Кокпит", "Скошенные плитки с градиентной полосой");
+    COCKPIT("cockpit", "Кокпит", "Скошенные плитки с градиентной полосой"),
+    NIGHT("night", "Ночь", "Тёмные карточки с графиком последних двух минут и отметкой «Норма»");
 
     companion object {
         fun byId(id: String?): TileStyle = entries.firstOrNull { it.id.isNotEmpty() && it.id == id } ?: CLASSIC
@@ -23,7 +24,8 @@ enum class BuiltInBg(val id: String, val title: String) {
     WAVE("wave", "Неоновая волна"),
     HUD("hud", "HUD-сетка"),
     CARBON("carbon", "Карбон"),
-    PETALS("petals", "Лепестки");
+    PETALS("petals", "Лепестки"),
+    NIGHT_ROAD("nightroad", "Ночная трасса");
 
     companion object {
         fun byId(id: String?): BuiltInBg? = entries.firstOrNull { it.id == id }

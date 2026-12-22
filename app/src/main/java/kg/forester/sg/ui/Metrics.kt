@@ -243,6 +243,14 @@ object Metrics {
         Indicator("lpgRange", "Запас хода на газу", "На газу", Lucide.Flame, "км", "%.0f", 0f, 600f, "Топливо", kind = DistanceUnits.Kind.DISTANCE) { it.trip.lpg?.rangeKm?.toFloat() },
     )
 
+    /**
+     * The misfire counters by cylinder (RomRaider's Roughness Monitor), where this ROM has them: for the table, the
+     * bars and the alarms; offered in the lists only while they are read.
+     */
+    val misfires: List<Indicator> = (1..6).map { n ->
+        Indicator("mf$n", "Пропуски зажигания: цилиндр $n", "Пропуски, цил. $n", Lucide.TriangleAlert, "", "%.0f", 0f, 100f, "Зажигание") { it.guard.misfires?.getOrNull(n - 1)?.toFloat() }
+    }
+
     /** Litres of propane or m³ of methane. */
     fun lpgUnit(): String = if (Repo.settings.lpgMethane) "м³" else "л"
 
@@ -277,7 +285,7 @@ object Metrics {
         return parts.joinToString(" · ")
     }
 
-    private val byId = (builtIn + avcsSides + ocvCurrents + lpgValues + derived.map { it.first }).associateBy { it.id }
+    private val byId = (builtIn + avcsSides + ocvCurrents + misfires + lpgValues + derived.map { it.first }).associateBy { it.id }
 
     /** A box pressure in bar, whatever unit its sensor was set up in. */
     fun fuelBar(v: Float, unit: String) = Derived.bar(v, unit)
@@ -316,7 +324,7 @@ object Metrics {
             "rr:${p.id}", p.name, p.name, iconOf(p), p.unitsRu,
             "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
             mixture = Mixture.isAfrUnit(p.unitsRu),
-        ) { it.rr[p.id]?.toFloat() }
+        ) { kg.forester.sg.data.Unread.clean(p.id, p.units, it.rr[p.id], it.rr)?.toFloat() }
     }
 
     /** An input of the SensorBox as a metric ("box_A0": no colon, the layouts keep their fields apart with colons), named and scaled the way the driver set it up. */
@@ -368,7 +376,7 @@ object Metrics {
         val canIds = can.map { it.id }.toSet()
         // the values of switched-off add-ons (SensorBox, ШДК, ГБО) aren't offered; [of] still gives them for the cards kept
         val box = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
-        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
+        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + misfires.take(Repo.guard.value.misfires?.size ?: 0) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)).filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     }

@@ -302,6 +302,7 @@ object PresetCheck {
             "minimap" -> s // a map design; an unknown one is drawn as the first
             "car3d" -> if (s.startsWith("scale:")) s else ""
             "defi" -> if (s.startsWith("sd:")) s else ""
+            TableCfg.CARD -> TableCfg.parse(s).format()
             "navcluster" -> if (s.startsWith("nav:")) s else ""
             else -> {
                 val o = kg.forester.sg.ui.DialOptions.parse(s)

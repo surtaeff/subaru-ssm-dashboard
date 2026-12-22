@@ -430,6 +430,7 @@ fun DrawScope.drawBuiltInBg(bg: BuiltInBg) {
             drawLine(Color(0x99D0102A), Offset(0f, h * 0.9f), Offset(w, h * 0.9f), u * 0.3f)
             vignette(0.75f)
         }
+        BuiltInBg.NIGHT_ROAD -> nightRoad()
         BuiltInBg.PETALS -> {
             drawRect(Brush.verticalGradient(listOf(Color(0xFF0E0716), Color(0xFF1D0A22), Color(0xFF0A0510))))
             val moon = Offset(w * 0.8f, h * 0.27f)

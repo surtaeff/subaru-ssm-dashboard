@@ -171,6 +171,13 @@ fun idleMafHigh(litres: Float): Float = if (litres >= 2.9f) 1.8f else 1.7f
 /** How long the selector last read stands for a sample without the transmission's (fast poll reads it 3.3 s apart). */
 const val PN_HOLD_MS = 10_000L
 
+/**
+ * The oil of the transmission is slow, its reads may be 20 s apart, a minute on a fragile ECU, five with the graphs shown
+ * (StreamCare.tcuGapMs): two of them over a line in a row are «over it all along». With 5 s the holds started over at
+ * every read and the ATF warnings never came.
+ */
+const val ATF_GAP_MS = 320_000L
+
 /** Where a finding goes: [Alerts] in the app, a list in the tests. */
 fun interface RuleSink {
     fun raise(id: String, text: String, level: Alerts.Level, cooldownMs: Long)
@@ -199,9 +206,10 @@ class Analyzer(
     private class Hold {
         private var since = Long.MIN_VALUE
         private var seen = Long.MIN_VALUE
-        fun ms(cond: Boolean, now: Long): Long {
+        /** [gapMs]: how far apart the looks may come, for a value that is read seldom. */
+        fun ms(cond: Boolean, now: Long, gapMs: Long = 5000L): Long {
             // not looked at for a while (the engine was off, a rule skipped): the condition starts over
-            if (seen != Long.MIN_VALUE && now - seen > 5000L) since = Long.MIN_VALUE
+            if (seen != Long.MIN_VALUE && now - seen > gapMs) since = Long.MIN_VALUE
             seen = now
             if (!cond) { since = Long.MIN_VALUE; return 0L }
             if (since == Long.MIN_VALUE) since = now
@@ -1482,20 +1490,20 @@ class Analyzer(
             }
             val sane = now >= atfImplausibleUntil
             when {
-                sane && (a >= 130 || atf120Hold.ms(a >= 120, now) >= 30_000L) ->
+                sane && (a >= 130 || atf120Hold.ms(a >= 120, now, ATF_GAP_MS) >= 30_000L) ->
                     say("atfHot", "Коробка опасно перегрета: ATF $a°. Остановитесь в безопасном месте, поставьте P и дайте мотору поработать на холостых несколько минут",
                         Alerts.Level.DANGER, 3 * 60_000L)
-                sane && atf110Hold.ms(a >= 110, now) >= 60_000L ->
+                sane && atf110Hold.ms(a >= 110, now, ATF_GAP_MS) >= 60_000L ->
                     say("atfWarm", "Коробка перегрета: ATF $a°. Сбавьте нагрузку, дайте ей остыть на ходу без рывков, проверьте радиатор и уровень масла",
                         Alerts.Level.WARN, 10 * 60_000L)
-                sane && (atf100Hold.ms(a >= 100, now) >= 5 * 60_000L || atf105Hold.ms(a >= 105, now) >= 2 * 60_000L) ->
+                sane && (atf100Hold.ms(a >= 100, now, ATF_GAP_MS) >= 5 * 60_000L || atf105Hold.ms(a >= 105, now, ATF_GAP_MS) >= 2 * 60_000L) ->
                     say("atfElevated", "Масло в коробке выше 100°. В пробке на долгих стоянках лучше ставить N или P, а в горку и с прицепом ехать спокойнее",
                         Alerts.Level.INFO, 3 * 3600_000L)
             }
             if (a < 120) atf120Hold.ms(false, now)
             if (a < 110) atf110Hold.ms(false, now)
         }
-        if (lampHold.ms(t.atfLamp == true && speed > 10, now) >= 3000L) {
+        if (lampHold.ms(t.atfLamp == true && speed > 10, now, ATF_GAP_MS) >= 3000L) {
             say("atfLamp", "Горит лампа температуры коробки: блок АКПП сам видит перегрев или неисправность. Снизьте нагрузку и прочитайте ошибки АКПП", Alerts.Level.DANGER, 10 * 60_000L)
         }
         // failsafe: the TCU holds 3rd whatever the speed (cold ATF keeps out 4th on purpose, hence ATF ≥ 20°)

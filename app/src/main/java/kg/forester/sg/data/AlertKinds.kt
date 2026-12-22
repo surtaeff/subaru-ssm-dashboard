@@ -113,6 +113,7 @@ object AlertKinds {
         AlertKind("headUnitOn", POWER, "Магнитола не выключается", "Связи с ЭБУ нет, а магнитола работает и разряжает АКБ"),
 
         AlertKind("service", OTHER, "Напоминания о ТО", "Подошёл срок по пробегу или дате"),
+        AlertKind("custom", OTHER, "Свои тревоги", "Ваши пороги из списка «Свои тревоги»", listOf("custom", "customUnits"), canBeDanger = true),
         AlertKind("testMode", OTHER, "Тест-режим ЭБУ", "Замкнуты разъёмы тест-режима под рулём"),
         AlertKind("run", OTHER, "Результаты замеров", "Время разгона и торможения после замера"),
         AlertKind("lap", OTHER, "Время круга", "Сообщение после каждого круга"),
@@ -130,12 +131,14 @@ object AlertKinds {
     private val TYRE = Regex("tyre[A-Z0-9_]+")
     private val LEAK = Regex("leak[A-Z0-9_]+")
     private val TEST = Regex("test\\d+")
+    private val CUSTOM = Regex("custom[A-Z0-9_]+")
 
     /** The kind's key for an alert id; an id this list doesn't know is a kind of its own (it can still be muted from its banner). */
     fun keyOf(id: String): String = byId[id]?.key ?: when {
         TYRE.matches(id) -> "tyre"
         LEAK.matches(id) -> "leak"
         TEST.matches(id) -> "test"
+        CUSTOM.matches(id) -> "custom"
         else -> id
     }
 

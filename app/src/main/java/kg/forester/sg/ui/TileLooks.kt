@@ -138,6 +138,12 @@ internal fun specOf(style: TileStyle): LookSpec = when (style) {
         lit = listOf(Color(0xFF1D4ED8), Color(0xFF0EA5E9), Color(0xFF67E8F9)), unlit = Color(0xFF14294D),
         zone = Color(0xFFFF4D6D), zoneUnlit = Color(0xFF3A1A2E), tick = Color(0xFF7FB2F0), corner = 6.dp, frameW = 1.dp, glowStrength = 0.5f,
     )
+    TileStyle.NIGHT -> LookSpec(
+        Color(0xF20B1424), Color(0xF2050A14), Color(0xFF24344F), Color(0xFF16233A), Color(0xFF1D4ED8),
+        label = Color(0xFFC3D0E4), value = Color.White, sub = Color(0xFF9FB2CF), icon = Color(0xFF3D9BFF),
+        lit = listOf(Color(0xFF1E6BFF), Color(0xFF2FA8FF)), unlit = Color(0xFF14233F),
+        zone = Color(0xFFFF4D6D), zoneUnlit = Color(0xFF3A1A2E), tick = Color(0xFF7FB2F0), corner = 14.dp, frameW = 1.dp, glowStrength = 0.35f,
+    )
     TileStyle.COCKPIT -> LookSpec(
         Color(0xFF0D1C34), Color(0xFF060F1E), Color(0xFF2F80FF), Color(0xFF22D3EE), Color(0xFF1E5BFF),
         label = Color(0xFFA5CCFF), value = Color.White, sub = Color(0xFFADC8EA), icon = Color(0xFF60A5FA),
@@ -346,6 +352,14 @@ fun LookCard(
             else -> GlowLine(spec, flat, smooth, known, min, max, barH, modifier)
         }
 
+        if (style == TileStyle.NIGHT) {
+            NightBody(statKey, value, min, max, format, rule, spec, flat, wantStats, room - titleH, statSp, warn.value, warnColor,
+                Modifier.fillMaxSize().padding(inset).padding(pad), title = { Title() },
+                sub = if (sub != null && room >= titleH + valueMin + statH + 24.dp) ({ FitText(sub, car.secondary, Modifier.fillMaxWidth(), spec.sub) }) else null) { m ->
+                LookNumber(text, unitShown, car.value.value + 10f * tall, m, valueColor, widest, Alignment.CenterStart, everyMs = 0L, unitColor = spec.sub)
+            }
+            return@BoxWithConstraints
+        }
         Box(Modifier.fillMaxSize().padding(inset).padding(pad)) {
             when {
                 vert -> Row(Modifier.fillMaxSize()) {
@@ -659,6 +673,13 @@ internal fun LookSwatch(style: TileStyle, modifier: Modifier) {
                     TileStyle.LED -> for (i in 0 until 6) {
                         val y = r.bottom - r.height * 0.14f - (i + 1) * r.height * 0.11f
                         drawRect(if (i < 4) along(spec.lit, i / 5f) else spec.unlit, Offset(r.left + r.width * 0.07f, y), Size(r.width * 0.05f, r.height * 0.08f))
+                    }
+                    TileStyle.NIGHT -> {
+                        val line = Path().apply {
+                            moveTo(bx, by + bh)
+                            listOf(0.9f, 1f, 0.55f, 0.7f, 0.1f, 0.3f, -0.3f).forEachIndexed { i, k -> lineTo(bx + bw * (i + 1) / 7f, by + bh * k) }
+                        }
+                        drawPath(line, spec.lit.last(), style = Stroke(2.dp.toPx()))
                     }
                     TileStyle.COCKPIT -> drawRect(Brush.horizontalGradient(spec.lit, bx, bx + bw), Offset(bx, by), Size(bw, bh))
                     TileStyle.RED -> drawRoundRect(Brush.horizontalGradient(spec.lit, bx, bx + bw * 0.7f), Offset(bx, by + bh * 0.3f), Size(bw * 0.7f, bh * 0.4f), CornerRadius(bh))

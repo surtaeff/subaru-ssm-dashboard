@@ -76,6 +76,7 @@ val ExtraCards: Map<String, Pair<String, ImageVector>> = linkedMapOf(
     "tyres" to ("Давление в шинах" to Lucide.Disc3),
     "service" to ("Ближайшее ТО" to Lucide.Wrench),
 ) + (1..6).associate { "s$it" to ("Датчик $it" to Lucide.ListChecks) } + GaugePanelCards + WidgetCards +
+    (kg.forester.sg.data.TableCfg.CARD to ("Таблица" to TableIcon)) +
     // not in EXTRA_CARDS: on the boards of its own (home, «Мой экран», «Расход»), not on «Динамика»
     (kg.forester.sg.data.LPG_CARD to ("ГБО: газ" to Lucide.Cylinder))
 
@@ -85,6 +86,7 @@ fun ExtraCard(id: String, info: String, m: Modifier, style: String = ""): Boolea
     when (id) {
         "defi" -> SportDisplayCard(info, m, style)
         "navcluster" -> if (LocalFrozen.current != null) FrozenMap(m) else NavClusterCard(info, m, style)
+        kg.forester.sg.data.TableCfg.CARD -> TableCard(info, m, style)
         "gmeter" -> GMeterCard(info, m)
         "incline" -> InclineCard(info, m)
         "iam" -> IamCard(info, m)
