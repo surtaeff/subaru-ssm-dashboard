@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DebugWatch.start(this)
         Repo.init(this)
-        kg.forester.sg.service.TapSound.init(applicationContext, Repo.settings.buttonSound)
+        kg.forester.sg.service.TapSound.init(applicationContext, Repo.settings.buttonSound, Repo.settings.buttonSoundLevel)
         // told apart in a sent log: a start after a dead process, a recreated activity (saved=true), a plain launch
         SsmTrace.log("start: saved=${savedInstanceState != null} sdk=${android.os.Build.VERSION.SDK_INT}", keep = true)
         lastCfg = android.content.res.Configuration(resources.configuration)

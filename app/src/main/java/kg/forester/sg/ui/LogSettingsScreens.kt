@@ -1130,6 +1130,43 @@ private fun FeatureSettings() {
     }
 }
 
+/** Under «Звук кнопок»: how loud our click is, and where the unit's own one, which no app can make quieter, is switched off. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ButtonSoundLevel(on: Boolean) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var level by remember { mutableStateOf(Repo.settings.buttonSoundLevel) }
+    if (on) {
+        Spacer(Modifier.height(6.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            kg.forester.sg.service.TapLevel.entries.forEach { l ->
+                Chip(l.title, level == l, { level = l; Repo.settings.buttonSoundLevel = l; kg.forester.sg.service.TapSound.preview() })
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    SettingHint("Системный щелчок магнитолы громкий и не зависит от CarPulse: выключите его в настройках магнитолы (Звук → Звук нажатия / Touch sounds), а здесь оставьте свой, тихий")
+    // read again on the way back from the system's settings
+    var system by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        system = runCatching {
+            android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SOUND_EFFECTS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        onPauseOrDispose { }
+    }
+    if (system) {
+        var none by remember { mutableStateOf(false) }
+        T("Системный щелчок сейчас включён", 12.sp, C.Orange)
+        Spacer(Modifier.height(6.dp))
+        Chip("Настройки звука магнитолы", false, {
+            none = runCatching {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SOUND_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isFailure
+        }, Lucide.Volume2)
+        if (none) T("Такого экрана нет: найдите звук нажатия в меню магнитолы", 12.sp, C.Sub)
+    }
+}
+
 /**
  * The top of «Звук и голос»: the buttons' click, the player's sound, the voice of the warnings. Each takes effect at once.
  */
@@ -1143,6 +1180,7 @@ internal fun SoundSettings() {
     PanelTitle(Lucide.Volume2, "Звук")
     Spacer(Modifier.height(8.dp))
     SwitchRow("Звук кнопок", "Щелчок при нажатии кнопок, музыка не приглушается", sound) { sound = it; s.buttonSound = it }
+    ButtonSoundLevel(sound)
     Spacer(Modifier.height(10.dp))
     var perfShown by remember { mutableStateOf(s.perfResults) }
     SwitchRow("Показывать результаты замеров", "Сообщение и голос после разгона и торможения, пойманных сами собой. Выключено: они только на экране «Замеры»", perfShown) {
