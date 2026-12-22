@@ -1091,6 +1091,11 @@ class Settings private constructor(
         get() = p.getBoolean("buttonSound", true)
         set(v) { p.edit().putBoolean("buttonSound", v).apply(); kg.forester.sg.service.TapSound.setEnabled(v) }
 
+    /** How loud that click is, while it is on. */
+    var buttonSoundLevel: kg.forester.sg.service.TapLevel
+        get() = kg.forester.sg.service.TapLevel.of(p.getString("buttonSoundLevel", null))
+        set(v) { p.edit().putString("buttonSoundLevel", v.id).apply(); kg.forester.sg.service.TapSound.setLevel(v) }
+
     /** Interface colour theme: an ui.AccentTheme id or "custom:RRGGBB". */
     /** The look of the interface (ui/Palette); the hue is [accentTheme], kept when the look changes. */
     var uiTheme: String

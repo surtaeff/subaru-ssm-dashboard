@@ -552,7 +552,9 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
 
     Box(
         // by src: angle and wantHalves are new states for a new paint or model, a gesture must not go on writing the old ones
-        modifier.pointerInput(src) {
+        // on the road there is no drag to detect at all: it would eat the carousel's swipe (MainActivity.carouselSwipe) for nothing
+        modifier.pointerInput(src, onRoad) {
+            if (onRoad) return@pointerInput
             detectHorizontalDragGestures(onDragStart = { if (speed < 3) wantHalves = true }) { _, drag ->
                 // on the move the car always shows its rear (road, exhaust flames): no turning it by hand
                 if (speed >= 3) return@detectHorizontalDragGestures

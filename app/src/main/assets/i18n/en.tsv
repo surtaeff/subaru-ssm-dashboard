@@ -4637,6 +4637,11 @@ Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Waveshare ESP32-S3 LCD 1.28" r
 // round 2 track A
 Звук кнопок	Button sound
 Щелчок при нажатии кнопок, музыка не приглушается	A click on button taps, music isn't lowered
+Тихий	Quiet
+Системный щелчок магнитолы громкий и не зависит от CarPulse: выключите его в настройках магнитолы (Звук → Звук нажатия / Touch sounds), а здесь оставьте свой, тихий	The head unit's own system click is loud and doesn't depend on CarPulse: switch it off in the unit's settings (Sound → Touch sounds) and keep the quiet one here
+Системный щелчок сейчас включён	The system click is on now
+Настройки звука магнитолы	Head unit sound settings
+Такого экрана нет: найдите звук нажатия в меню магнитолы	This unit has no such screen: look for the touch sound in its own menu
 Линза	Lens
 Оформление всего приложения. Кнопка с палитрой есть и в верхней строке	The look of the whole app. There is a palette button in the top bar too
 Ночная дорога	Night road
