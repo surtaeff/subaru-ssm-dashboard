@@ -3341,6 +3341,7 @@ USB {} → ELM327 ({} бод)	USB {} → ELM327 ({} baud)
 Нет разрешения на Bluetooth (Настройки → «Машина и адаптер»)	No Bluetooth permission (Settings → “Car and adapter”)
 Подключение к {}…	Connecting to {}…
 Адаптер {} не отвечает (включено зажигание?)	Adapter {} doesn't answer (ignition on?)
+Адаптер {} обрывает связь сразу после подключения: возможно, он занят другим приложением (Torque, Car Scanner) или магнитолой. Закройте их или удалите адаптер из сопряжённых и подключите заново	Adapter {} drops the link right after connecting: another app (Torque, Car Scanner) or the head unit may be using it. Close them, or remove the adapter from the paired devices and pair it again
 Подключение к {} (Multitronics)…	Connecting to {} (Multitronics)…
 АКПП: нет (данные Multitronics)	Transmission: none (Multitronics data)
  · протокол {}	 · protocol {}

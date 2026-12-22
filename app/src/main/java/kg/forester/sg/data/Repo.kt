@@ -347,6 +347,11 @@ class Settings private constructor(
         get() = p.getString("btName", "")!!
         set(v) = p.edit().putString("btName", v).apply()
 
+    /** The kind of Bluetooth socket that worked for each adapter, "address=KIND;…" (see service.BtLinkPlan). */
+    var btSocketKinds: String
+        get() = p.getString("btSocketKinds", "")!!
+        set(v) = p.edit().putString("btSocketKinds", v).apply()
+
     /** The SSM logger profile: "stock", or "carberry42" (CarBerry 4.2 channels on top of the stock ones, ROM 3D04EA4605 only). */
     var loggerProfile: String
         get() = p.getString("loggerProfile", "stock")!!
