@@ -69,8 +69,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -345,6 +346,7 @@ class EcuService : Service() {
         scope.launch { tracker.shutdown() }
         closeLogs()
         scope.cancel()
+        runCatching { btConnecting?.close() }
         modules.stopAll()
         Motion.stop()
         Voice.stop(wait = false) // the speech model's memory back; the next start of the service loads it again
@@ -358,7 +360,11 @@ class EcuService : Service() {
         Repo.adapterReleased.value = true
         val job = pollJob
         scope.launch {
-            job?.cancelAndJoin()
+            job?.cancel()
+            // a Bluetooth connect() blocks for up to 20 s and knows nothing of the cancel: closing its socket ends it, or
+            // the other app would wait for the adapter all that time
+            runCatching { btConnecting?.close() }
+            job?.join()
             if (!Repo.adapterReleased.value) return@launch
             SsmTrace.log("adapter released for another app")
             Repo.link.value = LinkState.NO_CABLE
@@ -527,7 +533,9 @@ class EcuService : Service() {
                 // every 2 s on its own; the hint is for the person at the screen
                 val sinceCable = android.os.SystemClock.elapsedRealtime() - lastHadCableMs
                 val recent = lastHadCableMs > 0L && sinceCable in 0..300_000L
-                Repo.linkMessage.value = if (recent)
+                // a Bluetooth adapter was found but drops the link: that, not «не найден», until the next try
+                val dropping = btDropNote?.second?.takeIf { kind == "auto" && !s.lineShared }
+                Repo.linkMessage.value = if (dropping != null) dropping else if (recent)
                     "$base. Был подключён и пропал: магнитола могла перезагрузиться с зажиганием. Перевоткните кабель или попробуйте другой USB-порт"
                 else base
                 delay(2000)
@@ -970,26 +978,88 @@ class EcuService : Service() {
     private suspend fun bluetoothSession(addr: String, label: String, quiet: Boolean = false, multitronics: Boolean = false): Boolean {
         val name = label.ifEmpty { addr }
         if (multitronics) {
-            val sock = btSocket(addr, label, quiet) ?: return false
-            if (!multitronicsSession(sock, name)) {
+            val (kind, sock) = btSocket(addr, label, quiet) ?: return false
+            if (multitronicsSession(sock, name)) btWorked(addr, kind) else {
                 Repo.link.value = LinkState.ERROR
                 Repo.linkMessage.value = "$name не отвечает как Multitronics"
             }
             return true
         }
-        val sock = btSocket(addr, label, quiet) ?: return false
-        Repo.adapterFound.value = "Bluetooth $name → ELM327"
-        if (elmSession(Elm327(sock.inputStream, sock.outputStream, sock), "Bluetooth")) return true
-        // not an ELM327: perhaps a Multitronics box (on a new connection: the ELM's reset went to it as noise)
-        SsmTrace.log("$name: not an ELM327, trying Multitronics")
-        val again = btSocket(addr, label, quiet = true) ?: return true
-        multitronicsSession(again, name)
-        return true
+        val dev = btDevice(addr, label, quiet) ?: return false
+        // an adapter that drops the link right after it came up (Broken pipe on the first command) may hold another kind
+        // of socket: each kind gets its turn
+        val dropped = ArrayList<BtSocketKind>()
+        var kinds = btPlan.order(addr)
+        while (kinds.isNotEmpty()) {
+            val (kind, sock) = btConnect(dev, kinds) ?: break
+            Repo.adapterFound.value = "Bluetooth $name → ELM327"
+            try { delay(BtLinkPlan.SETTLE_MS) } catch (e: kotlinx.coroutines.CancellationException) { runCatching { sock.close() }; throw e }
+            var failure = ElmOpenFailure.NOT_ELM
+            if (elmSession(Elm327(sock.inputStream, sock.outputStream, sock), "Bluetooth", opened = { btWorked(addr, kind) }) { failure = BtLinkPlan.classify(it) }) return true
+            currentCoroutineContext().ensureActive()
+            if (failure == ElmOpenFailure.NOT_ELM) {
+                // a live link, not an ELM327: perhaps a Multitronics box (on a new connection: the ELM's reset went to it as noise)
+                SsmTrace.log("$name: not an ELM327, trying Multitronics")
+                Repo.link.value = LinkState.ERROR
+                Repo.linkMessage.value = "Адаптер не отвечает как ELM327"
+                if (dropped.isEmpty() && btDropNote?.first == addr) btDropNote = null
+                val (k, again) = btConnect(dev, BtLinkPlan.order(kind)) ?: return true
+                if (multitronicsSession(again, name)) { btWorked(addr, k); return true }
+                if (dropped.isEmpty()) return true
+                break // the other kinds dropped the link, and this one reached something that is no adapter
+            }
+            dropped += kind
+            kinds = BtLinkPlan.after(kinds, kind)
+            SsmTrace.log("bt link (${kind.title}) dropped right after connecting" + (kinds.firstOrNull()?.let { ", next: ${it.title}" } ?: ""))
+            if (kinds.isNotEmpty()) delay(BtLinkPlan.RETRY_PAUSE_MS)
+        }
+        Repo.adapterFound.value = ""
+        if (dropped.isEmpty()) {
+            if (btDropNote?.first == addr) btDropNote = null
+            if (!quiet) {
+                Repo.link.value = LinkState.NO_CABLE
+                Repo.linkMessage.value = "Адаптер $name не отвечает (включено зажигание?)"
+            }
+            return false
+        }
+        SsmTrace.log("$name: the adapter drops the link right after connecting (${dropped.joinToString { it.title }}), no kind of socket holds: busy with another app or the head unit?")
+        val note = "Адаптер $name обрывает связь сразу после подключения: возможно, он занят другим приложением " +
+            "(Torque, Car Scanner) или магнитолой. Закройте их или удалите адаптер из сопряжённых и подключите заново"
+        btDropNote = addr to note
+        Repo.link.value = LinkState.ERROR
+        Repo.linkMessage.value = note
+        return false
+    }
+
+    /** Which kind of Bluetooth socket to try first for each adapter (see [BtLinkPlan]). */
+    private val btPlan by lazy { BtLinkPlan().also { it.load(Repo.settings.btSocketKinds) } }
+
+    /** The socket whose connect() is running now: closing it from another thread ends the wait (see [releaseAdapter]). */
+    @Volatile private var btConnecting: android.bluetooth.BluetoothSocket? = null
+
+    /** The adapter (its address) that dropped the link on every kind of socket, and what the screen says of it until a try ends otherwise. */
+    @Volatile private var btDropNote: Pair<String, String>? = null
+
+    /** The adapter at [addr] answered on this [kind] of socket: the first to try next time. */
+    private fun btWorked(addr: String, kind: BtSocketKind) {
+        btDropNote = null
+        if (btPlan.worked(addr, kind)) Repo.settings.btSocketKinds = btPlan.encode()
     }
 
     /** A serial port profile connection to the paired device [addr]; null (with the reason on screen) if none. */
+    private suspend fun btSocket(addr: String, label: String, quiet: Boolean): Pair<BtSocketKind, android.bluetooth.BluetoothSocket>? {
+        val dev = btDevice(addr, label, quiet) ?: return null
+        btConnect(dev, btPlan.order(addr))?.let { return it }
+        if (!quiet) {
+            Repo.link.value = LinkState.NO_CABLE
+            Repo.linkMessage.value = "Адаптер ${label.ifEmpty { addr }} не отвечает (включено зажигание?)"
+        }
+        return null
+    }
+
+    /** The paired device [addr], ready to connect to; null (with the reason on screen) if Bluetooth is not. */
     @SuppressLint("MissingPermission")
-    private fun btSocket(addr: String, label: String, quiet: Boolean): android.bluetooth.BluetoothSocket? {
+    private fun btDevice(addr: String, label: String, quiet: Boolean): android.bluetooth.BluetoothDevice? {
         if (addr.isEmpty()) {
             Repo.link.value = LinkState.NO_CABLE
             Repo.linkMessage.value = "Выберите Bluetooth-адаптер: Настройки → «Машина и адаптер»"
@@ -1010,22 +1080,40 @@ class EcuService : Service() {
         }
         val name = label.ifEmpty { addr }
         if (!quiet) Repo.link.value = LinkState.CONNECTING
-        Repo.linkMessage.value = "Подключение к $name…"
+        // the advice for an adapter that drops the link stays up through the next try: 3 s between tries is no time to read it
+        Repo.linkMessage.value = btDropNote?.takeIf { it.first == addr }?.second ?: "Подключение к $name…"
         SsmTrace.log("=== Bluetooth $name $addr, шина ${Repo.settings.bus}")
+        return bt.getRemoteDevice(addr).also { runCatching { bt.cancelDiscovery() } }
+    }
+
+    /** The first of [kinds] of socket to connect to [dev], each try told in the journal with its time; null if none did. */
+    @SuppressLint("MissingPermission", "DiscouragedPrivateApi")
+    private suspend fun btConnect(dev: android.bluetooth.BluetoothDevice, kinds: List<BtSocketKind>): Pair<BtSocketKind, android.bluetooth.BluetoothSocket>? {
         val spp = java.util.UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-        val dev = bt.getRemoteDevice(addr)
-        runCatching { bt.cancelDiscovery() }
-        val sock = runCatching { dev.createRfcommSocketToServiceRecord(spp).also { it.connect() } }
-            .recoverCatching { dev.createInsecureRfcommSocketToServiceRecord(spp).also { it.connect() } }
-            .getOrElse { e ->
-                SsmTrace.log("bt connect: $e")
-                if (!quiet) {
-                    Repo.link.value = LinkState.NO_CABLE
-                    Repo.linkMessage.value = "Адаптер $name не отвечает (включено зажигание?)"
+        val ctx = currentCoroutineContext()
+        for (kind in kinds) {
+            val from = android.os.SystemClock.elapsedRealtime()
+            var sock: android.bluetooth.BluetoothSocket? = null
+            val error = runCatching {
+                val made = when (kind) {
+                    BtSocketKind.SECURE -> dev.createRfcommSocketToServiceRecord(spp)
+                    BtSocketKind.INSECURE -> dev.createInsecureRfcommSocketToServiceRecord(spp)
+                    BtSocketKind.CHANNEL1 -> dev.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                        .invoke(dev, 1) as android.bluetooth.BluetoothSocket
                 }
-                return null
-            }
-        return sock
+                sock = made
+                btConnecting = made
+                ctx.ensureActive() // cancelled before the socket was there for releaseAdapter to close
+                made.connect()
+            }.exceptionOrNull()?.let { if (it is java.lang.reflect.InvocationTargetException) it.cause ?: it else it }
+            btConnecting = null
+            val ms = android.os.SystemClock.elapsedRealtime() - from
+            if (error != null || !ctx.isActive) runCatching { sock?.close() }
+            ctx.ensureActive()
+            SsmTrace.log("bt connect ${kind.title}: " + if (error == null) "ok in $ms ms" else "$error after $ms ms")
+            if (error == null) return kind to sock!!
+        }
+        return null
     }
 
     /**
@@ -1095,9 +1183,9 @@ class EcuService : Service() {
      */
     @SuppressLint("MissingPermission")
     private suspend fun autoBluetooth(): Boolean {
-        if (!btAllowed()) return false
+        if (!btAllowed()) { btDropNote = null; return false }
         val bt = (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
-        if (bt == null || !bt.isEnabled) return false
+        if (bt == null || !bt.isEnabled) { btDropNote = null; return false }
         // each try pages the adapter, and the radio is shared with what plays music or runs wireless CarPlay
         val now = android.os.SystemClock.elapsedRealtime()
         val pause = Repo.autoBtPause
@@ -1186,19 +1274,22 @@ class EcuService : Service() {
 
     /**
      * An ELM327 on any link: SSM on the K-line or CAN first, standard OBD-II when the car does not answer SSM.
-     * Returns false if the adapter did not answer as an ELM327 at all.
+     * Returns false if the adapter did not answer as an ELM327 at all; [failed] is then told why, instead of the message
+     * on screen. [opened]: it did answer.
      */
-    private suspend fun elmSession(elm: Elm327, via: String): Boolean {
+    private suspend fun elmSession(elm: Elm327, via: String, opened: () -> Unit = {}, failed: ((Exception) -> Unit)? = null): Boolean {
         try {
             try {
                 elm.open()
             } catch (e: Exception) {
                 SsmTrace.log("ELM ($via) does not answer: $e")
+                if (failed != null) { failed(e); return false }
                 Repo.link.value = LinkState.ERROR
                 Repo.linkMessage.value = "Адаптер не отвечает как ELM327"
                 return false
             }
             SsmTrace.log("ELM ($via): ${elm.version}")
+            opened()
             session(obd = { ElmObd(elm).takeIf { it.open() } }) { kline ->
                 if (kline) ElmKLineTransport(elm).also { it.open() } else ElmCanTransport(elm).also { it.open() }
             }
@@ -2453,7 +2544,7 @@ class EcuService : Service() {
                 return
             }
             Repo.linkMessage.value = "Подключение к ${cfg.btName.ifEmpty { cfg.btAddress }}…"
-            CanLinks.bluetooth(this, cfg.btAddress) { btSocket(cfg.btAddress, cfg.btName, quiet = true) }
+            CanLinks.bluetooth(this, cfg.btAddress) { btSocket(cfg.btAddress, cfg.btName, quiet = true)?.second }
         } else {
             val target = CanLinks.hostPort(cfg.tcpHost)
                 ?: CanLinks.discover(this, 3000).firstOrNull()?.let { CanLinks.hostPort(it.second) }

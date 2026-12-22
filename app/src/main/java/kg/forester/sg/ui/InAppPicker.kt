@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.ArrowUp
+import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.FileText
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.FolderOpen
@@ -64,11 +65,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** The app's own file list, asked for by a [FilePicker] that found no system picker; shown by [InAppPickHost]. */
+/** The app's own file list, asked for by a [FilePicker]: for a picture first, for a file with no system picker. Shown by [InAppPickHost]. */
 object InAppPicks {
     enum class Kind { IMAGE, DOCUMENT }
 
-    class Request(val kind: Kind, val exts: Set<String>, val onResult: (Uri?) -> Unit)
+    /** [other]: opens a system picker over the list, calling its argument when none came up; null when there is none to try. */
+    class Request(val kind: Kind, val exts: Set<String>, val other: ((() -> Unit) -> Unit)? = null, val onResult: (Uri?) -> Unit)
 
     val request = MutableStateFlow<Request?>(null)
 
@@ -106,6 +108,7 @@ internal fun mayRead(sdk: Int, perm: String?, has: (String) -> Boolean): Boolean
     perm == null || has(perm) ||
         (sdk >= 34 && perm == android.Manifest.permission.READ_MEDIA_IMAGES && has("android.permission.READ_MEDIA_VISUAL_USER_SELECTED"))
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InAppPickerDialog(r: InAppPicks.Request) {
     val ctx = LocalContext.current
@@ -132,6 +135,7 @@ private fun InAppPickerDialog(r: InAppPicks.Request) {
     }
     val image = r.kind == InAppPicks.Kind.IMAGE
     var folders by remember { mutableStateOf(!image) }
+    var noOther by remember { mutableStateOf(false) }
     CarAlertDialog(
         onDismissRequest = { InAppPicks.finish(r, null) },
         textScrolls = false,
@@ -144,15 +148,18 @@ private fun InAppPickerDialog(r: InAppPicks.Request) {
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingHint("Нет приложения для выбора файлов: выберите здесь")
+                if (!image) SettingHint("Нет приложения для выбора файлов: выберите здесь")
+                else if (noOther) SettingHint("Другое приложение не открылось: выберите здесь")
                 if (!granted) Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Нужен доступ к памяти, чтобы показать файлы", 13.sp, C.Orange, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     Chip("Разрешить", false, { askNow() })
                 }
-                if (image) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (image) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Галерея", !folders, { folders = false }, Lucide.Image)
                     Chip("Папки", folders, { folders = true }, Lucide.Folder)
+                    val other = r.other
+                    if (other != null && !noOther) Chip("Другое приложение…", false, { other { noOther = true } }, Lucide.ExternalLink)
                 }
                 if (folders) FolderList(r, granted, reload) else Gallery(r, granted, reload)
             }

@@ -171,6 +171,116 @@ class FilePickTest {
         assertEquals("sensorbox (2)", FilePick.freeName(d, "sensorbox").name)
     }
 
+    // ---- a picker that started but never came up ----
+
+    /** One pick on a unit where every step but [absent] starts; the launch ids count up. */
+    private class Pick(steps: List<Step>, val dead: FilePick.Dead = FilePick.Dead(), val absent: Set<Step> = emptySet()) {
+        val chain = FilePick.Chain(steps, dead, FilePick::key)
+        val launched = ArrayList<Step>()
+        val known = ArrayList<Step>()
+        fun next(now: Long): Step? = chain.next(now, { s ->
+            if (s in absent) throw ActivityNotFoundException("$s")
+            launched += s
+            launched.size - 1
+        }, known = { known += it })
+    }
+
+    private val openImage = Step.OpenDocument(listOf("image/*"))
+
+    @Test
+    fun aStubThatCancelsAtOnceIsPassedAndRemembered() {
+        // the K2401 on beta21: GET_CONTENT image/* throws, OPEN_DOCUMENT is a stub
+        val p = Pick(FilePick.imageSteps(29), absent = setOf(image))
+        assertEquals(openImage, p.next(0))
+        p.chain.paused()  // the system pauses us for the stub too, without a window
+        assertEquals(FilePick.Verdict.NEXT, p.chain.result(0, 300, chosen = false))
+        assertEquals(Step.PickImage, p.next(300))
+        // the next one never shows at all
+        assertTrue(p.chain.timeout(1))
+        assertEquals(any, p.next(2_800))
+        p.chain.stopped()
+        assertEquals(FilePick.Verdict.ANSWER, p.chain.result(2, 3_000, chosen = false))
+
+        val again = Pick(FilePick.imageSteps(29), p.dead, absent = setOf(image))
+        assertEquals(any, again.next(0))
+        assertEquals(listOf(openImage, Step.PickImage), again.known)
+    }
+
+    @Test
+    fun aRealCancelIsAnAnswer() {
+        // hidden by a window, however short
+        val p = Pick(listOf(openImage, any))
+        p.next(0)
+        p.chain.stopped()
+        assertEquals(FilePick.Verdict.ANSWER, p.chain.result(0, 900, chosen = false))
+        // a dialog that never hid us, closed after a while
+        val q = Pick(listOf(openImage, any))
+        q.next(0)
+        q.chain.paused()
+        assertEquals(FilePick.Verdict.ANSWER, q.chain.result(0, FilePick.QUICK_MS, chosen = false))
+        assertTrue(FilePick.anyAlive(listOf(openImage), q.dead, FilePick::key))
+    }
+
+    @Test
+    fun aFileAtOnceIsAnAnswer() {
+        val p = Pick(listOf(openImage, any))
+        p.next(0)
+        assertEquals(FilePick.Verdict.ANSWER, p.chain.result(0, 50, chosen = true))
+        assertEquals(FilePick.Verdict.IGNORE, p.chain.result(0, 60, chosen = true))
+    }
+
+    @Test
+    fun aLateAnswerOfAStepGivenUpIsDropped() {
+        val p = Pick(listOf(openImage, any))
+        p.next(0)
+        assertTrue(p.chain.timeout(0))
+        assertEquals(any, p.next(2_500))
+        assertEquals(FilePick.Verdict.IGNORE, p.chain.result(0, 2_600, chosen = true))
+        assertEquals(any, p.chain.current)
+        assertEquals(FilePick.Verdict.ANSWER, p.chain.result(1, 2_700, chosen = true))
+    }
+
+    @Test
+    fun theTimerLeavesAPickerThatCameUp() {
+        val p = Pick(listOf(openImage, any))
+        p.next(0)
+        assertTrue(p.chain.trying)
+        p.chain.paused()
+        assertFalse(p.chain.trying)
+        assertFalse(p.chain.timeout(0))
+        // the timer of a step before says nothing about the one that is up
+        val q = Pick(listOf(openImage, any))
+        q.next(0)
+        q.chain.result(0, 100, chosen = false)
+        q.next(100)
+        assertFalse(q.chain.timeout(0))
+        assertEquals(any, q.chain.current)
+    }
+
+    @Test
+    fun aDeadSaveGoesToTheFallbackEveryTime() {
+        val p = Pick(FilePick.saveSteps("application/zip", "a.zip"))
+        p.next(0)
+        assertEquals(FilePick.Verdict.NEXT, p.chain.result(0, 200, chosen = false))
+        assertNull(p.next(200))
+        // another file, the same dead picker
+        val b = Pick(FilePick.saveSteps("text/csv", "b.csv"), p.dead)
+        assertNull(b.next(0))
+        assertEquals(0, b.launched.size)
+        assertFalse(FilePick.anyAlive(FilePick.saveSteps("text/csv", "b.csv"), p.dead, FilePick::key))
+        assertTrue(FilePick.anyAlive(FilePick.imageSteps(29), p.dead, FilePick::key))
+    }
+
+    @Test
+    fun anAnswerFromTheOwnListEndsTheSystemPick() {
+        val p = Pick(listOf(openImage, any))
+        p.next(0)
+        p.chain.finish()
+        assertFalse(p.chain.timeout(0))
+        assertEquals(FilePick.Verdict.IGNORE, p.chain.result(0, 5_000, chosen = true))
+        assertNull(p.next(5_000))
+    }
+
     // ---- the request the app's own list answers ----
 
     @Test

@@ -93,15 +93,16 @@ internal object AppIcons {
 
 /**
  * [pkg]'s name as the launcher shows it, read off the main thread (it loads that app's resources) and kept for the
- * process; null until then.
+ * process; null until then. With [activity], the name of that icon of the package.
  */
 @Composable
-internal fun appLabelOf(pkg: String): String? {
+internal fun appLabelOf(pkg: String, activity: String? = null): String? {
     val ctx = LocalContext.current
-    val label = remember(pkg) { mutableStateOf(kg.forester.sg.data.AppLabels.cached(pkg)) }
-    androidx.compose.runtime.LaunchedEffect(pkg) {
+    val key = if (activity == null) pkg else "$pkg/$activity"
+    val label = remember(key) { mutableStateOf(kg.forester.sg.data.AppLabels.cached(key)) }
+    androidx.compose.runtime.LaunchedEffect(key) {
         if (label.value == null) label.value = withContext(Dispatchers.IO) {
-            kg.forester.sg.data.AppLabels.get(pkg) { Shortcuts.labelOrNull(ctx, it) }
+            kg.forester.sg.data.AppLabels.get(key) { Shortcuts.labelOrNull(ctx, pkg, activity) }
         }
     }
     return label.value

@@ -16,12 +16,30 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
     var version = ""
         private set
 
+    /**
+     * Throws [ElmTimeout] when the link is up but nothing answers as an ELM327, any other IOException when the link went
+     * (service.BtLinkPlan.classify tells them apart).
+     */
     fun open() {
+        try {
+            start()
+        } catch (e: ElmTimeout) {
+            // a Bluetooth link the other end has closed may show no bytes instead of an error: only a write tells
+            output.write("\r".toByteArray()); output.flush()
+            throw e
+        }
+    }
+
+    private fun start() {
         // wake it up and let the answer to the empty line (a prompt, "?" or a repeat) arrive, however slow the link
         output.write("\r".toByteArray()); output.flush()
         val deadline = System.currentTimeMillis() + 1500
         while (System.currentTimeMillis() < deadline) {
-            if (input.available() > 0) { if (input.read() == '>'.code) break } else Thread.sleep(10)
+            if (input.available() > 0) {
+                val c = input.read()
+                if (c < 0) throw IOException("ELM327: связь потеряна")
+                if (c == '>'.code) break
+            } else Thread.sleep(10)
         }
         Thread.sleep(50)
         drain()

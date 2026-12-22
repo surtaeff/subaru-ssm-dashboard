@@ -5,8 +5,10 @@ import java.io.File
 /**
  * Choosing a file to open or a place to save one, on a head unit that may have no gallery and no «Файлы» app at all
  * (Allwinner K2401, 1.0-beta20: nothing answered GET_CONTENT for a picture, the app crashed). The system pickers are tried in
- * [imageSteps] / [documentSteps] / [saveSteps] order, each one that has no activity skipped ([launchFirst]); with none
- * left the app's own list takes over (ui/SafePick.kt). Here: the order and the file list, no Android in it.
+ * [imageSteps] / [documentSteps] / [saveSteps] order, each one that has no activity skipped ([launchFirst]), each
+ * one that started but never showed given up ([Chain]); with none left the app's own list takes over (ui/SafePick.kt).
+ * A picture opens the app's own list first (beta21 on the K2401: «Своя картинка» did nothing at all). Here: the order,
+ * the decisions and the file list, no Android in it.
  */
 object FilePick {
     /** One way of asking the system for a file. */
@@ -56,6 +58,132 @@ object FilePick {
             }
         }
         return null
+    }
+
+    // ---- a picker that started but never came up ----
+
+    /**
+     * beta21 on the K2401: GET_CONTENT threw, but a later step "started": some stub took the intent and either answered
+     * RESULT_CANCELED at once without a window, or never showed at all. Nothing happened on the screen. Such a step is
+     * dead: the next one is tried, and the process remembers it so the next pick goes past it straight away.
+     */
+
+    /** Back with nothing faster than this, and the app was never hidden (no onStop): the picker never showed. */
+    const val QUICK_MS = 1500L
+
+    /** Not even paused (nothing covered the app) this long after a launch: the picker never came up. */
+    const val SHOW_MS = 2500L
+
+    /** What a step is remembered by when it is dead: the kind of picker, the types only where another app may answer. */
+    fun key(s: Step): String = when (s) {
+        is Step.GetContent -> "GetContent " + s.mimes.joinToString(",")
+        is Step.OpenDocument -> "OpenDocument"
+        Step.PickImage -> "PickImage"
+        Step.PhotoPicker -> "PhotoPicker"
+        is Step.CreateDocument -> "CreateDocument"
+    }
+
+    /** The steps found dead, by [key]; one set for the process ([dead]), a fresh one in a test. */
+    class Dead {
+        private val keys = HashSet<String>()
+        @Synchronized fun has(key: String) = key in keys
+        @Synchronized fun add(key: String) { keys += key }
+    }
+
+    val dead = Dead()
+
+    /** Some of [steps] is still worth a try (not known dead). */
+    fun <S> anyAlive(steps: List<S>, dead: Dead, key: (S) -> String): Boolean = steps.any { !dead.has(key(it)) }
+
+    /** What to do with an answer from a picker. */
+    enum class Verdict {
+        /** The answer of the pick: give it to the caller (a file or nothing). */
+        ANSWER,
+        /** The picker never really showed: try the next step. */
+        NEXT,
+        /** Not for this pick (a late one of a step given up, or after the answer): drop it. */
+        IGNORE,
+    }
+
+    /**
+     * One pick through [steps] in order: which one is up, whether the app was covered since, and what an answer or the
+     * timer means. [now] is the caller's clock (elapsedRealtime); a launch goes by the id its caller gives it, as an
+     * answer comes back for the launch it belongs to.
+     */
+    class Chain<S>(steps: List<S>, private val dead: Dead, private val key: (S) -> String) {
+        private val left = ArrayDeque(steps)
+        private var startedAt = 0L
+        private var paused = false
+        private var stopped = false
+        private var done = false
+
+        /** The id of the last launch. */
+        var launchId = -1
+            private set
+
+        /** The step that is up now, null when none. */
+        var current: S? = null
+            private set
+
+        /** A step was launched and nothing has come over the app yet: a second tap now is the same pick. */
+        val trying: Boolean get() = current != null && !paused
+
+        /**
+         * Launches the next step that starts: a dead one is told to [known] and passed, one that fails to launch to
+         * [skipped]. [launch] returns the id of the launch. The step started, or null: none left, the pick is done.
+         */
+        fun next(now: Long, launch: (S) -> Int, skipped: (S, Throwable) -> Unit = { _, _ -> }, known: (S) -> Unit = {}): S? {
+            current = null
+            while (!done && left.isNotEmpty()) {
+                val s = left.removeFirst()
+                if (dead.has(key(s))) { known(s); continue }
+                if (launchFirst(listOf(s), { launchId = launch(it) }, skipped) == null) continue
+                current = s
+                startedAt = now
+                paused = false
+                stopped = false
+                return s
+            }
+            done = true
+            return null
+        }
+
+        /** The app's activity was paused (something came over it, a window or not). */
+        fun paused() { paused = true }
+
+        /** The app's activity was stopped (hidden by a window that showed). */
+        fun stopped() { paused = true; stopped = true }
+
+        /** How long ago the last step was launched. */
+        fun upFor(now: Long): Long = now - startedAt
+
+        /**
+         * An answer of launch [id] at [now]; [chosen]: it brought a file. Being paused says nothing here: the system
+         * pauses us for a stub that ends in its onCreate too. Only a window that showed stops us.
+         */
+        fun result(id: Int, now: Long, chosen: Boolean): Verdict {
+            val s = current
+            if (done || s == null || id != launchId) return Verdict.IGNORE
+            current = null
+            if (!chosen && !stopped && upFor(now) < QUICK_MS) {
+                dead.add(key(s))
+                return Verdict.NEXT
+            }
+            done = true
+            return Verdict.ANSWER
+        }
+
+        /** [SHOW_MS] passed since launch [id]: true when its step never came up and the next is to be tried. */
+        fun timeout(id: Int): Boolean {
+            val s = current
+            if (done || s == null || id != launchId || paused) return false
+            dead.add(key(s))
+            current = null
+            return true
+        }
+
+        /** The pick was answered elsewhere (the app's own list): whatever comes now is dropped. */
+        fun finish() { done = true; current = null }
     }
 
     // ---- the app's own list ----

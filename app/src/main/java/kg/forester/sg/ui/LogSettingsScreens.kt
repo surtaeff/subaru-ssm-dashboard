@@ -406,7 +406,7 @@ private fun TopSlotFace(slot: kg.forester.sg.data.TopIcons.Slot?) {
     when (slot) {
         is kg.forester.sg.data.TopIcons.Slot.Launch -> Icon(kg.forester.sg.data.Shortcuts.icon(slot.sc.icon), null, tint = C.Blue, modifier = Modifier.size(24.dp))
         is kg.forester.sg.data.TopIcons.Slot.App -> {
-            val bmp = appIconOf(slot.key, 64) { runCatching { ctx.packageManager.getApplicationIcon(slot.pkg) }.getOrNull() }
+            val bmp = appIconOf(slot.key, 64) { kg.forester.sg.data.Shortcuts.iconOrNull(ctx, slot.pkg, slot.activity) }
             if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.size(28.dp))
             else Icon(Lucide.AppWindow, null, tint = C.Sub, modifier = Modifier.size(24.dp))
         }
@@ -417,7 +417,7 @@ private fun TopSlotFace(slot: kg.forester.sg.data.TopIcons.Slot?) {
 @Composable
 private fun topSlotLabel(slot: kg.forester.sg.data.TopIcons.Slot?): String = when (slot) {
     is kg.forester.sg.data.TopIcons.Slot.Launch -> "Кнопка запуска «${slot.sc.label}»"
-    is kg.forester.sg.data.TopIcons.Slot.App -> appLabelOf(slot.pkg) ?: slot.pkg
+    is kg.forester.sg.data.TopIcons.Slot.App -> appLabelOf(slot.pkg, slot.activity) ?: slot.pkg
     null -> "Кнопка запуска удалена: замените или уберите"
 }
 
@@ -428,8 +428,10 @@ private fun TopAppPicker(current: String?, onPick: (String) -> Unit, onClose: ()
     val shortcuts by kg.forester.sg.data.Shortcuts.list.collectAsState()
     // every app's name and icon, off the main thread as in «Кнопки запуска»
     val apps by androidx.compose.runtime.produceState(emptyList<kg.forester.sg.data.InstalledApp>()) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kg.forester.sg.data.Shortcuts.installedApps(ctx) }
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kg.forester.sg.data.Shortcuts.choosable(ctx) }
     }
+    val now = remember(current) { current?.let { kg.forester.sg.data.TopIcons.resolve(it, shortcuts) } as? kg.forester.sg.data.TopIcons.Slot.App }
+    val main = remember(now) { now?.let { kg.forester.sg.data.Shortcuts.mainActivity(ctx, it.pkg) } }
     var query by remember { mutableStateOf("") }
     CarSheet(onClose, 640.dp, 620.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -451,7 +453,7 @@ private fun TopAppPicker(current: String?, onPick: (String) -> Unit, onClose: ()
         }
         SettingTitle("Приложение")
         Spacer(Modifier.height(4.dp))
-        AppSearchList(apps, query, { query = it }, { kg.forester.sg.data.TopIcons.ofApp(it) == current }, Modifier.weight(1f)) {
+        AppSearchList(apps, query, { query = it }, { now != null && kg.forester.sg.data.Shortcuts.isChosen(it, now.pkg, now.activity, main) }, Modifier.weight(1f)) {
             onPick(kg.forester.sg.data.TopIcons.ofApp(it))
         }
     }

@@ -182,7 +182,7 @@ object CanLinks {
 
     /** The Bluetooth CAN adapter: BLE UART for a BLE-only device, SPP ([spp]) otherwise, BLE as a second try. */
     @SuppressLint("MissingPermission")
-    fun bluetooth(ctx: Context, addr: String, spp: () -> android.bluetooth.BluetoothSocket?): ByteLink? {
+    suspend fun bluetooth(ctx: Context, addr: String, spp: suspend () -> android.bluetooth.BluetoothSocket?): ByteLink? {
         val bt = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter ?: return null
         val dev = runCatching { bt.getRemoteDevice(addr) }.getOrNull() ?: return null
         val name = runCatching { dev.name }.getOrNull() ?: addr

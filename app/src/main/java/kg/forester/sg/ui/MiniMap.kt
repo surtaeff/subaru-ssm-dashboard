@@ -550,7 +550,7 @@ fun openNavigator(ctx: Context) {
     val shortcuts = Shortcuts.list.value
     if (chosen.isNotEmpty()) {
         // the same app as a side-panel shortcut: launch it the same way (split screen if set there)
-        shortcuts.firstOrNull { it.pkg == chosen }?.let { Shortcuts.launch(ctx, it); return }
+        Shortcuts.ofPackage(ctx, chosen)?.let { Shortcuts.launch(ctx, it); return }
         ctx.packageManager.getLaunchIntentForPackage(chosen)?.let {
             runCatching { ctx.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             return

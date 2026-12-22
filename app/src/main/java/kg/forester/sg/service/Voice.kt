@@ -740,7 +740,7 @@ object Voice {
     private fun speak(t: String) { say(t); Speech.say(t) }
 
     private fun openApp(pkg: String) {
-        Shortcuts.list.value.firstOrNull { it.pkg == pkg }?.let { Shortcuts.launch(app, it); return }
+        Shortcuts.ofPackage(app, pkg)?.let { Shortcuts.launch(app, it); return }
         app.packageManager.getLaunchIntentForPackage(pkg)?.let { runCatching { app.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
             ?: say("Приложение не установлено")
     }

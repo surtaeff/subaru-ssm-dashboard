@@ -13,14 +13,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kg.forester.sg.data.FilePick
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,25 +35,50 @@ import java.io.File
 /**
  * Every file the app opens or saves through another app goes through here: a head unit with no gallery or «Файлы» app
  * gets the next system picker, then the app's own list ([InAppPickHost]); a save with no picker lands in
- * Download/CarPulse. Whatever is chosen comes to the one callback as a Uri contentResolver can open, null when nothing.
+ * Download/CarPulse. A picker that started but never showed counts as none (FilePick.Chain). Whatever is chosen comes to
+ * the one callback as a Uri contentResolver can open, null when nothing.
  */
 class FilePicker internal constructor(
-    private val ctx: Context,
-    private val launcher: ActivityResultLauncher<Intent>,
+    private val app: Context,
     private val scope: CoroutineScope,
+    // the latest callback: the screen that asked may have been composed again meanwhile
     private val result: State<(Uri?) -> Unit>,
 ) {
-    /** A picture from the gallery (or any app that gives one). */
-    fun pickImage() = open(FilePick.imageSteps(Build.VERSION.SDK_INT), InAppPicks.Kind.IMAGE, FilePick.IMAGE_EXTS)
+    /** One pick through the system's pickers: [answer] gets what was chosen, [none] runs when no picker came up. */
+    private class Run(val chain: FilePick.Chain<FilePick.Step>, val answer: (Uri?) -> Unit, val none: () -> Unit)
+
+    /** Used in turn, so a late answer of a picker given up is not taken for the next one's. */
+    internal var launchers: List<ActivityResultLauncher<Intent>> = emptyList()
+    private var turn = 0
+    private var run: Run? = null
+    /** Its step came back at once: the next is launched when the app is resumed, as only then a new pause can be told. */
+    private var waiting: Run? = null
+
+    /**
+     * A picture: the app's own list, which works on every unit, with the system's pickers behind «Другое приложение…».
+     * The list stays open under them, so coming back with nothing (or a stub that shows nothing) loses nothing.
+     */
+    fun pickImage() {
+        val steps = FilePick.imageSteps(Build.VERSION.SDK_INT)
+        lateinit var r: InAppPicks.Request
+        val other: ((() -> Unit) -> Unit)? = if (!FilePick.anyAlive(steps, FilePick.dead, FilePick::key)) null
+        else { none -> start(steps, { uri -> if (uri != null) InAppPicks.finish(r, uri) }, none) }
+        r = InAppPicks.Request(InAppPicks.Kind.IMAGE, FilePick.IMAGE_EXTS, other) { uri ->
+            run?.chain?.finish()
+            result.value(uri)
+        }
+        InAppPicks.open(r)
+    }
 
     /** A file of [mimes]; the app's own list shows files of [exts] (lower case, no dot; empty: any). */
     fun open(mimes: Array<String>, exts: Set<String> = emptySet()) =
-        open(FilePick.documentSteps(mimes.toList()), InAppPicks.Kind.DOCUMENT, exts)
+        start(FilePick.documentSteps(mimes.toList()), { result.value(it) }) {
+            log("no system picker, own list")
+            InAppPicks.open(InAppPicks.Request(InAppPicks.Kind.DOCUMENT, exts) { result.value(it) })
+        }
 
     /** A new file [name] of [mime]: where the system picker says, or Download/CarPulse when there is none. */
-    fun save(mime: String, name: String) {
-        if (FilePick.launchFirst(FilePick.saveSteps(mime, name), { launcher.launch(intentOf(it)) }, ::skipped) != null) return
-        val app = ctx.applicationContext
+    fun save(mime: String, name: String) = start(FilePick.saveSteps(mime, name), { result.value(it) }) {
         scope.launch {
             val saved = withContext(Dispatchers.IO) { saveFallback(app, mime, name) }
             toast(app, if (saved != null) "Нет приложения для выбора папки. Файл: ${saved.second}" else "Не удалось сохранить: нет доступа к памяти")
@@ -54,17 +86,61 @@ class FilePicker internal constructor(
         }
     }
 
-    private fun open(steps: List<FilePick.Step>, kind: InAppPicks.Kind, exts: Set<String>) {
-        if (FilePick.launchFirst(steps, { launcher.launch(intentOf(it)) }, ::skipped) != null) return
-        kg.forester.sg.ssm.SsmTrace.log("pick: no system picker, own list ($kind)")
-        // the latest callback: the screen that asked may have been composed again meanwhile
-        InAppPicks.open(InAppPicks.Request(kind, exts) { result.value(it) })
+    private fun start(steps: List<FilePick.Step>, answer: (Uri?) -> Unit, none: () -> Unit) {
+        if (run?.chain?.trying == true) return  // a second tap while the first picker is still coming up
+        val r = Run(FilePick.Chain(steps, FilePick.dead, FilePick::key), answer, none)
+        run = r
+        next(r)
     }
 
-    private fun skipped(step: FilePick.Step, e: Throwable) {
-        kg.forester.sg.ssm.SsmTrace.log("pick: $step not started: ${e.javaClass.simpleName}")
+    private fun next(r: Run) {
+        val step = r.chain.next(now(),
+            launch = { s -> (turn++ % launchers.size).also { launchers[it].launch(intentOf(s)) } },
+            skipped = { s, e -> log("$s not started: ${e.javaClass.simpleName}") },
+            known = { log("$it did not show before, passed") },
+        )
+        if (step == null) { r.none(); return }
+        log("started $step")
+        val id = r.chain.launchId
+        scope.launch {
+            delay(FilePick.SHOW_MS)
+            if (run === r && r.chain.timeout(id)) {
+                log("$step did not show in ${FilePick.SHOW_MS} ms, next")
+                next(r)
+            }
+        }
     }
+
+    /** The answer of launcher [id]: a file or nothing. */
+    internal fun onAnswer(id: Int, uri: Uri?) {
+        // the app was restarted under the picker: the pick is not known any more, its answer is still the caller's
+        val r = run ?: return result.value(uri)
+        val step = r.chain.current
+        val ms = r.chain.upFor(now())
+        when (r.chain.result(id, now(), uri != null)) {
+            FilePick.Verdict.ANSWER -> { log("$step: ${if (uri != null) "a file" else "nothing chosen"} ($ms ms)"); r.answer(uri) }
+            FilePick.Verdict.NEXT -> { log("$step came back at once ($ms ms), next"); waiting = r }
+            FilePick.Verdict.IGNORE -> log("a late answer dropped")
+        }
+    }
+
+    /** The activity's own life: whether a picker came over it. */
+    internal fun onLife(e: Lifecycle.Event) {
+        when (e) {
+            Lifecycle.Event.ON_PAUSE -> run?.chain?.paused()
+            Lifecycle.Event.ON_STOP -> run?.chain?.stopped()
+            Lifecycle.Event.ON_RESUME -> { val r = waiting; waiting = null; if (r != null && r === run) next(r) }
+            else -> {}
+        }
+    }
+
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+
+    private fun log(s: String) = kg.forester.sg.ssm.SsmTrace.log("pick: $s")
 }
+
+/** More than the steps of one pick ([FilePick.imageSteps]). */
+private const val LAUNCHERS = 6
 
 /** A [FilePicker] whose choice goes to [onResult] (null: nothing chosen). */
 @Composable
@@ -72,11 +148,23 @@ fun rememberFilePicker(onResult: (Uri?) -> Unit): FilePicker {
     val ctx = LocalContext.current
     val cb = rememberUpdatedState(onResult)
     val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        val d = r.data
-        cb.value(if (r.resultCode == Activity.RESULT_OK) d?.data ?: d?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri else null)
+    val picker = remember { FilePicker(ctx.applicationContext, scope, cb) }
+    val launchers = List(LAUNCHERS) { i ->
+        key(i) {
+            rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                val d = r.data
+                picker.onAnswer(i, if (r.resultCode == Activity.RESULT_OK) d?.data ?: d?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri else null)
+            }
+        }
     }
-    return remember(ctx, launcher, scope) { FilePicker(ctx, launcher, scope, cb) }
+    SideEffect { picker.launchers = launchers }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val watch = LifecycleEventObserver { _, e -> picker.onLife(e) }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
+    }
+    return picker
 }
 
 private fun intentOf(step: FilePick.Step): Intent = when (step) {
