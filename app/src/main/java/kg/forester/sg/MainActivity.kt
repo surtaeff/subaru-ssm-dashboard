@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.findViewTreeCompositionContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,6 +75,7 @@ import kg.forester.sg.ssm.SsmTrace
 import kg.forester.sg.ui.C
 import kg.forester.sg.ui.activeGlow
 import kg.forester.sg.ui.chromeLayer
+import kg.forester.sg.ui.headerPanel
 import kg.forester.sg.ui.activeHalo
 import kg.forester.sg.ui.navBarFill
 import kg.forester.sg.ui.fadeEnds
@@ -706,7 +708,7 @@ fun App() {
         val slot = kg.forester.sg.service.miniSlot(miniWhere, screen == Screen.Media, freeEditing, mini.known, playerCard = playerCard)
         val openMedia = { screen = Screen.Media }
         when (navPos) {
-            "top", "bottom" -> Column(Modifier.fillMaxSize().padding(10.dp)) {
+            "top", "bottom" -> Column(Modifier.fillMaxSize().topPanel(true).padding(10.dp)) {
                 TopBar(screen, logo = true)
                 Spacer(Modifier.height(8.dp))
                 if (navPos == "top") { NavBar(screen) { screen = it }; Spacer(Modifier.height(8.dp)) }
@@ -717,7 +719,7 @@ fun App() {
                 if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) { screen = it } }
             }
             // a slanted rail's straight edge lies against the screen's side, so on that side there's no margin
-            else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
+            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos)).padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
@@ -746,7 +748,7 @@ internal fun AppPreview(screen: Screen) {
     Box(Modifier.fillMaxSize().themeBackdrop(C.palette, C.flat)) {
         kg.forester.sg.ui.ScreenWallpaper(lookBoard(screen), Modifier.fillMaxSize())
         when (navPos) {
-            "top", "bottom" -> Column(Modifier.fillMaxSize().padding(10.dp)) {
+            "top", "bottom" -> Column(Modifier.fillMaxSize().topPanel(true).padding(10.dp)) {
                 TopBar(screen, logo = true)
                 Spacer(Modifier.height(8.dp))
                 if (navPos == "top") { NavBar(screen) {}; Spacer(Modifier.height(8.dp)) }
@@ -754,7 +756,7 @@ internal fun AppPreview(screen: Screen) {
                 Spacer(Modifier.height(8.dp)); BottomBar()
                 if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) {} }
             }
-            else -> Row(Modifier.fillMaxSize().padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
+            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos)).padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
@@ -942,7 +944,12 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
     val looks by kg.forester.sg.data.BoardLooks.flow().collectAsState()
     val wall = lookBoard(current)?.let { looks[it]?.hasBg } == true
     // over a screen's picture the rail gets a veil of the theme's ground, or its names would sit on whatever the picture has
-    val veil = if (wall) Modifier.background(C.palette.bg.copy(alpha = 0.8f)) else Modifier
+    // (under the header's strip, which has its own ground)
+    val veilFrom = if (rememberHeaderHidden(current, navPos)) 0.dp else headerHeight(car) + PANEL_FOOT
+    val veil = if (wall) Modifier.drawBehind {
+        val y = veilFrom.toPx()
+        drawRect(C.palette.bg.copy(alpha = 0.8f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, size.height - y))
+    } else Modifier
     Box(Modifier.width(railWidth(car)).fillMaxHeight().then(veil).chromeLayer()) {
         val screens = visibleScreens()
         // «Настройки» stays at the foot of the rail whatever the scroll: the way out of the layout is never lost
@@ -1081,6 +1088,11 @@ private fun railNatural(car: kg.forester.sg.ui.CarTokens) =
     // a slanted item's face is wider and its shape takes more of the room: the longest name must not reach the least size and go to «…»
     else if (C.palette.navSlant) maxOf(96.dp, car.secondary.value.dp * 6.1f * Repo.textScale.value / 100f) + 22.dp
     else maxOf(96.dp, car.secondary.value.dp * 5.6f * Repo.textScale.value / 100f) + if (C.palette.race) 12.dp else 0.dp
+
+/** The header's strip (ui/HeaderPanel.kt): from the screen's top edge past the outer margin to a little under the header. */
+@Composable
+private fun Modifier.topPanel(shown: Boolean): Modifier = headerPanel(10.dp + headerHeight(kg.forester.sg.ui.LocalCar.current) + PANEL_FOOT, shown)
+private val PANEL_FOOT = 4.dp
 
 /** The top bar: the car's name in the label size over its line in the secondary one; 60 dp was enough on 10". */
 private fun headerHeight(car: kg.forester.sg.ui.CarTokens) = maxOf(60.dp, car.tap, (car.label.value + car.secondary.value).dp * 1.2f + 4.dp)
@@ -1320,25 +1332,26 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             if (plan.gasDp > 0f) kg.forester.sg.ui.LpgBadge(Modifier.width(plan.gasDp.dp))
             if (apps > 0) kg.forester.sg.ui.TopShortcuts(topApps)
             kg.forester.sg.ui.ThemeButton(22.dp)
-            Spacer(Modifier.width(16.dp))
+            kg.forester.sg.ui.HeaderLine(16.dp)
             if (plan.readings && headerValues) {
                 TopReadings()
-                Spacer(Modifier.width(18.dp))
+                kg.forester.sg.ui.HeaderLine(18.dp)
             }
             if (mobile) {
                 kg.forester.sg.ui.MobileIcon(22.dp)
                 Spacer(Modifier.width(12.dp))
             }
             kg.forester.sg.ui.GpsIcon(22.dp)
-            Spacer(Modifier.width(12.dp))
+            kg.forester.sg.ui.HeaderLine(12.dp)
             LinkIcon(24.dp)
-            Spacer(Modifier.width(22.dp))
-            T(now, car.label, weight = FontWeight.SemiBold, maxLines = 1)
+            // the clock's frame takes its padding from the gaps round it: the row is as wide as headerPlan counts
+            Spacer(Modifier.width(22.dp - kg.forester.sg.ui.CLOCK_PAD))
+            kg.forester.sg.ui.HeaderClock(now)
             // at the far right, away from the status icons; as the head unit's home screen the app is never closed
             if (!homeApp) {
-                Spacer(Modifier.width(14.dp))
+                kg.forester.sg.ui.HeaderLine(14.dp - kg.forester.sg.ui.CLOCK_PAD)
                 kg.forester.sg.ui.ExitButton(22.dp)
-            } else Spacer(Modifier.width(8.dp))
+            }
         }
     }
 }

@@ -45,6 +45,16 @@ class PresetUndoTest {
         assertFalse(PresetStore.undo(h, "homeTiles"))
     }
 
+    @Test fun theNightRoadComesBehindTheCarAndGoesWithUndo() {
+        val h = Host()
+        h.extras["car3dScene"] = "classic"
+        val p = BuiltInPresets.all.first { it.id == "homeTiles/nightroad" }
+        PresetStore.apply(h, "homeTiles", layout(p), p.extras, shapes("homeTiles"))
+        assertEquals("road", h.extras["car3dScene"])
+        assertTrue(PresetStore.undo(h, "homeTiles"))
+        assertEquals("classic", h.extras["car3dScene"])
+    }
+
     @Test fun theFactoryLayoutIsSomethingToGoBackTo() {
         val h = Host()
         val p = BuiltInPresets.of("driveTiles").first()

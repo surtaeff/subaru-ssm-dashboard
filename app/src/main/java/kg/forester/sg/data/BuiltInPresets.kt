@@ -251,7 +251,7 @@ private val MY = listOf(
             f("rpm", 0.005f, 0.01f, 0.29f, 0.53f, "lumen_silver"), f("boost", 0.30f, 0.01f, 0.40f, 0.44f, "lumen_horizon"),
             f("speed", 0.705f, 0.01f, 0.29f, 0.53f, "lumen_arc"),
         ) + listOf("coolant", "oil", "intake", "battery", "afr", "afcorr", "timing", "knock").mapIndexed { i, id ->
-            f(id, 0.005f + 0.2485f * (i % 4), if (i < 4) 0.555f else 0.78f, 0.2445f, 0.215f)
+            f(id, listOf(0.005f, 0.2535f, 0.502f, 0.7505f)[i % 4], if (i < 4) 0.555f else 0.78f, 0.2445f, 0.215f)
         },
         swaps = mapOf("boost" to listOf("load")), extras = look(TileStyle.NIGHT, BuiltInBg.NIGHT_ROAD, 15),
         short = "Свет, графики и ночная дорога", since = 23,
@@ -313,10 +313,10 @@ private val HOME = listOf(
         swaps = mapOf("boost" to listOf("intake")), extras = look(TileStyle.NEON, BuiltInBg.WAVE, 40),
     ),
     home(
-        "nightroad", "Ночная трасса", "Машина и светящиеся приборы, под ними десять карточек с графиками и отметкой «Норма», фон ночной дороги", G_LOOKS, 1,
+        "nightroad", "Ночная трасса", "Машина на ночной трассе между светящимися приборами, под ними десять карточек с графиками и отметкой «Норма»", G_LOOKS, 1,
         row(1, "coolant", "intake", "battery", "throttle", "maf", "afr", "afcorr", "aflearn", "timing", "knock"),
         small = row(1, "coolant", "intake", "battery", "afr", "afcorr", "aflearn", "timing", "knock"),
-        extras = look(TileStyle.NIGHT, BuiltInBg.NIGHT_ROAD, 15) + mapOf("tachStyle" to "lumen_silver", "speedoStyle" to "lumen_arc"),
+        extras = look(TileStyle.NIGHT, null) + mapOf("tachStyle" to "lumen_silver", "speedoStyle" to "lumen_arc", "car3dScene" to "road"),
         short = "Свет, графики и ночная дорога", since = 23,
     ),
     home(

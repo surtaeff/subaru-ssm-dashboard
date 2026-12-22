@@ -26,7 +26,7 @@ data class BoardPreset(
     val about: String = "",
     val free: Boolean = false,
     val tiles: List<TileCfg>,
-    /** Home only: clusterSize, tachStyle, speedoStyle. */
+    /** Home only: clusterSize, tachStyle, speedoStyle, car3dScene. */
     val extras: Map<String, String> = emptyMap(),
     /** The 7–8" variant (built-ins only); null: the same cards, trimmed to the screen by [PresetAdapt]. */
     val small: List<TileCfg>? = null,
@@ -358,6 +358,7 @@ object PresetCheck {
             if (raw.board == HomeLayout.board.key) {
                 raw.extras["clusterSize"]?.toIntOrNull()?.let { put("clusterSize", it.coerceIn(0, 3).toString()) }
                 listOf("tachStyle", "speedoStyle").forEach { k -> raw.extras[k]?.takeIf(knownStyle)?.let { put(k, it) } }
+                raw.extras["car3dScene"]?.takeIf { s -> SceneStyle.entries.any { it.id == s } }?.let { put("car3dScene", it) }
             }
             // a look read leniently and with no file name of the sender's unit in it; none in the code: the look stays as it is
             if (raw.board in LOOK_BOARDS) raw.extras[LOOK_EXTRA]?.let { put(LOOK_EXTRA, BoardLook.parse(it).fromOutside().format()) }
@@ -577,7 +578,7 @@ object PresetAdapt {
 interface PresetHost {
     fun layout(key: String): String
     fun setLayout(key: String, v: String)
-    /** A Home extra by name (clusterSize, tachStyle, speedoStyle) as text. */
+    /** A Home extra by name (clusterSize, tachStyle, speedoStyle, car3dScene) as text. */
     fun extra(name: String): String
     fun setExtra(name: String, v: String)
     fun pref(key: String): String
@@ -630,7 +631,8 @@ object PresetTryOn {
 object PresetStore {
     private const val OWN = "userPresets"
     const val MAX_OWN = 40
-    val HOME_EXTRAS = listOf("clusterSize", "tachStyle", "speedoStyle")
+    val HOME_EXTRAS = listOf("clusterSize", "tachStyle", "speedoStyle", "car3dScene")
+    private fun homeExtras(h: PresetHost) = HOME_EXTRAS.associateWith { h.extra(it) }.filterValues { it.isNotEmpty() }
     private fun prevKey(key: String) = "presetPrev.$key"
 
     fun own(h: PresetHost): List<BoardPreset> = runCatching {
@@ -666,7 +668,7 @@ object PresetStore {
      */
     fun current(h: PresetHost, key: String, saved: String, name: String, about: String, id: String): BoardPreset {
         val board = Boards.byKey(key)
-        val extras = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
+        val extras = (if (key == HomeLayout.board.key) homeExtras(h) else emptyMap()) +
             // the look goes with it, the background picture too: an own preset brings the screen back as it was
             (if (key in LOOK_BOARDS) mapOf(LOOK_EXTRA to h.pref(BoardLook.key(key))) else emptyMap())
         return BoardPreset(key, name, about, board.isFree(saved), PresetLayout.shown(board, saved), extras, id = id)
@@ -708,7 +710,7 @@ object PresetStore {
         val slots = extras.keys.filter { isSlot(it) }
         val sensors = slots.associateWith { h.extra(it) } + (if (slots.isNotEmpty()) mapOf(WATCH to h.extra(WATCH)) else emptyMap())
         if ((shapeNow != PresetLayout.shape(board, layout) || lookChanges) && (prev(h, key) == null || shapeNow !in presetShapes)) {
-            val x = (if (key == HomeLayout.board.key) HOME_EXTRAS.associateWith { h.extra(it) } else emptyMap()) +
+            val x = (if (key == HomeLayout.board.key) homeExtras(h) else emptyMap()) +
                 (if (looks) mapOf(LOOK_EXTRA to lookNow) else emptyMap()) + sensors
             h.setPref(prevKey(key), JSONObject().put("l", now).put("x", JSONObject(x)).toString())
         } else if (sensors.isNotEmpty()) {
@@ -768,6 +770,7 @@ object RepoPresetHost : PresetHost {
         "clusterSize" -> Repo.settings.clusterSize.toString()
         "tachStyle" -> Repo.settings.tachStyle
         "speedoStyle" -> Repo.settings.speedoStyle
+        "car3dScene" -> Repo.settings.car3dScene
         PresetStore.WATCH -> Repo.settings.text("watch")
         else -> if (PresetStore.isSlot(name)) Repo.settings.slot(name[4] - '0') else ""
     }
@@ -776,6 +779,7 @@ object RepoPresetHost : PresetHost {
             "clusterSize" -> v.toIntOrNull()?.let { Repo.settings.clusterSize = it.coerceIn(0, 3) }
             "tachStyle" -> if (v.isNotEmpty()) Repo.settings.tachStyle = v
             "speedoStyle" -> if (v.isNotEmpty()) Repo.settings.speedoStyle = v
+            "car3dScene" -> if (v.isNotEmpty()) Repo.settings.car3dScene = v
             PresetStore.WATCH -> Repo.settings.watchIds = v.split(',').filter { it.isNotBlank() }.toSet()
             else -> if (PresetStore.isSlot(name)) {
                 Repo.settings.setSlot(name[4] - '0', v)
@@ -799,6 +803,7 @@ object RepoPresetHost : PresetHost {
             if (home) {
                 Repo.clusterSize.value = Repo.settings.clusterSize
                 Repo.dialStyles.value = Repo.settings.tachStyle to Repo.settings.speedoStyle
+                SceneSettings.style.value = SceneStyle.of(Repo.settings.car3dScene)
             }
             if (key in LOOK_BOARDS) BoardLooks.reload(BoardLook.key(key))
             return
@@ -809,6 +814,7 @@ object RepoPresetHost : PresetHost {
             val tach = extras["tachStyle"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.tachStyle
             val speedo = extras["speedoStyle"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.speedoStyle
             Repo.dialStyles.value = tach to speedo
+            SceneSettings.style.value = SceneStyle.of(extras["car3dScene"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.car3dScene)
         }
         if (key in LOOK_BOARDS) extras[LOOK_EXTRA]?.let { l ->
             BoardLooks.set(key, BoardLook.parse(PresetStore.lookFor(l, Repo.settings.text(BoardLook.key(key)))), persist = false)

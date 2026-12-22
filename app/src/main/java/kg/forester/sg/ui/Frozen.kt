@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -76,7 +78,7 @@ class PreviewData(turbo: Boolean, nowElapsed: Long = android.os.SystemClock.elap
     }
 
     companion object {
-        /** 22 s into the demo's 140 s loop: the flat-out run, before the lift. */
+        /** 22 s into the demo's loop: the flat-out run, before the lift. */
         const val T_PREVIEW = 22_000L
         const val HISTORY_MS = 60_000L
     }
@@ -95,6 +97,8 @@ data class BoardShow(
     val clusterSize: Int? = null,
     val dials: Pair<String, String>? = null,
     val look: BoardLook = BoardLook(),
+    /** The scene behind the 3D car (SceneStyle), null = as set. */
+    val scene: String? = null,
 )
 
 val LocalBoardShow = staticCompositionLocalOf<BoardShow?> { null }
@@ -149,14 +153,23 @@ fun <T : Any> PreviewData.logFor(log: SampleLog<T>): SampleLog<T> = when {
 @Composable
 fun FrozenCar(car: ImageBitmap?, carShare: Float, carScale: Float, modifier: Modifier) {
     val accent = C.Violet
+    val set = kg.forester.sg.data.SceneSettings.style.collectAsState().value
+    val motorway = (LocalBoardShow.current?.scene?.let { kg.forester.sg.data.SceneStyle.of(it) } ?: set) == kg.forester.sg.data.SceneStyle.ROAD
     Box(modifier) {
+        if (motorway) Box(Modifier.fillMaxSize().clipToBounds().drawWithCache {
+            val road = kg.forester.sg.data.Road()
+            val room = minOf(size.width * carShare.coerceIn(0.3f, 1f) * 0.9f, size.height * 0.84f * (car?.let { it.width / it.height.toFloat() } ?: 1f))
+            road.set(size.width, size.height, room * carScale.coerceIn(0.3f, 1f) * 0.9f)
+            val backdrop = NightBackdrop(size, NightBackdrop.MOTORWAY, true, this, road, motorway = true)
+            onDrawBehind { backdrop.draw(this, SceneFrame()) }
+        })
         Canvas(Modifier.fillMaxSize()) {
             val floorY = size.height * 0.86f
-            drawRect(
+            if (!motorway) drawRect(
                 Brush.radialGradient(listOf(accent.copy(alpha = 0.34f), Color.Transparent), Offset(size.width / 2, floorY), size.width * 0.32f),
                 Offset(0f, floorY - size.height * 0.3f), Size(size.width, size.height * 0.44f),
             )
-            drawLine(accent.copy(alpha = 0.5f), Offset(size.width * 0.2f, floorY), Offset(size.width * 0.8f, floorY), 1.5f)
+            if (!motorway) drawLine(accent.copy(alpha = 0.5f), Offset(size.width * 0.2f, floorY), Offset(size.width * 0.8f, floorY), 1.5f)
             val img = car ?: return@Canvas
             val room = Size(size.width * carShare.coerceIn(0.3f, 1f) * 0.9f, size.height * 0.84f)
             val k = minOf(room.width / img.width, room.height / img.height) * carScale.coerceIn(0.3f, 1f)

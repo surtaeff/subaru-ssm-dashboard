@@ -18,7 +18,7 @@ import java.io.File
 class BuiltInPresetsTest {
     private val styleIds = listOf("src/main/java/kg/forester/sg/ui/GaugePresets.kt", "src/main/java/kg/forester/sg/ui/Gauges.kt")
         .joinToString("\n") { File(it).readText() }
-        .let { src -> Regex("""(?:DialStyle\(\s*|artDial\(|lcdDial\()"([a-z0-9_]+)"""").findAll(src).map { it.groupValues[1] }.toSet() }
+        .let { src -> Regex("""(?:DialStyle\(\s*|artDial\(|lcdDial\(|meterDial\(|lumenDial\()"([a-z0-9_]+)"""").findAll(src).map { it.groupValues[1] }.toSet() }
 
     private fun variants() = BuiltInPresets.all.flatMap { p -> listOfNotNull(p to p.tiles, p.small?.let { p to it }) }
 

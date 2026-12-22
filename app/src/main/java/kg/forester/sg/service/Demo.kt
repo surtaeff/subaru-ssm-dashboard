@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Made-up but plausible ECU/TCU data for the demo mode (Настройки → «Демо-данные»): a 140-second loop of
+ * Made-up but plausible ECU/TCU data for the demo mode (Настройки → «Демо-данные»): a 230-second loop of
  * idle, a flat-out run to ~120 km/h (0–100 in about 10 s, so «Замеры» shows it), a sharp lift, cruise, a hard stop (~0.95 g, so «Замеры» shows the braking 100–0) and a minute at a red light (long
  * enough for «Мониторинг → Проверка» to take its idle sample, with the values of a healthy warm EJ).
  * Nothing is written to trips.
@@ -16,7 +16,13 @@ import kotlin.math.sin
 object Demo {
     /** Debug builds only (adb … --ei demohot 20): degrees added to the demo coolant, to see the warnings with no car. */
     @Volatile var hotC = 0
-    private const val CYCLE = 140.0
+    private const val CYCLE = 230.0
+    /** When the demo was switched on: its drive begins with it, a few seconds before the car pulls away. 0: by the clock. */
+    @Volatile var startMs = 0L
+    private const val LEAD_MS = 5_000L
+
+    /** The demo's own time; a moment before its start (the previews ask for one) is taken as it is. */
+    private fun own(nowMs: Long): Long = if (startMs == 0L || nowMs < startMs) nowMs else nowMs - startMs + LEAD_MS
     private val gearRatio = floatArrayOf(2.785f, 1.545f, 1.000f, 0.694f) // 4EAT
     private const val FINAL = 4.111f
     private const val TYRE_M = 2.0f
@@ -24,13 +30,14 @@ object Demo {
     private fun speedAt(t: Double): Double = when {
         t < 8 -> 0.0
         t < 26 -> 125 * (1 - Math.exp(-(t - 8) / 6))
-        t < 60 -> 118 + 3 * sin((t - 26) / 5)
-        t < 63.5 -> 118 * (1 - (t - 60) / 3.5)
+        // the road: between 90 and 120 for two minutes
+        t < 150 -> 104 + 14 * cos((t - 26) / 124 * 4 * Math.PI)
+        t < 153.5 -> 118 * (1 - (t - 150) / 3.5)
         else -> 0.0
     }
 
     fun ecu(nowMs: Long): Pair<EcuSnapshot, TcuSnapshot> {
-        val t = (nowMs / 1000.0) % CYCLE
+        val t = (own(nowMs) / 1000.0) % CYCLE
         val v = speedAt(t)
         val accel = (speedAt(t + 0.5) - v) * 2 // km/h per s
         val load = when {
@@ -55,7 +62,7 @@ object Demo {
         val idling = v < 1
         // each stop a little different, and a small air leak growing over the stops (so «Проверка» has a history
         // worth looking at): the MAF reads a bit less, the ECU learns a bit more fuel
-        val stop = ((nowMs / 1000.0) / CYCLE).toLong()
+        val stop = ((own(nowMs) / 1000.0) / CYCLE).toLong()
         val leak = (stop % 8) / 7.0
         val jitter = sin(stop * 1.7)
         val boostKpa = if (load > 0.7) (load - 0.7) / 0.3 * 85 else -60 + load * 70
@@ -133,7 +140,7 @@ object Demo {
 
     /** Index on [circuit] of the point the car is at now. */
     private fun spot(nowMs: Long): Int {
-        val t = (nowMs / 1000.0) % CYCLE
+        val t = (own(nowMs) / 1000.0) % CYCLE
         val d = driven[(t * 10).toInt().coerceIn(0, driven.size - 1)]
         var lo = 0; var hi = along.size - 1
         while (lo < hi) { val m = (lo + hi) / 2; if (along[m] < d) lo = m + 1 else hi = m }

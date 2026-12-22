@@ -993,11 +993,11 @@ fun DemoPill(short: Boolean = false, modifier: Modifier = Modifier, tiny: Boolea
     )
     // the calm themes: a neutral plate, no accent frame (it is a state, not an action)
     val calm = C.palette.calm
-    val shape = RoundedCornerShape(if (calm) Ui.rS else 10.dp)
+    val shape = androidx.compose.ui.graphics.RectangleShape
     Row(
         modifier.padding(horizontal = 6.dp).heightIn(min = LocalCar.current.tap).clip(shape)
-            .background(if (calm) C.CardHi else C.Violet.copy(alpha = 0.22f))
-            .border(1.dp, if (calm) Ui.hair(onSheet = true) else C.Violet, shape).clickable { ask = true }
+            .background(if (calm) androidx.compose.ui.graphics.SolidColor(C.CardHi) else Brush.verticalGradient(listOf(C.Violet.copy(alpha = 0.10f), C.Violet.copy(alpha = 0.30f))))
+            .border(1.5.dp, if (calm) Ui.hair(onSheet = true) else C.Violet, shape).clickable { ask = true }
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

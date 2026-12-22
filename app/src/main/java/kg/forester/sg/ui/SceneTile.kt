@@ -108,7 +108,7 @@ internal fun CarSceneTile(live: State<kg.forester.sg.ssm.EcuSnapshot>, carScale:
 @Composable
 private fun SceneOverlay(live: State<kg.forester.sg.ssm.EcuSnapshot>, onNav: (() -> Unit)?, guiding: Boolean, span: FloatArray, speedShown: Boolean) {
     val set by SceneSettings.style.collectAsState()
-    val night = SceneStyle.resolve(set, C.palette.hair == Color.White) == SceneStyle.NIGHT
+    val night = SceneStyle.resolve(set, C.palette.hair == Color.White).dark
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val h = maxHeight
         val pad = (h * 0.07f).coerceIn(10.dp, 22.dp)
@@ -189,13 +189,14 @@ internal fun SceneSettingsBlock() {
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
     ) {
-        listOf(SceneStyle.NIGHT to "Ночная", SceneStyle.CLASSIC to "Классика", SceneStyle.AUTO to "Авто по теме").forEach { (k, l) ->
+        listOf(SceneStyle.NIGHT to "Ночная", SceneStyle.ROAD to "Ночная трасса", SceneStyle.CLASSIC to "Классика", SceneStyle.AUTO to "Авто по теме").forEach { (k, l) ->
             Chip(l, style == k, { s.car3dScene = k.id })
         }
     }
     T(
         when (style) {
             SceneStyle.NIGHT -> "Машина сзади на своей полосе под светящимся горизонтом, по бокам пол из точек, на скорости бегут разметка и световые линии, горят фонари. Цвета из темы"
+            SceneStyle.ROAD -> "Мокрая ночная трасса, горы и огни города за машиной; на скорости бегут разметка и световые линии, горят фонари"
             SceneStyle.CLASSIC -> "Дорога и сетка, как раньше; машину можно крутить пальцем на стоянке"
             SceneStyle.AUTO -> "Ночная в тёмных темах, классика в светлых"
         }, 11.sp, C.Sub,

@@ -398,11 +398,14 @@ fun LogViewer(file: File, onClose: () -> Unit) {
         }
 
         var pickAll by remember(file) { mutableStateOf(false) }
-        fun toggle(key: String) {
-            val i = picked.indexOf(key)
-            picked = if (i >= 0) picked - key else (picked + key).takeLast(4)
+        // one lambda for the life of the file: the list of parameters is not composed again on every step of the cursor
+        val toggle = remember(file) {
+            { key: String -> picked = if (key in picked) picked - key else (picked + key).takeLast(4) }
         }
-        if (pickAll) SeriesDialog(d.series, picked, ::toggle) { pickAll = false }
+        val caches = remember(d) { HashMap<String, CurveCache>() }
+        val cacheOf = remember(d) { { key: String -> caches.getOrPut(key) { CurveCache() } } }
+        val overview = remember(d) { CurveCache() }
+        if (pickAll) SeriesDialog(d.series, picked, toggle) { pickAll = false }
 
         Row(Modifier.fillMaxSize()) {
             // on a 600-high screen the 250 dp map left the parameters a strip of two rows: it gives way on low screens
@@ -451,7 +454,7 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     val scope = rememberCoroutineScope()
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.fillMaxSize().cueScroll(null, list), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SeriesGroups(d.series, picked, ::toggle)
+                            SeriesGroups(d.series, picked, toggle)
                         }
                         // gone at the end of the list, so it never hides the last chips
                         if (list.value < list.maxValue) MoreBelow(Modifier.align(Alignment.BottomCenter)) {
@@ -472,8 +475,10 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     // the time of the record the values below are from
                     val ik = shown.firstOrNull()?.let { nearest(it.v, d.t, at, ic) } ?: ic
                     val wall = d.startMs?.let { "  ·  " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it + (d.t[ik] * 1000).toLong())) } ?: ""
-                    T("${clock(d.t[ik])}$wall", 13.sp, C.Text, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    T(if (zoom > 1f) "показано ${clock(w1 - w0)} из ${clock(total)}" else "палец: курсор, два пальца: масштаб", 12.sp, C.Sub, maxLines = 1)
+                    T("${clock(d.t[ik])}$wall", 13.sp, C.Text, weight = FontWeight.Medium, maxLines = 1)
+                    Spacer(Modifier.width(12.dp))
+                    // the hint is what gives way: the time squeezed to nothing broke by the letter, a row as tall as the charts
+                    FitText(if (zoom > 1f) "показано ${clock(w1 - w0)} из ${clock(total)}" else "палец: курсор, два пальца: масштаб", 12.sp, Modifier.weight(1f), C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                     Spacer(Modifier.width(8.dp))
                     if (shown.size > 1) { Chip("Вместе", together, { together = !together }, Lucide.Layers); Spacer(Modifier.width(6.dp)) }
                     Chip("Шкала по всему логу", wholeScale, { wholeScale = !wholeScale }, Lucide.MoveVertical)
@@ -514,7 +519,7 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                 ) {
                     if (shown.isEmpty()) T("Выберите параметры слева.", 14.sp, C.Sub)
                     if (together && shown.size > 1) {
-                        OverlayLane(d, shown, picked, i0, i1, w0, w1, at, ic, cursor, wholeScale, n)
+                        OverlayLane(d, shown, picked, i0, i1, w0, w1, at, ic, cursor, wholeScale, n, cacheOf)
                         TimeAxis(w0, w1, d.startMs)
                         return@Column
                     }
@@ -540,7 +545,7 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                                 val g = GUTTER.toPx()
                                 drawScale(lo, hi, g)
                                 inset(left = g, top = 0f, right = 0f, bottom = 0f) {
-                                    drawSeries(d.t, s.v, i0, i1, w0, w1, lo, hi, color, fill = idx == 0)
+                                    drawSeries(cacheOf(s.key), d.t, s.v, i0, i1, w0, w1, lo, hi, color, fill = idx == 0)
                                     val x = cursor * size.width
                                     drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
                                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
@@ -566,7 +571,7 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     .pointerInput(file) { detectDragGestures { ch, _ -> centre = (ch.position.x / size.width).coerceIn(0f, 1f) } }) {
                     Canvas(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
                         val (alo, ahi) = axis(all)
-                        drawSeries(d.t, first.v, 0, n, d.t.first(), d.t.first() + total, alo, ahi, C.Gray, fill = false)
+                        drawSeries(overview, d.t, first.v, 0, n, d.t.first(), d.t.first() + total, alo, ahi, C.Gray, fill = false)
                         if (zoom > 1f) {
                             val l = (c - half) * size.width
                             drawRect(C.Violet.copy(alpha = 0.22f), Offset(l, -4f), Size(size.width / zoom, size.height + 8f))
@@ -592,12 +597,14 @@ fun LogViewer(file: File, onClose: () -> Unit) {
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
     d: LogData, shown: List<LogSeries>, picked: List<String>, i0: Int, i1: Int, w0: Double, w1: Double,
-    at: Double, ic: Int, cursor: Float, wholeScale: Boolean, n: Int,
+    at: Double, ic: Int, cursor: Float, wholeScale: Boolean, n: Int, cacheOf: (String) -> CurveCache,
 ) {
-    val lanes = shown.map { s ->
+    val from = if (wholeScale) 0 else i0
+    val to = if (wholeScale) n else i1
+    val ranges = remember(d, picked, from, to) { shown.map { axis(stats(it.v, from, to)) } }
+    val lanes = shown.mapIndexed { k, s ->
         val color = COLORS[picked.indexOf(s.key).coerceIn(0, 3)]
-        val st = stats(s.v, if (wholeScale) 0 else i0, if (wholeScale) n else i1)
-        Triple(s, color, axis(st))
+        Triple(s, color, ranges[k])
     }
     Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
         .padding(horizontal = LANE_PAD, vertical = 6.dp)) {
@@ -620,7 +627,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
             drawScale(lo0, hi0, g)
             inset(left = g, top = 0f, right = 0f, bottom = 0f) {
                 lanes.forEachIndexed { idx, (s, color, range) ->
-                    drawSeries(d.t, s.v, i0, i1, w0, w1, range.first, range.second, color, fill = idx == 0, grid = idx == 0)
+                    drawSeries(cacheOf(s.key), d.t, s.v, i0, i1, w0, w1, range.first, range.second, color, fill = idx == 0, grid = idx == 0)
                 }
                 val x = cursor * size.width
                 drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
@@ -768,14 +775,41 @@ private fun stats(v: FloatArray, i0: Int, i1: Int): FloatArray {
     return if (k == 0) floatArrayOf(Float.NaN, Float.NaN, Float.NaN) else floatArrayOf(mn, (sum / k).toFloat(), mx)
 }
 
-/** One line per two pixels (the low and high of the samples there), broken where the log has a gap. */
+/** The line of a series as drawn: [area] under it when filled; a sparse log has a [trend] and a dot per record instead. */
+private class Curve(val line: Path, val area: Path?, val trend: Path?, val dots: List<Offset>)
+
+/**
+ * The last [Curve] of a lane. While the window, the scale and the size stay, a moved cursor draws it again without going
+ * through the file: an hour's log has tens of thousands of rows, and five lanes of them on every step of a finger stuttered.
+ */
+private class CurveCache {
+    private var key: List<Any> = emptyList()
+    private var curve: Curve? = null
+    fun get(k: List<Any>, build: () -> Curve): Curve {
+        curve?.let { if (key == k) return it }
+        return build().also { curve = it; key = k }
+    }
+}
+
 private fun DrawScope.drawSeries(
-    t: DoubleArray, v: FloatArray, i0: Int, i1: Int, w0: Double, w1: Double,
+    cache: CurveCache, t: DoubleArray, v: FloatArray, i0: Int, i1: Int, w0: Double, w1: Double,
     min: Float, max: Float, color: Color, fill: Boolean, grid: Boolean = true,
 ) {
     val w = size.width; val h = size.height
     if (grid) for (k in 1..3) drawLine(C.Border.copy(alpha = 0.5f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
     if (min.isNaN()) return
+    val c = cache.get(listOf(v, i0, i1, w0, w1, min, max, w, h, fill)) { curveOf(t, v, i0, i1, w0, w1, min, max, w, h, fill) }
+    c.trend?.let { drawPath(it, color.copy(alpha = 0.45f), style = Stroke(1.5f)) }
+    for (p in c.dots) drawCircle(color, 3.5f, p)
+    c.area?.let { drawPath(it, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent))) }
+    drawPath(c.line, color, style = Stroke(2.5f))
+}
+
+/** One line per two pixels (the low and high of the samples there), broken where the log has a gap. */
+private fun curveOf(
+    t: DoubleArray, v: FloatArray, i0: Int, i1: Int, w0: Double, w1: Double,
+    min: Float, max: Float, w: Float, h: Float, fill: Boolean,
+): Curve {
     val span = (max - min).takeIf { it > 0f } ?: 1f
     fun y(x: Float) = h - (x - min) / span * h
     val path = Path()
@@ -801,26 +835,22 @@ private fun DrawScope.drawSeries(
     var n = 0
     for (i in i0 until i1) if (!v[i].isNaN()) n++
     val sparse = n > 0 && (t[(i1 - 1).coerceAtLeast(i0)] - t[i0]) / n > 5.0
+    var trend: Path? = null
+    val dots = ArrayList<Offset>()
     if (sparse) {
         // a thin line through the records shows the trend, a dot marks each record
-        val trend = Path()
+        val tr = Path()
         var first = true
         for (i in i0 until i1) {
             if (v[i].isNaN()) continue
             val p = Offset(((t[i] - w0) / (w1 - w0) * w).toFloat(), y(v[i]))
-            if (first) { trend.moveTo(p.x, p.y); first = false } else trend.lineTo(p.x, p.y)
+            if (first) { tr.moveTo(p.x, p.y); first = false } else tr.lineTo(p.x, p.y)
+            dots += p
         }
-        drawPath(trend, color.copy(alpha = 0.45f), style = Stroke(1.5f))
-        for (i in i0 until i1) {
-            if (v[i].isNaN()) continue
-            drawCircle(color, 3.5f, Offset(((t[i] - w0) / (w1 - w0) * w).toFloat(), y(v[i])))
-        }
+        trend = tr
     }
-    if (fill && started && !sparse) {
-        val area = Path().apply { addPath(path); lineTo(lastX, h); lineTo(firstX, h); close() }
-        drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent)))
-    }
-    drawPath(path, color, style = Stroke(2.5f))
+    val area = if (fill && started && !sparse) Path().apply { addPath(path); lineTo(lastX, h); lineTo(firstX, h); close() } else null
+    return Curve(path, area, trend, dots)
 }
 
 /** The log's parameters by group, a chip each; a picked one in the colour of its chart. */

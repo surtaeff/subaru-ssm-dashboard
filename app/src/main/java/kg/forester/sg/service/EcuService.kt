@@ -903,6 +903,7 @@ class EcuService : Service() {
         knock.reset(System.currentTimeMillis(), record = false)
         // a trip counted in memory only (never saved), so the fuel screen shows something in the demo
         val demoStart = System.currentTimeMillis()
+        Demo.startMs = demoStart
         var demoTrip = kg.forester.sg.data.Trip(startMs = demoStart, endMs = demoStart, distanceKm = 0.0, fuelL = 0.0)
         var lastDemo = demoStart
         // the gas system (ГБО) switched as on a drive, its gas counted in memory only like the trip above

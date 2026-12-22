@@ -176,6 +176,21 @@ class SceneMathTest {
         }
     }
 
+    @Test fun whatStandsBesideTheRoadComesNearerAndLightsTheCarAsItPasses() {
+        for (every in listOf(SceneMath.POST_M, SceneMath.REFLECTOR_M)) {
+            assertEquals("the loop closes", 0f, SceneMath.LOOP_M % every, 0f)
+            assertTrue(SceneMath.standing(1, every, 0f) < SceneMath.standing(0, every, 0f))
+            assertTrue("comes on", SceneMath.standing(2, every, 5f) > SceneMath.standing(2, every, 4f))
+            assertEquals("one goes, the next is in its place", SceneMath.standing(1, every, every - 1e-3f), SceneMath.standing(0, every, 0f), 1e-3f)
+        }
+        val pass = (0 until 480).map { SceneMath.lampPass(it / 10f) }
+        assertTrue(pass.all { it in 0f..1f } && pass.max() > 0.98f && pass.min() < 0.02f)
+        // brightest when a post stands on the car's row
+        val at = pass.indexOf(pass.max()) / 10f
+        val row = (SceneMath.CONTACT - SceneMath.HORIZON) / (1f - SceneMath.HORIZON)
+        assertTrue((0..3).any { kotlin.math.abs(SceneMath.standing(it, SceneMath.POST_M, at) - row) < 0.02f })
+    }
+
     @Test fun aRoadWithNoRoomOrNoCarIsNoRoad() {
         for ((w, h, car) in listOf(Triple(0f, 0f, 100f), Triple(700f, 0f, 100f), Triple(0f, 260f, 100f), Triple(700f, 260f, 0f), Triple(700f, 0.0001f, 5f))) {
             val road = Road().apply { set(w, h, car) }
@@ -278,10 +293,11 @@ class SceneMathTest {
     }
 
     @Test fun theLampsAreBrightestWhenBraking() {
-        assertEquals(0.6f, SceneMath.tailIntensity(0, 0f), 0f)
-        assertEquals(0.8f, SceneMath.tailIntensity(60, 0f), 0f)
+        assertEquals(SceneMath.SIDE_LIGHTS, SceneMath.tailIntensity(0, 0f), 0f)
+        assertEquals("driving is no braking", SceneMath.SIDE_LIGHTS, SceneMath.tailIntensity(60, 0f), 0f)
+        assertTrue("side lights far under the brake lights", SceneMath.SIDE_LIGHTS < 0.5f)
         assertEquals(1f, SceneMath.tailIntensity(60, -5f), 0f)
-        assertEquals("standing, a decay of the estimate is no braking", 0.6f, SceneMath.tailIntensity(0, -5f), 0f)
+        assertEquals("standing, a decay of the estimate is no braking", SceneMath.SIDE_LIGHTS, SceneMath.tailIntensity(0, -5f), 0f)
     }
 
     @Test fun everyModelHasItsLampsWhereACarsTailIs() {
@@ -316,6 +332,8 @@ class SceneMathTest {
         assertEquals(SceneStyle.NIGHT, SceneStyle.resolve(SceneStyle.AUTO, dark = true))
         assertEquals(SceneStyle.CLASSIC, SceneStyle.resolve(SceneStyle.AUTO, dark = false))
         assertEquals(SceneStyle.NIGHT, SceneStyle.resolve(SceneStyle.NIGHT, dark = false))
+        assertEquals(SceneStyle.ROAD, SceneStyle.resolve(SceneStyle.of("road"), dark = false))
+        assertEquals(listOf(SceneStyle.NIGHT, SceneStyle.ROAD), SceneStyle.entries.filter { it.dark })
         assertEquals("a new install", SceneStyle.AUTO, SceneStyle.initial(null, newInstall = true))
         assertEquals("an update", SceneStyle.CLASSIC, SceneStyle.initial(null, newInstall = false))
         assertEquals(SceneStyle.NIGHT, SceneStyle.initial("night", newInstall = false))
@@ -346,7 +364,8 @@ class SceneMathTest {
         assertFalse(SceneMath.still(Tier.MID))
         assertFalse(SceneMath.still(Tier.HIGH))
         assertEquals(0f, SceneMath.hz(Tier.LOW, 20f), 0f)
-        assertEquals("capped at 30", 30f, SceneMath.hz(Tier.HIGH, 1000f), 0f)
+        assertEquals("a strong one: 60", 60f, SceneMath.hz(Tier.HIGH, 1000f), 0f)
+        assertEquals("the rest: 30", 30f, SceneMath.hz(Tier.MID, 1000f), 0f)
         assertEquals(30f, SceneMath.hz(Tier.MID, 30f), 0f)
     }
 

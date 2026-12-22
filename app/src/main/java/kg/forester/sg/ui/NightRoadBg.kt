@@ -14,18 +14,19 @@ import kotlin.math.sin
 
 /**
  * «Ночная трасса»: an empty wet motorway running to the last light over the mountains, a town on both sides. Drawn from
- * shapes and a fixed seed, after the owner's mockup, once per screen size (Wallpapers.render).
+ * shapes and a fixed seed, after the owner's mockup, once per screen size (Wallpapers.render). Behind the 3D car
+ * (NightBackdrop) it has its [horizon] where that scene has it, and no [lines] and rails: those run there with the speed.
  */
-internal fun DrawScope.nightRoad() {
+internal fun DrawScope.nightRoad(horizon: Float = 0.42f, lines: Boolean = true) {
     val w = size.width
     val h = size.height
     val u = h / 100f
-    val hy = h * 0.42f
+    val hy = h * horizon
     val vx = w / 2f
     drawRect(Brush.verticalGradient(listOf(Color(0xFF01040C), Color(0xFF041029), Color(0xFF0B2A5E)), 0f, hy), size = Size(w, hy))
     // the light on the horizon: a wide flat glow and a small bright one
-    fun glow(cx: Float, cy: Float, rx: Float, ry: Float, vararg cols: Color) = scale(1f, ry / rx, Offset(cx, cy)) {
-        drawCircle(Brush.radialGradient(cols.toList(), Offset(cx, cy), rx), rx, Offset(cx, cy))
+    fun glow(cx: Float, cy: Float, rx: Float, ry: Float, inner: Color, mid: Color, outer: Color? = null) = scale(1f, ry / rx, Offset(cx, cy)) {
+        drawCircle(Brush.radialGradient(listOfNotNull(inner, mid, outer), Offset(cx, cy), rx), rx, Offset(cx, cy))
     }
     glow(vx, hy, w * 0.42f, h * 0.30f, Color(0x994A93F0), Color(0x332563C8), Color.Transparent)
     // clouds: long soft streaks
@@ -47,7 +48,7 @@ internal fun DrawScope.nightRoad() {
     val asphalt = Brush.verticalGradient(0f to Color(0xFF2A5CA8), 0.10f to Color(0xFF12305F), 0.35f to Color(0xFF081730), 1f to Color(0xFF02060F), startY = hy, endY = h)
     road(-w * 0.95f, w * 1.95f, asphalt)
     glow(vx, hy + h * 0.06f, w * 0.07f, h * 0.38f, Color(0x669CC8FF), Color(0x223F7FD8), Color.Transparent)
-    for (side in listOf(-1f, 1f)) {
+    if (lines) for (side in listOf(-1f, 1f)) {
         // the rail: a band from the horizon to the screen's edge, its reflectors and their light on the wet road
         val far = w * 0.5f
         fun railY(t: Float) = hy + h * 0.035f * t + h * 0.035f * t * t

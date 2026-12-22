@@ -223,12 +223,12 @@ fun StatusPill(ui: StatusPillUi, modifier: Modifier = Modifier) {
     val car = LocalCar.current
     val col = if (cooled) C.Green else if (turbo) C.Orange else C.Blue
     Row(
-        modifier.padding(end = 14.dp).clip(RoundedCornerShape(18.dp)).background(col.copy(alpha = 0.14f))
-            .border(1.5.dp, col, RoundedCornerShape(18.dp)).clickable { info = true }
+        modifier.padding(end = 14.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(col.copy(alpha = 0.10f), col.copy(alpha = 0.24f))))
+            .border(1.5.dp, col).clickable { info = true }
             .padding(horizontal = 12.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(if (turbo) Lucide.Fan else Lucide.Snowflake, null, tint = col, modifier = Modifier.size(22.dp))
+        Icon(if (turbo) TurboOutline else Lucide.Snowflake, null, tint = col, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(10.dp))
         androidx.compose.foundation.layout.Column(Modifier.weight(1f, fill = false)) {
             // a pill in the header: smaller rather than cut, on the parked screens too
@@ -241,7 +241,7 @@ fun StatusPill(ui: StatusPillUi, modifier: Modifier = Modifier) {
             }
             // under the words: beside them it took half the width and cut them
             if (turbo && !cooled && !car.small) {
-                Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(C.CardHi)) {
+                Box(Modifier.padding(top = 2.dp).fillMaxWidth().height(3.dp).background(C.Text.copy(alpha = 0.18f))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth((g.heat / 100f).coerceIn(0f, 1f)).background(col))
                 }
             }

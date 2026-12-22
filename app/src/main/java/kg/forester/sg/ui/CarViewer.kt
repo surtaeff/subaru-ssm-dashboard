@@ -387,11 +387,13 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
     LaunchedEffect(Unit) { if (kg.forester.sg.data.Plate.bitmap.value == null) kg.forester.sg.data.Plate.load(ctx) }
 
     val sceneSet by kg.forester.sg.data.SceneSettings.style.collectAsState()
-    val night = kg.forester.sg.data.SceneStyle.resolve(sceneSet, C.palette.hair == Color.White) == kg.forester.sg.data.SceneStyle.NIGHT
+    val sceneNow = kg.forester.sg.data.SceneStyle.resolve(sceneSet, C.palette.hair == Color.White)
+    val night = sceneNow.dark
+    val motorway = sceneNow == kg.forester.sg.data.SceneStyle.ROAD
     val nightNow = androidx.compose.runtime.rememberUpdatedState(night)
-    // how often what the road and the car read may change: the unit's rate, «Ночная сцена» at most 30 a second (a
+    // how often what the road and the car read may change: the unit's rate, «Ночная сцена» at most 30 a second, 60 on a strong one (a
     // strong unit's every frame would redraw its floor, streaks and glows 60 times a second while driving)
-    val drawHz = remember { { if (nightNow.value) minOf(RoadHz(), kg.forester.sg.data.SceneMath.MAX_HZ) else RoadHz() } }
+    val drawHz = remember { { if (nightNow.value) minOf(RoadHz(), kg.forester.sg.data.SceneMath.maxHz(kg.forester.sg.data.DeviceTier.current.value)) else RoadHz() } }
 
     // Parked: the car stands still, a finger turns it. Driving: turn to the straight rear view (like the Teyes
     // launcher), let the road and speed streaks run, follow GPS turns, the camera lag behind on a pull and the
@@ -571,7 +573,7 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
             val road = kg.forester.sg.data.Road()
             val frameW = kg.forester.sg.data.SceneMath.frameWidth(size.width, size.height, carShare, driveCarW, carScale)
             road.set(size.width, size.height, (src.ground[1] - src.ground[0]) * frameW)
-            val backdrop = NightBackdrop(size, SceneColours(C.Violet, C.Purple, C.theme.second), staticScene, this, road)
+            val backdrop = NightBackdrop(size, if (motorway) NightBackdrop.MOTORWAY else SceneColours(C.Violet, C.Purple, C.theme.second), staticScene, this, road, motorway)
             onDrawBehind {
                 // a weak unit draws its one picture: no reading read here, nothing redraws it
                 if (!staticScene) {
@@ -735,7 +737,8 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                         nightCar.drawShadow(nc, ox + (if (rear) src.ground[0] else src.carX - half) * dw, ox + (if (rear) src.ground[1] else src.carX + half) * dw,
                             oy + src.ground[2] * dh, dh)
                     }
-                    if (night) nightCar.drawCar(nc, f, rect, C.Violet, rimOn = !staticScene) else nc.drawBitmap(f, null, rect, paint)
+                    if (night) nightCar.drawCar(nc, f, rect, if (motorway) NightBackdrop.MOTORWAY.accent else C.Violet, rimOn = !staticScene,
+                        passing = if (staticScene) 0f else kg.forester.sg.data.SceneMath.lampPass(roadMetres * (if (motorway) kg.forester.sg.data.SceneMath.ROAD_PACE else 1f))) else nc.drawBitmap(f, null, rect, paint)
                     val pb = plate
                     val quads = src.plates.getOrNull(frameIdx)
                     if (pb != null && quads != null) {
@@ -752,6 +755,8 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                         val shift = kg.forester.sg.data.SceneMath.tailShift(off.coerceIn(-kg.forester.sg.data.SceneMath.LAMP_FRAMES, kg.forester.sg.data.SceneMath.LAMP_FRAMES)) * dw
                         nightCar.drawLights(nc, src.tails, src.bar, ox + shift, oy, dw, dh, lit, oy + src.ground[2] * dh, size.height)
                     }
+                    if (motorway && !staticScene) nightCar.drawSpray(nc, ox + src.ground[0] * dw, ox + src.ground[1] * dw, oy + src.ground[2] * dh, dh, roadMetres,
+                        ((speed - 40) / 60f).coerceIn(0f, 1f) * roadAlpha)
                 }
                 // exhaust: orange backfire, blue turbo flicker under boost (only in the rear view)
                 if (frameIdx == src.driveFrame && roadAlpha > 0.5f && (flame > 0f || turbo > 0.15f)) src.exhausts.forEach { (exX, exY) ->

@@ -8,10 +8,15 @@ import kotlin.math.sin
  * - [CLASSIC]: the road, the grid floor and the NFS blur, as it always was;
  * - [NIGHT]: «Ночная сцена», the car from behind on a lane under a glowing horizon, a floor of dots beside it, light
  *   trails on the road while driving, lit tail-lights;
+ * - [ROAD]: «Ночная трасса», the same view on a wet motorway between mountains and a town (ui/NightRoadBg.kt), its lane
+ *   lines running while driving;
  * - [AUTO]: «Ночная» on the dark themes, «Классика» on the light ones.
  */
 enum class SceneStyle(val id: String) {
-    CLASSIC("classic"), NIGHT("night"), AUTO("auto");
+    CLASSIC("classic"), NIGHT("night"), ROAD("road"), AUTO("auto");
+
+    /** The car from behind, graded for the night with its lamps lit: every scene but the classic one (ask a resolved style). */
+    val dark: Boolean get() = this == NIGHT || this == ROAD
 
     companion object {
         fun of(id: String?): SceneStyle = entries.firstOrNull { it.id == id } ?: CLASSIC
@@ -73,6 +78,10 @@ object SceneMath {
     /** The dashed markings, inside the edges, just outside the tyres. */
     const val MARK_M = 1.0f
 
+    /** «Ночная трасса»: half the car's lane on the motorway, and its outer edges (three lanes). */
+    const val LANE_M = 1.75f
+    const val SHOULDER_M = 5.25f
+
     /** The dots keep this far from the road's edge. */
     const val VERGE_M = 0.25f
 
@@ -105,11 +114,30 @@ object SceneMath {
     /** A weak head unit draws the scene as one still picture: nothing moving on the road, no trails, no rim light. */
     fun still(tier: Tier): Boolean = tier == Tier.LOW
 
-    /** The night scene's most frames a second, on any unit (spec F1: 30 on HIGH and MID). */
-    const val MAX_HZ = 30f
+    /** The night scene's most frames a second: 60 on a strong unit (what passes close by moves far in a 30th), 30 on the rest. */
+    fun maxHz(tier: Tier): Float = if (tier == Tier.HIGH) 60f else 30f
 
-    /** Frames a second the scene asks for at most: none on a still one, 30 otherwise (the road's own rate if lower). */
-    fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, MAX_HZ)
+    /** Frames a second the scene asks for at most: none on a still one (the road's own rate if lower). */
+    fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, maxHz(tier))
+
+    /**
+     * What stands beside the road and passes by: a post every [POST_M] metres, a reflector every [REFLECTOR_M]; both
+     * divide [LOOP_M]. The motorway runs [ROAD_PACE] times the distance driven: its markings are twice as long.
+     */
+    const val POST_M = 48f
+    const val REFLECTOR_M = 24f
+    const val ROAD_PACE = 2f
+
+    /** The depth s of the [k]th of the things standing every [every] metres, the nearest first, after [m] metres. */
+    fun standing(k: Int, every: Float, m: Float): Float = Z0 / (Z0 * 0.8f + k * every + every - (m % every))
+
+    /** How much of a post's light is on the car (0..1): all as it stands beside the car. */
+    fun lampPass(m: Float): Float {
+        val beside = Z0 / ((CONTACT - HORIZON) / (1f - HORIZON))
+        val z = (Z0 * 0.8f + POST_M - (m % POST_M) - beside) / POST_M
+        val off = kotlin.math.abs(z - kotlin.math.floor(z + 0.5f)) * 2f
+        return (1f - off) * (1f - off)
+    }
 
     /**
      * In the free layout other cards lie over the 3D car's (by default the tachometer and the speedometer at its sides):
@@ -309,11 +337,13 @@ object SceneMath {
         out[3] = oy + norm[3] * dh
     }
 
-    /** How bright the tail-lights are: 0.6 standing, 0.8 driving, 1 braking (slowing by more than 3 km/h a second). */
+    /** The lamps as side lights: well under the brake lights, or the car seems to brake all the time. */
+    const val SIDE_LIGHTS = 0.3f
+
+    /** How bright the tail-lights are: [SIDE_LIGHTS], 1 braking (slowing by more than 3 km/h a second). */
     fun tailIntensity(kmh: Int, accel: Float): Float = when {
         accel < -3f && kmh >= 3 -> 1f
-        kmh >= 3 -> 0.8f
-        else -> 0.6f
+        else -> SIDE_LIGHTS
     }
 
     /**

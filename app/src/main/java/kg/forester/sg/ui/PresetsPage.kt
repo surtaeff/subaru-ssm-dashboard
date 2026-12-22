@@ -858,16 +858,17 @@ internal fun thumbJobOf(e: Entry, env: ThumbEnv, outW: Int): ThumbJob {
     val cluster = if (home) e.p.extras["clusterSize"]?.toIntOrNull()?.coerceIn(0, 3) ?: env.cluster else 0
     val dials = if (home) (e.p.extras["tachStyle"]?.takeIf { it.isNotEmpty() } ?: env.dials.first) to
         (e.p.extras["speedoStyle"]?.takeIf { it.isNotEmpty() } ?: env.dials.second) else null
+    val scene = if (home) e.p.extras["car3dScene"]?.takeIf { it.isNotEmpty() } ?: Repo.settings.car3dScene else null
     val mtime = if (look.file != null && look.file == env.look.file) env.pictureMtime else 0L
     val inputs = ThumbInputs(
         board = key, presetId = e.p.id, layout = e.layout, lookFormat = look.format(), paletteId = env.palette, accentId = env.accent,
         mirror = false, small = env.small, wDp = env.area.width.value.toInt(), hDp = env.area.height.value.toInt(),
         versionCode = kg.forester.sg.BuildConfig.VERSION_CODE, car3d = if (home) "${env.model}|${env.paint}" else "",
         clusterSize = cluster, pictureMtime = mtime,
-        extras = env.extras + ("out" to "$outW") + (dials?.let { mapOf("dials" to "${it.first}/${it.second}") } ?: emptyMap()),
+        extras = env.extras + ("out" to "$outW") + (dials?.let { mapOf("dials" to "${it.first}/${it.second}") } ?: emptyMap()) + (scene?.let { mapOf("scene" to it) } ?: emptyMap()),
     )
     return ThumbJob(
-        ThumbKey.of(inputs), key, BoardShow(key, e.layout, if (home) cluster else null, dials, look), env.area, outW, env.turbo,
+        ThumbKey.of(inputs), key, BoardShow(key, e.layout, if (home) cluster else null, dials, look, scene), env.area, outW, env.turbo,
         model = if (home) env.model else "", paint = if (home) env.paint else "",
     )
 }

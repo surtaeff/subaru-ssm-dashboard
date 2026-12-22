@@ -7061,3 +7061,58 @@ OCV вып. Л	OCV ex. L
 Скачиваю 3D-модель мотора…	Downloading the 3D engine model…
 Это упрощённая модель. Настоящая скачается сама, когда будет интернет	This is a simplified model. The real one downloads by itself once there is internet
 Скачать {} МБ	Download {} MB
+Любой параметр, свой порог и свой текст: баннер и голос, когда значение держится за порогом секунду	Any value, your own limit and text: a banner and voice when the value stays past the limit for a second
+На паузе: единицы изменились, задайте порог заново	Paused: the units have changed, set the limit again
+Включена	On
+Добавить тревогу	Add an alarm
+За чем следить	What to watch
+Новая тревога	New alarm
+Своя тревога	Own alarm
+Выбрать…	Choose…
+Порог	Limit
+Гистерезис	Hysteresis
+Гистерезис: на сколько значение должно вернуться за порог, чтобы тревога могла сработать снова	Hysteresis: how far the value must come back past the limit before the alarm can go off again
+Что сказать	What to say
+Текст (пусто: название и значение)	Text (empty: the name and the value)
+Предупреждение	Warning
+Опасность (красная)	Danger (red)
+Только на заведённом моторе	Only with the engine running
+Иначе давление масла сработает при каждом включении зажигания	Otherwise oil pressure goes off every time the ignition is turned on
+Название внутри прибора	Name inside the gauge
+На всех круглых приборах: строка с названием уходит, прибор становится крупнее	On all round gauges: the line with the name goes away and the gauge gets larger
+Свои тревоги	Own alarms
+Ваши параметры строками: самое малое за поездку, сейчас и самое большое за поездку.	Your parameters in rows: the lowest of the trip, now, and the highest of the trip.
+Прочерк: ЭБУ этого не отдаёт. Например, счётчики пропусков по цилиндрам есть не у всех прошивок.	A dash: the ECU does not give this value. For example, not every ROM has misfire counters per cylinder.
+Пропуски, цил. {}	Misfires, cyl. {}
+Стрелка: тёмная	Needle: dark
+Стрелка: синяя	Needle: blue
+Стрелка: светлая	Needle: light
+LED-кольцо: белое	LED ring: white
+LED-кольцо: красное	LED ring: red
+LED-кольцо: синее	LED ring: blue
+Ночь: дуга	Night: arc
+Ночь: тонкая шкала	Night: fine scale
+Ночь: карбон	Night: carbon
+Ночь: горизонт	Night: horizon
+Ночь: турбина	Night: turbine
+Ночь: капсула	Night: capsule
+Ночь: серебро	Night: silver
+Ночь: октагон	Night: octagon
+Ночь: закат	Night: sunset
+Таблица: строки {} из {}	Table: rows {} of {}
+В таблице (нажмите, чтобы убрать)	In the table (tap to remove)
+Другие параметры ЭБУ появятся здесь, если отметить их на экране «Датчики»	Other ECU parameters appear here once ticked on the Sensors screen
+Своя тревога на паузе: единицы изменились, задайте порог заново	Own alarm paused: the units have changed, set the limit again
+Приборы и таблица	Gauges and a table
+Шесть стрелочных приборов с мин и макс за поездку, справа таблица: коррекции, FLKC, IAM, MAF и пропуски по цилиндрам	Six needle gauges with the trip's min and max, a table on the right: corrections, FLKC, IAM, MAF and misfires per cylinder
+Стрелки с мин/макс и таблица	Needles with min/max and a table
+LED-кольца и таблица	LED rings and a table
+Шесть приборов с кольцом сегментов, мин и макс за поездку, справа таблица: коррекции, FLKC, IAM, MAF и пропуски по цилиндрам	Six gauges with a ring of segments, the trip's min and max, a table on the right: corrections, FLKC, IAM, MAF and misfires per cylinder
+Кольца с мин/макс и таблица	Rings with min/max and a table
+Ночная трасса	Night road
+Мокрая ночная трасса, горы и огни города за машиной; на скорости бегут разметка и световые линии, горят фонари	A wet road at night, mountains and town lights behind the car; at speed the lane markings and light trails run, the tail-lights are on
+Светящиеся обороты и скорость, между ними наддув над горами, внизу восемь карточек с графиками, фон ночной дороги	Glowing rpm and speed, boost over the mountains between them, eight cards with charts below, a night road background
+Свет, графики и ночная дорога	Light, charts and a night road
+Машина на ночной трассе между светящимися приборами, под ними десять карточек с графиками и отметкой «Норма»	The car on a night road between glowing dials, ten cards with charts and an “OK” mark below
+Ваши пороги из списка «Свои тревоги»	Your limits from the Own alarms list
+Тёмные карточки с графиком последних двух минут и отметкой «Норма»	Dark cards with a chart of the last two minutes and a “Normal” mark

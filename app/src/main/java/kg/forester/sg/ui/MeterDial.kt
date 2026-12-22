@@ -159,7 +159,7 @@ internal class MeterArt(
             if (v != null) {
                 val i = MeterMath.segment(v, min, max)
                 val col = if (hot) st.red else st.needle
-                segment(i, col.copy(alpha = 0.18f), 0.70f, 1.0f, 0.24f)
+                segment(i, col.copy(alpha = 0.18f), 0.75f, 1.0f, 0.24f)
                 segment(i, col.copy(alpha = 0.35f), 0.74f, 0.98f, 0.14f)
                 segment(i, col, 0.76f, 0.97f, 0.075f)
             }
@@ -185,7 +185,8 @@ internal class MeterArt(
     private fun DrawScope.figures(range: Pair<Float, Float>) {
         val lo = format.format(range.first)
         val hi = format.format(range.second)
-        val y = c.y + r * (if (led) 0.47f else 0.83f)
+        // on the ring: above the first and the last number of the scale, whose tops are at 0.45
+        val y = c.y + r * (if (led) 0.39f else 0.83f)
         val room = if (led) 1.0f else 0.84f
         val gap = 0.10f
         val tri = 0.09f
