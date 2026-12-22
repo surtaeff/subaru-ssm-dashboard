@@ -989,7 +989,8 @@ class EcuService : Service() {
         // an adapter that drops the link right after it came up (Broken pipe on the first command) may hold another kind
         // of socket: each kind gets its turn
         val dropped = ArrayList<BtSocketKind>()
-        var kinds = btPlan.order(addr)
+        // "auto" with nobody answering: not a third page of an adapter that is not there, unless it is the kind that worked
+        var kinds = btPlan.order(addr).let { o -> if (quiet && o.first() != BtSocketKind.CHANNEL1) o - BtSocketKind.CHANNEL1 else o }
         while (kinds.isNotEmpty()) {
             val (kind, sock) = btConnect(dev, kinds) ?: break
             Repo.adapterFound.value = "Bluetooth $name → ELM327"
@@ -1008,8 +1009,9 @@ class EcuService : Service() {
                 if (dropped.isEmpty()) return true
                 break // the other kinds dropped the link, and this one reached something that is no adapter
             }
+            if (btYield) return false
             dropped += kind
-            kinds = BtLinkPlan.after(kinds, kind)
+            kinds = BtLinkPlan.after(btPlan.order(addr), kind)
             SsmTrace.log("bt link (${kind.title}) dropped right after connecting" + (kinds.firstOrNull()?.let { ", next: ${it.title}" } ?: ""))
             if (kinds.isNotEmpty()) delay(BtLinkPlan.RETRY_PAUSE_MS)
         }
@@ -1092,6 +1094,7 @@ class EcuService : Service() {
         val spp = java.util.UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         val ctx = currentCoroutineContext()
         for (kind in kinds) {
+            if (btYield) return null
             val from = android.os.SystemClock.elapsedRealtime()
             var sock: android.bluetooth.BluetoothSocket? = null
             val error = runCatching {
@@ -1103,6 +1106,7 @@ class EcuService : Service() {
                 }
                 sock = made
                 btConnecting = made
+                if (btYield) throw java.io.IOException("a USB cable is there")
                 ctx.ensureActive() // cancelled before the socket was there for releaseAdapter to close
                 made.connect()
             }.exceptionOrNull()?.let { if (it is java.lang.reflect.InvocationTargetException) it.cause ?: it else it }
@@ -1191,18 +1195,46 @@ class EcuService : Service() {
         val pause = Repo.autoBtPause
         if (!pause.due(now)) return false
         val s = Repo.settings
-        val connected = if (s.btAddress.isNotEmpty()) bluetoothSession(s.btAddress, s.btName, quiet = true) else {
+        val usb = getSystemService(Context.USB_SERVICE) as UsbManager
+        btYield = false
+        // a cable the unit enumerates while a connect() waits for an adapter that is not there (up to 18 s for each kind
+        // of socket) had to wait for all of it, about 40 s after the start: the try is dropped as soon as there is one
+        val cableWatch = scope.launch {
+            while (isActive) {
+                delay(1000)
+                if (runCatching { ecuCableThere(usb) }.getOrDefault(false)) {
+                    btYield = true
+                    btConnecting?.let { SsmTrace.log("a USB cable is there: the Bluetooth try is dropped"); runCatching { it.close() } }
+                    break
+                }
+            }
+        }
+        val connected = try { autoBluetoothTry(bt, s) } finally { cableWatch.cancel() }
+        if (connected) pause.reset() else if (!btYield) pause.failed(android.os.SystemClock.elapsedRealtime())
+        btYield = false
+        return connected
+    }
+
+    /** A USB cable the "Auto" loop would take now (the same question it asks itself, see [pollLoop]). */
+    private fun ecuCableThere(usb: UsbManager): Boolean {
+        val known = adapterProber.findAllDrivers(usb)
+        return pickDriver("auto", SensorBoxLink.forEcu(known + unknownSerial(usb, known)).filterNot(::isUnitChip)) != null
+    }
+
+    /** "Auto"'s Bluetooth try gives way to a USB cable: no further kind of socket, no further adapter. */
+    @Volatile private var btYield = false
+
+    @SuppressLint("MissingPermission")
+    private suspend fun autoBluetoothTry(bt: android.bluetooth.BluetoothAdapter, s: kg.forester.sg.data.Settings): Boolean =
+        if (s.btAddress.isNotEmpty()) bluetoothSession(s.btAddress, s.btName, quiet = true) else {
             val candidates = runCatching { bt.bondedDevices.toList() }.getOrDefault(emptyList())
                 .filter { d -> OBD_NAMES.any { (d.name ?: "").uppercase().contains(it) } }
             candidates.any { d ->
-                bluetoothSession(d.address, d.name ?: "", quiet = true).also { ok ->
+                !btYield && bluetoothSession(d.address, d.name ?: "", quiet = true).also { ok ->
                     if (ok) { s.btAddress = d.address; s.btName = d.name ?: d.address }
                 }
             }
         }
-        if (connected) pause.reset() else pause.failed(android.os.SystemClock.elapsedRealtime())
-        return connected
-    }
 
     /** The automatic Wi-Fi ELM327 try (see [wifiSession]): its pause after failures, and the network it was for. */
     private val wifiAutoPause = kg.forester.sg.data.RetryPause(10_000L, 300_000L)

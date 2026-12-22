@@ -187,6 +187,35 @@ private val SPOTS = listOf(
 
 private data class Proj(val x: Float, val y: Float, val z: Float, val visible: Boolean = true)
 
+/** The pack with the rendered engine of [e]'s family, null when there is none. */
+internal fun enginePack(e: kg.forester.sg.ssm.EngineInfo): String? = when {
+    e.family.startsWith("EJ") && e.turbo -> "engine_ej_t"
+    e.family.startsWith("EJ") -> "engine_ej_na"
+    e.family == "FA20" || e.family == "FB" -> "engine_fa"
+    else -> null
+}
+
+/** Why the engine on the screen is made of boxes: the real one comes as a pack (since beta20), here it is fetched by hand. */
+@Composable
+private fun EnginePackNote(pack: String) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val jobs by kg.forester.sg.packs.PackManager.jobs.collectAsState()
+    val size = remember(pack) { kg.forester.sg.packs.PackManager.catalog(ctx)[pack]?.size } ?: return
+    val running = jobs[pack]?.running == true
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(C.Card.copy(alpha = 0.9f)).border(1.dp, C.Border, RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(if (running) "Скачиваю 3D-модель мотора…" else "Это упрощённая модель. Настоящая скачается сама, когда будет интернет", 12.sp, C.Sub,
+            modifier = Modifier.weight(1f, fill = false))
+        if (!running) {
+            Spacer(Modifier.width(10.dp))
+            Chip("Скачать ${fmt(size / 1048576.0, 1)} МБ", false, { kg.forester.sg.packs.AutoPacks.want(ctx, pack, byUser = true) })
+        }
+    }
+}
+
 /**
  * A real engine model rendered in Blender (tools/engine3d/render_engine.py): turntable frames in assets/<dir>/
  * and, per frame, where each sensor is ([x, y] in 0..1 of the frame) and whether a part hides it.
@@ -201,12 +230,7 @@ private class EngineFrames(val dir: String, val count: Int, val w: Int, val h: I
     companion object {
         /** The rendered model for [e]'s family, if the app has one: EJ turbo, EJ without the turbo parts, FA. */
         fun load(ctx: android.content.Context, e: kg.forester.sg.ssm.EngineInfo): EngineFrames? {
-            val pack = when {
-                e.family.startsWith("EJ") && e.turbo -> "engine_ej_t"
-                e.family.startsWith("EJ") -> "engine_ej_na"
-                e.family == "FA20" || e.family == "FB" -> "engine_fa"
-                else -> return null
-            }
+            val pack = enginePack(e) ?: return null
             // the rendered engines come as packs: the drawn one stands in until this one is downloaded (AutoPacks)
             val dir = kg.forester.sg.packs.PackFs.locate(ctx, pack) ?: run { kg.forester.sg.packs.AutoPacks.want(ctx, pack); return null }
             return runCatching {
@@ -407,7 +431,11 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
         }
 
         // under the engine: the 3D / table switch
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) { bottom() }
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).width(with(d) { (wPx - 2 * (labelW + margin) - 24f).toDp() }),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (frames == null) enginePack(engine)?.let { EnginePackNote(it); Spacer(Modifier.height(8.dp)) }
+            bottom()
+        }
 
         // a part's card (its readings, what the guard knows about it, what is normal) or what the app watches
         val cardMaxH = maxHeight - 24.dp

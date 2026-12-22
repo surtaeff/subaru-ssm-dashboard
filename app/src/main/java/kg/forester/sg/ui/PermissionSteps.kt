@@ -55,10 +55,10 @@ object PermissionPlan {
      */
     fun steps(
         voiceOn: Boolean, sdk: Int, granted: (String) -> Boolean, asked: Set<String>, rationale: (String) -> Boolean,
-        answered: Set<String> = emptySet(),
+        answered: Set<String> = emptySet(), postponed: (String) -> Boolean = { false },
     ): List<Step> =
         listOfNotNull(LOCATION, MICROPHONE.takeIf { voiceOn }, NOTIFICATIONS.takeIf { sdk >= 33 }).filter { st ->
-            st.id !in answered && st.perms.any { !granted(it) } && (st.id !in asked || st.perms.any { !granted(it) && rationale(it) })
+            st.id !in answered && !postponed(st.id) && st.perms.any { !granted(it) } && (st.id !in asked || st.perms.any { !granted(it) && rationale(it) })
         }
 
     /** Answered in this run of the app (allowed, denied or «Не сейчас»): not offered again until the next start. */
@@ -72,7 +72,28 @@ object PermissionPlan {
      */
     fun deniedForGood(asked: Boolean, granted: Boolean, rationale: Boolean): Boolean = asked && !granted && !rationale
 
-    /** Whether an answer is kept for the next starts: only «Продолжить», which shows Android's prompt. */
+    /** «Не сейчас» or a denial keeps the step from the starts for this long; the second one, for good. */
+    const val LATER_MS = 30L * 24 * 3600_000L
+
+    /**
+     * Whether a step said no to [times] times, last at [atMs], stays out of this start. It came at every start of the
+     * head unit, several a day (TG, 1.0-beta21); what needs the permission has its own «Разрешить». A clock that went
+     * back (a unit without a battery for it) asks nothing.
+     */
+    fun postponed(times: Int, atMs: Long, now: Long): Boolean = times >= 2 || (times == 1 && now - atMs < LATER_MS)
+
+    fun postponed(ctx: Context, id: String): Boolean {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return postponed(p.getInt("no.$id", 0), p.getLong("noAt.$id", 0L), System.currentTimeMillis())
+    }
+
+    /** The driver said no to step [id] (our line or Android's prompt). */
+    fun markNo(ctx: Context, id: String) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        p.edit().putInt("no.$id", p.getInt("no.$id", 0) + 1).putLong("noAt.$id", System.currentTimeMillis()).apply()
+    }
+
+    /** Whether an answer is kept as asked: only «Продолжить», which shows Android's prompt. */
     fun persistAsked(request: Boolean): Boolean = request
 
     fun asked(ctx: Context): Set<String> = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("asked", null).orEmpty()
@@ -99,20 +120,21 @@ fun PermissionSteps(enabled: Boolean) {
             asked = PermissionPlan.asked(ctx),
             rationale = { activity?.shouldShowRequestPermissionRationale(it) == true },
             answered = PermissionPlan.answered.toSet(),
+            postponed = { PermissionPlan.postponed(ctx, it) },
         )
     }
     val step = steps.firstOrNull() ?: return
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         // the running service picks the GPS (and the assistant) up once they are allowed
         kg.forester.sg.service.EcuService.start(ctx, kg.forester.sg.service.EcuService.ACTION_START_GPS)
+        if (it.isNotEmpty() && it.values.any { ok -> !ok }) PermissionPlan.markNo(ctx, step.id)
         round++
     }
     fun next(request: Boolean) {
-        // only the system's own prompt counts as asked; «Не сейчас» (or a tap beside the box) is for this run, the line
-        // comes again at the next start: the GPS card says «откройте приложение и разрешите» (wip/uxfix review)
+        // only the system's own prompt counts as asked; «Не сейчас» (or a tap beside the box) puts the line off for a month
         if (PermissionPlan.persistAsked(request)) PermissionPlan.markAsked(ctx, step.id)
         PermissionPlan.answered += step.id
-        if (request) ask.launch(step.perms.toTypedArray()) else round++
+        if (request) ask.launch(step.perms.toTypedArray()) else { PermissionPlan.markNo(ctx, step.id); round++ }
     }
     PermissionLine(step) { next(it) }
 }

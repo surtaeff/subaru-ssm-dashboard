@@ -72,7 +72,15 @@ object AutoPacks {
         return listOfNotNull(bodyPack(shown)) + fw
     }
 
-    private fun check(ctx: Context) = neededNow().forEach { want(ctx, it) }
+    /**
+     * The rendered engine of this car («Мониторинг»): fetched with the body, not only once its screen is open, or a unit
+     * that is online now and then shows the one made of boxes (TG, 2026-12-22).
+     */
+    private fun engineNow(ctx: Context): String? =
+        if (!Addons.isOn(AddonCatalog.CAR3D) || kg.forester.sg.data.CarKind.other.value) null
+        else runCatching { kg.forester.sg.ui.enginePack(kg.forester.sg.ssm.EngineId.detect(ctx)) }.getOrNull()
+
+    private fun check(ctx: Context) = (neededNow() + listOfNotNull(engineNow(ctx))).forEach { want(ctx, it) }
 
     /** Started by the service. [firstAfterUpdate]: right away, not after 20 s. */
     fun start(ctx: Context, scope: CoroutineScope) {

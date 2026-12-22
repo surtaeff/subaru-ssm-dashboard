@@ -122,8 +122,11 @@ class FrameBudgetWatch(private val budgetMs: Float) {
     }
 }
 
-/** "Auto"'s Bluetooth tries that find nobody: 5 s apart at first, up to half a minute. */
-fun autoBtRetryPause() = RetryPause(firstMs = 5_000L, maxMs = 30_000L)
+/**
+ * "Auto"'s Bluetooth tries that find nobody: 5 s apart at first, up to a minute. Each holds the radio for 5-18 s, and at
+ * half a minute the phone connected to the unit only every other time (TG, 2026-12-22).
+ */
+fun autoBtRetryPause() = RetryPause(firstMs = 5_000L, maxMs = 60_000L)
 
 /** A debug build's watch on the main thread: a line for each message that held it [limitMs] or more. */
 class StallWatch(private val limitMs: Long, private val out: (String) -> Unit) {

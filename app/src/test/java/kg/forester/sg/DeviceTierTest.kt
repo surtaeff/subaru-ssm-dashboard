@@ -298,13 +298,13 @@ class DeviceTierTest {
         assertTrue(w.run(50_000, 10, 40f))
     }
 
-    @Test fun autoBluetoothWaitsThirtySecondsAtMost() {
+    @Test fun autoBluetoothWaitsAMinuteAtMost() {
         val p = autoBtRetryPause()
         var now = 0L
         repeat(8) { p.failed(now); now += 200_000L }
         p.failed(now)
-        assertFalse(p.due(now + 29_999))
-        assertTrue(p.due(now + 30_000))
+        assertFalse(p.due(now + 59_999))
+        assertTrue(p.due(now + 60_000))
     }
 
     @Test fun aChoiceOrAWakeLetsAutoBluetoothTryAtOnceAndFromTheStart() {
