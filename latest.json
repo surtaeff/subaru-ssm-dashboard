@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta23",
- "name": "1.0-beta23",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta23/subaru-ssm-dashboard.apk",
- "size": 90004159,
- "notes": "Новое: ночная трасса за 3D-машиной, приборы со стрелкой и LED-кольцом с мин/макс, приборы «Ночь», карточка «Таблица», свои тревоги, новая верхняя панель. Исправлено: короткие подвисания показаний на АКПП, просмотр логов, стоп-сигналы 3D-машины, демо.",
+ "tag": "v1.0-beta24",
+ "name": "1.0-beta24",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta24/subaru-ssm-dashboard.apk",
+ "size": 90004361,
+ "notes": "Исправлено: показания замирали почти на секунду каждые 5–10 секунд на АКПП, пропадала температура масла с меню справа. Из beta23: ночная трасса за 3D-машиной, новые приборы, карточка «Таблица», свои тревоги.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "04b9900ae4f71ea2be175a014cf155b13059586f8f42b161aa210d319e5b5acc"
+ "sha256": "85e0f2d559a39f8a4fb845b952a0c684dc5a13227bb6593f82fe9e92c5e319a1"
 }
