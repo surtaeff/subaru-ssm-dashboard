@@ -271,8 +271,11 @@ internal object StreamPlan {
     /** Silent restarts in a row with not one frame between them: the stream goes for the connection whatever the score. */
     const val SILENT_IN_ROW_MAX = 3
 
-    /** The stream stopped for the watched parameters read apart (left out of it, or not answering): this often at most. */
-    const val WATCH_APART_MS = 10_000L
+    /**
+     * The stream stopped for the watched parameters read apart (left out of it, or not answering): this often at most.
+     * Every 10 s till beta23, a hole of 0.8–1 s in the values each time (4QGQ9K3N, 2026-12-23).
+     */
+    const val WATCH_APART_MS = 30_000L
 
     /**
      * The running stream is to be stopped now for the watched parameters ([watchApart]: some are left out of it or

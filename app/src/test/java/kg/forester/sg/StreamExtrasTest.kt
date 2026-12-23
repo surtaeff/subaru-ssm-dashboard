@@ -206,10 +206,27 @@ class StreamNeverDriveTest {
         assertFalse(x.dropped)
     }
 
+    @Test fun aListNeverSeenToStreamGetsOneSecondTry() {
+        val x = StreamExtras()
+        assertTrue(x.silent(withExtras = true, run = 0))
+        assertFalse("still on trial", x.backIn(StreamExtras.SECOND_TRY_MS))
+        x.framed(withExtras = false)
+        assertFalse(x.backIn(StreamExtras.SECOND_TRY_MS - 1))
+        assertFalse("a fragile ECU", x.backIn(0L))
+        assertTrue(x.backIn(StreamExtras.SECOND_TRY_MS))
+        assertFalse(x.dropped)
+        // silent again: theirs, out for the connection
+        assertTrue(x.silent(withExtras = true, run = 0))
+        x.framed(withExtras = false)
+        assertFalse(x.backIn(10 * StreamExtras.SECOND_TRY_MS))
+        assertTrue(x.dropped)
+    }
+
     @Test fun watchedReadApartOnAFragileEcuOnlyOnceAMinute() {
         val plan = kg.forester.sg.service.StreamPlan
         // Z259PJUQ 07:44–07:47: every 10 s the stream stopped for them, each restart after a 2 s pause, until one stayed silent
-        assertTrue(plan.watchApartDue(true, 10_001, fragile = false))
+        assertFalse(plan.watchApartDue(true, 10_001, fragile = false))
+        assertTrue(plan.watchApartDue(true, 30_001, fragile = false))
         assertFalse(plan.watchApartDue(true, 10_001, fragile = true))
         assertFalse(plan.watchApartDue(true, 59_000, fragile = true))
         assertTrue(plan.watchApartDue(true, 60_001, fragile = true))

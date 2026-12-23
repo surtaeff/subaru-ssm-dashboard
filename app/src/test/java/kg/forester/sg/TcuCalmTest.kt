@@ -43,10 +43,36 @@ class TcuCalmTest {
         assertEquals(listOf(10_700L), reads)
     }
 
-    @Test fun atAStandstillTheSelectorIsKeptFresh() {
-        val reads = drive(31) { 700 to 0 }
-        assertTrue("$reads", reads.zipWithNext { a, b -> b - a }.all { it <= 10_000L })
-        assertEquals(6, reads.size)
+    @Test fun aSteadyStandstillIsNotStoppedEveryFiveSeconds() {
+        // 4QGQ9K3N on beta23: 11 holes a minute at idle
+        val reads = drive(60) { 700 to 0 }
+        assertEquals(listOf(20_000L, 40_000L), reads)
+        assertTrue("the selector is held between two reads", kg.forester.sg.service.PN_HOLD_MS > TcuCalm.GAP_MS + 3_000L)
+    }
+
+    @Test fun aHandOnTheSelectorHasItRead() {
+        val calm = TcuCalm()
+        val e = EcuSnapshot(rpm = 700, speedKmh = 0)
+        val t = TcuSnapshot(atfC = 80)
+        fun due(now: Long) = calm.due(now, 5_000L, false, t, e)
+        // P, the idle breathing by a kPa or two
+        for (i in 0 until 100) calm.sample(700, 0, i * 100L, 34f + (i % 3))
+        assertFalse(due(10_000L))
+        // into D
+        for (i in 100 until 110) calm.sample(680, 0, i * 100L, 46f)
+        assertTrue(due(10_900L))
+        calm.read()
+        for (i in 110 until 150) calm.sample(680, 0, i * 100L, 46f)
+        assertFalse("read once", due(15_000L))
+        // the compressor in and out every second: no read each time
+        for (i in 150 until 190) calm.sample(700, 0, i * 100L, if (i / 10 % 2 == 0) 46f else 54f)
+        assertFalse(due(19_000L))
+    }
+
+    @Test fun aSlowWarmUpIsNoLeap() {
+        val calm = TcuCalm()
+        for (i in 0 until 1200) calm.sample(1200, 0, i * 100L, 55f - i * 0.02f)
+        assertFalse(calm.due(120_000L, 5_000L, false, TcuSnapshot(atfC = 40), EcuSnapshot(rpm = 1000, speedKmh = 0)))
     }
 
     @Test fun hotOilAndASlippingConverterAreWatched() {

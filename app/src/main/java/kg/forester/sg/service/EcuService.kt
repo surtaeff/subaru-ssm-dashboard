@@ -1815,6 +1815,8 @@ class EcuService : Service() {
             val slowRound = SlowRound()
             /** The transmission read in the stream only when there is a reason to stop it (see TcuCalm). */
             val tcuCalm = TcuCalm()
+            /** When the watched addresses last left the stream, for their second try ([StreamExtras.backIn]). */
+            var extrasDroppedAtMs = 0L
             /** The AVCS switches as last probed for in this connection (see [probeAvcs]); null: not yet. */
             var avcsAsked: Pair<Boolean, Boolean>? = null
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
@@ -1978,8 +1980,9 @@ class EcuService : Service() {
                             // would leave the stream silent for one more request every N × 250 ms
                             // (the ones left out of the stream are read here each time it starts)
                             streamExtras.before = watchKey(init.romId, ecuWatch.addresses) in streamedWatch
-                            if (streamExtras.backIn()) SsmTrace.log("fast poll: the watched addresses streamed in an earlier connection, " +
-                                "back in the stream once")
+                            if (streamExtras.backIn(if (fragileNow()) 0L else android.os.SystemClock.elapsedRealtime() - extrasDroppedAtMs))
+                                SsmTrace.log("fast poll: the watched addresses back in the stream once: " +
+                                    if (streamExtras.before) "they streamed in an earlier connection" else "a second try")
                             if (!ecuWatch.answers || streamExtras.dropped) ecuWatch.poll(client)
                             val inStream = ecuWatch.answers && !streamExtras.dropped
                             val want = if (inStream) ecuWatch.addresses.count { it !in addrs } else 0
@@ -2035,6 +2038,7 @@ class EcuService : Service() {
                         // not a frame with the ticked parameters in it: the request may be too long for this ECU. The
                         // regular list streams on without them, neither the ECU's mute nor an ECU that doesn't stream
                         if (!fastShort && streamExtras.silent(fastWatched, fastRun, fastGuard)) {
+                            if (fastWatched) extrasDroppedAtMs = android.os.SystemClock.elapsedRealtime()
                             SsmTrace.log("fast poll: no frame with ${fastAddrs.size - addrs.size} ${if (fastWatched) "watched" else "guard"} " +
                                 "addresses in the stream (${fastAddrs.size} in all), streaming the regular ${addrs.size}, " +
                                 if (fastWatched) "the watched ones read apart" else "the guard's read apart with the watched ones")
@@ -2113,7 +2117,7 @@ class EcuService : Service() {
                     }
                     modeScore.sample()
                     cycle++
-                    tcuCalm.sample(snap.rpm, snap.speedKmh, now)
+                    tcuCalm.sample(snap.rpm, snap.speedKmh, now, snap.mapKpa)
                     // the transmission in between; its request stops the stream, the next round starts it again. The gap
                     // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between (a minute
                     // on a fragile ECU, see StreamCare)
@@ -4035,10 +4039,12 @@ internal class StreamExtras {
 
     /**
      * At a start of the stream: a list dropped here though it streamed [before] goes back in, once a connection (true:
-     * for the log). Silent again and [silent] drops it for the connection.
+     * for the log). Silent again and [silent] drops it for the connection. One never seen to stream gets the same one
+     * try [SECOND_TRY_MS] after it was dropped ([droppedForMs]; 0 on a fragile ECU: none): the first stream after an
+     * earlier run's was stopped may fall silent on its own, and the list was read apart for the whole drive.
      */
-    fun backIn(): Boolean {
-        if (!dropped || trial || !before || backed) return false
+    fun backIn(droppedForMs: Long = 0L): Boolean {
+        if (!dropped || trial || backed || !(before || droppedForMs >= SECOND_TRY_MS)) return false
         backed = true; dropped = false
         return true
     }
@@ -4077,6 +4083,9 @@ internal class StreamExtras {
     fun takeCleared(): Boolean = cleared.also { cleared = false }
 
     companion object {
+        /** A watched list that silenced its stream is tried in it once more after this. */
+        const val SECOND_TRY_MS = 3 * 60_000L
+
         /** At most this many of the guard's addresses ride in a stream whose watched list is [dropped] (see [guardIn]). */
         const val GUARD_ROOM = 12
 

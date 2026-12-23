@@ -723,7 +723,7 @@ fun App() {
                 if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
-                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = false); Spacer(Modifier.height(10.dp)) }
                     if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = false, openMedia)
                     content(Modifier.weight(1f))
                     if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = true, openMedia)
@@ -759,7 +759,7 @@ internal fun AppPreview(screen: Screen) {
             else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos)).padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = navPos == "right"); Spacer(Modifier.height(10.dp)) }
+                    if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = false); Spacer(Modifier.height(10.dp)) }
                     Box(Modifier.weight(1f)) { ScreenBody(screen) }
                     Spacer(Modifier.height(10.dp)); BottomBar()
                 }
@@ -1303,7 +1303,8 @@ private fun TopBar(screen: Screen, logo: Boolean) {
           // the left part is the one that gives way: a Row measures what has no weight first, so the buttons, the clock and
           // the exit on the right always have their room, and what doesn't fit is cut here
           Row(Modifier.weight(1f).fillMaxHeight().clipToBounds(), verticalAlignment = Alignment.CenterVertically) {
-            // with the side rail on the left the logo sits in the corner above it (see NavRail)
+            // with a side rail, on either side, the logo sits in the corner above it (see NavRail): a second one here took the
+            // room of the top values, and the oil was gone with the menu on the right
             if (showLogo) {
                 kg.forester.sg.ui.BrandLogo(Modifier.size(width = 96.dp, height = 50.dp))
                 Spacer(Modifier.width(16.dp))

@@ -168,8 +168,8 @@ fun idleMapLimit(automatic: Boolean, parkOrNeutral: Boolean?): Float = if (autom
 /** How many times the usual idle air (0.00167 g/s per rpm and litre, an EJ20's) reads as too much: more room for a six. */
 fun idleMafHigh(litres: Float): Float = if (litres >= 2.9f) 1.8f else 1.7f
 
-/** How long the selector last read stands for a sample without the transmission's (fast poll reads it 3.3 s apart). */
-const val PN_HOLD_MS = 10_000L
+/** How long the selector last read stands for a sample without the transmission's (in the stream read 20 s apart, TcuCalm). */
+const val PN_HOLD_MS = 25_000L
 
 /**
  * The oil of the transmission is slow, its reads may be 20 s apart, a minute on a fragile ECU, five with the graphs shown

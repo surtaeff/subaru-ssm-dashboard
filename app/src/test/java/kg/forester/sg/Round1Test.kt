@@ -115,6 +115,15 @@ class Round1Test {
         assertTrue(valuesGone)
     }
 
+    /** AVS, 2026-12-23: the oil estimate left the header with the menu on the right, a second logo had its room. */
+    @Test fun aSideMenuOnEitherSideLeavesTheHeaderWithoutASecondLogo() {
+        val m = src("MainActivity.kt")
+        assertEquals(2, Regex("TopBar\\(screen, logo = false\\)").findAll(m).count())
+        assertFalse(m.contains("logo = navPos"))
+        // the room the logo took is a value's: some header keeps it only without the logo
+        assertTrue((900..1300 step 10).any { plan(10f, it.toFloat()).first.values > plan(10f, it.toFloat(), logo = true).first.values })
+    }
+
     @Test fun coolDownPillHasAFixedSlot() {
         val (a, _) = plan(10f, 1200f, status = true)
         val (b, _) = plan(10f, 1200f, status = false)
