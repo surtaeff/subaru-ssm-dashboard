@@ -201,7 +201,7 @@ class Round1Test {
     // ---- S4: the wiring the named tests can't see
     @Test fun theWiringIsThere() {
         assertTrue(src("service/EcuService.kt").contains("scope.launch { linkLossWatch() }"))
-        assertTrue(src("ui/CompactScreen.kt").contains("orDash(live.value.speedKmh?.let"))
+        assertTrue(src("ui/CompactScreen.kt").contains("orDash(kg.forester.sg.data.SpeedShown.kmh(live.value)?.let"))
         assertTrue(src("ui/PerfTabs.kt").contains("orDash(live.rpm)"))
         for (f in listOf("ui/HomeScreen.kt", "ui/CompactScreen.kt", "ui/CardValue.kt", "ui/Metrics.kt")) assertTrue(f, src(f).contains("Warn.") || src(f).contains("WarnRule"))
         // no knock comparison anywhere but Warn and the Analyzer

@@ -48,6 +48,16 @@ object CustomAlarms {
         }
     }.toString()
 
+    /**
+     * [list] with the lines of the pressures [mine] says are kept in kPa in bar or back, as «Давление» was switched: left
+     * alone they would wait paused for a new limit. A line in another unit stays as it is.
+     */
+    fun inPressureUnit(list: List<CustomAlarm>, bar: Boolean, mine: (String) -> Boolean): List<CustomAlarm> {
+        val (from, to) = if (bar) "кПа" to "бар" else "бар" to "кПа"
+        val k = if (bar) 0.01f else 100f
+        return list.map { if (it.unit == from && mine(it.metric)) it.copy(limit = it.limit * k, hyst = it.hyst * k, unit = to) else it }
+    }
+
     fun nextId(list: List<CustomAlarm>): Int = (list.maxOfOrNull { it.id } ?: 0) + 1
 
     /** What the driver typed as a number: a comma is a point; null when it is none. */

@@ -33,7 +33,8 @@ class ObdValue(
 
     fun text(d: ByteArray): String? = f(d)?.let { v ->
         val k = kg.forester.sg.data.DistanceUnits.kindOf(units)
-        param().text(k?.let { kg.forester.sg.data.DistanceUnits.shown(it, v.toFloat()).toDouble() } ?: v) +
+        param().text(k?.let { kg.forester.sg.data.DistanceUnits.shown(it, v.toFloat()).toDouble() } ?: v,
+            if (k == kg.forester.sg.data.DistanceUnits.Kind.PRESSURE && kg.forester.sg.data.DistanceUnits.bar) 2 else 0) +
             (k?.let { " " + kg.forester.sg.data.DistanceUnits.unit(it) } ?: if (units.isEmpty()) "" else " $units")
     }
 }

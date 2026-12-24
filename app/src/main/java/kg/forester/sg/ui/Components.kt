@@ -221,12 +221,14 @@ object C {
      * accent's fill shade, which white reads on (4.5:1) in every theme.
      */
     val AccentFill: Brush get() = palette.accentFill?.let { Brush.horizontalGradient(it) } ?: androidx.compose.ui.graphics.SolidColor(theme.fill)
-    /** A selected item's fill: [tint], or the solid one of the themes that have it. */
-    fun activeFill(tint: Color): Color = palette.activeFill ?: tint
+    /** A selected item's fill: [tint], or the solid one of the themes that have it; either one as its words read on it. */
+    fun activeFill(tint: Color): Color = palette.solidFill ?: palette.tintFill(tint)
     /** What is written and drawn on a selected item. */
     fun activeText(usual: Color): Color = palette.activeText ?: usual
+    /** The weight of a selected item's words. */
+    val activeWeight: FontWeight get() = palette.activeWeight
     /** A small chip's or tab's fill: solid only in the racing theme; the other solid themes write their own text on theirs. */
-    fun selectFill(tint: Color): Color = if (palette.solidSmall) palette.activeFill ?: tint else tint
+    fun selectFill(tint: Color): Color = if (palette.solidSmall) activeFill(tint) else palette.tintFill(tint)
     /** What is written on [selectFill]. */
     fun selectText(usual: Color): Color = if (palette.solidSmall) palette.activeText ?: usual else usual
     /** A section's title where the theme colours it. */
@@ -413,7 +415,7 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, icon: ImageVector
             Icon(icon, null, tint = if (selected) C.activeText(C.Violet) else C.Sub, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
         }
-        T(text, 14.sp, if (selected) C.activeText(C.Text) else C.Sub, FontWeight.Medium, maxLines = 1)
+        T(text, 14.sp, if (selected) C.activeText(C.Text) else C.Sub, if (selected) C.activeWeight else FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -1201,7 +1203,7 @@ internal fun Pill(text: String, icon: ImageVector? = null, selected: Boolean = f
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = if (selected) C.activeText(C.Violet) else C.Sub, modifier = Modifier.size(18.dp)); if (text.isNotEmpty()) Spacer(Modifier.width(8.dp)) }
-        if (text.isNotEmpty()) T(text, 14.sp, if (selected) C.activeText(C.Text) else C.Sub, FontWeight.Medium, maxLines = 1)
+        if (text.isNotEmpty()) T(text, 14.sp, if (selected) C.activeText(C.Text) else C.Sub, if (selected) C.activeWeight else FontWeight.Medium, maxLines = 1)
     }
 }
 

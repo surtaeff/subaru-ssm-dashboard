@@ -413,8 +413,7 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
         StylePicker(
             "Вид: $title", base, "Обычный", Modifier, target = "${edit.board.key}/${cfg.id}",
             preview = { st, m ->
-                Dial(62f, 100f, 20f, 1f, "", null, 80f, m, st.copy(hideValue = o.noNumber, marks = o.marks, numberScale = o.numberPct?.let { it / 100f } ?: st.numberScale,
-                    glass = o.glass))
+                Dial(62f, 100f, 20f, 1f, "", null, 80f, m, o.on(st))
             },
             onPick = { edit.setStyle(cfg.id, if (it.isNotEmpty()) o.copy(base = it).format() else it) },
             onClose = { picking = false },
@@ -456,7 +455,7 @@ fun BoardScreen(
     PresetUndoBar(edit.board.key)
     if (edit.board.isFree(layout)) {
         FreeFrame(if (editing) ({ BoardEditBar(edit, names, { editing = false }, leading) }) else null, Modifier.fillMaxSize()) { m ->
-            FreeArea(edit, parsed.filter { it.on }, editing, names, longPress, m) { t, mm -> if (wantsTcu(t.id, t.style)) WantsTcu(); card(t, mm) }
+            FreeArea(edit, parsed.filter { it.on }, editing, names, longPress, m) { t, mm -> WantsTcu(t.id, t.style); card(t, mm) }
         }
         return
     }
@@ -469,7 +468,7 @@ fun BoardScreen(
                     // keyed by the card: one moved along its row takes its state along (the open edit menu stays its own)
                     key(t.id) {
                         Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().then(longPress)) {
-                            if (wantsTcu(t.id, t.style)) WantsTcu()
+                            WantsTcu(t.id, t.style)
                             card(t, Modifier.fillMaxSize())
                             if (editing) TileEditOverlay(edit, t, names[t.id]?.first ?: "")
                         }

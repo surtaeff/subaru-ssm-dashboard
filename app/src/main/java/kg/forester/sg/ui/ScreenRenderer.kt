@@ -74,6 +74,8 @@ class ScreenLook(
  */
 object ScreenRenderer {
     private var segment: Typeface? = null
+    /** «Линза»'s number, as on the cards: neither light nor bold. */
+    private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     /** This moment's values, for drawing outside composition. */
     fun ctxNow() = MetricCtx(Repo.live.value, Repo.tcu.value, Repo.trip.value, Repo.gps.value, Repo.guard.value, Repo.rrValues.value, SensorBox.readings.value, kg.forester.sg.data.Wideband.state.value, android.os.SystemClock.elapsedRealtime())
@@ -323,7 +325,7 @@ object ScreenRenderer {
                 if (warnAt > 0f && lay.outer) with(live) { warnArc(warnAt) }
                 if (!st.hideValue) {
                     val disk = side / 2f * lay.disk
-                    val p = paint(LensMath.digitSize(disk, LensMath.widest(ind.format, lo, hi).length, st.numberScale), st.value, false, Paint.Align.CENTER)
+                    val p = paint(LensMath.digitSize(disk, LensMath.widest(ind.format, lo, hi).length, st.reading), st.value, false, Paint.Align.CENTER, face = medium)
                     text(shrink(ind.text(v), p, disk * 1.7f), center.x, center.y + p.textSize * 0.2f, p)
                     val np = paint(disk * 0.17f, st.unit, false, Paint.Align.CENTER)
                     text(fit("${ind.short} ${ind.unit}", np, disk * 1.5f), center.x, center.y + p.textSize * 0.2f + np.textSize * 1.4f, np)
@@ -331,7 +333,7 @@ object ScreenRenderer {
                 return@inset
             }
             if (st.meter != null && st.image == null) {
-                val art = MeterArt(st, lo, hi, step, div, ind.unit, if (div > 1f) "x1000" else null, ind.warnAbove, ind.format, Size(side, side), side / density)
+                val art = MeterArt(st, lo, hi, step, div, ind.unit, if (div > 1f) "x1000" else null, ind.warnAbove, ind.format, Size(side, side), side / density, lcd = segment)
                 with(art) { base(); live(v?.coerceIn(lo, hi), ind.text(v), if (Repo.settings.feature("minmax")) shownTripRange(ind.id, v, Repo.tripRange.value) else null, ind.warn(v)) }
                 return@inset
             }
@@ -352,13 +354,21 @@ object ScreenRenderer {
                     val top = c.y + side * 0.2f
                     drawRoundRect(ro.bg, Offset(c.x - bw / 2, top), Size(bw, bh), CornerRadius(bw * 0.08f))
                     drawRoundRect(ro.border, Offset(c.x - bw / 2, top), Size(bw, bh), CornerRadius(bw * 0.08f), style = Stroke(2f))
-                    val p = paint(bh * 0.62f, if (hot) C.Red else ro.fg, align = Paint.Align.RIGHT, face = if (ro.segments) segment else null)
-                    text(ind.text(v).replace('—', '-'), c.x + bw / 2 - bw * 0.06f, top + bh * 0.78f, p)
+                    val long = ReadingMath.widest(ind.format, lo, hi)
+                    val size = if (ro.segments) ReadingMath.segmentSize(bw, bh, ReadingMath.cells(long)) else ReadingMath.framedSize(bw, bh, ReadingMath.em(long))
+                    val p = paint(size, if (hot) C.Red else ro.fg, align = Paint.Align.RIGHT, face = if (ro.segments) segment else null)
+                    val shown = if (ro.segments) ReadingMath.lit(ind.text(v)) else ind.text(v)
+                    // a segment digit is as tall as its text size, a common one two thirds of it
+                    text(shrink(shown, p, bw * 0.88f), c.x + bw / 2 - bw * 0.06f, top + bh / 2 + p.textSize * (if (ro.segments) 0.5f else ReadingMath.HALF_DIGIT), p)
                     // the needle passes over the read-out window, as on the cards
                     drawDial(at, lo, hi, step, div, ind.warnAbove, st, photo, layer = DialLayer.NEEDLE)
                 } else {
-                    val p = paint(side * 0.13f * st.numberScale, if (hot) C.Red else st.value, align = Paint.Align.CENTER)
-                    text(shrink(ind.text(v), p, side * 0.34f * st.numberScale), c.x, c.y + side * 0.2f, p)
+                    // where the app's own dial has it, as large as the scale leaves room for
+                    val long = ReadingMath.widest(ind.format, lo, hi)
+                    val place = ReadingMath.plain(st, ReadingMath.em(long), ReadingMath.labels(st, lo, hi, step, div))
+                    val rad = side / 2f * (if (st.outer != null || st.rings.isNotEmpty()) 0.9f else 1f)
+                    val p = paint(rad * place.size, if (hot) C.Red else st.value, align = Paint.Align.CENTER)
+                    text(shrink(ind.text(v), p, rad * place.size * ReadingMath.em(long)), c.x, c.y + rad * place.y + p.textSize * ReadingMath.HALF_DIGIT, p)
                 }
             }
             // the name and the unit in the opening at the bottom of the scale

@@ -255,7 +255,7 @@ private fun LiveDial(live: State<kg.forester.sg.ssm.EcuSnapshot>, tach: Boolean,
         val range = tripRangeState("rpm", rpm)
         Dial(rpm, engine.rpmTop, 1000f, 1000f, "об/мин", "x1000", redFrom = engine.rpmRedFrom, modifier, st, range = { range.value }, name = "Обороты")
     } else {
-        val speed = live.slot { it.speedKmh?.toFloat()?.let { v -> kg.forester.sg.data.DistanceUnits.speed(v) } }
+        val speed = live.slot { kg.forester.sg.data.SpeedShown.kmh(it)?.toFloat()?.let { v -> kg.forester.sg.data.DistanceUnits.speed(v) } }
         val range = tripRangeState("speed", speed)
         val gear = if (st.lens) rememberLensGear() else null
         Dial(speed, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.SPEED, 200f), kg.forester.sg.data.DistanceUnits.speedStep(), 1f, kg.forester.sg.data.DistanceUnits.speedUnit, null, redFrom = null, modifier, st, range = { range.value }, minMark = false, name = "Скорость", gear = gear)
@@ -269,7 +269,7 @@ private fun HomeTile(
 ) {
     if (id.startsWith("outw_")) { OutputWidget(id, m); return }
     val (title, icon) = HomeTileInfo[id] ?: return
-    if (wantsTcu(id, st)) WantsTcu()
+    WantsTcu(id, st)
     if (id in ExtraCards) { ExtraCard(id, "home.$id", m, st); return }
     when (id) {
         "minimap" -> if (LocalFrozen.current != null) FrozenMap(m) else MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
@@ -322,8 +322,8 @@ private fun HomeTile(
             } }
             BarCard(st, "home.$id", icon, title, live.slot { it.avcsDeg }, -10f, 50f, "°", "%.0f", m, extra = sides)
         }
-        "map" -> BarCard(st, "home.$id", icon, title, live.slot { it.mapKpa }, 20f, 220f, "кПа", "%.0f", m)
-        "atm" -> BarCard(st, "home.$id", icon, title, live.slot { it.atmKpa }, 70f, 105f, "кПа", "%.0f", m)
+        "map" -> BarCard(st, "home.$id", icon, title, live.slot { kg.forester.sg.data.DistanceUnits.pressure(it.mapKpa) }, kg.forester.sg.data.DistanceUnits.pressure(20f), kg.forester.sg.data.DistanceUnits.pressure(220f), kg.forester.sg.data.DistanceUnits.pressureUnit, kg.forester.sg.data.DistanceUnits.format(kg.forester.sg.data.DistanceUnits.Kind.PRESSURE, "%.0f"), m)
+        "atm" -> BarCard(st, "home.$id", icon, title, live.slot { kg.forester.sg.data.DistanceUnits.pressure(it.atmKpa) }, kg.forester.sg.data.DistanceUnits.pressure(70f), kg.forester.sg.data.DistanceUnits.pressure(105f), kg.forester.sg.data.DistanceUnits.pressureUnit, kg.forester.sg.data.DistanceUnits.format(kg.forester.sg.data.DistanceUnits.Kind.PRESSURE, "%.0f"), m)
         "alt" -> BarCard(st, "home.$id", icon, title, live.slot { it.altDutyPct }, 0f, 100f, "%", "%.0f", m)
         "atf" -> BarCard(st, "home.$id", icon, title, tcu.slot { it?.atfC?.toFloat() }, 0f, 130f, "°C", "%.0f", m, rule = Warn.of("atf"))
         "per100" -> BarCard(st, "home.$id", icon, kg.forester.sg.data.DistanceUnits.label(title), trip.slot { t -> kg.forester.sg.data.DistanceUnits.consumption(t.instPer100)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f), kg.forester.sg.data.DistanceUnits.consumptionUnit, "%.1f", m)
@@ -485,7 +485,10 @@ fun tripRangeState(key: String, value: State<Float?>): State<Pair<Float, Float>?
 /** The range [all] keeps for [key], as shown, with [v] (the value beside it, as shown) in it. */
 internal fun shownTripRange(key: String, v: Float?, all: Map<String, Pair<Float, Float>>): Pair<Float, Float>? = all[key]?.let { kept ->
     // kept in metric, like all that is kept
-    val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k -> kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first, kept.second) }
+    val (lo, hi) = kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { k ->
+        // the speed's extremes by the same factor as the speed beside them (SpeedShown; by GPS too, near enough)
+        val f = if (key == "speed") kg.forester.sg.data.SpeedShown.factor else 1f
+        kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first * f, kept.second * f) }
         ?: if (key == "afr") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
     minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
 }

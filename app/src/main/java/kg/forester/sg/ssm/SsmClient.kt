@@ -89,6 +89,9 @@ abstract class KLineTransport : SsmTransport {
      * on every request once this ECU has gone mute ([longGap]).
      */
     protected open val requestGapMs: Long get() = 0L
+
+    /** «Щадящий обмен»: the line is left quiet at least this long before every request; 0: as usual. */
+    @Volatile var sparseGapMs = 0L
     protected open val longGapMs: Long get() = 0L
 
     /** This ECU has gone mute on our requests (see [ecuMute], [holdLineLow]): [longGapMs] before each one from now on. */
@@ -403,9 +406,9 @@ abstract class KLineTransport : SsmTransport {
      * keeps talking.
      */
     private fun keepGap(dest: Int) {
-        val gap = if (longGap || (lastFrom != 0 && lastFrom != dest)) maxOf(longGapMs, requestGapMs) else requestGapMs
+        val gap = if (longGap || (lastFrom != 0 && lastFrom != dest)) maxOf(longGapMs, requestGapMs, sparseGapMs) else maxOf(requestGapMs, sparseGapMs)
         if (gap <= 0) return
-        val until = System.currentTimeMillis() + GAP_WAIT_MAX_MS
+        val until = System.currentTimeMillis() + GAP_WAIT_MAX_MS + sparseGapMs
         while (true) {
             val now = System.currentTimeMillis()
             val wait = minOf(maxOf(lastRxMs, lastTxMs) + gap, until) - now

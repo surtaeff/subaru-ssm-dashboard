@@ -238,7 +238,20 @@ class Settings private constructor(
     /** Real speed / ECU speed, learned from GPS. */
     var speedK: Double
         get() = p.getFloat("speedK", 1f).toDouble()
-        set(v) = p.edit().putFloat("speedK", v.toFloat()).apply()
+        set(v) { p.edit().putFloat("speedK", v.toFloat()).apply(); SpeedShown.learnt = v.toFloat() }
+
+    /** «Скорость на приборах» (see [SpeedShown]). */
+    var speedSource: SpeedShown.Source
+        get() = SpeedShown.of(p.getString("speedSource", null))
+        set(v) { p.edit().putString("speedSource", v.id).apply(); SpeedShown.source = v }
+
+    /** The driver's own correction of the shown speed, percent; null: the one learnt from GPS. */
+    var speedManualPct: Int?
+        get() = if (p.contains("speedManualPct")) p.getInt("speedManualPct", 0).coerceIn(-SpeedShown.MANUAL_MAX, SpeedShown.MANUAL_MAX) else null
+        set(v) {
+            p.edit().apply { if (v == null) remove("speedManualPct") else putInt("speedManualPct", v) }.apply()
+            SpeedShown.manualPct = v
+        }
 
     /**
      * The fuel level last shown from the sender (service.FuelLevelFilter), carried over restarts; -1: none. Not taken
@@ -459,6 +472,23 @@ class Settings private constructor(
             // the switch turned on again is "try once more": the per-ROM decisions that turned it off go
             if (v) { fastPollOffRoms = emptyMap(); Repo.fastPollRetry.value++ }
         }
+
+    /**
+     * «Щадящий обмен»: short requests with quiet between them, no stream and nothing but the gauges' own values. For a car
+     * whose other units on the K-line take the exchange badly: on MM4VK3FK (STI 2007 with DCCD) the ABS and DCCD lamps
+     * light a second or two after the app connects, on any cable. That the density of the exchange does it is a guess.
+     */
+    var gentlePoll: Boolean
+        get() = p.getBoolean("gentlePoll", false)
+        set(v) {
+            if (v == gentlePoll) return
+            p.edit().putBoolean("gentlePoll", v).apply()
+            // taken from the first request on: the connection is made again
+            Repo.capsVersion.value++
+        }
+
+    /** The stream may be tried: «Быстрый опрос» on, and not «Щадящий обмен». */
+    val streamOn: Boolean get() = fastPoll && !gentlePoll
 
     /**
      * ROMs whose fast-poll stream fell silent on restarts twice this drive, with when each was last connected (wall
@@ -1173,6 +1203,17 @@ class Settings private constructor(
         get() = p.getString("distanceUnit", DistanceUnits.KM) ?: DistanceUnits.KM
         set(v) { p.edit().putString("distanceUnit", v).apply(); DistanceUnits.miles = v == DistanceUnits.MI }
 
+    /** «Давление» in bar; kept and logged in kPa all the same. The own alarms on a pressure get their line in the new unit. */
+    var pressureBar: Boolean
+        get() = p.getBoolean("pressureBar", false)
+        set(v) {
+            if (v == pressureBar) return
+            p.edit().putBoolean("pressureBar", v).apply()
+            DistanceUnits.bar = v
+            val kpa = Repo.rrAvailable.value.filter { it.unitsRu == "кПа" }.map { "rr:" + it.id }.toSet()
+            customAlarms = CustomAlarms.inPressureUnit(customAlarms, v) { DistanceUnits.kindOfMetric(it) == DistanceUnits.Kind.PRESSURE || it in kpa }
+        }
+
     /** «Смесь»: lambda instead of AFR where the mixture is shown; kept and logged in AFR all the same (see [Mixture]). */
     var mixtureLambda: Boolean
         get() = p.getBoolean("mixtureLambda", false)
@@ -1372,6 +1413,8 @@ object Repo {
     val graphsShown = MutableStateFlow(false)
     /** How many things on the screen show the transmission's fast values (lock-up, slip, the clutch of the all-wheel drive): it is read often for them. */
     val tcuShown = MutableStateFlow(0)
+    /** The same for the gear and the selector: a shift is read sooner for them (TcuCalm). */
+    val gearShown = MutableStateFlow(0)
     val tyres = MutableStateFlow<Map<String, kg.forester.sg.service.TyreReading>>(emptyMap())
     val shift = MutableStateFlow(false)
     /** Lowest and highest value of each home card since the trip started, by card id. */
@@ -1463,6 +1506,10 @@ object Repo {
             uiScale.value = settings.uiScale
             textScale.value = settings.textScale
             DistanceUnits.miles = settings.distanceUnit == DistanceUnits.MI
+            DistanceUnits.bar = settings.pressureBar
+            SpeedShown.source = settings.speedSource
+            SpeedShown.manualPct = settings.speedManualPct
+            SpeedShown.learnt = settings.speedK.toFloat()
             Mixture.lambda = settings.mixtureLambda
             screenInches.value = settings.screenInches
             carTurbo.value = settings.carTurbo

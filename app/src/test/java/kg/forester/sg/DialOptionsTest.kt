@@ -26,6 +26,17 @@ class DialOptionsTest {
         assertEquals(DialOptions("defi", numberPct = 90), DialOptions.parse("defi|z90"))
     }
 
+    /** The reading's own size, told apart from the scale's; ids saved before it are written as they were. */
+    @Test fun theReadingsSizeHasItsOwnTail() {
+        val o = DialOptions("defi", noNumber = true, marks = listOf(40f, 60f), numberPct = 120, glass = true, alert = true, readingPct = 85)
+        assertEquals("defi|m40,60|z120|r85|g|a|n", o.format())
+        assertEquals(o, DialOptions.parse(o.format()))
+        assertEquals(DialOptions("defi", readingPct = 140), DialOptions.parse("defi|r140"))
+        assertEquals(150, DialOptions.parse("a|r900").readingPct)
+        assertEquals("photo:my|red.png", DialOptions.parse("photo:my|red.png|r100").base)
+        for (old in listOf("defi|z120", "defi|m40,60,90,110|z120|n", "custom:3|g", "lens|a|n")) assertEquals(old, DialOptions.parse(old).format())
+    }
+
     /** Code and old saved layouts check the id's end: a hidden number stays the last thing in it. */
     @Test fun noNumberStaysAtTheEnd() {
         assertTrue(DialOptions("a", noNumber = true, marks = listOf(1f), numberPct = 100).format().endsWith(NO_NUMBER))
@@ -68,6 +79,8 @@ class DialOptionsTest {
         assertTrue(LensMath.digitSize(100f, 2, 1.2f) > at1)
         // four digits already fill the width: no bigger
         assertEquals(LensMath.digitSize(100f, 4), LensMath.digitSize(100f, 4, 1.5f), 0f)
+        // a smaller size is seen on a long number too
+        assertEquals(LensMath.digitSize(100f, 4) * 0.85f, LensMath.digitSize(100f, 4, 0.85f), 0.01f)
     }
 
     @Test fun everyStyleReaderGoesThroughTheOptions() {

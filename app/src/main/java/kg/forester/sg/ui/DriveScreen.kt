@@ -139,7 +139,7 @@ fun DriveScreen() {
                 "pedal" -> Mini(Lucide.ChevronsUp, "Педаль газа", live.pick { it.pedalPct }, 0f, 100f, "%", "%.0f")
                 "throttle" -> Mini(Lucide.Disc, "Дроссель", live.pick { it.throttlePct }, 0f, 100f, "%", "%.0f")
                 "boost" -> Mini(Lucide.Fan, "Наддув", live.pick { it.boostBar }, 0f, boostTop, "бар", "%.2f",
-                    sub = live.pick { e -> e.vacuumKpa?.takeIf { it > 1f }?.let { "разрежение %.0f кПа".format(it) } })
+                    sub = live.pick { e -> e.vacuumKpa?.takeIf { it > 1f }?.let { "разрежение " + kg.forester.sg.data.DistanceUnits.pressureText(it) + " " + kg.forester.sg.data.tr(kg.forester.sg.data.DistanceUnits.pressureUnit) } })
                 "load" -> Mini(Lucide.Activity, "Нагрузка", live.pick { it.loadGRev }, 0f, loadTop, "г/об", "%.2f")
                 "rpm" -> Mini(Lucide.Gauge, "Обороты", live.pick { it.rpm?.toFloat() }, 0f, engine.rpmTop, "об/мин", "%.0f", red = engine.rpmRedFrom)
                 "knock" -> KnockCard(knock, live.pick { it.knockDeg }, m)
@@ -172,7 +172,7 @@ fun DriveScreen() {
                 "maf" -> Small(Lucide.Wind, "MAF", live.pick { it.mafGs }, 0f, mafTop, "г/с", "%.1f")
                 "throttleMotor" -> Small(Lucide.Cog, "Привод др.", live.pick { it.throttleMotorPct }, -100f, 100f, "%", "%.0f")
                 "wgdc" -> Small(Lucide.Wind, "Wastegate", live.pick { it.wastegatePct }, 0f, 100f, "%", "%.0f")
-                "pressure" -> Tile(Lucide.Gauge, "Абс. давление", live.pick { e -> "${fmtF(e.mapKpa, 0)} / ${fmtF(e.atmKpa, 0)}" }, "кПа", m, info)
+                "pressure" -> Tile(Lucide.Gauge, "Абс. давление", live.pick { e -> "${kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa) ?: "—"} / ${kg.forester.sg.data.DistanceUnits.pressureText(e.atmKpa) ?: "—"}" }, kg.forester.sg.data.DistanceUnits.pressureUnit, m, info)
                 else -> ExtraCard(t.id, info, m, t.style)
             }
         }

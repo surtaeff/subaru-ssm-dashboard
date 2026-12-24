@@ -167,7 +167,7 @@ private fun LensNumber(
             }
         }
     }
-    val fontDp = LensMath.digitSize(disk.value, chars, style.numberScale)
+    val fontDp = LensMath.digitSize(disk.value, chars, style.reading)
     val windowH = (fontDp * 1.2f).dp
     val density = androidx.compose.ui.platform.LocalDensity.current
     val travel = with(density) { windowH.toPx() }
@@ -187,7 +187,7 @@ private fun LensNumber(
             },
             contentAlignment = Alignment.Center,
         ) {
-            val ts = with(density) { TextStyle(fontSize = fontDp.dp.toSp(), color = style.value, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Light, fontFeatureSettings = "tnum") }
+            val ts = with(density) { TextStyle(fontSize = fontDp.dp.toSp(), color = style.value, fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum") }
             old.value?.let { o ->
                 Text(o, style = ts, maxLines = 1, modifier = Modifier.graphicsLayer {
                     translationY = -travel * roll.value
@@ -203,6 +203,7 @@ private fun LensNumber(
 /** The gear for a speed gauge, read while composing the badge alone. */
 @Composable
 internal fun rememberLensGear(): () -> String? {
+    WantsTcu(Repo.gearShown)
     val e = liveState()
     val t = tcuState()
     val other = CarKind.other.collectAsState()

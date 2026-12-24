@@ -68,6 +68,7 @@ import kg.forester.sg.service.RadioLogos
 import kg.forester.sg.service.RadioState
 import kg.forester.sg.service.audio.RadioBackend
 import kg.forester.sg.service.audio.RadioCap
+import kg.forester.sg.service.audio.StockRadio
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,6 +101,9 @@ private fun rememberLogo(url: String?): Bitmap? {
     return bmp
 }
 
+/** A tuner that has to be asked first ([RadioBackend.tryable]): asked now, or it kept silent and the unit's own radio app opened, or not. */
+internal enum class FmAsk { NONE, ASKING, STOCK_OPENED, NO_RADIO }
+
 /**
  * The radio's state shared by the player and its panel: FM (the FYT tuner, or the demo one) or internet radio
  * (always there; the only radio on a unit without a tuner), the country, the stations named on frequencies.
@@ -109,8 +113,8 @@ internal class RadioUi(val radio: RadioBackend, internet: Boolean, cc: String, n
     val tuner get() = RadioCap.TUNE in radio.caps
     /** The tuner has preset slots of its own (FYT); others get no made-up ones. */
     val presets get() = RadioCap.PRESET in radio.caps
-    /** An experimental tuner asked and not heard from: said under the FM / internet pills. */
-    var noAnswer by mutableStateOf(false)
+    /** How asking an experimental tuner went: said under the FM / internet pills. */
+    var ask by mutableStateOf(FmAsk.NONE)
     var internet by mutableStateOf(internet)
     var cc by mutableStateOf(cc)
     var named by mutableStateOf(named)
@@ -164,7 +168,7 @@ internal fun rememberRadioUi(radio: RadioBackend): RadioUi {
     // the tuner may come and go (opened on demand, the unit's service gone): the screen follows, internet radio when it's gone
     val caps by ui.radio.capsFlow.collectAsState()
     LaunchedEffect(caps) {
-        if (RadioCap.TUNE in caps) ui.noAnswer = false
+        if (RadioCap.TUNE in caps) ui.ask = FmAsk.NONE
         else if (!Repo.settings.demo && !ui.internet) ui.internet = true
     }
     val r = if (ui.tuner) real else fake
@@ -195,23 +199,38 @@ internal fun RadioPanel(ui: RadioUi) = if (ui.internet) NetPanel(ui) else FmPane
 @Composable
 private fun ColumnScope.RadioKind(ui: RadioUi) {
     if (!ui.hasFm) return
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Pill("FM", Lucide.Radio, !ui.internet, 38.dp) {
-            if (!ui.internet) return@Pill
+            if (!ui.internet || ui.ask == FmAsk.ASKING) return@Pill
             if (ui.tuner || ui.demoFm) { ui.internet = false; LocalMusic.pause(); if (ui.tuner) scope.launch(start = CoroutineStart.UNDISPATCHED) { ui.radio.on() } }
             else scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 // the tuner is opened by this and tells it's there only once it has been heard from
-                ui.noAnswer = false
-                ui.radio.on()
-                if (ui.tuner) { ui.internet = false; LocalMusic.pause() } else ui.noAnswer = true
+                ui.ask = FmAsk.ASKING
+                var went = FmAsk.NONE
+                try {
+                    ui.radio.on()
+                    if (ui.tuner) { ui.internet = false; LocalMusic.pause() }
+                    // no dead end: the radio the driver asked for is in the unit's own app
+                    else if (StockRadio.openInstead(ctx, ui.radio)) { LocalMusic.pause(); went = FmAsk.STOCK_OPENED }
+                    else { went = FmAsk.NO_RADIO }
+                } finally {
+                    ui.ask = went
+                }
             }
         }
         Pill("Интернет", Lucide.Globe, ui.internet, 38.dp) {
             if (!ui.internet) { ui.internet = true; scope.launch { ui.radio.off() } }
         }
     }
-    if (ui.noAnswer && ui.internet) { Spacer(Modifier.height(6.dp)); T("Радио магнитолы не ответило", 12.sp, C.Sub) }
+    val said = when (ui.ask) {
+        FmAsk.NONE -> null
+        FmAsk.ASKING -> "Включаю радио магнитолы…"
+        FmAsk.STOCK_OPENED -> "Отсюда радио магнитолы не включилось, открыто её собственное приложение"
+        FmAsk.NO_RADIO -> "Радио магнитолы не ответило, и её приложение радио не нашлось"
+    }
+    if (said != null && ui.internet) { Spacer(Modifier.height(6.dp)); T(said, 12.sp, C.Sub) }
     Spacer(Modifier.height(14.dp))
 }
 
@@ -594,16 +613,23 @@ private fun NetPanel(ui: RadioUi) {
     var list by remember { mutableStateOf<List<RadioLogos.Station>?>(null) }
     // the catalogue did not answer (no connection, or the unit's Android refused its certificate): not «nothing found»
     var failed by remember { mutableStateOf<Throwable?>(null) }
+    var short by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
     LaunchedEffect(tab, ui.cc, query, favVer, retry) {
         list = null
         failed = null
+        short = false
         val got = when {
-            query.isNotBlank() -> { kotlinx.coroutines.delay(500); withContext(Dispatchers.IO) { RadioLogos.search(query.trim()) } }
+            query.isNotBlank() -> { kotlinx.coroutines.delay(500); withContext(Dispatchers.IO) { RadioLogos.search(ctx, query.trim()) } }
             tab == "fav" -> RadioLogos.Loaded(RadioLogos.favourites(ctx))
-            else -> withContext(Dispatchers.IO) { RadioLogos.streams(ctx, ui.cc) }
+            else -> {
+                // the list of an earlier day is there at once, the catalogue is asked behind it
+                list = withContext(Dispatchers.IO) { RadioLogos.kept(ctx, ui.cc) }
+                withContext(Dispatchers.IO) { RadioLogos.streams(ctx, ui.cc) }
+            }
         }
         failed = got.error
+        short = got.short
         list = got.stations
     }
     PanelBox(Lucide.Globe, "Станции") {
@@ -619,6 +645,18 @@ private fun NetPanel(ui: RadioUi) {
             CountryRow(ui.cc) { ui.cc = it; RadioLogos.setCountry(ctx, it) }
         }
         Spacer(Modifier.height(8.dp))
+        // stations and a failure at once: the list of an earlier day
+        val old = failed?.takeIf { !list.isNullOrEmpty() }
+        if (old != null) {
+            T("Показан сохранённый список", 13.sp, C.Text.copy(alpha = 0.8f))
+            T(kg.forester.sg.data.Failure.text(old, "Не удалось открыть каталог станций"), 12.sp, C.Sub)
+            Spacer(Modifier.height(6.dp))
+            Pill("Повторить", Lucide.RotateCw, height = 38.dp) { retry++ }
+            Spacer(Modifier.height(8.dp))
+        } else if (short) {
+            T("Показан короткий список без логотипов: полный не загрузился до конца", 12.sp, C.Sub)
+            Spacer(Modifier.height(8.dp))
+        }
         }
         val l = list
         val err = failed

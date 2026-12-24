@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,7 +57,8 @@ fun CustomGauge.toStyle(): DialStyle {
     }
     scale?.let { v ->
         val k = c(v)
-        s = s.copy(tickMajor = k, tickMinor = k.copy(alpha = 0.55f), numbers = k, value = k, unit = k.copy(alpha = 0.75f), tickLow = null, bandText = k)
+        // on a digital meter the minor ticks' colour is that of its unlit «8»s: at half strength they hid the number
+        s = s.copy(tickMajor = k, tickMinor = k.copy(alpha = if (s.lcd) 0.09f else 0.55f), numbers = k, value = k, unit = k.copy(alpha = 0.75f), tickLow = null, bandText = k)
     }
     accent?.let { v ->
         val a = c(v)
@@ -69,7 +71,8 @@ fun CustomGauge.toStyle(): DialStyle {
     ticks?.let { t -> runCatching { TickShape.valueOf(t) }.getOrNull()?.let { s = s.copy(ticks = it) } }
     pattern?.let { p ->
         runCatching { FacePattern.valueOf(p) }.getOrNull()?.let { s = s.copy(pattern = it) }
-        s = s.copy(patternColor = patternColor?.let(::c) ?: defaultPatternColor(s.pattern))
+        s = s.copy(patternColor = patternColor?.let(::c)?.let { if (s.pattern == FacePattern.CARBON) it.copy(alpha = 0.3f) else it }
+            ?: defaultPatternColor(s.pattern, onLight = s.image == null && image == null && s.face.first().let { it.alpha > 0.6f && it.luminance() > 0.5f }))
     }
     when (readout) {
         "none" -> s = s.copy(readout = null, numberOnly = true)
@@ -81,19 +84,27 @@ fun CustomGauge.toStyle(): DialStyle {
     }
     image?.let { s = s.copy(image = it, face = listOf(Color(0x80000000), Color(0x26000000), Color(0x99000000)), minimal = false) }
     numberPct?.let { s = s.copy(numberScale = it / 100f) }
+    readingPct?.let { s = s.copy(readingScale = it / 100f) }
     return s
 }
 
+/** The scale's numbers at [pct]; the reading, now [reading] percent, stays as large as it is: one size used to move both. */
+internal fun CustomGauge.scaled(pct: Int?, reading: Int): CustomGauge =
+    if (pct == numberPct) this else copy(numberPct = pct, readingPct = readingPct ?: reading)
+
 private fun lerpTo(a: Color, b: Color, f: Float) = androidx.compose.ui.graphics.lerp(a, b, f)
 
-private fun defaultPatternColor(p: FacePattern) = when (p) {
+/** [onLight]: white on a white face is no pattern at all, so there the white ones are dark. */
+private fun defaultPatternColor(p: FacePattern, onLight: Boolean) = when (p) {
     FacePattern.SAKURA -> Color(0xFFF9A8D4)
     FacePattern.CAT -> Color(0xFFB8BBC2)
     FacePattern.CHECKER -> Color(0xCC34D399)
     FacePattern.SYNTH -> Color(0x99FF4FD8)
-    FacePattern.STARS, FacePattern.SPARKLES -> Color(0xCCFFFFFF)
+    FacePattern.STARS, FacePattern.SPARKLES -> if (onLight) Color(0x9964748B) else Color(0xCCFFFFFF)
     FacePattern.CIRCUIT -> Color(0x5534D399)
-    else -> Color(0x30FFFFFF)
+    // the weave as the presets have it
+    FacePattern.CARBON -> if (onLight) Color(0x24000000) else Color(0x22FFFFFF)
+    else -> if (onLight) Color(0x26000000) else Color(0x30FFFFFF)
 }
 
 /** Colours offered in the designer. */
@@ -149,6 +160,9 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
                 }
             }
             Column(Modifier.weight(0.58f).fillMaxHeight().cueScroll()) {
+                val shown = g.toStyle()
+                val parts = shown.parts()
+                val base = dialStyle(g.base)
                 Label("Основа")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DialStyles.forEach { st ->
@@ -166,9 +180,13 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
                         }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                T("Показаны настройки, которые меняют эту основу", 11.sp, C.Sub)
                 Label("Фон")
-                Swatches(g.face) { g = g.copy(face = it, image = null) }
-                Spacer(Modifier.height(6.dp))
+                if (DialPart.FACE in parts) {
+                    Swatches(g.face) { g = g.copy(face = it, image = null) }
+                    Spacer(Modifier.height(6.dp))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Chip("Своя картинка…", g.image != null, {
                         // the picture goes to the stored copy, so store the draft first
@@ -182,49 +200,78 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
                 }
                 Label("Шкала и цифры")
                 Swatches(g.scale) { g = g.copy(scale = it) }
-                Label("Подсветка шкалы")
-                Swatches(g.accent) { g = g.copy(accent = it) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                if (DialPart.ACCENT in parts) {
+                    Label("Подсветка шкалы")
+                    Swatches(g.accent) { g = g.copy(accent = it) }
+                }
+                if (DialPart.GLOW in parts) Row(verticalAlignment = Alignment.CenterVertically) {
                     T("Свечение", 13.sp, C.Sub)
                     Spacer(Modifier.width(6.dp))
-                    Switch(g.glow ?: (g.toStyle().glow != null), { g = g.copy(glow = it) },
+                    Switch(g.glow ?: (shown.glow != null), { g = g.copy(glow = it) },
                         colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
                 }
-                Label("Стрелка")
-                Swatches(g.needle) { g = g.copy(needle = it) }
-                Label("Обод")
-                Swatches(g.rim) { g = g.copy(rim = it) }
-                Label("Деления")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(null to "Как в основе", "LINE" to "Линии", "DOT" to "Точки", "TRIANGLE" to "Треугольники").forEach { (v, l) ->
-                        Chip(l, g.ticks == v, { g = g.copy(ticks = v) })
+                if (DialPart.NEEDLE in parts) {
+                    Label("Стрелка")
+                    Swatches(g.needle) { g = g.copy(needle = it) }
+                }
+                if (DialPart.RIM in parts) {
+                    Label("Обод")
+                    Swatches(g.rim) { g = g.copy(rim = it) }
+                }
+                // in the rows of chips: what the base has already is «Как в основе», the same thing twice would change nothing
+                if (DialPart.TICKS in parts) {
+                    Label("Деления")
+                    ChipRow {
+                        Chip("Как в основе", g.ticks == null, { g = g.copy(ticks = null) })
+                        listOf("LINE" to "Линии", "DOT" to "Точки", "TRIANGLE" to "Треугольники").filter { (v, _) -> v != base.ticks.name || g.ticks == v }
+                            .forEach { (v, l) -> Chip(l, g.ticks == v, { g = g.copy(ticks = v) }) }
                     }
                 }
-                Label("Узор на циферблате")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Как в основе", g.pattern == null, { g = g.copy(pattern = null, patternColor = null) })
-                    PatternNames.forEach { (v, l) -> Chip(l, g.pattern == v, { g = g.copy(pattern = v) }) }
-                }
-                if (g.pattern != null && g.pattern != "NONE") {
-                    Label("Цвет узора")
-                    Swatches(g.patternColor) { g = g.copy(patternColor = it) }
-                }
-                Label("Цифры в центре")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(null to "Как в основе", "none" to "Число", "lcd" to "LCD-табло", "frame" to "В рамке").forEach { (v, l) ->
-                        Chip(l, g.readout == v, { g = g.copy(readout = v) })
+                if (DialPart.PATTERN in parts) {
+                    Label("Узор на циферблате")
+                    ChipRow {
+                        Chip("Как в основе", g.pattern == null, { g = g.copy(pattern = null, patternColor = null) })
+                        PatternNames.filter { (v, _) -> v != base.pattern.name || g.pattern == v }
+                            .forEach { (v, l) -> Chip(l, g.pattern == v, { g = g.copy(pattern = v) }) }
+                    }
+                    if (g.pattern != null && g.pattern != "NONE") {
+                        Label("Цвет узора")
+                        Swatches(g.patternColor) { g = g.copy(patternColor = it) }
                     }
                 }
-                Label("Размер цифр")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(null to "Как в основе", 80 to "80%", 100 to "100%", 120 to "120%", 140 to "140%").forEach { (v, l) ->
-                        Chip(l, g.numberPct == v, { g = g.copy(numberPct = v) })
+                if (DialPart.READOUT in parts) {
+                    Label("Цифры в центре")
+                    val window = base.copy(image = g.image ?: base.image).ownWindow()
+                    ChipRow {
+                        Chip("Как в основе", g.readout == null, { g = g.copy(readout = null) })
+                        listOf("none" to "Число", "lcd" to "LCD-табло", "frame" to "В рамке").filter { (v, _) -> v != "none" || window || g.readout == v }
+                            .forEach { (v, l) -> Chip(l, g.readout == v, { g = g.copy(readout = v) }) }
                     }
+                }
+                // two sizes: one used to be called «Размер цифр», and on many bases it moved the scale's numbers alone
+                if (DialPart.SCALE_SIZE in parts) {
+                    Label("Размер цифр шкалы")
+                    ChipRow {
+                        listOf(80, 100, 120, 140).forEach { pct ->
+                            Chip("$pct%", (g.numberPct ?: 100) == pct, { g = g.scaled(pct.takeIf { it != 100 }, Math.round(shown.reading * 100)) })
+                        }
+                    }
+                }
+                Label("Размер показания")
+                ChipRow {
+                    val sizes = shown.readingSizes()
+                    sizes.forEach { pct -> Chip("$pct%", shown.readingNow(sizes) == pct, { g = g.copy(readingPct = pct) }) }
                 }
                 Spacer(Modifier.height(8.dp))
             }
         }
     }
+}
+
+/** Chips in a line that scrolls when the half of the sheet is too narrow for them. */
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
 @Composable

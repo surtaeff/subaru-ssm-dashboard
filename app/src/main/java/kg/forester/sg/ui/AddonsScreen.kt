@@ -245,7 +245,7 @@ private fun ProfileSegment(title: String, selected: Boolean, modifier: Modifier,
             .tapClickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        FitText(title, 14.sp, Modifier, if (selected) C.activeText(C.Text) else C.Sub, FontWeight.Medium, min = 11.sp)
+        FitText(title, 14.sp, Modifier, if (selected) C.activeText(C.Text) else C.Sub, if (selected) C.activeWeight else FontWeight.Medium, min = 11.sp)
     }
 }
 

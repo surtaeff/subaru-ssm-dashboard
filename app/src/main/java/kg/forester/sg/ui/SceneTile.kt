@@ -135,7 +135,7 @@ private fun SceneOverlay(live: State<kg.forester.sg.ssm.EcuSnapshot>, onNav: (()
 
 @Composable
 private fun SpeedDigits(live: State<kg.forester.sg.ssm.EcuSnapshot>, h: Dp) {
-    val text by rememberDigits { live.value.speedKmh?.let { DistanceUnits.speed(it).toString() } ?: "—" }
+    val text by rememberDigits { kg.forester.sg.data.SpeedShown.kmh(live.value)?.let { DistanceUnits.speed(it).toString() } ?: "—" }
     val d = LocalDensity.current
     val size = with(d) { (h * 0.26f).toSp() }
     T(text, size, Color.White, FontWeight.SemiBold, maxLines = 1, tracking = with(d) { (-(h * 0.004f)).toSp() })

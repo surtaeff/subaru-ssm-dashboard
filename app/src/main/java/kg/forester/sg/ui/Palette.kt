@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -244,6 +245,53 @@ data class Palette(
         return Color.Black
     }
 
+    /**
+     * [activeFill] as it is painted: deeper where [activeText] doesn't read on it at 4.5:1. «Ночная гонка» wrote white on
+     * its teal at 3.4:1; its filled buttons had the deeper shade already ([accentFill]).
+     */
+    val solidFill: Color? by lazy {
+        activeFill?.let { fill ->
+            val was = fill.toArgb() and 0xFFFFFF
+            val reads = kg.forester.sg.data.ContrastFix.tone(was, (activeText ?: text).toArgb(), kg.forester.sg.data.ContrastFix.READ)
+            if (reads == was) fill else Color(reads or (0xFF shl 24))
+        }
+    }
+
+    private val tints = java.util.concurrent.ConcurrentHashMap<ULong, ULong>()
+
+    /**
+     * [tint] of the accent under the usual text ([text]), as strong as that text reads on it at 4.5:1 on every panel of
+     * this theme, over the darkest and the lightest of its background. In «Студия» the accent is white, like the text: at
+     * 28 % of it a chosen chip went pale and its words with it (a tester's «Таблица»; 4.4:1, at night 3.7:1).
+     */
+    fun tintFill(tint: Color): Color {
+        // a full colour is no tint: the caller has its own words for it
+        if (tint.alpha == 1f || tint.alpha <= MIN_TINT) return tint
+        return Color(tints.getOrPut(tint.value) { weakened(tint).value })
+    }
+
+    private fun weakened(tint: Color): Color {
+        val fix = kg.forester.sg.data.ContrastFix
+        val grounds = listOf(bg, bgTop, lightest).map { it.toArgb() and 0xFFFFFF }
+            .flatMap { under -> listOf(card, cardHi, sheet).map { fix.over(it.toArgb(), under) } }
+        // as weak as the night half of «Тема днём и ночью» makes the words (C.nightDim)
+        val words = (if (dark) dimmed(text, NIGHT_TEXT) else text).toArgb() and 0xFFFFFF
+        fun reads(a: Float): Boolean {
+            val top = tint.copy(alpha = a).toArgb()
+            return grounds.all { fix.ratio(words, fix.over(top, it)) >= fix.READ }
+        }
+        if (reads(tint.alpha)) return tint
+        var a = tint.alpha
+        while (a > MIN_TINT && !reads(a)) a -= 0.02f
+        return tint.copy(alpha = a.coerceAtLeast(MIN_TINT))
+    }
+
+    /**
+     * The weight of the words on a chosen item. A thin theme with a solid light fill («Нуар», black on white) takes one
+     * step more: thin dark strokes drown in the white on a head unit's glass, though the contrast is 21:1.
+     */
+    val activeWeight: FontWeight get() = if (thin && activeFill != null) FontWeight.SemiBold else FontWeight.Medium
+
     /** The weight text is set in: the same in Неон; thin here, and big numerals light. */
     fun weight(w: FontWeight, sizeSp: Float): FontWeight = when {
         boldText && w.weight >= FontWeight.Medium.weight -> FontWeight.Bold
@@ -255,6 +303,9 @@ data class Palette(
     }
 
     companion object {
+        /** A chosen item's tint is never weaker than this: with the accent's edge it still tells itself from the others. */
+        const val MIN_TINT = 0.10f
+
         /** From here up a number counts as a big numeral. */
         const val BIG_SP = 20f
 

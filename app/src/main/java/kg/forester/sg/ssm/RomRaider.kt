@@ -79,18 +79,19 @@ data class RrParam(
 
     /** [text] and the unit as the driver chose them: a speed or a distance from the ECU is said in miles. */
     fun shownText(v: Double?): String =
-        text(kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let { k -> v?.let { kg.forester.sg.data.DistanceUnits.shown(k, it.toFloat()).toDouble() } } ?: v)
+        text(kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let { k -> v?.let { kg.forester.sg.data.DistanceUnits.shown(k, it.toFloat()).toDouble() } } ?: v,
+            if (kg.forester.sg.data.DistanceUnits.bar && unitsRu == "кПа") 2 else 0)
 
     val shownUnit: String get() = kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unitsRu
 
     /** Value text with this parameter's format ("0.00" → 2 decimals). */
-    fun text(v: Double?): String {
+    fun text(v: Double?, moreDigits: Int = 0): String {
         if (v == null || v.isNaN() || v.isInfinite()) return "—"
         if (labels != null && v == Math.rint(v)) labels[v.toInt()]?.let { return it }
         if (kind == Kind.SWITCH) return if (v != 0.0) "вкл" else "выкл"
         if (kotlin.math.abs(v) >= 1e7) return "%.3g".format(v) // a float address read on the wrong ROM is junk
         val dec = format.substringAfter('.', "").count { it == '0' || it == '#' }
-        return "%.${dec}f".format(v)
+        return "%.${if (moreDigits > 0) (dec + moreDigits).coerceAtMost(3) else dec}f".format(v)
     }
 }
 

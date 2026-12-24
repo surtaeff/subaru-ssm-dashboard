@@ -2612,7 +2612,9 @@ FWD: вставлен предохранитель, задний мост отк
 Авторадио	Авторадио
 Радио Рекорд	Радио Рекорд
 Интернет	Internet
-Радио магнитолы не ответило	The head unit's radio didn't answer
+Включаю радио магнитолы…	Turning on the head unit's radio…
+Отсюда радио магнитолы не включилось, открыто её собственное приложение	The head unit's radio didn't turn on from here, its own app is open
+Радио магнитолы не ответило, и её приложение радио не нашлось	The head unit's radio didn't answer, and its radio app wasn't found
  МГц	 MHz
  кГц	 kHz
 отпустите, найду станцию рядом	release, I'll find a nearby station
@@ -4689,7 +4691,9 @@ Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Waveshare ESP32-S3 LCD 1.28" r
 похоже на кочку	looks like a bump
 Редкие откаты на 1–2° под нагрузкой — обычная работа ЭБУ (плохой бензин, жара, кочки дают ложную детонацию). Стоит разобраться, если откаты глубже 3°, частые или идут на прогретом моторе при ровной езде. Все случаи пишутся в logs/knock.csv. «Похоже на кочку»: короткий неглубокий откат без нагрузки в тот же миг, что толчок по датчику магнитолы; в счёт откатов такие не идут, предупреждения от этого не меняются.	Occasional 1–2° pulls under load are normal ECU work (poor fuel, heat, bumps give false knock). Worth a look if pulls are deeper than 3°, frequent or come with a warm engine at steady driving. All cases are written to logs/knock.csv. “Looks like a bump”: a short shallow pull with no load at the moment of a jolt on the unit's sensor; these stay out of the count, warnings don't change.
 Температура масла. У большинства EJ своего датчика нет, это оценка по ОЖ, времени и нагрузке: прогретое масло обычно на 10–20° горячее антифриза, под нагрузкой больше, но точность у оценки условная (если есть с чем сравнить, в настройках машины есть поправка). Пока антифриз ниже 80°, не крутите выше 3000–3500 оборотов. Лампа давления масла загорается почти при нуле (0,15 бар, а норма на горячих холостых от 1 бара): если загорелась, глушите сразу. Уровень щупом проверяйте хотя бы раз в пару заправок.	Oil temperature. Most EJs have no sensor of their own, this is an estimate from coolant, time and load: warm oil is usually 10–20° hotter than the coolant, more under load, but the estimate's accuracy is limited (if you have something to compare with, the car settings have a correction). While the coolant is below 80°, don't rev above 3000–3500 rpm. The oil pressure lamp comes on at almost zero (0.15 bar, normal is from 1 bar at a hot idle): if it lights, stop the engine at once. Check the level with the dipstick at least every couple of fill-ups.
-Размер цифр	Number size
+Размер цифр шкалы	Scale number size
+Размер показания	Reading size
+Показаны настройки, которые меняют эту основу	Only the settings that change this base are shown
 Свои отметки на шкале, например 40, 60, 90, 110	Own marks on the scale, e.g. 40, 60, 90, 110
 Как в дизайне	As in the design
 ЭБУ не ответил на часть значений ({}), они остались пустыми	The ECU didn't answer some values ({}), they stay empty
@@ -4727,7 +4731,6 @@ Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Waveshare ESP32-S3 LCD 1.28" r
 ошибка в XML, строка {}	XML error, line {}
 // data/DistanceUnits.kt and what shows in miles
 Единицы расстояния	Distance units
-Скорость, пробег, запас хода и расход. Топливо в литрах, давление и температура не меняются. Логи всегда в километрах	Speed, distance, range and consumption. Fuel stays in litres, pressure and temperature don't change. Logs are always in kilometres
 Километры	Kilometres
 Мили	Miles
 миль/ч	mph
@@ -5717,6 +5720,11 @@ CarPulse больше не главный экран: Android снимает э�
 Каталог станций не открылся: сервер radio-browser.info не отвечает	The station catalogue didn't open: the radio-browser.info server doesn't answer
 Каталог станций не открылся: нет связи с сервером radio-browser.info	The station catalogue didn't open: no connection to the radio-browser.info server
 Каталог станций не открылся: сервер ответил ошибкой, попробуйте позже	The station catalogue didn't open: the server answered with an error, try later
+Каталог станций не открылся: связь с radio-browser.info обрывается. Попробуйте другую сеть, например раздачу с телефона	The station catalogue didn't open: the connection to radio-browser.info breaks off. Try another network, a phone hotspot for example
+Магнитола не в сети, каталог станций не открыть. Включите Wi-Fi или раздачу с телефона	The head unit is offline, the station catalogue can't be opened. Turn on Wi-Fi or a phone hotspot
+Интернет есть, но каталог станций radio-browser.info не отвечает. Попробуйте позже или через другую сеть	The internet works, but the station catalogue radio-browser.info doesn't answer. Try later or over another network
+Показан сохранённый список	Showing the saved list
+Показан короткий список без логотипов: полный не загрузился до конца	Showing a short list without logos: the full one didn't load to the end
 // ui/EcuDefsUi.kt
 Адреса для прошивки не из базы	Addresses for a ROM not in the base
 Прошивки нет ни в RomRaider, ни в SubaruDefs (так у большинства европейских Legacy и Outback BL/BP). Приложение берёт адреса IAM, коррекций по детонации и топливного обучения у похожих прошивок и оставляет только те, что подтвердились чтением на вашем ЭБУ при работающем двигателе. Такие параметры помечены «подобрано»: сверьте их с RomRaider или ActiveOBD. В ЭБУ ничего не записывается	The ROM is neither in RomRaider nor in SubaruDefs (most European Legacy and Outback BL/BP). The app takes the IAM, knock correction and fuel learning addresses from similar ROMs and keeps only those confirmed by reading your ECU with the engine running. Such parameters are marked “matched”: check them against RomRaider or ActiveOBD. Nothing is written to the ECU
@@ -7116,3 +7124,17 @@ LED-кольца и таблица	LED rings and a table
 Машина на ночной трассе между светящимися приборами, под ними десять карточек с графиками и отметкой «Норма»	The car on a night road between glowing dials, ten cards with charts and an “OK” mark below
 Ваши пороги из списка «Свои тревоги»	Your limits from the Own alarms list
 Тёмные карточки с графиком последних двух минут и отметкой «Норма»	Dark cards with a chart of the last two minutes and a “Normal” mark
+Разрежение, целевой наддув, абсолютное и атмосферное давление, в том числе у параметров со страницы «Датчики». Карточка «Наддув» всегда в барах. Логи всегда в кПа	Vacuum, target boost, absolute and atmospheric pressure, including the parameters from the Sensors page. The Boost card is always in bar. Logs are always in kPa
+Скорость, пробег, запас хода и расход. Топливо в литрах, температура не меняется. Логи всегда в километрах	Speed, mileage, range and consumption. Fuel stays in litres, temperature doesn't change. Logs are always in kilometres
+Скорость на приборах	Speed on the gauges
+Блок двигателя может врать из-за других шин или главной пары. Поездки, замеры и предупреждения от этого выбора не меняются	The engine unit may be off because of other tyres or a different final drive. Trips, runs and warnings don't change with this choice
+Из ЭБУ	From the ECU
+ЭБУ с поправкой	ECU, corrected
+По GPS	By GPS
+Спутники отстают примерно на секунду. Когда сигнала нет, показывается скорость ЭБУ с поправкой	Satellites lag by about a second. With no signal the corrected ECU speed is shown
+Поправка сама, по GPS	Automatic, from GPS
+Своя	My own
+Щадящий обмен	Gentle exchange
+Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Показания обновляются примерно раз в 1–2 секунды. Для машин, где после подключения загораются лампы ABS или DCCD: поможет ли, пока не проверено	Short requests with pauses, no fast poll, no trouble codes and no checks on connecting. Readings update about every 1–2 seconds. For cars where the ABS or DCCD lamps light after connecting: whether it helps is not verified yet
+Кабель забирает другое приложение. Закройте его, CarPulse подключится сам	Another app keeps taking the cable. Close it and CarPulse will connect by itself
+разрежение	vacuum

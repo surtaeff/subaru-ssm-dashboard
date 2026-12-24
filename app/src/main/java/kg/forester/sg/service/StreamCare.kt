@@ -17,8 +17,11 @@ object StreamCare {
     /** The ROMs seen falling silent on every interrupted stream (A41009, Legacy/Outback BP 2.5/3.0). */
     val KNOWN_FRAGILE = setOf("2F04207406", "2F04207006")
 
-    /** The transmission's turn on a fragile ROM while it streams: once a minute (ATF temperature changes slowly). */
-    const val TCU_GAP_MS = 60_000L
+    /**
+     * The transmission's turn on a fragile ROM while it streams (ATF temperature changes slowly). Once a minute till
+     * beta24: each is a hole of 2.6 s, and about one restart in ten fell silent for 10–20 s (Z259PJUQ, 2026-12-24).
+     */
+    const val TCU_GAP_MS = 180_000L
 
     /**
      * A ROM whose stream is spared the periodic interruptions: [setting] («Беречь быстрый опрос») on, and either a
@@ -31,7 +34,7 @@ object StreamCare {
     const val TCU_GAP_GRAPHS_MS = 300_000L
 
     /** The stream runs at least this many times the restart pause between two interruptions. */
-    const val PAUSE_SHARE = 15
+    const val PAUSE_SHARE = 45
 
     /**
      * The stream's run between two transmission reads: [base] as it was, at least [TCU_GAP_MS] on a fragile ROM
@@ -277,9 +280,13 @@ internal object StreamPlan {
      */
     const val WATCH_APART_MS = 30_000L
 
+    /** At a start of the stream the watched ones read apart are read again when that was [sinceMs] ago, or are a new list. */
+    fun watchAtStart(sinceMs: Long, newList: Boolean): Boolean = newList || sinceMs >= WATCH_AT_START_MS
+    const val WATCH_AT_START_MS = 20_000L
+
     /**
      * The running stream is to be stopped now for the watched parameters ([watchApart]: some are left out of it or
-     * don't answer), [sinceMs] after the last start: every [WATCH_APART_MS], but on a fragile ROM only with the
+     * don't answer), [sinceMs] after they were last read: every [WATCH_APART_MS], but on a fragile ROM only with the
      * transmission's turn, at most every [StreamCare.TCU_GAP_MS]. Z259PJUQ (2F04207006, beta20, 2026-12-20 07:44–07:47)
      * had its 13 watched ones out of the stream after a silence: the stream stopped every 10 s for them, each restart
      * after the learnt 2 s pause, and at 07:47:34 one restart fell silent for good (plain requests, ~1 sample a
@@ -325,12 +332,13 @@ internal object StreamPlan {
         !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs)
 
     /** A stream with no frame at all from an ECU that is known to stream is tried again this long after it. */
-    const val NO_STREAM_RETRY_MS = 60_000L
+    const val NO_STREAM_RETRY_MS = 15_000L
 
     /**
      * A connection's first stream gave no frame ([sinceMs] ago) and plain requests go on: tried again when [prefer] says
      * the stream has given this ECU far more. Z259PJUQ (2F04207006) reconnected at 19:51 into a mute, its first stream was
-     * silent, and that was taken for «doesn't stream»: 40 min at a sample a second after 12 a second.
+     * silent, and that was taken for «doesn't stream»: 40 min at a sample a second after 12 a second. A minute's wait
+     * till beta24: on 2026-12-24 the same car went mute on plain requests three times within each (0.8 samples a second).
      */
     fun retryNoStream(prefer: Boolean?, sinceMs: Long): Boolean = prefer == true && sinceMs >= NO_STREAM_RETRY_MS
 

@@ -103,8 +103,8 @@ private fun NightRoadScene(l: RoadLayout, live: State<kg.forester.sg.ssm.EcuSnap
     val art by produceState(RoadArt.ready(l, density.density, tier), l, density.density, tier) {
         value = RoadArt.ready(l, density.density, tier) ?: withContext(Dispatchers.Default) { RoadArt.make(l, density.density, density.fontScale, tier, keep = !preview) }
     }
-    val reading = remember(live) { derivedStateOf { (live.value.speedKmh?.toFloat() ?: 0f).coerceIn(0f, RoadScene.TOP_KMH) } }
-    val speed = rememberSmooth(reading, RoadScene.TOP_KMH, shownHz = SceneHz) { live.value.speedKmh != null }
+    val reading = remember(live) { derivedStateOf { (kg.forester.sg.data.SpeedShown.kmh(live.value)?.toFloat() ?: 0f).coerceIn(0f, RoadScene.TOP_KMH) } }
+    val speed = rememberSmooth(reading, RoadScene.TOP_KMH, shownHz = SceneHz) { kg.forester.sg.data.SpeedShown.kmh(live.value) != null }
 
     Box(Modifier.fillMaxSize().drawBehind {
         val a = art
@@ -207,7 +207,7 @@ private fun bladeColour(f: Float): Color =
 /** The number, as on the other cards: from the same reading at the same pace, «—» without one. */
 @Composable
 private fun SpeedText(l: RoadLayout, live: State<kg.forester.sg.ssm.EcuSnapshot>, density: Density) {
-    val text by rememberDigits { orDash(live.value.speedKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) }) }
+    val text by rememberDigits { orDash(kg.forester.sg.data.SpeedShown.kmh(live.value)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }) }
     // the size by the card, not by the system's font setting: it fills the arc as it is
     fun fixedSp(dp: Float) = (dp / density.fontScale).sp
     Box(Modifier.offset((l.cx - l.bladeInner).dp, (l.numberCy - l.numberSize * 0.75f).dp).size((l.bladeInner * 2).dp, (l.numberSize * 1.5f).dp), contentAlignment = Alignment.Center) {

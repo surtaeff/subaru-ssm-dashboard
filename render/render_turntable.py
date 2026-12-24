@@ -554,13 +554,18 @@ def fix_sh_model():
     bb = blank.node_tree.nodes["Principled BSDF"]
     bb.inputs["Base Color"].default_value = (0.9, 0.9, 0.9, 1)
     bb.inputs["Roughness"].default_value = 0.5
-    # rear: flat tailgate recess at z 0.70-0.80; front: lower bumper, centre line y = 1.0625
-    for name, loc, ry in (("PlateFront", (1.528, 1.0625, 0.50), -90), ("PlateRear", (5.962, 1.0625, 0.755), 90)):
-        bpy.ops.mesh.primitive_plane_add(size=1, location=loc, rotation=(0, math.radians(ry), 0))
-        pl = bpy.context.active_object
-        pl.name = name
-        pl.scale = (0.113, 0.52, 1)
-        pl.data.materials.append(blank)
+    # front: the lower bumper's painted beam (z 0.46-0.64), centre line y = 1.0625
+    bpy.ops.mesh.primitive_plane_add(size=1, location=(1.528, 1.0625, 0.50), rotation=(0, math.radians(-90), 0))
+    pl = bpy.context.active_object
+    pl.name = "PlateFront"
+    pl.scale = (0.113, 0.52, 1)
+    pl.data.materials.append(blank)
+    # rear: the tailgate's own recess right under the emblem. Its floor is z 0.85-1.01, 0.6-0.7 m wide, and leans
+    # 11 degrees forward (ray casts along X: x 5.929 at z 0.86, 5.902 at z 1.00). The plate used to be on the flat strip
+    # below it, z 0.755, just over the bumper (testers: «номер поднять»)
+    # packing: frames 29 and 57 (70 degrees to the side) go without the rear quad in plates.json, as before: the recess's
+    # edge hides the plate's upper corner there, and the app's text would lie over the hatch
+    add_plate("PlateRear", (5.915, 1.0625, 0.93), (0.982, 0, 0.19), 0.52, lift=0.006)
 
 # ---------- helpers for the Sketchfab models below ----------
 # Every fix_<id>_model() leaves the car in metres, Z up, front towards -Y, centred, wheels on z = 0

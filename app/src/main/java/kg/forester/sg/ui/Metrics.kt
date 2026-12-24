@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.composables.icons.lucide.*
+import kg.forester.sg.data.shownKmh
 import kg.forester.sg.data.Derived
 import kg.forester.sg.data.DistanceUnits
 import kg.forester.sg.data.Mixture
@@ -91,12 +92,13 @@ class Indicator(
     private val fixedMin = min
     val title: String get() = (if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle) + (markNow?.invoke() ?: "")
     val short: String get() = (if (mixture) Mixture.label(fixedShort) else fixedShort) + (markNow?.invoke() ?: "")
-    val format: String get() = if (mixture) Mixture.format(fixedFormat) else fixedFormat
-    val min: Float get() = if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
+    val format: String get() = if (mixture) Mixture.format(fixedFormat) else DistanceUnits.format(kind, fixedFormat)
+    private val pressure = kind == DistanceUnits.Kind.PRESSURE
+    val min: Float get() = if (pressure) DistanceUnits.pressure(fixedMin) else if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
     private val fixedMax = max
-    val max: Float get() = maxNow?.invoke() ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
+    val max: Float get() = maxNow?.invoke()?.let { if (pressure) DistanceUnits.pressure(it) else it } ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
     private val fixedWarn = warnAbove
-    val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn?.let { if (lambdaNow) Mixture.shown(it) else it }
+    val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn?.let { if (pressure) DistanceUnits.pressure(it) else if (lambdaNow) Mixture.shown(it) else it }
     fun text(v: Float?) = v?.takeIf { !it.isNaN() }?.let { format.format(it) } ?: "—"
     fun warn(v: Float?) = WarnRule(warnAbove, warnBelow, warnAbs).hits(v)
     val warnRule: WarnRule get() = WarnRule(warnAbove, warnBelow, warnAbs)
@@ -114,7 +116,7 @@ object Metrics {
         // engine
         Indicator("rpm", "Обороты", "Обороты", Lucide.Gauge, "об/мин", "%.0f", 0f, 7000f, "Двигатель", warnAbove = 6000f,
             maxNow = { Repo.engineProfile.value.rpmTop }, warnNow = { Repo.engineProfile.value.rpmRedFrom }) { it.e.rpm?.toFloat() },
-        Indicator("speed", "Скорость", "Скорость", Lucide.Car, "км/ч", "%.0f", 0f, 200f, "Двигатель", kind = DistanceUnits.Kind.SPEED) { it.e.speedKmh?.toFloat() },
+        Indicator("speed", "Скорость", "Скорость", Lucide.Car, "км/ч", "%.0f", 0f, 200f, "Двигатель", kind = DistanceUnits.Kind.SPEED) { it.e.shownKmh?.toFloat() },
         Indicator("coolant", "Темп. ОЖ", "Темп. ОЖ", Lucide.Thermometer, "°C", "%.0f", 40f, 110f, "Двигатель", warnAbove = Warn.of("coolant").above) { it.e.coolantC?.toFloat() },
         Indicator("intake", "Темп. впуска", "Впуск", Lucide.ThermometerSnowflake, "°C", "%.0f", -20f, 70f, "Двигатель", warnAbove = Warn.of("intake").above) { it.e.intakeC?.toFloat() },
         // without an oil sensor (the EJ has none) the number is the guard's estimate from the coolant and load: the name says
@@ -158,14 +160,14 @@ object Metrics {
         Indicator("flkc", "FLKC (обучение)", "FLKC", Lucide.Waves, "°", "%.1f", -8f, 0f, "Зажигание", warnBelow = Warn.of("flkc").below) { it.guard.flkc },
         // boost
         Indicator("boost", "Наддув", "Наддув", Lucide.Fan, "бар", "%.2f", 0f, 1.2f, "Наддув", maxNow = { Scales.boost.top.value }) { it.e.boostBar },
-        Indicator("gaugeKpa", "Наддув / разрежение", "Наддув", Lucide.CircleArrowUp, "кПа", "%.0f", -80f, 120f, "Наддув", maxNow = { Scales.boostKpa }) { it.e.gaugeKpa },
-        Indicator("targetBoost", "Целевой наддув", "Цель", Lucide.Target, "кПа", "%.0f", 0f, 120f, "Наддув", maxNow = { Scales.boostKpa }) { it.guard.targetBoostKpa },
+        Indicator("gaugeKpa", "Наддув / разрежение", "Наддув", Lucide.CircleArrowUp, "кПа", "%.0f", -80f, 120f, "Наддув", maxNow = { Scales.boostKpa }, kind = DistanceUnits.Kind.PRESSURE) { it.e.gaugeKpa },
+        Indicator("targetBoost", "Целевой наддув", "Цель", Lucide.Target, "кПа", "%.0f", 0f, 120f, "Наддув", maxNow = { Scales.boostKpa }, kind = DistanceUnits.Kind.PRESSURE) { it.guard.targetBoostKpa },
         // the target minus what the manifold has: positive = short of it (after the spool ±10 kPa is normal, Cobb)
-        Indicator("boostErr", "Ошибка наддува (цель − факт)", "Ошибка надд.", Lucide.Crosshair, "кПа", "%+.0f", -40f, 40f, "Наддув", warnAbove = 15f, warnBelow = -20f) { c ->
+        Indicator("boostErr", "Ошибка наддува (цель − факт)", "Ошибка надд.", Lucide.Crosshair, "кПа", "%+.0f", -40f, 40f, "Наддув", warnAbove = 15f, warnBelow = -20f, kind = DistanceUnits.Kind.PRESSURE) { c ->
             c.guard.targetBoostKpa?.let { t -> c.e.gaugeKpa?.takeIf { it > 0f }?.let { t - it } }
         },
-        Indicator("map", "Абс. давление", "Абс. давл.", Lucide.Gauge, "кПа", "%.0f", 20f, 220f, "Наддув", maxNow = { 100f + Scales.boostKpa }) { it.e.mapKpa },
-        Indicator("atm", "Атм. давление", "Атм.", Lucide.Cloudy, "кПа", "%.0f", 70f, 105f, "Наддув") { it.e.atmKpa },
+        Indicator("map", "Абс. давление", "Абс. давл.", Lucide.Gauge, "кПа", "%.0f", 20f, 220f, "Наддув", maxNow = { 100f + Scales.boostKpa }, kind = DistanceUnits.Kind.PRESSURE) { it.e.mapKpa },
+        Indicator("atm", "Атм. давление", "Атм.", Lucide.Cloudy, "кПа", "%.0f", 70f, 105f, "Наддув", kind = DistanceUnits.Kind.PRESSURE) { it.e.atmKpa },
         Indicator("wgdc", "Wastegate", "Wastegate", Lucide.Tornado, "%", "%.0f", 0f, 100f, "Наддув") { it.e.wastegatePct },
         // transmission
         Indicator("atf", "Темп. ATF", "ATF", Lucide.ThermometerSun, "°C", "%.0f", 0f, 130f, "АКПП", warnAbove = Warn.of("atf").above) { it.t?.atfC?.toFloat() },

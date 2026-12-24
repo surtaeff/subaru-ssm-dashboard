@@ -397,6 +397,7 @@ fun sportLabel(id: String, avail: List<kg.forester.sg.ssm.RrParam>): String =
 /** The values as States, each changing on its own, read by its [Cell] alone: a reading doesn't recompose the page. */
 @Composable
 private fun sportValues(ids: List<String>): List<androidx.compose.runtime.State<SportValue>> {
+    if ("gear" in ids) WantsTcu(Repo.gearShown)
     val ctx = rememberMetricCtx()
     val avail = Repo.rrAvailable.collectAsState()
     return remember(ids, ctx, avail) {

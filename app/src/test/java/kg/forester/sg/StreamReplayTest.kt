@@ -134,15 +134,16 @@ class StreamReplayTest {
         assertEquals(7, l.stops.size)
     }
 
-    @Test fun z259_withStreamCareOneTransmissionReadAMinuteAndNoCodeLook() {
+    @Test fun z259_withStreamCareOneTransmissionReadInThreeMinutesAndNoCodeLook() {
         val l = Loop(ROM_006, manual = false, care = true, restarts = StreamRestarts(clock = { 0L }), score = ModeScore())
         l.connect(0)
         // the first start (25.283, with the watched addresses): the codes and the transmission while the line is quiet
         l.start(1_831)
         assertEquals(listOf(1_831L to "codes", 1_831L to "tcu"), l.quiet)
         l.start(3_816)
-        // what beta19 stopped seven times by 21.1 s runs on; the transmission's next turn a minute after its first
-        val first = l.run(3_816, 64_833, 64)!!
+        // what beta19 stopped seven times by 21.1 s runs on; the transmission's next turn three minutes after its
+        // first (a minute until beta24: each of them was a chance for this ECU to fall silent)
+        val first = l.run(3_816, 190_000, 194)!!
         assertEquals("tcu", first.second)
         assertTrue("${first.first}", first.first >= 1_831 + TCU_FIRST_READ_MS + StreamCare.TCU_GAP_MS)
         assertEquals(1, l.stops.size)

@@ -47,6 +47,7 @@ data class Detected(val id: String, val matches: List<String>)
 private val MICRONTEK_PACKAGES = listOf("android.microntek.service", "com.microntek.bluetooth", "android.microntek.mtcser")
 private const val MICRONTEK_CLASS = "android.microntek.CarManager"
 private const val TOPWAY_CLASS = "android.tw.john.TWUtil"
+private const val TOPWAY_RADIO = "com.tw.radio"
 
 private const val TW_RETRY_MS = 30L * 24 * 60 * 60 * 1000
 
@@ -100,10 +101,13 @@ private fun firmSign(family: String, s: PlatformSignals): Boolean = when (family
 /**
  * A launcher entry with "microntek" in its name can be any installed app, and mcu_current_source isn't known to be
  * NWD's alone: they tell a family only when nothing firm does, or an FYT unit could come out as two families.
+ * Topway's class with its radio app is one of them too: TWUtil's open is refused while the stock radio holds the tuner,
+ * and such a unit had no FM at all, not even the way to its own radio app.
  */
 private fun looseSign(family: String, s: PlatformSignals): Boolean = when (family) {
     MICRONTEK -> s.launchers.any { "microntek" in it }
     NWD -> !s.mcuSource.isNullOrBlank()
+    TOPWAY -> TOPWAY_CLASS in s.classes && TOPWAY_RADIO in s.packages
     else -> false
 }
 
@@ -128,7 +132,8 @@ fun quickFamily(ctx: Context): String = detectFamily(PlatformProbe.quick(ctx, la
 /** The launcher list only serves as a loose sign: not worth asking for once a firm one is there. */
 internal fun needsLaunchers(s: PlatformSignals) = detectOrder.none { firmSign(it, s) }
 
-private val FAMILY_PREFIXES = listOf("com.syu.", "android.microntek.", "com.microntek.", "com.nwd.", "com.ts.", "android.tw.", "com.spd.", "com.hcn.")
+/** Topway's class is android.tw.…, its apps are com.tw.… (com.tw.radio, com.tw.bt, com.tw.service). */
+internal val FAMILY_PREFIXES = listOf("com.syu.", "android.microntek.", "com.microntek.", "com.nwd.", "com.ts.", "android.tw.", "com.tw.", "com.spd.", "com.hcn.")
 
 /** For the log, which drivers send: the signs and the head-unit families' own packages, never the apps they installed. */
 internal fun PlatformSignals.forLog(): String = listOfNotNull(
@@ -148,7 +153,7 @@ internal object PlatformProbe {
     /** onServiceConnected comes on the main thread, which is busy while the app starts. */
     private const val BIND_LIMIT_MS = 5000L
     private val ASKED = MICRONTEK_PACKAGES + listOf(
-        "com.syu.ms", "com.nwd.kernel", "com.nwd.radio.service", "com.ts.MainUI", "com.spd.radio", "com.hcn.autoradio",
+        "com.syu.ms", "com.nwd.kernel", "com.nwd.radio.service", "com.ts.MainUI", "com.spd.radio", "com.hcn.autoradio", TOPWAY_RADIO,
     )
 
     /** At once, on any thread: the package manager and the class loader, as the old checks on the UI thread. */

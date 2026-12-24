@@ -77,10 +77,14 @@ class CodeWatch {
 
     /**
      * Whether to look now. [streaming]: the ECU's stream is running and the look would stop it; on a [fragile] ECU it
-     * waits for the stream to be down, unless the driver asked ([ask]).
+     * waits for the stream to be down, unless the driver asked ([ask]). On the others a look on the move is a hole of
+     * 1.6 s in every needle (746T4Z4J, 2026-12-24: every 5 min to the second): it waits for a standstill, [MOVING_MS] at most.
      */
-    fun due(now: Long, streaming: Boolean = false, fragile: Boolean = false): Boolean =
-        asked || (now >= nextMs && !(fragile && streaming))
+    fun due(now: Long, streaming: Boolean = false, fragile: Boolean = false, moving: Boolean = false): Boolean =
+        asked || (now >= nextMs && !(fragile && streaming) && !(streaming && moving && now < nextMs + MOVING_MS))
+
+    /** The driver asked for a look (see [ask]). */
+    val askedNow: Boolean get() = asked
 
     fun done(now: Long) {
         asked = false
@@ -91,6 +95,8 @@ class CodeWatch {
     companion object {
         const val FIRST_MS = 8_000L
         const val EVERY_MS = 300_000L
+        /** On the move with the stream running a look that is due waits this long for the car to stop. */
+        const val MOVING_MS = 15 * 60_000L
         /** A settled look's codes stand for a reconnect's first look this long (a drive's reconnects, not the next one). */
         const val SETTLED_MS = 10 * 60_000L
 

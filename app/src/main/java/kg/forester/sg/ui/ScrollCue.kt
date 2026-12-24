@@ -72,7 +72,8 @@ private fun ContentDrawScope.cue(thumb: Pair<Float, Float>?, upMore: Boolean, do
     drawContent()
     if (thumb == null) return
     if (fade != null) {
-        val h = minOf(18.dp.toPx(), size.height / 4)
+        // half a chip's height: at 18 dp a row of chosen chips, solid and light, ended in a hard cut at the sheet's edge
+        val h = minOf(28.dp.toPx(), size.height / 6)
         if (upMore) drawRect(Brush.verticalGradient(listOf(fade, fade.copy(alpha = 0f)), 0f, h), size = Size(size.width, h))
         if (downMore) drawRect(Brush.verticalGradient(listOf(fade.copy(alpha = 0f), fade), size.height - h, size.height),
             Offset(0f, size.height - h), Size(size.width, h))

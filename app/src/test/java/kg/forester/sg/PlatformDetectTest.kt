@@ -81,6 +81,18 @@ class PlatformDetectTest {
         assertEquals(GENERIC, id(PlatformSignals(twOpen = null)))
     }
 
+    // the open is refused while the stock radio holds the tuner: the class and the radio app tell the unit all the same
+    @Test fun topwayByItsClassAndRadioAppWhenTheOpenIsRefused() {
+        val s = PlatformSignals(packages = setOf("com.tw.radio"), classes = setOf("android.tw.john.TWUtil"))
+        assertEquals(TOPWAY, id(s))
+        assertEquals(TOPWAY, id(s.copy(twOpen = -1)))
+        assertEquals(TOPWAY, id(s.copy(twOpen = 0)))
+        // neither alone, and never against another family's real sign
+        assertEquals(GENERIC, id(PlatformSignals(packages = setOf("com.tw.radio"))))
+        assertEquals(GENERIC, id(PlatformSignals(classes = setOf("android.tw.john.TWUtil"))))
+        assertEquals(Detected(FYT, listOf(FYT)), detectFamily(s.copy(packages = s.packages + "com.syu.ms")))
+    }
+
     @Test fun spdAndHcnByPackage() {
         assertEquals(SPD, id(PlatformSignals(packages = setOf("com.spd.radio"))))
         assertEquals(HCN, id(PlatformSignals(packages = setOf("com.hcn.autoradio"))))

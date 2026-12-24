@@ -31,8 +31,8 @@ class StreamCareTest {
     @Test fun transmissionOnceAMinuteOnAFragileRom() {
         assertEquals(3000L, StreamCare.tcuGapMs(3000L, fragile = false))
         assertEquals(20_000L, StreamCare.tcuGapMs(20_000L, fragile = false))
-        assertEquals(60_000L, StreamCare.tcuGapMs(3000L, fragile = true))
-        assertEquals(90_000L, StreamCare.tcuGapMs(90_000L, fragile = true))
+        assertEquals(180_000L, StreamCare.tcuGapMs(3000L, fragile = true))
+        assertEquals(240_000L, StreamCare.tcuGapMs(240_000L, fragile = true))
     }
 
     @Test fun codesNeverStopAFragileStream() {
@@ -116,9 +116,9 @@ class StreamCareTest {
      */
     @Test fun aLearntPauseMakesTheInterruptionsRarer() {
         assertEquals(3000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 0L))
-        assertEquals(4500L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 300L))
-        assertEquals(30_000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 2000L))
-        assertEquals("a fragile one keeps its minute", 60_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L))
+        assertEquals(13_500L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 300L))
+        assertEquals(90_000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 2000L))
+        assertEquals("a fragile one keeps its three minutes", 180_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L))
         assertEquals("graphs on the screen", 300_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L, graphs = true))
         assertEquals("an ordinary ROM: as ever", 3000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 0L, graphs = true))
     }

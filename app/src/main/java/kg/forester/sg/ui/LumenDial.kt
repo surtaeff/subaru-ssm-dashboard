@@ -325,7 +325,8 @@ internal class LumenArt(
         range?.let { (lo, hi) -> mark(GaugeMath.share(lo, min, max), st.lowMark); mark(GaugeMath.share(hi, min, max), st.highMark) }
         if (!st.hideValue) {
             val wide = if (kind.round) 1.0f else 1.25f
-            val px = fitted(widest, 0.44f * st.numberScale.coerceAtMost(1.15f), wide, numberFace)
+            // the turbine's blades reach further in than the other rings
+            val px = fitted(widest, (if (kind == Lumen.TURBINE) 0.44f else 0.48f) * st.reading.coerceIn(1f, 1.05f), wide, numberFace) * st.reading.coerceAtMost(1f)
             p.typeface = numberFace
             p.textSize = px
             val w = p.measureText(text)

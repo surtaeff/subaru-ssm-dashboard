@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -167,7 +168,7 @@ fun LogScreen() {
             val g by Repo.guard.collectAsState()
             val engine = listOf(
                 LiveRow(Lucide.Gauge, "Обороты", e.rpm?.toString(), "об/мин"),
-                LiveRow(Lucide.Car, "Скорость", e.speedKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) }?.toString(), kg.forester.sg.data.DistanceUnits.speedUnit),
+                LiveRow(Lucide.Car, "Скорость", kg.forester.sg.data.SpeedShown.kmh(e)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }?.toString(), kg.forester.sg.data.DistanceUnits.speedUnit),
                 LiveRow(Lucide.Thermometer, "Темп. ОЖ", e.coolantC?.toString(), "°C"),
                 LiveRow(Lucide.Wind, "Темп. впуска", e.intakeC?.toString(), "°C"),
                 LiveRow(Lucide.BatteryCharging, "Напряжение", e.batteryV?.let { fmtF(it, 2) }, "В"),
@@ -202,10 +203,10 @@ fun LogScreen() {
                 LiveRow(Lucide.Waves, "FLKC (обучение)", g.flkc?.let { fmtF(it) }, "°"),
             )
             val boost = listOf(
-                LiveRow(Lucide.Mountain, "Атм. давление", e.atmKpa?.let { fmtF(it, 0) }, "кПа"),
-                LiveRow(Lucide.Gauge, "Абс. давление", e.mapKpa?.let { fmtF(it, 0) }, "кПа"),
-                LiveRow(Lucide.CircleArrowUp, "Наддув (отн.)", e.gaugeKpa?.let { fmtF(it, 0) }, "кПа"),
-                LiveRow(Lucide.Target, "Целевой наддув", g.targetBoostKpa?.let { fmtF(it, 0) }, "кПа"),
+                LiveRow(Lucide.Mountain, "Атм. давление", kg.forester.sg.data.DistanceUnits.pressureText(e.atmKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
+                LiveRow(Lucide.Gauge, "Абс. давление", kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
+                LiveRow(Lucide.CircleArrowUp, "Наддув (отн.)", kg.forester.sg.data.DistanceUnits.pressureText(e.gaugeKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
+                LiveRow(Lucide.Target, "Целевой наддув", kg.forester.sg.data.DistanceUnits.pressureText(g.targetBoostKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
                 LiveRow(Lucide.Fan, "Wastegate", e.wastegatePct?.let { fmtF(it, 0) }, "%"),
             )
             Row(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -330,13 +331,63 @@ internal fun SettingsSection(title: String) {
     Spacer(Modifier.height(8.dp))
 }
 
+/** «Давление»: only what is shown changes, see [kg.forester.sg.data.DistanceUnits.bar]. */
+@Composable
+private fun PressureUnitChooser() {
+    val s = kg.forester.sg.data.Repo.settings
+    val bar = kg.forester.sg.data.DistanceUnits.bar
+    SettingTitle("Давление")
+    SettingHint("Разрежение, целевой наддув, абсолютное и атмосферное давление, в том числе у параметров со страницы «Датчики». " +
+        "Карточка «Наддув» всегда в барах. Логи всегда в кПа")
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Chip("кПа", !bar, { s.pressureBar = false })
+        Chip("бар", bar, { s.pressureBar = true })
+    }
+}
+
+/** «Скорость на приборах»: the ECU's, the ECU's corrected or the satellites', see [kg.forester.sg.data.SpeedShown]. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SpeedSourceChooser() {
+    val s = kg.forester.sg.data.Repo.settings
+    val shown = kg.forester.sg.data.SpeedShown
+    val source = shown.source
+    val manual = shown.manualPct
+    SettingTitle("Скорость на приборах")
+    SettingHint("Блок двигателя может врать из-за других шин или главной пары. Поездки, замеры и предупреждения от этого выбора не меняются")
+    Spacer(Modifier.height(6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Chip("Из ЭБУ", source == kg.forester.sg.data.SpeedShown.Source.ECU, { s.speedSource = kg.forester.sg.data.SpeedShown.Source.ECU })
+        Chip("ЭБУ с поправкой", source == kg.forester.sg.data.SpeedShown.Source.CORRECTED, { s.speedSource = kg.forester.sg.data.SpeedShown.Source.CORRECTED })
+        Chip("По GPS", source == kg.forester.sg.data.SpeedShown.Source.GPS, { s.speedSource = kg.forester.sg.data.SpeedShown.Source.GPS })
+    }
+    if (source == kg.forester.sg.data.SpeedShown.Source.GPS) {
+        Spacer(Modifier.height(6.dp))
+        SettingHint("Спутники отстают примерно на секунду. Когда сигнала нет, показывается скорость ЭБУ с поправкой")
+    }
+    if (source != kg.forester.sg.data.SpeedShown.Source.ECU) {
+        Spacer(Modifier.height(6.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("Поправка сама, по GPS", manual == null, { s.speedManualPct = null })
+            Chip("Своя", manual != null, { if (manual == null) s.speedManualPct = kotlin.math.round((shown.learnt - 1f) * 100f).toInt() })
+            if (manual != null) {
+                Chip("−1 %", false, { s.speedManualPct = (manual - 1).coerceAtLeast(-kg.forester.sg.data.SpeedShown.MANUAL_MAX) })
+                Chip("+1 %", false, { s.speedManualPct = (manual + 1).coerceAtMost(kg.forester.sg.data.SpeedShown.MANUAL_MAX) })
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        T("%+.1f %%".format((shown.factor - 1f) * 100f), 14.sp, C.Text, maxLines = 1)
+    }
+}
+
 /** «Единицы расстояния»: only what is shown changes, see [kg.forester.sg.data.DistanceUnits]. */
 @Composable
 private fun DistanceUnitChooser() {
     val s = kg.forester.sg.data.Repo.settings
     val miles = kg.forester.sg.data.DistanceUnits.miles
     SettingTitle("Единицы расстояния")
-    SettingHint("Скорость, пробег, запас хода и расход. Топливо в литрах, давление и температура не меняются. Логи всегда в километрах")
+    SettingHint("Скорость, пробег, запас хода и расход. Топливо в литрах, температура не меняется. Логи всегда в километрах")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("Километры", !miles, { s.distanceUnit = kg.forester.sg.data.DistanceUnits.KM })
@@ -513,6 +564,10 @@ private fun AppearanceSettings() {
             }
             SettingsSection("Единицы")
             DistanceUnitChooser()
+            Spacer(Modifier.height(12.dp))
+            PressureUnitChooser()
+            Spacer(Modifier.height(12.dp))
+            SpeedSourceChooser()
             Spacer(Modifier.height(12.dp))
             MixtureChooser()
             SettingsSection("Меню и панели")
@@ -1324,6 +1379,7 @@ private fun TcuRateSetting() {
     var every by remember { mutableStateOf(s.tcuEvery) }
     var atf by remember { mutableStateOf(s.tcuAtfOnly) }
     var fast by remember { mutableStateOf(s.fastPoll) }
+    var gentle by remember { mutableStateOf(s.gentlePoll) }
     var avcs by remember { mutableStateOf(s.avcsBoth) }
     var ocv by remember { mutableStateOf(s.avcsCurrent) }
     val mt = Repo.carVersion.collectAsState().value.let { s.gearbox == "mt" }
@@ -1334,6 +1390,11 @@ private fun TcuRateSetting() {
         SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. " +
             "Если ЭБУ так не умеет, приложение само вернётся к обычному опросу", fast) {
             fast = it; s.fastPoll = it
+        }
+        Spacer(Modifier.height(6.dp))
+        SwitchRow("Щадящий обмен", "Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Показания обновляются " +
+            "примерно раз в 1–2 секунды. Для машин, где после подключения загораются лампы ABS или DCCD: поможет ли, пока не проверено", gentle) {
+            gentle = it; s.gentlePoll = it
         }
         Spacer(Modifier.height(10.dp))
         // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll

@@ -847,7 +847,7 @@ object Voice {
             "OILP" -> kg.forester.sg.data.SensorBox.role("oilP")?.let { "Давление масла ${String.format(ru, "%.1f", it)} бар" }
                 ?: "Датчика давления масла нет"
             "BATTERY" -> "Напряжение ${e.batteryV?.let { String.format(ru, "%.1f", it) } ?: "нет данных"} вольт"
-            "SPEED" -> if (kg.forester.sg.data.DistanceUnits.miles) "Скорость ${n(e.speedKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) }, "миля в час", "мили в час", "миль в час")}" else "Скорость ${n(e.speedKmh, "километр в час", "километра в час", "километров в час")}"
+            "SPEED" -> if (kg.forester.sg.data.DistanceUnits.miles) "Скорость ${n(kg.forester.sg.data.SpeedShown.kmh(e)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }, "миля в час", "мили в час", "миль в час")}" else "Скорость ${n(kg.forester.sg.data.SpeedShown.kmh(e), "километр в час", "километра в час", "километров в час")}"
             "RPM" -> "Обороты ${n(e.rpm, "")}"
             "BOOST" -> "Наддув ${e.boostBar?.let { String.format(ru, "%.2f", it) } ?: "нет данных"} бар"
             "FUEL" -> trip.fuelLeftL?.let { "В баке ${n(it, "литр", "литра", "литров")}" } ?: e.fuelLevelPct?.let { "В баке ${n(it, "процент", "процента", "процентов")}" } ?: "Нет данных о топливе: отметьте заправку"

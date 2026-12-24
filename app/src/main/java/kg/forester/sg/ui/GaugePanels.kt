@@ -184,7 +184,7 @@ private fun TachoPanel(look: TachoLook, m: Modifier) {
     val red = engine.value.rpmRedFrom
     val rpmShare = remember(top) { derivedStateOf { ((e.value.rpm ?: 0) / top).coerceIn(0f, 1f) } }
     val rpm = rememberSmooth(rpmShare, 1f) { e.value.rpm != null }
-    val speed = rememberDigits { speedDigits(e.value.speedKmh) }
+    val speed = rememberDigits { speedDigits(kg.forester.sg.data.SpeedShown.kmh(e.value)) }
     val cons = rememberDigits { trip.value.instPer100?.let { "%.1f".format(DistanceUnits.consumption(it)) } ?: "—" }
     val km = rememberDigits { trip.value.trip?.distanceKm?.let { "%.1f".format(DistanceUnits.distance(it)) } ?: "—" }
     val tank = GaugeMath.shownTank(Repo.settings.tankL, Repo.demoOn.collectAsState().value)
@@ -296,7 +296,7 @@ private fun TurboPanel(m: Modifier) {
     val anim = rememberSmooth(boost, hi - lo) { e.value.gaugeKpa != null }
     val value = rememberDigits { e.value.gaugeKpa?.let { "%+.2f".format(it / 100f) } ?: "—" }
     val cons = rememberDigits { trip.value.instPer100?.let { "%.1f".format(DistanceUnits.consumption(it)) } ?: "—" }
-    val speed = rememberDigits { speedDigits(e.value.speedKmh) }
+    val speed = rememberDigits { speedDigits(kg.forester.sg.data.SpeedShown.kmh(e.value)) }
     val coolant = rememberDigits { orDash(e.value.coolantC) }
     val km = rememberDigits { trip.value.trip?.distanceKm?.let { "%.1f".format(DistanceUnits.distance(it)) } ?: "—" }
     val warnCol = C.Orange
@@ -407,7 +407,7 @@ private fun TiltPanel(m: Modifier) {
     val roll = rememberSmooth(motion.slot { (it.rollDeg ?: 0f).coerceIn(-GaugeMath.TILT_LIMIT, GaugeMath.TILT_LIMIT) }, 2 * GaugeMath.TILT_LIMIT) { motion.value.rollDeg != null }
     val pText = rememberDigits { motion.value.pitchDeg?.let { if (abs(it) < 0.5f) "0°" else "%+.0f°".format(it) } ?: "—" }
     val rText = rememberDigits { motion.value.rollDeg?.let { if (abs(it) < 0.5f) "0°" else "%+.0f°".format(it) } ?: "—" }
-    val speed = rememberDigits { speedDigits(e.value.speedKmh) }
+    val speed = rememberDigits { speedDigits(kg.forester.sg.data.SpeedShown.kmh(e.value)) }
     PanelCanvas(m, "tilt") { pen ->
         val w = size.width
         val h = size.height
@@ -481,7 +481,7 @@ private fun RadarPanel(m: Modifier) {
         val s = motion.value
         if (s.latG == null && s.lonG == null) "—" else "%.2f".format(sqrt((s.latG ?: 0f).let { it * it } + (s.lonG ?: 0f).let { it * it }))
     }
-    val speed = rememberDigits { speedDigits(e.value.speedKmh) }
+    val speed = rememberDigits { speedDigits(kg.forester.sg.data.SpeedShown.kmh(e.value)) }
     val sector by motion.slot { GaugeMath.radarSector(it.latG ?: 0f, it.lonG ?: 0f, RADAR_SECTORS) }
     val rings by motion.slot { GaugeMath.radarRings(sqrt((it.latG ?: 0f).let { a -> a * a } + (it.lonG ?: 0f).let { a -> a * a }), RADAR_RINGS, RADAR_FULL_G) }
     PanelCanvas(m, "radar") { pen ->
@@ -591,7 +591,7 @@ private fun WebPanel(m: Modifier) {
     val turbo = Repo.carTurbo.collectAsState()
     val ctx = rememberMetricCtx()
     val altitude = metricSlot(ctx, "altitude") { Metrics.of("altitude", emptyList())?.read(it) }
-    val speed = rememberDigits { speedDigits(e.value.speedKmh) }
+    val speed = rememberDigits { speedDigits(kg.forester.sg.data.SpeedShown.kmh(e.value)) }
     val clock = androidx.compose.runtime.produceState("") {
         val f = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
         while (true) { value = f.format(java.util.Date()); kotlinx.coroutines.delay(5000) }

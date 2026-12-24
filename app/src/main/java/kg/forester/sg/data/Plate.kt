@@ -11,6 +11,71 @@ import android.graphics.Typeface
 import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.ln
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * The plate in smaller and smaller copies, for the car on the screen. There it is only 80 to 140 px wide, and the canvas
+ * takes one smoothed sample of the 1040 px picture per pixel: on a car turned a little the black frame (8 px of the
+ * picture) fell between the samples and came out in dashes, the letters lost pieces (a tester's photo of the SH; any
+ * body did the same). Each copy is 1/√2 of the one before it, so the nearest one is within 1.2 times the size it is drawn.
+ */
+class PlateLevels private constructor(private val bitmaps: List<Bitmap>) {
+    private val widths = IntArray(bitmaps.size) { bitmaps[it].width }
+
+    /** The copy to draw on [quad] (TL TR BR BL, screen pixels). */
+    fun of(quad: FloatArray): Bitmap = bitmaps[pick(widths, bitmaps[0].height, quad)]
+
+    companion object {
+        /** The plate is never drawn wider than this: a photo of a plate is brought down to it first. */
+        const val MAX_W = 1040
+        const val MIN_W = 40
+        const val MIN_H = 6
+
+        /** The sizes of the copies of a [w] x [h] picture, the picture itself first. */
+        fun sizes(w: Int, h: Int): List<Pair<Int, Int>> {
+            val out = mutableListOf(w to h)
+            while (true) {
+                val k = 2.0.pow(-out.size / 2.0)
+                val nw = (w * k).roundToInt()
+                val nh = (h * k).roundToInt()
+                if (nw < MIN_W || nh < MIN_H) return out
+                out += nw to nh
+            }
+        }
+
+        /** Which of the copies [widths] wide ([h0]: the first one's height) is nearest to the size of [quad]. */
+        fun pick(widths: IntArray, h0: Int, quad: FloatArray): Int {
+            val pw = (hypot(quad[2] - quad[0], quad[3] - quad[1]) + hypot(quad[4] - quad[6], quad[5] - quad[7])) / 2f
+            val ph = (hypot(quad[6] - quad[0], quad[7] - quad[1]) + hypot(quad[4] - quad[2], quad[5] - quad[3])) / 2f
+            // a turned plate is narrowed more than it is lowered: the middle of the two scales
+            val want = sqrt((pw / widths[0]) * (ph / h0)) * widths[0]
+            if (!(want > 0f)) return widths.size - 1
+            var best = 0
+            var off = Float.MAX_VALUE
+            for (i in widths.indices) {
+                val d = abs(ln(widths[i] / want))
+                if (d < off) { off = d; best = i }
+            }
+            return best
+        }
+
+        fun of(src: Bitmap): PlateLevels {
+            var top = src
+            while (top.width > MAX_W) top = Bitmap.createScaledBitmap(top, top.width / 2, (top.height / 2).coerceAtLeast(1), true)
+            val out = mutableListOf(top)
+            // each from the one two steps up, exactly twice as big: every pixel of it counts
+            sizes(top.width, top.height).drop(1).forEachIndexed { i, (w, h) ->
+                out += Bitmap.createScaledBitmap(out[maxOf(i - 1, 0)], w, h, true)
+            }
+            return PlateLevels(out)
+        }
+    }
+}
 
 /**
  * Licence plate shown on the 3D car. Either generated from text (default "SG5") or a user image.
@@ -18,6 +83,8 @@ import java.io.File
  */
 object Plate {
     val bitmap = MutableStateFlow<Bitmap?>(null)
+    /** [bitmap] in the sizes the car on the screen needs. */
+    val levels = MutableStateFlow<PlateLevels?>(null)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("plate", Context.MODE_PRIVATE)
     private fun imageFile(ctx: Context) = File(ctx.filesDir, "plate.png")
@@ -26,8 +93,10 @@ object Plate {
     fun usesImage(ctx: Context) = prefs(ctx).getBoolean("image", false) && imageFile(ctx).exists()
 
     fun load(ctx: Context) {
-        bitmap.value = if (usesImage(ctx)) BitmapFactory.decodeFile(imageFile(ctx).absolutePath) ?: render(text(ctx))
+        val b = if (usesImage(ctx)) BitmapFactory.decodeFile(imageFile(ctx).absolutePath) ?: render(text(ctx))
         else render(text(ctx))
+        levels.value = PlateLevels.of(b)
+        bitmap.value = b
     }
 
     fun setText(ctx: Context, text: String) {

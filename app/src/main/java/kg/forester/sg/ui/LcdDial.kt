@@ -90,18 +90,18 @@ private fun LcdDigits(
         val lo = format.format(min)
         if (lo.length > hi.length) lo else hi
     }
-    val digits = maxOf(text.length, widest.length).coerceAtLeast(2)
+    val cells = maxOf(ReadingMath.cells(text), ReadingMath.cells(widest))
     val d = LocalDensity.current
-    // the glass is 0.86 of the dial across; the digits take at most 0.58 of it, lit «8»s and the glow included,
-    // with DSEG's advance taken at a full em so the widest number never reaches the edge
-    val sp = with(d) { minOf(side * 0.26f, side * 0.58f / digits).toSp() }
+    // the glass is 0.86 of the dial across; the digits take at most 0.62 of it, lit «8»s and the glow included, by the
+    // real width of a DSEG digit: a point has none, it used to be counted as a digit and «14.7» came out as small as «1470»
+    val sp = with(d) { (side * (ReadingMath.lcdSize(cells) * style.reading.coerceAtMost(1f))).toSp() }
     val blur = with(d) { (side * 0.045f).toPx() }
     // a "1" is as wide as an "8" in DSEG, so the unlit digits line up with the lit ones
-    val ghost = text.map { if (it.isDigit() || it == '-') '8' else it }.joinToString("").padStart(digits, '8')
+    val ghost = ReadingMath.unlit(text, widest, ReadingMath.LCD_CELLS)
     Box(contentAlignment = Alignment.CenterEnd) {
         Text(ghost, color = style.tickMinor, fontSize = sp, fontFamily = SegmentFont, maxLines = 1)
         Text(
-            text.padStart(digits, ' '), maxLines = 1,
+            ReadingMath.lit(text), maxLines = 1,
             style = TextStyle(color = lit, fontSize = sp, fontFamily = SegmentFont, shadow = Shadow(lit.copy(alpha = 0.75f), Offset.Zero, blur)),
         )
     }

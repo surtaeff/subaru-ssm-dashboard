@@ -364,7 +364,9 @@ class PaletteTest {
 
     private fun accent(p: Palette) = p.accentFor(AccentTheme.values().first().theme)
 
-    private fun chipSelected(p: Palette) = over(p.activeFill ?: accent(p).deep.copy(alpha = 0.28f), panel(p))
+    /** What [kg.forester.sg.ui.C.activeFill] paints. */
+    private fun chosen(p: Palette, tint: Color) = p.solidFill ?: p.tintFill(tint)
+    private fun chipSelected(p: Palette) = over(chosen(p, accent(p).deep.copy(alpha = 0.28f)), panel(p))
     private fun chipIdle(p: Palette) = over(p.idleFill ?: p.cardHi, panel(p))
 
     private fun strong(a: Color, b: Color) = contrast(rgb(a), rgb(b))
@@ -377,7 +379,10 @@ class PaletteTest {
         // dark glass: darker than the panel, its thin edge keeps it seen
         assertTrue(chipIdle(p).luminanceOf() < panel(p).luminanceOf())
         assertTrue(strong(chipSelected(p), chipIdle(p)) >= 3f)
-        assertTrue("white on teal, the owner's colours", ratio(p.activeText!!, p.activeFill!!) >= 3f)
+        // the owner's teal, painted a shade deeper: white on it as it is was 3.4:1
+        assertTrue(ratio(p.activeText!!, p.activeFill!!) < 4.5f)
+        assertTrue(ratio(p.activeText!!, p.solidFill!!) >= 4.5f)
+        assertTrue("still the teal", kg.forester.sg.data.Oklch.hueDistance(kg.forester.sg.data.Oklch.of(rgb(p.solidFill!!)).h, kg.forester.sg.data.Oklch.of(rgb(p.activeFill!!)).h) < 4)
         assertTrue("pale text on the unselected", ratio(p.sub, chipIdle(p)) >= 4.5f)
         assertTrue("the unselected's edge shows", strong(p.border, chipIdle(p)) >= 1.5f)
     }
@@ -393,13 +398,48 @@ class PaletteTest {
             assertTrue("${p.id}: chip fill %.2f, edge %.2f".format(fill, edge), fill >= 3f || (edge >= 3f && text))
             // the menu's item lies on the bare background, with no fill when not selected
             val railIdle = p.bg
-            val railSel = over(p.activeFill ?: accent(p).deep.copy(alpha = 0.3f), railIdle)
+            val railSel = over(chosen(p, accent(p).deep.copy(alpha = 0.3f)), railIdle)
             val railFill = strong(railSel, railIdle)
             val railEdge = strong(p.activeEdge ?: accent(p).deep, railIdle)
             assertTrue("${p.id}: menu fill %.2f, edge %.2f".format(railFill, railEdge), railFill >= 3f || (railEdge >= 3f && text))
             // a switch: its track in the accent against the panel; the thumb's place is the second cue
             assertTrue("${p.id}: switch %.2f".format(strong(accent(p).deep, panel(p))), strong(accent(p).deep, panel(p)) >= 1.8f)
         }
+    }
+
+    /** A tester's «Таблица: строки»: the chosen chips pale, their words lost in them. Every look, every hue, day and night. */
+    @Test fun theWordsOnAChosenChipReadInEveryThemeAndHue() {
+        for (p in Palette.all) for (hue in AccentTheme.entries.map { it.theme } + kg.forester.sg.ui.UiTheme(Color.White, Color.White, Color.White)) {
+            for (tint in listOf(p.accentFor(hue).deep.copy(alpha = 0.28f), p.accentFor(hue).deep.copy(alpha = 0.3f), p.accentFor(hue).main.copy(alpha = 0.22f))) {
+                val words = p.activeText ?: p.text
+                // the night half of the day/night pair takes the light words down (C.nightDim)
+                val night = if (p.activeText == null && p.hair == Color.White) kg.forester.sg.ui.dimmed(words, kg.forester.sg.ui.NIGHT_TEXT) else words
+                for (under in listOf(p.bg, p.bgTop, p.lightest)) for (panel in listOf(p.card, p.cardHi, p.sheet)) {
+                    val r = ratio(night, over(chosen(p, tint), over(panel, under)))
+                    assertTrue("${p.id}: ${"%.2f".format(r)}", r >= 4.45f)
+                }
+                // where the solid fill is for the large items only, a small chip keeps the usual words on the tint
+                if (!p.solidSmall) assertTrue(p.id, ratio(p.text, over(p.tintFill(tint), over(p.card, p.lightest))) >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun onlyTheChipsThatDidNotReadHaveChanged() {
+        for (p in Palette.all) {
+            if (p.id != "nightrace") assertEquals(p.id, p.activeFill, p.solidFill)
+            val tint = accent(p).deep.copy(alpha = 0.28f)
+            if (p.id != "studio") assertEquals(p.id, tint, p.tintFill(tint))
+        }
+        val studio = Palette.STUDIO.tintFill(accent(Palette.STUDIO).deep.copy(alpha = 0.28f))
+        assertTrue("weaker, and still a tint: ${studio.alpha}", studio.alpha in Palette.MIN_TINT..0.24f)
+        // a full colour is the caller's own
+        assertEquals(Color.White, Palette.STUDIO.tintFill(Color.White))
+    }
+
+    @Test fun blackOnWhiteIsSetAWeightUpInAThinTheme() {
+        val medium = androidx.compose.ui.text.font.FontWeight.Medium
+        for (p in Palette.all) assertEquals(p.id, if (p.id == "noir") androidx.compose.ui.text.font.FontWeight.SemiBold else medium, p.activeWeight)
+        assertEquals("what it comes out as", medium, Palette.NOIR.weight(Palette.NOIR.activeWeight, 14f))
     }
 
     // ---- the four racing-game looks and the type ----

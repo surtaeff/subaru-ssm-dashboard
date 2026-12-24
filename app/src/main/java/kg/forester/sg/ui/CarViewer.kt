@@ -383,7 +383,7 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
     val returned by CarFrames.returned.collectAsState()
     /** The half-size frames for turning are decoded on the first touch, or when moving off with the car turned away. */
     var wantHalves by remember(src) { mutableStateOf(false) }
-    val plate by kg.forester.sg.data.Plate.bitmap.collectAsState()
+    val plate by kg.forester.sg.data.Plate.levels.collectAsState()
     LaunchedEffect(Unit) { if (kg.forester.sg.data.Plate.bitmap.value == null) kg.forester.sg.data.Plate.load(ctx) }
 
     val sceneSet by kg.forester.sg.data.SceneSettings.style.collectAsState()
@@ -739,12 +739,14 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                     }
                     if (night) nightCar.drawCar(nc, f, rect, if (motorway) NightBackdrop.MOTORWAY.accent else C.Violet, rimOn = !staticScene,
                         passing = if (staticScene) 0f else kg.forester.sg.data.SceneMath.lampPass(roadMetres * (if (motorway) kg.forester.sg.data.SceneMath.ROAD_PACE else 1f))) else nc.drawBitmap(f, null, rect, paint)
-                    val pb = plate
+                    val levels = plate
                     val quads = src.plates.getOrNull(frameIdx)
-                    if (pb != null && quads != null) {
-                        plateSrc[2] = pb.width.toFloat(); plateSrc[4] = pb.width.toFloat(); plateSrc[5] = pb.height.toFloat(); plateSrc[7] = pb.height.toFloat()
+                    if (levels != null && quads != null) {
                         quads.values.forEach { q ->
                             for (j in 0 until 8) plateDst[j] = if (j % 2 == 0) ox + q[j] * dw else oy + q[j] * dh
+                            // the copy of the plate made for this size: the big one broke its frame into dashes here
+                            val pb = levels.of(plateDst)
+                            plateSrc[2] = pb.width.toFloat(); plateSrc[4] = pb.width.toFloat(); plateSrc[5] = pb.height.toFloat(); plateSrc[7] = pb.height.toFloat()
                             if (plateMatrix.setPolyToPoly(plateSrc, 0, plateDst, 0, 4)) nc.drawBitmap(pb, plateMatrix, if (night) nightCar.plate else paint)
                         }
                     }

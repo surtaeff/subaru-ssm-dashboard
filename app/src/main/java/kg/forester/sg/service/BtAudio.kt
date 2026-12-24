@@ -103,7 +103,7 @@ object BtAudio {
             ?: runCatching { android.provider.Settings.Global.getString(ctx.contentResolver, "mcu_current_source") }.getOrNull()
         val c = controller(ctx)
         // the head-unit families by their package prefixes: FYT, Microntek, NWD, TS, TW, SPD, HCN
-        val families = listOf("com.syu.", "android.microntek.", "com.microntek.", "com.nwd.", "com.ts.", "android.tw.", "com.spd.", "com.hcn.")
+        val families = kg.forester.sg.service.audio.FAMILY_PREFIXES
         val pkgs = runCatching {
             ctx.packageManager.getInstalledPackages(0).map { it.packageName }.filter { p -> families.any { p.startsWith(it) } }
         }.getOrDefault(emptyList())

@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 /**
  * «Единицы расстояния»: the one place that turns the app's numbers into what the driver chose. Everything is stored,
  * computed, logged and compared in km, km/h and l/100 km; this converts at the point of showing and, for a field the
- * driver types into, on the way back. Fuel stays in litres, pressure and temperature don't change.
+ * driver types into, on the way back. Fuel stays in litres, temperature doesn't change. Pressure has a switch of its own
+ * ([bar]): kept in kPa, shown in kPa or bar; what is kept in bar (the «Наддув» card) stays in it.
  *
  * A new gauge or card uses this and needs nothing else: [shown] with a [Kind], or a [kg.forester.sg.ui.Indicator] made
  * with its `kind`. [miles] is snapshot state: a composable, a derived state or a canvas reading it follows a change at
@@ -18,7 +19,7 @@ import kotlin.math.roundToInt
  * The unit names are Russian, as all the app's texts, and the dictionary has their English: mph, mi, mpg.
  */
 object DistanceUnits {
-    enum class Kind { SPEED, DISTANCE, CONSUMPTION }
+    enum class Kind { SPEED, DISTANCE, CONSUMPTION, PRESSURE }
 
     const val KM = "km"
     const val MI = "mi"
@@ -43,7 +44,17 @@ object DistanceUnits {
         get() = state.value
         set(v) { state.value = v }
 
+    private val barState = mutableStateOf(false)
+
+    /** «Давление»: what is kept in kPa is shown in bar (Евгений and 746T4Z4J, 2026-12-24). */
+    var bar: Boolean
+        get() = barState.value
+        set(v) { barState.value = v }
+
     // ---- the numbers
+
+    fun pressure(kpa: Float): Float = if (bar) kpa / 100f else kpa
+    fun pressure(kpa: Float?): Float? = kpa?.let { pressure(it) }
 
     fun speed(kmh: Double): Double = if (miles) kmh / KM_IN_MILE else kmh
     fun speed(kmh: Float): Float = if (miles) (kmh / KM_IN_MILE).toFloat() else kmh
@@ -68,6 +79,7 @@ object DistanceUnits {
         Kind.SPEED -> speed(metric)
         Kind.DISTANCE -> distance(metric.toDouble()).toFloat()
         Kind.CONSUMPTION -> consumption(metric.toDouble()).toFloat()
+        Kind.PRESSURE -> pressure(metric)
     }
 
     /** A value's lowest and highest in the shown unit: more litres are fewer miles to the gallon. */
@@ -79,8 +91,10 @@ object DistanceUnits {
 
     /** A scale's top for [metricTop]: round numbers (200 km/h is 120 mph with a mark each 20, 800 km is 500 mi). */
     fun top(kind: Kind, metricTop: Float): Float {
+        if (kind == Kind.PRESSURE) return pressure(metricTop)
         if (!miles) return metricTop
         return when (kind) {
+            Kind.PRESSURE -> pressure(metricTop)
             Kind.SPEED -> (floor(speed(metricTop) / SPEED_STEP) * SPEED_STEP).coerceAtLeast(SPEED_STEP)
             Kind.DISTANCE -> distance(metricTop.toDouble()).toFloat().let { d ->
                 val m = 10f.pow(floor(log10(d)) - 1)
@@ -98,6 +112,7 @@ object DistanceUnits {
     val speedUnit: String get() = if (miles) "миль/ч" else "км/ч"
     val distanceUnit: String get() = if (miles) "миль" else "км"
     val consumptionUnit: String get() = if (miles) "миль/гал" else "л/100"
+    val pressureUnit: String get() = if (bar) "бар" else "кПа"
     val consumptionUnitLong: String get() = if (miles) "миль/гал" else "л/100 км"
 
     /** A card's unit says it shows speed: the metric id it is written with, or the unit as shown. */
@@ -107,13 +122,20 @@ object DistanceUnits {
         Kind.SPEED -> speedUnit
         Kind.DISTANCE -> distanceUnit
         Kind.CONSUMPTION -> consumptionUnit
+        Kind.PRESSURE -> pressureUnit
     }
+
+    /** How a value written in metric with [metric] («%.0f») is written as shown: bar is a hundredth, so two digits more. */
+    fun format(kind: Kind?, metric: String): String = if (kind != Kind.PRESSURE || !bar) metric else
+        DECIMALS.replace(metric) { ".${(it.groupValues[1].toInt() + 2).coerceAtMost(3)}f" }
+    private val DECIMALS = Regex("""\.(\d)f""")
 
     /** What a unit written in a parameter's data measures; null: anything else, it doesn't change. */
     fun kindOf(units: String): Kind? = when (units) {
         "км/ч" -> Kind.SPEED
         "км" -> Kind.DISTANCE
         "л/100", "л/100 км", "л/100км" -> Kind.CONSUMPTION
+        "кПа" -> Kind.PRESSURE
         else -> null
     }
 
@@ -122,6 +144,7 @@ object DistanceUnits {
         "speed", "gps" -> Kind.SPEED
         "range" -> Kind.DISTANCE
         "per100", "tripAvg" -> Kind.CONSUMPTION
+        "gaugeKpa", "targetBoost", "boostErr", "map", "atm" -> Kind.PRESSURE
         else -> null
     }
 
@@ -134,6 +157,8 @@ object DistanceUnits {
     fun speedText(kmh: Double, decimals: Int = 0): String = "%.${decimals}f".format(speed(kmh)) + " " + speedUnit
     fun speedText(kmh: Float, decimals: Int = 0): String = speedText(kmh.toDouble(), decimals)
     fun speedText(kmh: Int): String = "${speed(kmh)} $speedUnit"
+    /** A pressure kept in kPa, the number alone («101», «1.01»): the unit is [pressureUnit]. */
+    fun pressureText(kpa: Float?): String? = pressure(kpa)?.let { format(Kind.PRESSURE, "%.0f").format(it) }
     fun distanceText(km: Double, decimals: Int = 0): String = "%.${decimals}f".format(distance(km)) + " " + distanceUnit
     fun consumptionText(l100: Double): String = "%.1f".format(consumption(l100)) + " " + consumptionUnitLong
 
@@ -208,7 +233,8 @@ object DistanceUnits {
             val name = when (kind) {
                 Kind.SPEED -> if (latin) "mph" else "миль/ч"
                 Kind.DISTANCE -> if (latin) "mi" else "миль"
-                Kind.CONSUMPTION -> if (latin) "mpg" else "миль/гал"
+                // no pressure among the units [PROSE] finds
+                Kind.CONSUMPTION, Kind.PRESSURE -> if (latin) "mpg" else "миль/гал"
             }
             text(low) + (high?.let { m.groupValues[2] + text(it) } ?: "") + " " + thousands + name
         }) { t, (km, mi) -> t.replace(km, mi) }

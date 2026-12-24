@@ -69,6 +69,8 @@ interface RadioBackend {
     val state: StateFlow<RadioState>
     /** The tuner is the unit's source now; true for one that has no source of its own to tell. */
     val active: StateFlow<Boolean> get() = alwaysActive
+    /** What the last [on] called and what came back, for the log when it ends in nothing ([StockRadio]); blank: nothing to tell. */
+    val lastTry: String get() = ""
     suspend fun on()
     /** Gives the tuner back (closes what [on] opened); the FYT's is a no-op. */
     suspend fun off()

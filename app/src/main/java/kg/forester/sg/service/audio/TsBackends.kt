@@ -107,6 +107,8 @@ class TsRadio(private val ctx: Context) : RadioBackend {
     private val opening = AtomicBoolean(false)
     /** Counts the frequency reports read from the tuner; a state seen before a command can't confirm it. */
     private val reports = AtomicInteger()
+    @Volatile override var lastTry = ""
+        private set
 
     private fun read() {
         val l = link ?: return
@@ -137,7 +139,7 @@ class TsRadio(private val ctx: Context) : RadioBackend {
         if (!opening.compareAndSet(false, true)) return
         try {
             val job = audioScope.async(Dispatchers.IO) { runCatching { open() }.onFailure { SsmTrace.log("ts: open failed: $it", keep = true) } }
-            if (withTimeoutOrNull(8000) { job.await() } == null) SsmTrace.log("ts: no answer in 8 s", keep = true)
+            if (withTimeoutOrNull(8000) { job.await() } == null) { lastTry = "no answer in 8 s"; SsmTrace.log("ts: no answer in 8 s", keep = true) }
         } finally {
             opening.set(false)
         }
@@ -151,7 +153,7 @@ class TsRadio(private val ctx: Context) : RadioBackend {
         }
         conn = c
         val intent = Intent("android.intent.action.MAIN_UI").setComponent(ComponentName("com.ts.MainUI", "com.ts.main.common.MainUI"))
-        fun giveUp(why: String) { SsmTrace.log("ts: radio left alone: $why", keep = true); drop() }
+        fun giveUp(why: String) { lastTry = why; SsmTrace.log("ts: radio left alone: $why", keep = true); drop() }
         if (!ctx.bindService(intent, c, Context.BIND_AUTO_CREATE)) return giveUp("no bind")
         val b = withTimeoutOrNull(5000) { got.await() } ?: return giveUp("no binder")
         val d = runCatching { b.interfaceDescriptor }.getOrNull()

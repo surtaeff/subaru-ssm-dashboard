@@ -92,9 +92,9 @@ object LensMath {
         return if (lo.length > hi.length) lo else hi
     }
 
-    /** The number's font size for this disk radius, in the same unit. */
+    /** The number's font size for this disk radius, in the same unit; [scale] under 1 is that much less than what fits. */
     fun digitSize(disk: Float, chars: Int, scale: Float = 1f): Float =
-        minOf(disk * 2f * 0.86f / (chars.coerceAtLeast(1) * DIGIT_EM), disk * 0.8f * scale)
+        minOf(disk * 2f * 0.86f / (chars.coerceAtLeast(1) * DIGIT_EM), disk * 0.9f * scale.coerceAtLeast(1f)) * scale.coerceAtMost(1f)
 
     /** A scale's end, written as the numbers of the round dials. */
     fun endLabel(x: Float, step: Float, labelDiv: Float): String =

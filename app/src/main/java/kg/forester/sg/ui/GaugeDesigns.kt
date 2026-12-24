@@ -141,9 +141,9 @@ internal fun DesignDial(
         val unitShown = remember(unit) { tr(unit) }
         val speedCard = DistanceUnits.isSpeedUnit(unit)
         val warnCol = C.Orange
-        val art = remember(d, style, parts, low, min, max, step, labelDiv, redFrom, warnRule, unitShown, speedCard, lcd, warnCol, reading, anim) {
+        val art = remember(d, style, parts, low, min, max, step, labelDiv, redFrom, warnRule, unitShown, speedCard, lcd, warnCol, reading, anim, format) {
             Modifier.drawWithCache {
-                val a = DesignArt(d, style, min, max, step, labelDiv, redFrom, size, density, parts, low, lcd, unitShown, speedCard, warnCol)
+                val a = DesignArt(d, style, min, max, step, labelDiv, redFrom, size, density, parts, low, lcd, unitShown, speedCard, warnCol, ReadingMath.widest(format, min, max))
                 val base = obtainGraphicsLayer().apply {
                     compositingStrategy = CompositingStrategy.Offscreen
                     record { with(a) { base() } }
@@ -189,6 +189,8 @@ internal class DesignArt(
     private val d: GaugeDesign, private val st: DialStyle, private val min: Float, private val max: Float, private val step: Float, private val labelDiv: Float,
     private val redFrom: Float?, size: Size, private val px: Float, private val parts: DesignParts, private val low: Boolean, lcd: Typeface?, private val unit: String,
     private val speedCard: Boolean, private val warnCol: Color,
+    /** The longest number of the scale: the reading is sized for it, or it would jump between «950» and «1000». */
+    private val widest: String,
 ) {
     private val w = size.width
     private val h = size.height
@@ -201,12 +203,15 @@ internal class DesignArt(
     private val cy = layout.split.cy
     private val c = Offset(cx, cy)
     private val mode = st.numberMode()
+    /** A smaller reading by the driver's choice: taken off what fits, or a long number would not change. */
+    private val less = st.reading.coerceAtMost(1f)
     private val sweep = st.sweep
     private val redShare = redFrom?.let { GaugeMath.share(it, min, max) }
     private val light: Typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
     private val plain: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
     private val bold: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
     private val segment: Typeface = lcd ?: bold
+    private val lcdFont = lcd != null
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; fontFeatureSettings = "tnum" }
     private val seg = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.BUTT; style = Paint.Style.STROKE }
     private val arcR = r * when (d) { GaugeDesign.HUD_AMBER -> 0.56f; GaugeDesign.BLUE_GLOW -> 0.94f; else -> 0.9f }
@@ -273,35 +278,45 @@ internal class DesignArt(
         return if (tw > most) sz * most / tw else sz
     }
 
+    /** As [fit], for a text in a box that adds [pad] of its size to the width: the box is what has to keep to its place. */
+    private fun boxed(t: String, sz: Float, most: Float, face: Typeface, pad: Float): Float {
+        val whole = widthOf(t, sz, face) + sz * pad
+        val room = most * 1.06f
+        return if (whole > room) sz * room / whole else sz
+    }
+
     /** The card's number in the place a design has for it, as the driver's «Цифры в центре» says. */
     private fun DrawScope.number(t: String, x: Float, y: Float, sz: Float, col: Color, face: Typeface, most: Float) {
-        val shown = fit(t, sz, most, face)
+        val long = if (t.length > widest.length) t else widest
+        val shown = fit(long, sz, most, face)
         val ro = st.readout
         when {
             mode == NumberMode.LCD && ro != null -> {
                 val f = if (t.length == 1 && t[0] == '—') plain else segment
-                val s2 = fit(t, shown * 0.82f, most, f)
-                val bw = widthOf(t, s2, f) + s2 * 0.7f
-                val bh = s2 * 1.5f
+                val s2 = boxed(long, shown * 0.82f, most, f, 0.6f) * less
+                val bw = widthOf(long, s2, f) + s2 * 0.6f
+                val bh = s2 * 1.3f
                 drawRoundRect(ro.bg, Offset(x - bw / 2f, y - bh / 2f), Size(bw, bh), CornerRadius(bh * 0.14f))
                 drawRoundRect(ro.border, Offset(x - bw / 2f, y - bh / 2f), Size(bw, bh), CornerRadius(bh * 0.14f), style = hairLine)
-                put(t, x, y, s2, ro.fg, f)
+                // a segment digit is as tall as its text size: a little lower than put has a common one
+                put(if (f === segment) ReadingMath.lit(t) else t, x, if (f === segment && lcdFont) y + s2 * 0.15f else y, s2, ro.fg, f)
             }
             mode == NumberMode.FRAME && ro != null -> {
-                val bw = widthOf(t, shown, face) + shown * 0.7f
-                val bh = shown * 1.45f
+                val s2 = boxed(long, shown, most, face, 0.5f) * less
+                val bw = widthOf(long, s2, face) + s2 * 0.5f
+                val bh = s2 * 1.15f
                 drawRoundRect(ro.bg, Offset(x - bw / 2f, y - bh / 2f), Size(bw, bh), CornerRadius(bh * 0.14f))
                 drawRoundRect(ro.border, Offset(x - bw / 2f, y - bh / 2f), Size(bw, bh), CornerRadius(bh * 0.14f), style = hairLine)
-                put(t, x, y, shown, col, face)
+                put(t, x, y, s2, col, face)
             }
-            else -> put(t, x, y, shown, col, face)
+            else -> put(t, x, y, shown * less, col, face)
         }
     }
 
     /** A number with its unit small beside it, the pair centred on [x]. */
     private fun DrawScope.pair(t: String, x: Float, y: Float, sz: Float, col: Color, face: Typeface, unitSz: Float, unitCol: Color, most: Float) {
         val uw = if (unit.isEmpty()) 0f else widthOf(unit, unitSz, plain) + unitSz * 0.4f
-        val shown = fit(t, sz, (most - uw).coerceAtLeast(most * 0.5f), face)
+        val shown = fit(if (t.length > widest.length) t else widest, sz, (most - uw).coerceAtLeast(most * 0.5f), face) * less
         val tw = widthOf(t, shown, face)
         val left = x - (tw + uw) / 2f
         put(t, left, y, shown, col, face, Paint.Align.LEFT)
@@ -357,8 +372,8 @@ internal class DesignArt(
                 disc(r * 0.3f, st.rim.copy(alpha = 0.6f), big * 0.008f)
                 // the pill is only there with something in it
                 if (parts.window && !st.hideValue && mode == NumberMode.DESIGN) {
-                    drawRoundRect(Color(0xE6050C18), Offset(cx - r * 0.34f, cy + r * 0.38f), Size(r * 0.68f, r * 0.22f), CornerRadius(r * 0.11f))
-                    drawRoundRect(st.rim, Offset(cx - r * 0.34f, cy + r * 0.38f), Size(r * 0.68f, r * 0.22f), CornerRadius(r * 0.11f), style = Stroke(big * 0.008f))
+                    drawRoundRect(Color(0xE6050C18), Offset(cx - r * 0.42f, cy + r * 0.36f), Size(r * 0.84f, r * 0.26f), CornerRadius(r * 0.13f))
+                    drawRoundRect(st.rim, Offset(cx - r * 0.42f, cy + r * 0.36f), Size(r * 0.84f, r * 0.26f), CornerRadius(r * 0.13f), style = Stroke(big * 0.008f))
                 }
             }
             GaugeDesign.RED_LINE -> {
@@ -557,7 +572,9 @@ internal class DesignArt(
     fun DrawScope.live(s: Float, known: Boolean, hot: Boolean, digits: String, i: GaugeInds) {
         val valueCol = if (hot) warnCol else st.value
         val showValue = !st.hideValue
-        val ownSize = designNumeralScale(st).coerceAtMost(1.3f) // as the plain dial's readout
+        // the readings are bold and as large as each design has room for (they were thin and a quarter smaller): a driver's
+        // larger size only adds what is left
+        val ownSize = st.reading.coerceIn(1f, 1.1f)
         when (d) {
             GaugeDesign.HUD_AMBER -> {
                 val n = GaugeMath.lit(s, ring.n)
@@ -570,7 +587,7 @@ internal class DesignArt(
                     drawArc(if (hot) hotBrush else arcBrush, ang(0f), sweep * s, false, arcTl, arcSize, style = arcStroke)
                 }
                 if (showValue) {
-                    number(digits, cx, cy - r * 0.1f, (r * 0.34f) * ownSize, valueCol, light, r * 0.92f)
+                    number(digits, cx, cy - r * 0.1f, (r * 0.4f) * ownSize, valueCol, bold, r * 0.88f)
                     put(unit, cx, cy + r * 0.11f, r * 0.09f, st.unit)
                 }
                 if (parts.indicators) {
@@ -587,8 +604,8 @@ internal class DesignArt(
                 needle(s, r * 0.14f, r * 0.9f, st.needle, big * 0.022f)
                 hub(r * 0.09f, st.hub ?: st.rim)
                 if (showValue) {
-                    if (parts.window && mode == NumberMode.DESIGN) pair(digits, cx, cy + r * 0.49f, (r * 0.15f) * ownSize, valueCol, plain, r * 0.08f, st.unit, r * 0.62f)
-                    else number(digits, cx, cy + r * 0.47f, (r * 0.24f) * ownSize, valueCol, plain, r * 0.68f)
+                    if (parts.window && mode == NumberMode.DESIGN) pair(digits, cx, cy + r * 0.49f, (r * 0.21f) * ownSize, valueCol, bold, r * 0.08f, st.unit, r * 0.76f)
+                    else number(digits, cx, cy + r * 0.47f, (r * 0.29f) * ownSize, valueCol, bold, r * 0.7f)
                 }
                 if (parts.indicators) {
                     val y = cy + r * 0.72f
@@ -609,13 +626,13 @@ internal class DesignArt(
                     drawCircle(Color(0xFF12080A), rc, at)
                     drawCircle(st.rim, rc - thinLine.width / 2f, at, style = thinLine)
                     if (showValue) {
-                        number(digits, at.x, at.y - rc * 0.1f, (rc * 0.66f) * ownSize, valueCol, light, rc * 1.6f)
+                        number(digits, at.x, at.y - rc * 0.1f, (rc * 0.8f) * ownSize, valueCol, bold, rc * 1.6f)
                         put(unit, at.x, at.y + rc * 0.46f, rc * 0.24f, st.unit)
                     }
                     columnRows(i, column.cx, top + layout.readoutH, n)
                 } else {
                     if (showValue) {
-                        number(digits, cx, cy + r * 0.44f, (r * 0.24f) * ownSize, valueCol, light, r * 0.7f)
+                        number(digits, cx, cy + r * 0.44f, (r * 0.29f) * ownSize, valueCol, bold, r * 0.7f)
                         put(unit, cx, cy + r * 0.63f, r * 0.09f, st.unit)
                     }
                     onDial(i)
@@ -635,13 +652,13 @@ internal class DesignArt(
                     val fw = column.w
                     drawRoundRect(st.rim.copy(alpha = 0.7f), Offset(column.l, top), Size(fw, fh), CornerRadius(big * 0.04f), style = hairLine)
                     if (showValue) {
-                        number(digits, column.cx, top + fh * 0.42f, fh * 0.46f * ownSize, valueCol, plain, fw * 0.88f)
+                        number(digits, column.cx, top + fh * 0.42f, fh * 0.54f * ownSize, valueCol, bold, fw * 0.88f)
                         put(unit, column.cx, top + fh * 0.8f, fh * 0.17f, st.unit)
                     }
                     columnRows(i, column.cx, top + layout.readoutH, n)
                 } else {
                     if (showValue) {
-                        number(digits, cx, cy + r * 0.5f, (r * 0.2f) * ownSize, valueCol, plain, r * 0.7f)
+                        number(digits, cx, cy + r * 0.5f, (r * 0.27f) * ownSize, valueCol, bold, r * 0.7f)
                         put(unit, cx, cy + r * 0.66f, r * 0.08f, st.unit)
                     }
                     if (!parts.indicators && under == null) i.clock?.takeIf { parts.window }?.let { put(it.text, cx, cy + r * 0.82f, r * 0.09f, st.unit) }
@@ -660,15 +677,15 @@ internal class DesignArt(
                 val windowY = windowTl.y + windowSize.height / 2f
                 if (window == ClassicWindow.VALUE) {
                     val f = if (digits.length == 1 && digits[0] == '—') plain else segment
-                    pair(digits, cx, windowY, r * 0.135f, if (hot) warnCol else lcdCol, f, r * 0.065f, st.unit, r * 0.6f)
+                    pair(digits, cx, windowY, r * 0.155f, if (hot) warnCol else lcdCol, f, r * 0.065f, st.unit, r * 0.6f)
                 } else if (window == ClassicWindow.OTHER && other != null) {
                     put(other.text, cx, windowY, fit(other.text, r * 0.12f, r * 0.6f, if (i.odo != null) segment else plain), lcdCol, if (i.odo != null) segment else plain)
                 }
                 // the lower half, where the needle never goes
                 if (showValue && window != ClassicWindow.VALUE) {
-                    if (window == ClassicWindow.OTHER) pair(digits, cx, cy + r * 0.27f, (r * 0.15f) * ownSize, valueCol, plain, r * 0.07f, st.unit, r * 0.5f)
+                    if (window == ClassicWindow.OTHER) pair(digits, cx, cy + r * 0.27f, (r * 0.18f) * ownSize, valueCol, bold, r * 0.07f, st.unit, r * 0.56f)
                     else {
-                        number(digits, cx, cy + r * 0.43f, (r * 0.22f) * ownSize, valueCol, plain, r * 0.66f)
+                        number(digits, cx, cy + r * 0.43f, (r * 0.27f) * ownSize, valueCol, bold, r * 0.66f)
                         put(unit, cx, cy + r * 0.64f, r * 0.08f, st.unit)
                     }
                 }
@@ -693,7 +710,7 @@ internal class DesignArt(
                 drawLine(st.tickMinor, Offset(cx - r * 0.9f, cy - r * 0.2f), Offset(cx + r * 0.9f, cy - r * 0.2f), big * 0.008f)
                 drawLine(st.tickMinor, Offset(cx - r * 0.9f, cy + r * 0.2f), Offset(cx + r * 0.9f, cy + r * 0.2f), big * 0.008f)
                 if (showValue) {
-                    number(digits, cx, cy - r * 0.02f, (r * 0.26f) * ownSize, if (hot) warnCol else st.value, plain, r * 0.82f)
+                    number(digits, cx, cy - r * 0.02f, (r * 0.32f) * ownSize, if (hot) warnCol else st.value, bold, r * 0.82f)
                     put(unit, cx + r * 0.58f, cy, r * 0.09f, st.unit)
                 }
                 check(i.check, cx - r * 0.62f, cy)
@@ -717,7 +734,7 @@ internal class DesignArt(
                 drawLine(st.needle, at(a, r * 0.42f), at(a, r * 0.76f), big * 0.018f, cap = StrokeCap.Round)
                 val tx = if (parts.indicators) cx - r * 0.1f else cx
                 if (showValue) {
-                    number(digits, tx, cy - r * 0.04f, (r * 0.34f) * ownSize, valueCol, light, if (parts.indicators) r * 0.6f else r * 0.76f)
+                    number(digits, tx, cy - r * 0.04f, (r * 0.38f) * ownSize, valueCol, bold, if (parts.indicators) r * 0.66f else r * 0.8f)
                     put(unit, tx, cy + r * 0.2f, r * 0.09f, st.unit)
                 }
                 if (parts.indicators) {

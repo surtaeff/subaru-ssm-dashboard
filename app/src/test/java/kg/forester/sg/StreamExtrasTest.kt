@@ -228,8 +228,8 @@ class StreamNeverDriveTest {
         assertFalse(plan.watchApartDue(true, 10_001, fragile = false))
         assertTrue(plan.watchApartDue(true, 30_001, fragile = false))
         assertFalse(plan.watchApartDue(true, 10_001, fragile = true))
-        assertFalse(plan.watchApartDue(true, 59_000, fragile = true))
-        assertTrue(plan.watchApartDue(true, 60_001, fragile = true))
+        assertFalse(plan.watchApartDue(true, 179_000, fragile = true))
+        assertTrue(plan.watchApartDue(true, 180_001, fragile = true))
         assertFalse("all in the stream and answering", plan.watchApartDue(false, 120_000, fragile = false))
     }
 }

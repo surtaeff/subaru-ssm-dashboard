@@ -26,7 +26,8 @@ data class CustomGauge(
     val patternColor: Long? = null,
     val readout: String? = null,  // "none", "lcd", "frame"
     val image: String? = null,    // GaugeImages name
-    val numberPct: Int? = null,   // size of the numbers, percent; null = as in the base
+    val numberPct: Int? = null,   // size of the scale's numbers, percent; null = as in the base
+    val readingPct: Int? = null,  // size of the reading itself, percent; null = goes with numberPct, as in designs saved before it
 ) {
     val styleId get() = "custom:$id"
 
@@ -36,6 +37,7 @@ data class CustomGauge(
         glow?.let { put("glow", it) }; needle?.let { put("needle", it) }; rim?.let { put("rim", it) }
         ticks?.let { put("ticks", it) }; pattern?.let { put("pattern", it) }; patternColor?.let { put("patternColor", it) }
         readout?.let { put("readout", it) }; image?.let { put("image", it) }; numberPct?.let { put("numberPct", it) }
+        readingPct?.let { put("readingPct", it) }
     }
 
     companion object {
@@ -47,6 +49,7 @@ data class CustomGauge(
                 long("face"), long("scale"), long("accent"), if (o.has("glow")) o.getBoolean("glow") else null,
                 long("needle"), long("rim"), str("ticks"), str("pattern"), long("patternColor"), str("readout"), str("image"),
                 if (o.has("numberPct")) o.getInt("numberPct") else null,
+                if (o.has("readingPct")) o.getInt("readingPct") else null,
             )
         }
     }

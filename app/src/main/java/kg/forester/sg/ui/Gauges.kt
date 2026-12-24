@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -95,7 +97,7 @@ data class DialStyle(
     val hideValue: Boolean = false,
     /** The driver's own numbers on the scale in place of the usual ones (see [DialOptions]). */
     val marks: List<Float> = emptyList(),
-    /** The size of the numbers against the design's. */
+    /** The size of the scale's numbers against the design's; the reading's too while [readingScale] is not set. */
     val numberScale: Float = 1f,
     val pattern: FacePattern = if (carbon) FacePattern.CARBON else FacePattern.NONE,
     val patternColor: Color = Color(0x22FFFFFF),
@@ -137,6 +139,8 @@ data class DialStyle(
     val lumen: Lumen? = null,
     val lowMark: Color = Color(0xFF4DA3FF),
     val highMark: Color = Color(0xFFFF9A3D),
+    /** The size of the reading itself against the design's; null = as the numbers of the scale (see [reading]). */
+    val readingScale: Float? = null,
 )
 
 /** How a design with built-in indicators shows its number; the other dials go by [DialStyle.readout] as they always did. */
@@ -333,10 +337,7 @@ fun dialStyle(id: String): DialStyle = when {
     '|' in id -> DialOptions.parse(id).let { o ->
         // only a bar that is no option at all (a picture's name) comes back the same: on with the design
         if (o.base == id) designStyle(id)
-        else dialStyle(o.base).let { st ->
-            st.copy(hideValue = o.noNumber || st.hideValue, marks = o.marks, numberScale = o.numberPct?.let { it / 100f } ?: st.numberScale,
-                glass = o.glass || st.glass, alert = o.alert || st.alert)
-        }
+        else o.on(dialStyle(o.base))
     }
     else -> designStyle(id)
 }
@@ -518,27 +519,72 @@ private fun DialBody(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // sized by the scale's widest number, so the digits keep their size from «99» to «100»
-                    if (!style.hideValue) ReadoutBox(text, ro, d * 0.44f * style.numberScale.coerceAtMost(1.3f), style.value, widest = format.format(max).let { hi ->
-                        format.format(min).let { lo -> if (lo.length > hi.length) lo else hi } })
+                    if (!style.hideValue) ReadoutBox(text, ro, d * 0.44f * style.reading.coerceAtMost(1.3f), style.value, ReadingMath.widest(format, min, max))
                     T(unit, (d.value * 0.075f).coerceIn(8f, 13f).sp, style.unit, maxLines = 1)
                 }
             }
             Canvas(Modifier.fillMaxSize()) { drawDial(anim.value.floatValue.coerceIn(min, max), min, max, step, labelDiv, redFrom, style, photo, layer = DialLayer.NEEDLE) }
         } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 4.dp)) {
-                BoxWithConstraints(Modifier.fillMaxWidth(((if (style.minimal) 0.62f else 0.5f) * style.numberScale).coerceAtMost(0.9f))) {
-                    val d = LocalDensity.current
-                    val sp = with(d) { (maxWidth / 3.1f).toSp() }
-                    if (!style.hideValue) T(text, sp, style.value, FontWeight.Bold, maxLines = 1, modifier = Modifier.align(Alignment.Center))
+            val widest = remember(format, min, max) { ReadingMath.widest(format, min, max) }
+            val em = rememberReadingEm(widest)
+            val place = remember(style, min, max, step, labelDiv, em) { ReadingMath.plain(style, em, ReadingMath.labels(style, min, max, step, labelDiv)) }
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                // the scale's radius, as drawDial has it
+                val r = minOf(maxWidth, maxHeight) / 2 * (if (style.outer != null || style.rings.isNotEmpty()) 0.9f else 1f)
+                val mid = maxHeight / 2
+                if (!style.hideValue) {
+                    // a value past the scale's end may be longer than the widest number on it
+                    val size = r * place.size * (if (text.length > widest.length) ReadingMath.em(widest) / ReadingMath.em(text) else 1f)
+                    val line = size * 1.4f
+                    Box(Modifier.offset(y = mid + r * place.y - line / 2).height(line), contentAlignment = Alignment.Center) {
+                        // the needle goes behind the number in the middle of the scale: an edge of the face's colour parts them
+                        val edge = if (style.image == null && ReadingMath.hasHub(style)) style.face.firstOrNull()?.compositeOver(C.palette.bg) else null
+                        ReadingText(text, with(LocalDensity.current) { size.toSp() }, style.value, style.numShadow, edge)
+                    }
                 }
-                T(unit, 12.sp, style.unit, maxLines = 1)
-                if (scaleNote != null) T(scaleNote, 10.sp, style.unit.copy(alpha = 0.6f), maxLines = 1)
+                Column(Modifier.offset(y = mid + r * ReadingMath.unitTop(style, place, !style.hideValue)), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // on a small picture of a dial the unit goes down with it, or it would be larger than the reading
+                    T(unit, (r.value * 0.2f).coerceIn(6f, 12f).sp, style.unit, maxLines = 1)
+                    if (scaleNote != null) T(scaleNote, (r.value * 0.17f).coerceIn(5f, 10f).sp, style.unit.copy(alpha = 0.6f), maxLines = 1)
+                }
             }
         }
     }
 }
 
 private val NoRings: () -> List<Float?> = { emptyList() }
+
+/**
+ * A dial's reading: bold in every theme. The shared text sets a number this large in a light face where a theme is thin
+ * (Студия, Полночь, Нуар), and on a dial it was the thinnest thing there («шрифт в приборах можно пожирнее самих показаний»).
+ */
+@Composable
+private fun ReadingText(text: String, size: androidx.compose.ui.unit.TextUnit, color: Color, halo: Color? = null, edge: Color? = null) {
+    val blur = with(LocalDensity.current) { size.toPx() } * 0.16f
+    if (edge != null) Text(text, maxLines = 1, softWrap = false, style = readingStyle(size, edge).copy(
+        drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(blur, join = androidx.compose.ui.graphics.StrokeJoin.Round)))
+    Text(text, maxLines = 1, softWrap = false, style = readingStyle(size, color).let { st ->
+        // over a picture the digits stand on a dark halo, as the scale's numbers do
+        if (halo == null) st else st.copy(shadow = androidx.compose.ui.graphics.Shadow(halo, Offset.Zero, blur))
+    })
+}
+
+private fun readingStyle(size: androidx.compose.ui.unit.TextUnit, color: Color) = androidx.compose.ui.text.TextStyle(
+    color = color, fontSize = size, fontWeight = FontWeight.Bold,
+    fontFamily = if (C.palette.thin) androidx.compose.ui.text.font.FontFamily.SansSerif else null,
+)
+
+/** How wide [text] is as a reading, in its text sizes: measured in the theme's own font, they differ by a sixth. */
+@Composable
+private fun rememberReadingEm(text: String): Float {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+    val look = C.palette
+    val density = LocalDensity.current
+    return remember(text, look, measurer, density) {
+        val size = 40.sp
+        measurer.measure(text, look.textStyle(readingStyle(size, Color.White), text), maxLines = 1, softWrap = false).size.width / with(density) { size.toPx() }
+    }
+}
 
 /** Live values for the outer bars of a design, called while drawing: engine speed of this engine's rev scale (smoothed like the needle), fuel left of the tank (null = unknown). */
 @Composable
@@ -559,7 +605,7 @@ private fun rememberRingFill(): () -> List<Float?> {
  * number of the scale), not for the text now, so the digits keep their size as the number grows or shrinks.
  */
 @Composable
-private fun ReadoutBox(text: String, ro: Readout, width: androidx.compose.ui.unit.Dp, plainColor: Color, widest: String = "") {
+private fun ReadoutBox(text: String, ro: Readout, width: androidx.compose.ui.unit.Dp, plainColor: Color, widest: String) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(width * 0.08f)
     Box(
         Modifier.size(width, width * 0.38f).clip(shape).background(ro.bg)
@@ -567,16 +613,16 @@ private fun ReadoutBox(text: String, ro: Readout, width: androidx.compose.ui.uni
         contentAlignment = Alignment.CenterEnd,
     ) {
         val d = LocalDensity.current
-        val digits = maxOf(text.length, widest.length).coerceAtLeast(3)
-        val sp = with(d) { minOf(width * 0.26f, (width * 0.86f) / (digits * 0.8f)).toSp() }
         if (ro.segments) {
+            val cells = maxOf(ReadingMath.cells(text), ReadingMath.cells(widest))
+            val sp = with(d) { (width * ReadingMath.segmentSize(1f, 0.38f, cells)).toSp() }
             // a "1" is as wide as an "8" in DSEG, so the ghost lines up digit for digit
-            val ghost = text.map { if (it.isDigit() || it == '—' || it == '-') '8' else it }.joinToString("").padStart(digits, '8')
-            Text(ghost, color = ro.ghost, fontSize = sp, fontFamily = SegmentFont, maxLines = 1)
-            Text(text.replace('—', '-'), color = ro.fg, fontSize = sp, fontFamily = SegmentFont, maxLines = 1)
+            Text(ReadingMath.unlit(text, widest, ReadingMath.WINDOW_CELLS), color = ro.ghost, fontSize = sp, fontFamily = SegmentFont, maxLines = 1)
+            Text(ReadingMath.lit(text), color = ro.fg, fontSize = sp, fontFamily = SegmentFont, maxLines = 1)
         } else {
+            val em = rememberReadingEm(widest) * (if (text.length > widest.length) ReadingMath.em(text) / ReadingMath.em(widest) else 1f)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                T(text, sp * 1.15f, plainColor, FontWeight.Bold, maxLines = 1)
+                ReadingText(text, with(d) { (width * ReadingMath.framedSize(1f, 0.38f, em)).toSp() }, plainColor)
             }
         }
     }
@@ -776,7 +822,7 @@ internal fun DrawScope.drawDial(
                 drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(tip.x, tip.y); lineTo(b1.x, b1.y); lineTo(b2.x, b2.y); close() }, col)
             } else drawLine(col, pt(a, tickR - stroke * 0.9f), pt(a, tickR - stroke * 1.5f), 1.4f)
         }
-        if (ownMarks.isEmpty() && major && (step * 2 > (max - min) / 8 || (i / 2) % 2 == 0)) {
+        if (ownMarks.isEmpty() && major && ReadingMath.numbered(i / 2, step, max - min)) {
             val p = pt(a, if (band != null) arcR else arcR - stroke * (if (st.minimal) 5.5f else 3.9f))
             val label = if (decimals) "%.1f".format(x / labelDiv) else kotlin.math.round(x / labelDiv).toInt().toString()
             if (low != null && band == null) paint.color = (if (red) st.red else lerp(low, st.numbers, (x - min) / (max - min))).toArgb()
@@ -810,14 +856,14 @@ private val DialFace: android.graphics.Typeface = android.graphics.Typeface.crea
 enum class DialLayer { ALL, FACE, NEEDLE, BASE, LIVE, TICKS }
 
 /** Face artwork, clipped to the face circle. */
-private fun DrawScope.facePattern(p: FacePattern, col: Color, c: Offset, r: Float) {
+internal fun DrawScope.facePattern(p: FacePattern, col: Color, c: Offset, r: Float) {
     if (p == FacePattern.NONE) return
     val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r - 2f)) }
     drawContext.canvas.save()
     drawContext.canvas.clipPath(clip)
     val rnd = java.util.Random(7)
     when (p) {
-        FacePattern.CARBON -> carbonWeave(c, r)
+        FacePattern.CARBON -> carbonWeave(c, r, col)
         FacePattern.FLAMES -> repeat(6) { k ->
             // tongues rising from the lower left towards the centre
             val bx = c.x - r * 0.95f + k * r * 0.28f
@@ -967,9 +1013,10 @@ private fun DrawScope.sparkle(p: Offset, s: Float, col: Color) {
     drawPath(path, col)
 }
 
-/** Twill weave hint for the carbon face: small alternating diagonal cells. */
-private fun DrawScope.carbonWeave(c: Offset, r: Float) {
+/** Twill weave hint for the carbon face: small alternating diagonal cells, each from [col] to next to nothing. */
+private fun DrawScope.carbonWeave(c: Offset, r: Float, col: Color) {
     val cell = r / 9f
+    val faint = col.copy(alpha = col.alpha * 0.15f)
     val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(c, r - 2f)) }
     drawContext.canvas.save()
     drawContext.canvas.clipPath(clip)
@@ -979,7 +1026,7 @@ private fun DrawScope.carbonWeave(c: Offset, r: Float) {
         var x = c.x - r + (row % 2) * cell
         while (x < c.x + r) {
             drawRect(
-                Brush.linearGradient(listOf(Color(0x22FFFFFF), Color(0x05FFFFFF)), Offset(x, y), Offset(x + cell, y + cell)),
+                Brush.linearGradient(listOf(col, faint), Offset(x, y), Offset(x + cell, y + cell)),
                 Offset(x, y), Size(cell, cell),
             )
             x += cell * 2
@@ -1001,7 +1048,7 @@ fun DialStylePicker(which: String, modifier: Modifier, onClose: () -> Unit) {
         if (which == "tach") "Дизайн тахометра" else "Дизайн спидометра",
         o.base, plain = null, modifier, target = which,
         preview = { st0, m ->
-            val st = st0.copy(glass = o.glass, marks = o.marks, numberScale = o.numberPct?.let { it / 100f } ?: st0.numberScale)
+            val st = o.on(st0)
             if (which == "tach") Dial(3600f, 7000f, 1000f, 1000f, "об/мин", null, 6000f, m, st)
             else Dial(kg.forester.sg.data.DistanceUnits.speed(96f), kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.SPEED, 200f), kg.forester.sg.data.DistanceUnits.speedStep(), 1f, kg.forester.sg.data.DistanceUnits.speedUnit, null, null, m, st)
         },
@@ -1234,23 +1281,39 @@ private fun warnHalo(col: Color, c: Offset, r: Float) = Brush.radialGradient(
     center = c, radius = r * 1.08f,
 )
 
-/** The card's own numbers on the scale, the size of its numbers and the glass over it. */
+/** The card's own numbers on the scale, the sizes of the scale's numbers and of the reading, the glass over it: those the dial goes by. */
 @Composable
 private fun DialOptionRows(o: DialOptions, onChange: (DialOptions) -> Unit) {
     var marks by remember { mutableStateOf(DialOptions.marksText(o.marks)) }
+    val st = dialStyle(o.format())
+    val parts = st.parts()
     androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
-    TextBox("Свои отметки на шкале, например 40, 60, 90, 110", marks) {
-        marks = it
-        onChange(o.copy(marks = DialOptions.parseMarks(it)))
+    if (DialPart.MARKS in parts) {
+        TextBox("Свои отметки на шкале, например 40, 60, 90, 110", marks) {
+            marks = it
+            onChange(o.copy(marks = DialOptions.parseMarks(it)))
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(2.dp))
     }
-    androidx.compose.foundation.layout.Spacer(Modifier.padding(2.dp))
-    androidx.compose.foundation.layout.Row(
+    if (DialPart.SCALE_SIZE in parts) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        ) {
+            T("Размер цифр шкалы", 13.sp, C.Sub)
+            val now = Math.round(st.reading * 100)
+            Chip("Как в дизайне", o.numberPct == null, { onChange(o.scaled(null, now)) })
+            listOf(80, 100, 120, 140).forEach { pct -> Chip("$pct%", o.numberPct == pct, { onChange(o.scaled(pct, now)) }) }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(2.dp))
+    }
+    if (!st.hideValue) androidx.compose.foundation.layout.Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
     ) {
-        T("Размер цифр", 13.sp, C.Sub)
-        Chip("Как в дизайне", o.numberPct == null, { onChange(o.copy(numberPct = null)) })
-        listOf(80, 100, 120, 140).forEach { pct -> Chip("$pct%", o.numberPct == pct, { onChange(o.copy(numberPct = pct)) }) }
+        T("Размер показания", 13.sp, C.Sub)
+        val sizes = st.readingSizes()
+        sizes.forEach { pct -> Chip("$pct%", st.readingNow(sizes) == pct, { onChange(o.copy(readingPct = pct)) }) }
     }
     androidx.compose.foundation.layout.Spacer(Modifier.padding(2.dp))
     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {

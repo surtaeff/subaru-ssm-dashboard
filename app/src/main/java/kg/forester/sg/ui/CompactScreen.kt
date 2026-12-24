@@ -125,7 +125,7 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
             Panel(Modifier.fillMaxWidth().height(heroH), padding = 12.dp) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        val speed by rememberDigits { orDash(live.value.speedKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) }) }
+                        val speed by rememberDigits { orDash(kg.forester.sg.data.SpeedShown.kmh(live.value)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }) }
                         // the speed takes what the rpm row and the bar leave, as large as the window lets it be
                         FitValue(
                             speed, kg.forester.sg.data.DistanceUnits.speedUnit, car.value.value, Modifier.fillMaxWidth().height(heroH - 24.dp - rpmLine - 11.dp),

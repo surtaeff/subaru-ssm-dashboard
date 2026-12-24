@@ -8,9 +8,13 @@ import kotlin.math.abs
  * When the running stream is worth stopping for the transmission. Each read of it stops the engine's stream for a part of a
  * second: on beta22 every 3–5 s, seen as a small freeze of every needle (Алекс, 2026-12-22). So, with nothing of the
  * transmission's on the screen, it is read when something happened to it (a shift, the car stopped or moved off), when the
- * last read was out of the ordinary, and otherwise every [GAP_MS]. At a standstill the idle rules want the selector
+ * last read was out of the ordinary, and otherwise every [GAP_MS] ([GAP_MOVING_MS] on the move). At a standstill the idle rules want the selector
  * (PN_HOLD_MS): P to D loads the converter, and the leap of the manifold pressure is the event that has it read. Every
  * 5 s there, as in beta23, was still a hole of 1 s in each 5.4 (4QGQ9K3N, 2026-12-23).
+ *
+ * In town the shifts and the stop-and-go come every few seconds, and beta24 still stopped the stream for each (the same
+ * unit on 2026-12-23: 19:36:52, :57, 19:37:13, :16, :20, :24). So what happened is read at most every [EVENT_GAP_MS], the
+ * last of it when that is over; only with the gear itself on the screen every [EVENT_GAP_SHOWN_MS].
  */
 class TcuCalm {
     private var lastRatio: Pair<Long, Float>? = null
@@ -45,8 +49,10 @@ class TcuCalm {
     }
 
     /** [sinceMs] since the last read, which gave [last]. The caller's own shortest gap comes on top. */
-    fun due(now: Long, sinceMs: Long, shown: Boolean, last: TcuSnapshot?, live: EcuSnapshot): Boolean =
-        shown || (eventMs >= 0 && now - eventMs !in 0 until SETTLE_MS) || last == null || unusual(last, live) || sinceMs >= GAP_MS
+    fun due(now: Long, sinceMs: Long, shown: Boolean, last: TcuSnapshot?, live: EcuSnapshot, gearShown: Boolean = false): Boolean =
+        shown || (eventMs >= 0 && now - eventMs !in 0 until SETTLE_MS && sinceMs >= if (gearShown) EVENT_GAP_SHOWN_MS else EVENT_GAP_MS) ||
+            last == null || (unusual(last, live) && sinceMs >= UNUSUAL_GAP_MS) ||
+            sinceMs >= if ((live.speedKmh ?: 0) > 0) GAP_MOVING_MS else GAP_MS
 
     /** The transmission has been read. */
     fun read() { eventMs = -1L }
@@ -55,6 +61,14 @@ class TcuCalm {
         /** The transmission's values that change by the second; the gear follows the shifts, the ATF is slow. */
         val FAST = setOf("lockupPct", "slip", "transfer")
         const val GAP_MS = 20_000L
+        /** On a steady road nothing waits for the selector, and the oil is slow. */
+        const val GAP_MOVING_MS = 45_000L
+        /** The gear on a card, the bottom line or the selector: it follows the shifts, which are read more often for it. */
+        val GEAR = setOf("gear", "gearsel")
+        const val EVENT_GAP_MS = 15_000L
+        const val EVENT_GAP_SHOWN_MS = 8_000L
+        /** Hot oil and a slipping converter are watched over many seconds: five are often enough for that. */
+        const val UNUSUAL_GAP_MS = 5_000L
         /** A warm idle goes from 31–37 kPa in P to 45–47 in D (4EAT logs): half of that is a hand on the selector. */
         const val SELECTOR_KPA = 5f
         const val LEAP_GAP_MS = 10_000L
