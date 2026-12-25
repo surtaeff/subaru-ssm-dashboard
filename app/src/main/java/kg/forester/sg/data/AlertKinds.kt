@@ -30,7 +30,7 @@ object AlertKinds {
     val ALL: List<AlertKind> = listOf(
         AlertKind("iam", KNOCK, "IAM снизился", "ЭБУ убавил угол зажигания: детонация или плохой бензин",
             listOf("iam", "iamDrop", "iamBelow", "iamFuel"), canBeDanger = true),
-        AlertKind("iamRelearn", KNOCK, "IAM после сброса ЭБУ", "Подсказка: после сброса угол подбирается заново"),
+        AlertKind("iamRelearn", KNOCK, "IAM подбирается заново", "Подсказка: после сброса ЭБУ или плохого бензина угол возвращается не сразу"),
         AlertKind("flkc", KNOCK, "Выученная коррекция (FLKC)", "ЭБУ стабильно снимает угол на одном режиме",
             listOf("flkc", "flkcStep"), canBeDanger = true),
         AlertKind("fbkc", KNOCK, "Откат зажигания (FBKC)", "Мотор детонировал под нагрузкой, ЭБУ убрал угол",

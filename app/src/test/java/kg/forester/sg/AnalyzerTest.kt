@@ -275,12 +275,85 @@ class AnalyzerTest {
         assertFalse(warm.ids().contains("cold"))
     }
 
+    /** The A/F learning was there and is back at exactly 0: the ECU forgot everything. */
     @Test fun lowIamAfterEcuResetIsNotADanger() {
-        val r = Run(MemoryRuleStore().apply { lastIam = 1f })
-        r.feed(10 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.5f) }
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = -3.1f })
+        r.feed(10 * 60) { RuleInput(cruise(it).copy(afLearnPct = 0f), turbo = true, iam = 0.5f) }
         assertTrue(r.ids().contains("iamRelearn"))
         assertFalse(r.ids().contains("iam"))
         assertTrue(r.store.iamResetMs != 0L)
+    }
+
+    /** Alexey M, beta25: IAM 0.39 after 1.0 was told as «after an ECU reset, this is normal», the learning still there. */
+    @Test fun lowerIamThanLastDriveAloneIsNoReset() {
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = 2.3f })
+        r.feed(10 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.39f, fbkc = 0f, flkc = 0f) }
+        assertEquals(0L, r.store.iamResetMs)
+        assertFalse(r.ids().contains("iamRelearn"))
+        assertEquals(Alerts.Level.WARN, r.level("iam"))
+        // both causes named, neither claimed
+        val said = r.texts("iam").last().replace(',', '.')
+        assertTrue(said, said.contains("0.39") && said.contains("1.00") && said.contains("сбрасывали") && said.contains("детонировал"))
+    }
+
+    /** 0.39 is below every start value of the ROMs known: even with the learning at 0 it isn't a fresh ECU. */
+    @Test fun iamBelowAnyStartValueIsNotRelearning() {
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = -3.1f })
+        r.feed(10 * 60) { RuleInput(cruise(it).copy(afLearnPct = 0f), turbo = true, iam = 0.39f, fbkc = 0f, flkc = 0f) }
+        assertEquals(0L, r.store.iamResetMs)
+        assertTrue(r.ids().contains("iam"))
+        // and the ROM's own start value, when read, is the line
+        val rom = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = -3.1f })
+        rom.feed(10 * 60) { RuleInput(cruise(it).copy(afLearnPct = 0f), turbo = true, iam = 0.5f, fbkc = 0f, flkc = 0f, iamInitial = 0.6875f) }
+        assertEquals(0L, rom.store.iamResetMs)
+    }
+
+    /** The idle range may have learned exactly 0: the cruise range's own value a minute later says nothing was reset. */
+    @Test fun aLearnedValueSoonAfterTheStartTakesTheResetBack() {
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = -3.1f })
+        r.feed(60) { RuleInput(cruise(it).copy(afLearnPct = 0f), turbo = true, iam = 0.5f, fbkc = 0f, flkc = 0f) }
+        assertTrue(r.store.iamResetMs != 0L)
+        r.feed(5 * 60) { RuleInput(cruise(it).copy(afLearnPct = -3.1f), turbo = true, iam = 0.5f, fbkc = 0f, flkc = 0f) }
+        assertEquals(0L, r.store.iamResetMs)
+        assertTrue(r.ids().contains("iam"))
+    }
+
+    /** Knock is told of on a reset ECU as well: it kept quiet about it for a month before. */
+    @Test fun knockAfterAResetIsStillADanger() {
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; lastAfLearn = -3.1f })
+        r.feed(10 * 60) { RuleInput(loaded(it).copy(afLearnPct = 0f), turbo = true, iam = 0.5f, fbkc = -3f, flkc = 0f) }
+        assertTrue(r.store.iamResetMs != 0L)
+        assertEquals(Alerts.Level.DANGER, r.level("iam"))
+    }
+
+    @Test fun codesClearedFromTheAppAreAKnownReset() {
+        // before the drive
+        val r = Run(MemoryRuleStore().apply { lastIam = 1f; ecuClearedMs = 1_000_000_000L - 3600_000L })
+        r.feed(10 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.5f, fbkc = 0f, flkc = 0f) }
+        assertTrue(r.store.iamResetMs != 0L)
+        assertEquals(0L, r.store.ecuClearedMs)
+        assertFalse(r.ids().contains("iam"))
+        // with the engine running
+        val mid = Run()
+        warmUp(mid, turbo = true)
+        mid.store.ecuClearedMs = mid.now
+        mid.feed(10 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.6875f, fbkc = 0f, flkc = 0f) }
+        assertTrue(mid.store.iamResetMs != 0L)
+        assertFalse(mid.ids().contains("iam"))
+        // a clear of last week explains nothing now
+        val old = Run(MemoryRuleStore().apply { lastIam = 1f; ecuClearedMs = 1_000_000_000L - 7 * 24 * 3600_000L })
+        old.feed(10 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.5f, fbkc = 0f, flkc = 0f) }
+        assertEquals(0L, old.store.iamResetMs)
+    }
+
+    /** No proof of a reset, but it goes up by itself with no knock: told as that, without a warning on top. */
+    @Test fun iamClimbingIsToldAsClimbing() {
+        val r = Run(MemoryRuleStore().apply { lastIam = 0.5f })
+        val t0 = r.now
+        r.feed(20 * 60) { RuleInput(cruise(it), turbo = true, iam = 0.5f + 0.0625f * ((it - t0) / (4 * 60_000L)).coerceAtMost(4), fbkc = 0f, flkc = 0f) }
+        assertEquals(0L, r.store.iamResetMs)
+        assertTrue(r.texts("iamRelearn").last().startsWith("IAM растёт"))
+        assertFalse(r.ids().contains("iamBelow"))
     }
 
     @Test fun lowIamWithoutResetIsADangerOnATurbo() {

@@ -541,6 +541,7 @@ fun DtcScreen() {
                     busy = true; status = "Сброс…"
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.clearObd() else DtcRepo.clear(dest) }
+                        if (ok && !obdMode && dest == SsmClient.ECU) kg.forester.sg.service.RulesHost.ecuCleared(ctx)
                         hits = null
                         kg.forester.sg.service.CodeWatch.ask()
                         status = if (ok) "Блок принял команду. Теперь выключите зажигание минимум на 5–10 секунд, включите снова, " +

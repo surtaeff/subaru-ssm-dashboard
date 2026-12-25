@@ -83,8 +83,12 @@ object RulesHost {
             get() = p.getFloat("lastIam", Float.NaN)
             set(v) = p.edit().putFloat("lastIam", v).apply()
         override var iamResetMs: Long
-            get() = p.getLong("iamReset", 0L)
-            set(v) = p.edit().putLong("iamReset", v).apply()
+            // "iamReset" of the builds up to 1.0-beta25 was set on a guess and is not read any more
+            get() = p.getLong("iamResetSure", 0L)
+            set(v) = p.edit().putLong("iamResetSure", v).apply()
+        override var ecuClearedMs: Long
+            get() = p.getLong("ecuCleared", 0L)
+            set(v) = p.edit().putLong("ecuCleared", v).apply()
         override var boostBase: Float
             get() = p.getFloat("boostBase", 0f)
             set(v) = p.edit().putFloat("boostBase", v).apply()
@@ -137,7 +141,7 @@ object RulesHost {
     /** Another car on the cable: its own IAM, usual boost and idle history, nothing from the last one. */
     fun forgetCar(ctx: Context) {
         ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit()
-            .remove("lastIam").remove("iamReset").remove("boostBase").remove("lastRun").remove("lastAfLearn")
+            .remove("lastIam").remove("iamReset").remove("iamResetSure").remove("ecuCleared").remove("boostBase").remove("lastRun").remove("lastAfLearn")
             .remove("gears").remove("spool").remove("knockMap").remove("spikeDrives").remove("spikeLastMs").apply()
         histPrefs(ctx).edit().clear().apply()
         idle.value = null
@@ -145,6 +149,11 @@ object RulesHost {
         diag.value = DiagState()
         litresFor = null
         profileFor = null
+    }
+
+    /** «Сбросить ошибки» on the engine unit went through: it forgets what it learned, the IAM starts over (see [Analyzer]). */
+    fun ecuCleared(ctx: Context) {
+        ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit().putLong("ecuCleared", System.currentTimeMillis()).apply()
     }
 
     /** «Сбросить» under the all-time knock map: this car's map starts over (after a fix, another fuel). */
@@ -179,6 +188,7 @@ object RulesHost {
             override var lastRunMs: Long get() = s.lastRunMs; set(v) { s.lastRunMs = v }
             override var lastIam: Float get() = s.lastIam; set(v) { s.lastIam = v }
             override var iamResetMs: Long get() = s.iamResetMs; set(v) { s.iamResetMs = v }
+            override var ecuClearedMs: Long get() = s.ecuClearedMs; set(v) { s.ecuClearedMs = v }
             override var boostBase: Float get() = s.boostBase; set(v) { s.boostBase = v }
             override var boostNorm: String get() = s.boostNorm; set(v) { s.boostNorm = v }
             override var lastAfLearn: Float get() = s.lastAfLearn; set(v) { s.lastAfLearn = v }

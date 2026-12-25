@@ -53,6 +53,9 @@
         <package android:name="com.ts.MainUI" />
         <package android:name="com.spd.radio" />
         <package android:name="com.hcn.autoradio" />
+        <!-- Topway's Bluetooth app and command service: the phone's track and its buttons there (TopwayBt) -->
+        <package android:name="com.tw.bt" />
+        <package android:name="com.tw.service.xt" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

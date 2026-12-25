@@ -3184,9 +3184,16 @@ AVCS не возвращается: масло, сетки клапанов AVCS
 IAM упал после заправки {}: был #, сейчас #. 	IAM fell after the refill {}: it was #, now #. 
 dd.MM в HH:mm	dd.MM HH:mm
 {}Этот бензин хуже прошлого, или прошивка настроена под бензин с большим октановым числом. Не давите в пол до заправки на проверенной АЗС	{}This fuel is worse than the last, or the firmware is tuned for higher octane. Don't floor it until you fill at a trusted station
-IAM упал до #, и мотор недавно детонировал: ЭБУ убирает угол зажигания. 	IAM fell to #, and the engine knocked recently: the ECU is pulling timing. 
+IAM сейчас #, и мотор недавно детонировал: ЭБУ убирает угол зажигания. 	IAM is # now, and the engine knocked recently: the ECU is pulling timing. 
 {}Не давите газ в пол и не грузите мотор, пока не заправитесь хорошим бензином	{}Don't floor it or load the engine until you fill with good fuel
-IAM держится на #, это ниже нормы: ЭБУ когда-то слышал детонацию и убавил угол. 	IAM holds at #, below normal: the ECU once heard knock and cut timing. 
+IAM держится на #, это ниже нормы: ЭБУ слышал детонацию и убавил угол, или его недавно сбрасывали. 	IAM holds at #, below normal: the ECU heard knock and cut timing, or it was reset recently. 
+IAM сейчас #, а в конце прошлой поездки с приложением был #. 	IAM is # now, and it was # at the end of the last drive with the app. 
+Так бывает, если ЭБУ сбрасывали (снимали клемму, стирали ошибки) или если мотор детонировал, пока приложение не было подключено. 	This happens if the ECU was reset (battery terminal off, codes cleared) or if the engine knocked while the app wasn't connected. 
+Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол	If there was no reset, fill up with good fuel and stay off full throttle for now
+IAM растёт: в начале поездки был #, сейчас #. 	IAM is rising: # at the start of the trip, # now. 
+ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. 	The ECU is giving timing back little by little: this happens after an ECU reset and after bad fuel. 
+Пока IAM не дошёл до 1.00, не давите газ в пол	Stay off full throttle until IAM is back at 1.00
+Сброс случается, когда снимают клемму аккумулятора или стирают ошибки. 	A reset happens when the battery terminal is taken off or the codes are cleared. 
 Откатов сейчас нет. 	No retards now. 
 {}Заправьтесь хорошим бензином и понаблюдайте	{}Fill with good fuel and watch
 IAM снизился с # до # за поездку: была детонация.	IAM fell from # to # during the trip: there was knock.
@@ -5975,8 +5982,8 @@ CS не задан	CS not set
 Аккумулятор и генератор	Battery and alternator
 IAM снизился	IAM dropped
 ЭБУ убавил угол зажигания: детонация или плохой бензин	The ECU took ignition timing away: knock or poor fuel
-IAM после сброса ЭБУ	IAM after an ECU reset
-Подсказка: после сброса угол подбирается заново	A hint: after a reset the timing is learned again
+IAM подбирается заново	IAM is being relearned
+Подсказка: после сброса ЭБУ или плохого бензина угол возвращается не сразу	Hint: after an ECU reset or bad fuel the timing comes back gradually
 Выученная коррекция (FLKC)	Learned knock correction (FLKC)
 ЭБУ стабильно снимает угол на одном режиме	The ECU keeps pulling timing in one load cell
 Откат зажигания (FBKC)	Timing pulled (FBKC)

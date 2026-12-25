@@ -33,6 +33,13 @@ object StreamCare {
     /** The same with the graphs of «Динамика» on the screen: each read is a hole of 2–3 s in them (Z259PJUQ, 2026-12-20). */
     const val TCU_GAP_GRAPHS_MS = 300_000L
 
+    /**
+     * The same on a steady road with the oil well below hot and nothing of the transmission's on the screen
+     * ([StreamPlan.tcuCanWait]). On 2026-12-25 four of Z259PJUQ's eight reads, three minutes apart, ended in a restart
+     * that fell silent for 6–17 s: that is what a reading nobody looks at cost.
+     */
+    const val TCU_GAP_CALM_MS = 600_000L
+
     /** The stream runs at least this many times the restart pause between two interruptions. */
     const val PAUSE_SHARE = 45
 
@@ -43,9 +50,9 @@ object StreamCare {
      * 1.0-beta20 and 21 read the transmission every 3 s with 2 s of silence after each (SVCDLGHS, NBRM9WKE: 0.9 s of
      * values in every 3.4).
      */
-    fun tcuGapMs(base: Long, fragile: Boolean, pauseMs: Long = 0L, graphs: Boolean = false): Long {
+    fun tcuGapMs(base: Long, fragile: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false): Long {
         val gap = maxOf(base, pauseMs * PAUSE_SHARE)
-        return if (fragile) maxOf(gap, if (graphs) TCU_GAP_GRAPHS_MS else TCU_GAP_MS) else gap
+        return if (fragile) maxOf(gap, if (calm) TCU_GAP_CALM_MS else if (graphs) TCU_GAP_GRAPHS_MS else TCU_GAP_MS) else gap
     }
 }
 
@@ -328,8 +335,19 @@ internal object StreamPlan {
         !fast && offByRestarts && fastPollOn && prefer == true
 
     /** The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, a minute on a fragile ECU. */
-    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, pauseMs: Long = 0L, graphs: Boolean = false): Boolean =
-        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs)
+    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false): Boolean =
+        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs, calm)
+
+    /**
+     * The transmission can wait ([StreamCare.TCU_GAP_CALM_MS]): nothing of it is [shown], its oil was at [atfC] when last
+     * read, far from hot, its lamp off, and the car rolls on at a road speed. Slow going (snow, sand, a jam) heats the oil
+     * in minutes and keeps the usual gap, and so does an oil not read yet.
+     */
+    fun tcuCanWait(shown: Boolean, atfC: Int?, lamp: Boolean, speedKmh: Int?): Boolean =
+        !shown && !lamp && atfC != null && atfC < 85 && (speedKmh ?: 0) >= 40
+
+    /** What is left of a restart's learnt [pauseMs] when the line has been quiet for [silentMs] already: it wants the quiet, not the wait. */
+    fun restLeft(pauseMs: Long, silentMs: Long): Long = (pauseMs - silentMs.coerceAtLeast(0L)).coerceIn(0L, maxOf(pauseMs, 0L))
 
     /** A stream with no frame at all from an ECU that is known to stream is tried again this long after it. */
     const val NO_STREAM_RETRY_MS = 15_000L

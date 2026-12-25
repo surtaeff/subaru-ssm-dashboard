@@ -111,14 +111,19 @@ object SceneMath {
     const val TRAIL_NEAR_M = 18f
     const val TRAIL_PACE = 1.5f
 
-    /** A weak head unit draws the scene as one still picture: nothing moving on the road, no trails, no rim light. */
-    fun still(tier: Tier): Boolean = tier == Tier.LOW
+    /**
+     * A weak head unit gets the scene in its plain form: what stands is one picture, over it the lane lines, the posts and
+     * the dots come on [PLAIN_HZ] times a second; no trails, no glows on the wet road, no rim light. (It was all one still
+     * picture up to beta25, and looked broken beside the classic road, which does move there: TG, 2026-12-25.)
+     */
+    fun plain(tier: Tier): Boolean = tier == Tier.LOW
+    const val PLAIN_HZ = 15f
 
     /** The night scene's most frames a second: 60 on a strong unit (what passes close by moves far in a 30th), 30 on the rest. */
     fun maxHz(tier: Tier): Float = if (tier == Tier.HIGH) 60f else 30f
 
-    /** Frames a second the scene asks for at most: none on a still one (the road's own rate if lower). */
-    fun hz(tier: Tier, roadHz: Float): Float = if (still(tier)) 0f else minOf(roadHz, maxHz(tier))
+    /** Frames a second the scene asks for at most (the road's own rate if lower). */
+    fun hz(tier: Tier, roadHz: Float): Float = minOf(roadHz, if (plain(tier)) PLAIN_HZ else maxHz(tier))
 
     /**
      * What stands beside the road and passes by: a post every [POST_M] metres, a reflector every [REFLECTOR_M]; both

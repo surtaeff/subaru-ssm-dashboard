@@ -1,8 +1,6 @@
 package kg.forester.sg.service.audio
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.Message
 import kg.forester.sg.service.RadioState
 import kg.forester.sg.ssm.SsmTrace
@@ -14,9 +12,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -38,14 +37,14 @@ internal const val TW_TUNER = 1025
 internal const val TW_PRESETS = 1026
 internal const val TW_RDS = 1028
 internal const val TW_SOURCE = 769
-private const val TW_SOURCE_HI = 40465
+internal const val TW_SOURCE_HI = 40465
 /** Which of the unit's apps is on, as the stock ones tell it when they open (1 the radio) and close (with 0x80). */
-private const val TW_ACTIVITY = 40448
+internal const val TW_ACTIVITY = 40448
 private const val TW_ASK = 255
-private const val TW_HOLD = 192
+internal const val TW_HOLD = 192
 private const val TW_RADIO = 1
 private const val TW_RADIO_OFF = 0x80 or TW_RADIO
-private const val TW_CLASS = "android.tw.john.TWUtil"
+internal const val TW_CLASS = "android.tw.john.TWUtil"
 /** Only what is read here: a long list has taken apps down in there. */
 private val TW_LISTENED = intArrayOf(TW_SOURCE, TW_TUNER, TW_PRESETS, TW_RDS, TW_ACTIVITY).map { it.toShort() }.toShortArray()
 /** Some units bring the tuner's messages only to a handler of this name, as litedash found. */
@@ -95,7 +94,9 @@ class TopwayRadio(private val ctx: Context) : RadioBackend {
     private val running = MutableStateFlow(false)
     override val active: StateFlow<Boolean> = running.asStateFlow()
 
-    @Volatile private var tw: Any? = null
+    @Volatile private var tw: TwLink? = null
+    /** One [off] at a time: a second one waits until the source is really given back. */
+    private val offLock = Mutex()
     private var seen = 0
     private var seenPresets = 0
     /** Counts the valid frequency reports; a state seen before a command can't confirm it. */
@@ -108,18 +109,7 @@ class TopwayRadio(private val ctx: Context) : RadioBackend {
     override val lastTry: String get() = synchronized(tried) { tried.joinToString("; ") }
     private fun said(s: String) = synchronized(tried) { if (tried.size < 40) tried += s; Unit }
 
-    private fun why(e: Throwable) = ((e as? InvocationTargetException)?.targetException ?: e).toString()
-
-    private fun write(what: Int, a: Int, b: Int? = null) {
-        val t = tw ?: return
-        val call = if (b == null) "$what,$a" else "$what,$a,$b"
-        val int = Int::class.javaPrimitiveType
-        runCatching {
-            if (b == null) t.javaClass.getMethod("write", int, int).invoke(t, what, a)
-            else t.javaClass.getMethod("write", int, int, int).invoke(t, what, a, b)
-        }.onSuccess { if (!first.isCompleted) said("write $call: $it") }
-            .onFailure { said("write $call: ${why(it)}"); SsmTrace.log("topway: write $call failed: ${why(it)}", keep = true) }
-    }
+    private fun write(what: Int, a: Int, b: Int? = null) { tw?.write(what, a, b)?.let { if (it.failed || !first.isCompleted) said(it.line) } }
 
     /** A message of the unit: the first few go to the log, so the format can be learned from a real unit. */
     private fun onMessage(m: Message) {
@@ -155,6 +145,8 @@ class TopwayRadio(private val ctx: Context) : RadioBackend {
 
     /** Opens the channels (they fail while the stock radio holds them), takes the source and asks for the frequency. */
     override suspend fun on() {
+        // the Bluetooth is just giving the source back ([TopwayBt.leave]): after that, or its goodbye would mute the radio
+        withTimeoutOrNull(2000) { TwLink.releasing?.join() }
         if (tw != null) { withContext(Dispatchers.IO) { takeSource() }; running.value = true; return }
         if (!opening.compareAndSet(false, true)) return
         synchronized(tried) { tried.clear() }
@@ -167,7 +159,7 @@ class TopwayRadio(private val ctx: Context) : RadioBackend {
                 return
             }
             first = CompletableDeferred()
-            withContext(Dispatchers.IO) { tw = openWithin(5000) }
+            withContext(Dispatchers.IO) { tw = TwLink.open(ctx, TW_TAG, TW_LISTENED, 5000, ::said, ::onMessage) }
             if (tw == null) return
             withContext(Dispatchers.IO) { takeSource() }
             // it answers only when asked, and the first question may come while the source is still changing
@@ -192,65 +184,15 @@ class TopwayRadio(private val ctx: Context) : RadioBackend {
         }
     }
 
-    /** The open on its own thread with a limit; the mark stays if it doesn't come back, so a hang isn't repeated. */
-    private suspend fun openWithin(limitMs: Long): Any? {
-        val done = CompletableDeferred<Any?>()
-        TwMark.begin(ctx)
-        val t = Thread({
-            var util: Any? = null
-            try {
-                val cls = Class.forName(TW_CLASS)
-                util = cls.getConstructor(Int::class.javaPrimitiveType).newInstance(1)
-                val code = cls.getMethod("open", ShortArray::class.java).invoke(util, TW_LISTENED) as? Int
-                said("open: $code")
-                if (code != 0) {
-                    SsmTrace.log("topway: open answered $code, radio left alone", keep = true)
-                    util = null
-                } else {
-                    val h = object : Handler(Looper.getMainLooper()) { override fun handleMessage(msg: Message) { onMessage(msg) } }
-                    cls.getMethod("start").invoke(util)
-                    cls.getMethod("addHandler", String::class.java, Handler::class.java).invoke(util, TW_TAG, h)
-                }
-            } catch (e: Throwable) {
-                said("open: ${why(e)}")
-                SsmTrace.log("topway: open failed: ${why(e)}", keep = true)
-                util?.let { close(it) }
-                util = null
-            }
-            TwMark.end(ctx)
-            // nobody waits any more: what was opened is closed here
-            if (!done.complete(util)) util?.let { close(it) }
-        }, "tw-open")
-        t.isDaemon = true
-        t.start()
-        var got: Any? = null
-        try {
-            got = withTimeoutOrNull(limitMs) { done.await() }
-        } finally {
-            if (got == null) {
-                if (done.complete(null)) said("open: nothing in $limitMs ms")
-                // it came back in this very moment
-                else withContext(NonCancellable) { done.await() }?.let { close(it) }
-            }
-        }
-        return got
-    }
-
-    private fun close(util: Any) {
-        runCatching { util.javaClass.getMethod("removeHandler", String::class.java).invoke(util, TW_TAG) }
-        runCatching { util.javaClass.getMethod("stop").invoke(util) }
-        runCatching { util.javaClass.getMethod("close").invoke(util) }
-    }
-
     /** Source off, handler removed, channels closed: the stock radio can have them again. */
-    override suspend fun off() {
-        val t = tw ?: return
+    override suspend fun off() = offLock.withLock {
+        val t = tw ?: return@withLock
         withContext(Dispatchers.IO) {
             write(TW_ACTIVITY, TW_RADIO_OFF)
             write(TW_SOURCE, TW_HOLD, 0)
             write(TW_SOURCE_HI, TW_HOLD, TW_RADIO_OFF)
             tw = null
-            close(t)
+            t.close()
         }
         running.value = false
         capsState.value = emptySet()

@@ -159,7 +159,7 @@ object AudioPlatforms {
             // experimental, never run on hardware; nothing here touches the device, that waits for the driver's pick
             id == NWD -> AudioPlatform(id, GenericBt(app), guarded(id) { NwdRadio(app) }, android)
             id == TS -> AudioPlatform(id, GenericBt(app), guarded(id) { TsRadio(app) }, android)
-            id == TOPWAY -> AudioPlatform(id, GenericBt(app), guarded(id) { TopwayRadio(app) }, android)
+            id == TOPWAY -> guarded(id) { TopwayRadio(app) }.let { AudioPlatform(id, TopwayBt(app, it), it, android) }
             else -> AudioPlatform(id, GenericBt(app), GenericRadio, android)
         }
     }

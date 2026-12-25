@@ -474,7 +474,7 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                     // ~2 road dashes per second at 30 km/h, faster with speed
                     kg.forester.sg.data.DeviceTier.drawing()
                     roadS += dt
-                    if (SmoothDriver.ticks(if (nightNow.value) kg.forester.sg.data.SceneMath.hz(kg.forester.sg.data.DeviceTier.current.value, RoadHz()).coerceAtLeast(1f) else RoadHz())) {
+                    if (SmoothDriver.ticks(if (nightNow.value) kg.forester.sg.data.SceneMath.hz(kg.forester.sg.data.DeviceTier.current.value, RoadHz()) else RoadHz())) {
                         road = (road + roadS * speed / 14f) % 1f
                         if (nightNow.value) roadMetres = kg.forester.sg.data.SceneMath.metresAfter(roadMetres, speed.toFloat(), roadS)
                         roadS = 0f
@@ -566,18 +566,18 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
         contentAlignment = Alignment.Center,
     ) {
         val scene = remember { SceneFrame() }
-        val staticScene = kg.forester.sg.data.SceneMath.still(tier)
+        val plainScene = kg.forester.sg.data.SceneMath.plain(tier)
         // the road is as wide as the car standing in its rear view needs; measured once its frame is in
         val driveCarW by remember(src) { derivedStateOf { frame; src.carWidth(src.driveFrame) } }
         if (night) Box(Modifier.fillMaxSize().clipToBounds().drawWithCache {
             val road = kg.forester.sg.data.Road()
             val frameW = kg.forester.sg.data.SceneMath.frameWidth(size.width, size.height, carShare, driveCarW, carScale)
             road.set(size.width, size.height, (src.ground[1] - src.ground[0]) * frameW)
-            val backdrop = NightBackdrop(size, if (motorway) NightBackdrop.MOTORWAY else SceneColours(C.Violet, C.Purple, C.theme.second), staticScene, this, road, motorway)
+            val backdrop = NightBackdrop(size, if (motorway) NightBackdrop.MOTORWAY else SceneColours(C.Violet, C.Purple, C.theme.second), plainScene, this, road, motorway)
             onDrawBehind {
-                // a weak unit draws its one picture: no reading read here, nothing redraws it
-                if (!staticScene) {
-                    scene.metres = roadMetres
+                scene.metres = roadMetres
+                // a weak unit's plain scene goes by the metres alone: no other reading read here, nothing else redraws it
+                if (!plainScene) {
                     scene.moving = roadAlpha.floatValue
                     scene.speed = speed
                     scene.accel = accel
@@ -737,8 +737,8 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                         nightCar.drawShadow(nc, ox + (if (rear) src.ground[0] else src.carX - half) * dw, ox + (if (rear) src.ground[1] else src.carX + half) * dw,
                             oy + src.ground[2] * dh, dh)
                     }
-                    if (night) nightCar.drawCar(nc, f, rect, if (motorway) NightBackdrop.MOTORWAY.accent else C.Violet, rimOn = !staticScene,
-                        passing = if (staticScene) 0f else kg.forester.sg.data.SceneMath.lampPass(roadMetres * (if (motorway) kg.forester.sg.data.SceneMath.ROAD_PACE else 1f))) else nc.drawBitmap(f, null, rect, paint)
+                    if (night) nightCar.drawCar(nc, f, rect, if (motorway) NightBackdrop.MOTORWAY.accent else C.Violet, rimOn = !plainScene,
+                        passing = if (plainScene) 0f else kg.forester.sg.data.SceneMath.lampPass(roadMetres * (if (motorway) kg.forester.sg.data.SceneMath.ROAD_PACE else 1f))) else nc.drawBitmap(f, null, rect, paint)
                     val levels = plate
                     val quads = src.plates.getOrNull(frameIdx)
                     if (levels != null && quads != null) {
@@ -757,7 +757,7 @@ private fun CarOnRoad(src: FrameSource, live: State<kg.forester.sg.ssm.EcuSnapsh
                         val shift = kg.forester.sg.data.SceneMath.tailShift(off.coerceIn(-kg.forester.sg.data.SceneMath.LAMP_FRAMES, kg.forester.sg.data.SceneMath.LAMP_FRAMES)) * dw
                         nightCar.drawLights(nc, src.tails, src.bar, ox + shift, oy, dw, dh, lit, oy + src.ground[2] * dh, size.height)
                     }
-                    if (motorway && !staticScene) nightCar.drawSpray(nc, ox + src.ground[0] * dw, ox + src.ground[1] * dw, oy + src.ground[2] * dh, dh, roadMetres,
+                    if (motorway && !plainScene) nightCar.drawSpray(nc, ox + src.ground[0] * dw, ox + src.ground[1] * dw, oy + src.ground[2] * dh, dh, roadMetres,
                         ((speed - 40) / 60f).coerceIn(0f, 1f) * roadAlpha)
                 }
                 // exhaust: orange backfire, blue turbo flicker under boost (only in the rear view)

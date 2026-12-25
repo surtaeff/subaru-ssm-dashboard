@@ -160,8 +160,8 @@ fun FrozenCar(car: ImageBitmap?, carShare: Float, carScale: Float, modifier: Mod
             val road = kg.forester.sg.data.Road()
             val room = minOf(size.width * carShare.coerceIn(0.3f, 1f) * 0.9f, size.height * 0.84f * (car?.let { it.width / it.height.toFloat() } ?: 1f))
             road.set(size.width, size.height, room * carScale.coerceIn(0.3f, 1f) * 0.9f)
-            val backdrop = NightBackdrop(size, NightBackdrop.MOTORWAY, true, this, road, motorway = true)
-            onDrawBehind { backdrop.draw(this, SceneFrame()) }
+            val backdrop = NightBackdrop(size, NightBackdrop.MOTORWAY, plain = false, this, road, motorway = true)
+            onDrawBehind { backdrop.draw(this, SceneFrame().apply { glow = 0.2f }) }
         })
         Canvas(Modifier.fillMaxSize()) {
             val floorY = size.height * 0.86f

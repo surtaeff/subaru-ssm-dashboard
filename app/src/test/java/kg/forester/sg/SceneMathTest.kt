@@ -359,11 +359,11 @@ class SceneMathTest {
         assertEquals(0.45f, all[0], 0f)
     }
 
-    @Test fun aWeakUnitGetsTheStillPicture() {
-        assertTrue(SceneMath.still(Tier.LOW))
-        assertFalse(SceneMath.still(Tier.MID))
-        assertFalse(SceneMath.still(Tier.HIGH))
-        assertEquals(0f, SceneMath.hz(Tier.LOW, 20f), 0f)
+    @Test fun aWeakUnitGetsThePlainSceneAndItMoves() {
+        assertTrue(SceneMath.plain(Tier.LOW))
+        assertFalse(SceneMath.plain(Tier.MID))
+        assertFalse(SceneMath.plain(Tier.HIGH))
+        assertEquals("a weak one: 15, and never none", 15f, SceneMath.hz(Tier.LOW, 20f), 0f)
         assertEquals("a strong one: 60", 60f, SceneMath.hz(Tier.HIGH, 1000f), 0f)
         assertEquals("the rest: 30", 30f, SceneMath.hz(Tier.MID, 1000f), 0f)
         assertEquals(30f, SceneMath.hz(Tier.MID, 30f), 0f)

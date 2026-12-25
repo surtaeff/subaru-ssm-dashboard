@@ -231,7 +231,7 @@ abstract class KLineTransport : SsmTransport {
             if (lastForeignMs - lastLoggedMs > 30_000) { lastLoggedMs = lastForeignMs; SsmTrace.log("another tester on the K-line: listening", f) }
             return
         }
-        if (isUnit(src) && !isUnit(dst)) lastFrom = src
+        if (isUnit(src) && !isUnit(dst)) { lastFrom = src; unitAnsweredMono = kg.forester.sg.data.Mono.ms() }
         // the engine unit to any tester: us, or the other device at whatever address it has
         if (src == SsmClient.ECU && !isUnit(dst)) {
             ecuAnsweredMs = now
@@ -295,6 +295,12 @@ abstract class KLineTransport : SsmTransport {
      * length are measured by it (NTKFT86J's clock went from 01-01 to 11-30 in the middle of a drive).
      */
     @Volatile private var ecuAnsweredMono = 0L
+
+    /** When any unit of the car last sent anything, by the same clock; 0 before one did. */
+    @Volatile private var unitAnsweredMono = 0L
+
+    /** How long the line has been quiet: no answer of any unit, the transmission's too; 0 when none ever came. */
+    fun unitsSilentForMs(now: Long = kg.forester.sg.data.Mono.ms()): Long = if (unitAnsweredMono > 0) now - unitAnsweredMono else 0L
 
     /** How long the engine unit has been silent; 0 when it has never answered on this line. */
     fun ecuSilentForMs(now: Long = kg.forester.sg.data.Mono.ms()): Long = if (ecuAnsweredMs > 0) now - ecuAnsweredMono else 0L

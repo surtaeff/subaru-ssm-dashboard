@@ -2038,7 +2038,13 @@ class EcuService : Service() {
                         }
                         // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
                         restarting = fastFrameSeen
-                        if (restarting) restartPause.pauseMs(init.romId).let { if (it > 0) delay(it) }
+                        // counted from the last answer on the line, the transmission's too: a stream that stopped by itself
+                        // has been quiet for 1.5 s already, and the whole pause on top made each such stop a hole of 4 s
+                        // (Z259PJUQ, 2026-12-25)
+                        if (restarting) {
+                            val quiet = (client.transport as? kg.forester.sg.ssm.KLineTransport)?.unitsSilentForMs() ?: 0L
+                            StreamPlan.restLeft(restartPause.pauseMs(init.romId), quiet).let { if (it > 0) delay(it) }
+                        }
                         while (fastFrames.tryReceive().isSuccess) Unit
                         val read = fastAddrs
                         fastRun = 0
@@ -2091,6 +2097,8 @@ class EcuService : Service() {
                                 streamRestarts.silent(init.romId, fastRun, fastFrameSeen, ignored) else 0
                             if (n > 0) restartCounted = true
                             silentInRow++
+                            if (fastRun >= 3) SsmTrace.log("fast poll: the stream went quiet by itself after $fastRun frames, " +
+                                "nothing asked of the ECU, silent for $silentMs ms", keep = true)
                             // the next restart of this ROM waits longer (its pause is learnt over drives)
                             val pause = if (n > 0 && restarting) restartPause.silent(init.romId) else -1L
                             val prefer = modeScore.preferStream(init.romId)
@@ -2148,7 +2156,8 @@ class EcuService : Service() {
                     // on a fragile ECU, see StreamCare)
                     val fragile = fragileNow()
                     if (!fastShort && StreamPlan.tcuInStream(now, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
-                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value) &&
+                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value,
+                            calm = StreamPlan.tcuCanWait(tcuWanted() || Repo.gearShown.value > 0, Repo.tcu.value?.atfC, Repo.tcu.value?.atfLamp == true, snap.speedKmh)) &&
                         tcuCalm.due(now, now - fastTcuMs, tcuWanted(), Repo.tcu.value, snap, Repo.gearShown.value > 0)) {
                         pollTcu(client, now)
                         tcuCalm.read()

@@ -114,8 +114,10 @@ interface RuleStore {
     var lastRunMs: Long
     /** IAM at the end of the last drive, NaN = unknown. */
     var lastIam: Float
-    /** When an ECU reset (IAM relearning from its initial value) was noticed, 0 = none. */
+    /** When an ECU reset (IAM relearning from its initial value) was made sure of, 0 = none. */
     var iamResetMs: Long
+    /** When the app itself cleared the engine unit's memory (its codes and what it learned), 0 = never or already told by the IAM. */
+    var ecuClearedMs: Long
     /** This car's usual peak boost on a full-throttle pull, kPa, 0 = not learned yet. */
     var boostBase: Float
     /** Another make's learned pulls ([kg.forester.sg.data.BoostNorm.format]), "" = nothing yet. */
@@ -142,6 +144,7 @@ class MemoryRuleStore : RuleStore {
     override var lastRunMs = 0L
     override var lastIam = Float.NaN
     override var iamResetMs = 0L
+    override var ecuClearedMs = 0L
     override var boostBase = 0f
     override var boostNorm = ""
     override var lastAfLearn = Float.NaN
@@ -303,6 +306,10 @@ class Analyzer(
     private var lambdaThrMin = 100f; private var lambdaThrMax = 0f
     private var noWideband = false
     private var learnResetMs = 0L
+    /** The IAM of the sample before, in this drive. */
+    private var iamSeen: Float? = null
+    /** This run's [RuleStore.iamResetMs] rests on the A/F learning at 0 alone: taken back when a learned value shows after all. */
+    private var iamResetByLearn = false
     private var learnSavedMs = 0L
     private val swing = ArrayDeque<Triple<Long, Float, Float>>()
     private var cruiseLearnS = 0.0; private var cruiseLearnSum = 0.0
@@ -589,6 +596,7 @@ class Analyzer(
         // the A/F learning exactly 0 where it was something before: the ECU was reset (battery off, reflash)
         val before = store.lastAfLearn
         learnResetMs = if (e.afLearnPct == 0f && !before.isNaN() && abs(before) >= 1f) now else 0L
+        iamSeen = null
         diagDirty = true
     }
 
@@ -652,6 +660,15 @@ class Analyzer(
         return true
     }
 
+    /** The app cleared the engine unit's memory in the last days and the IAM hasn't shown it yet. */
+    private fun ownClear(now: Long) = store.ecuClearedMs != 0L && now - store.ecuClearedMs in 0..3 * 24 * 3600_000L
+
+    /**
+     * [iam] can be what a reset leaves: the ROM's own start value, or with none read anything from 0.4 (the lowest
+     * start value of the ROMs known, see [RomIam]). Lower than that it was pulled down by knock.
+     */
+    private fun startValue(iam: Float, initial: Float?) = iam <= 0.8f && iam >= (initial ?: 0.45f) - 0.05f
+
     private fun knock(x: RuleInput, now: Long, warm: Boolean, transient: Boolean, pull: Boolean, load: Float?, rpm: Int, thr: Float?, gauge: Float?) {
         if (!on("knock")) return
         val iam = x.iam
@@ -660,19 +677,35 @@ class Analyzer(
         if (iam != null) {
             if (iamStart == null) {
                 iamStart = iam
-                // lower than at the end of the last drive: IAM never drops with the engine off, so the ECU was reset
+                // a reset only with a proof: the A/F learning back at 0, or the memory cleared from here. Lower than at
+                // the end of the last drive is none: the car also drives without the app, and knocks then. Up to
+                // 1.0-beta25 that alone was called a reset, and the low-IAM warnings kept quiet for a month
                 val before = store.lastIam
                 iamPrevTrip = before
-                if (iam <= 0.8f && ((!before.isNaN() && before - iam >= 0.2f) || x.e.afLearnPct == 0f)) store.iamResetMs = now
-            } else if (iamStart!! <= initial && iam - iamStart!! >= 0.05f && store.iamResetMs == 0L) {
-                store.iamResetMs = now // climbing from an initial-looking value during the drive: the ECU relearns after a reset
+                val lower = before.isNaN() || before - iam >= 0.1f
+                if (lower && startValue(iam, x.iamInitial) && (learnResetMs != 0L || ownClear(now))) {
+                    iamResetByLearn = !ownClear(now)
+                    store.iamResetMs = now; store.ecuClearedMs = 0L
+                }
+            } else if (iamSeen?.let { it - iam >= 0.15f } == true && startValue(iam, x.iamInitial) && ownClear(now)) {
+                // cleared with the engine running: the IAM leaps to its start value at once, knock takes it down by steps
+                iamStart = iam; iamResetByLearn = false
+                store.iamResetMs = now; store.ecuClearedMs = 0L
             } else if (iam < iamStart!! - 0.04f && store.iamResetMs != 0L) {
                 store.iamResetMs = 0L // falling, not relearning: knock again, the low-IAM warnings apply
             }
+            iamSeen = iam
+        }
+        // the learning at 0 may be that of the idle range alone: a value within the first minutes, long before a reset
+        // ECU learns one, says nothing was reset
+        if (learnResetMs != 0L && now - learnResetMs < 2 * 60_000L && abs(x.e.afLearnPct ?: 0f) >= 1f) {
+            learnResetMs = 0L
+            if (iamResetByLearn) { iamResetByLearn = false; store.iamResetMs = 0L }
         }
         val reset = afterReset(iam, now)
         if (iam != null && reset) {
             say("iamRelearn", "После сброса ЭБУ заново подбирает угол зажигания, IAM сейчас %.2f. Это нормально. ".format(iam) +
+                "Сброс случается, когда снимают клемму аккумулятора или стирают ошибки. " +
                 kg.forester.sg.data.DistanceUnits.prose("Первые 50–100 км поездите спокойно, без полного газа на холодном моторе"), Alerts.Level.INFO, 24 * 3600_000L)
         }
         // knock counts only where it means something: warm, not a light-load tap, not a throttle stab or a shift
@@ -681,13 +714,20 @@ class Analyzer(
         val valid = warm && c >= 60 && loaded && !transient
         if (valid && ((x.fbkc ?: 0f) < KNOCK_WARN_DEG || (x.flkc ?: 0f) <= -1.4f)) knockEvidenceMs = now
         if ((x.flkc ?: 0f) != 0f) flkcLearned = true
-        if (iam != null && warm && !reset) {
+        // low IAM is a danger only with knock behind it, seen in the last ten minutes; after a reset too
+        val knocking = now - knockEvidenceMs in 0..10 * 60_000L
+        if (iam != null && warm && (!reset || knocking)) {
             val start = iamStart ?: iam
+            // coming back by itself with no knock heard: after a reset nobody told of, or after bad fuel
+            val climbing = iam - start >= 0.05f && !knocking
+            if (climbing && iam < 0.95f) {
+                say("iamRelearn", "IAM растёт: в начале поездки был %.2f, сейчас %.2f. ".format(start, iam) +
+                    "ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. " +
+                    "Пока IAM не дошёл до 1.00, не давите газ в пол", Alerts.Level.INFO, 24 * 3600_000L)
+            }
             // the trip began at the initial value, and not after a higher one, with no FLKC learned since: the ECU is
             // relearning (or never learned), not pulling timing for knock; knock seen overrides it
             val parked = start <= initial && iamPrevTrip.let { it.isNaN() || it <= initial } && !flkcLearned
-            // low IAM is a danger only with knock behind it, seen in the last ten minutes
-            val knocking = now - knockEvidenceMs in 0..10 * 60_000L
             // lower than before the last refill (within three days of it): the new fuel is worse, or the ROM wants a
             // higher octane than the pump gave (engine-ej K15)
             val refill = tripRefill?.takeIf { now - it in 0..3 * 24 * 3600_000L }
@@ -699,14 +739,19 @@ class Analyzer(
                     Alerts.Level.WARN, 24 * 3600_000L)
             }
             // a few seconds, not one sample: a glitch of the reading is not a drop
-            val lowHeld = iamLowHold.ms(iam < 0.75f && (!parked || knocking), now) >= 5000L
+            val lowHeld = iamLowHold.ms(iam < 0.75f && (!parked || knocking) && !climbing, now) >= 5000L
             val dropHeld = iamDropHold.ms(start - iam >= 0.1f, now) >= 5000L
             when {
                 lowHeld -> if (knocking) {
-                    say("iam", "IAM упал до %.2f, и мотор недавно детонировал: ЭБУ убирает угол зажигания. ".format(iam) +
+                    say("iam", "IAM сейчас %.2f, и мотор недавно детонировал: ЭБУ убирает угол зажигания. ".format(iam) +
                         "Не давите газ в пол и не грузите мотор, пока не заправитесь хорошим бензином", if (x.turbo) Alerts.Level.DANGER else Alerts.Level.WARN, 30 * 60_000L)
+                } else if (iamPrevTrip - start >= 0.2f) {
+                    // (NaN, no last drive: false)
+                    say("iam", "IAM сейчас %.2f, а в конце прошлой поездки с приложением был %.2f. ".format(iam, iamPrevTrip) +
+                        "Так бывает, если ЭБУ сбрасывали (снимали клемму, стирали ошибки) или если мотор детонировал, пока приложение не было подключено. " +
+                        "Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол", Alerts.Level.WARN, 30 * 60_000L)
                 } else {
-                    say("iam", "IAM держится на %.2f, это ниже нормы: ЭБУ когда-то слышал детонацию и убавил угол. ".format(iam) +
+                    say("iam", "IAM держится на %.2f, это ниже нормы: ЭБУ слышал детонацию и убавил угол, или его недавно сбрасывали. ".format(iam) +
                         (if (x.fbkc == 0f && x.flkc == 0f) "Откатов сейчас нет. " else "") +
                         "Заправьтесь хорошим бензином и понаблюдайте", Alerts.Level.WARN, 30 * 60_000L)
                 }
@@ -716,7 +761,7 @@ class Analyzer(
                         if (fuel) " Вы недавно заправлялись, скорее всего дело в бензине" else " Проверьте бензин", Alerts.Level.WARN, 30 * 60_000L)
                 }
             }
-            if (belowMaxHold.ms(iam < 0.95f && (!parked || knocking), now) >= 10 * 60_000L) {
+            if (belowMaxHold.ms(iam < 0.95f && (!parked || knocking) && !climbing, now) >= 10 * 60_000L) {
                 say("iamBelow", "IAM %.2f, ниже максимума: ЭБУ раньше слышал детонацию и убавил угол в таблице опережения от детонации. ".format(iam) +
                     "Заметно это мало: при %.2f на клетке в 6° это около %.1f°. Чаще всего помогает хороший бензин".format(iam, 6f * (1f - iam)), Alerts.Level.INFO, 24 * 3600_000L)
             }

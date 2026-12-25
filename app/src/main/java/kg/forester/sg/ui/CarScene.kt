@@ -69,9 +69,10 @@ internal class SceneColours(val accent: Color, val deep: Color, val second: Colo
 
 /**
  * The backdrop of the night scene for one size, car ([road]) and set of colours: made in drawWithCache, drawn by
- * [draw] on every frame. On a weak head unit ([static]) all of it is one picture made here once: the road standing still.
+ * [draw] on every frame. On a weak head unit ([plain]) what stands is one picture made here once, and over it only the
+ * lane lines, the posts and the dots come on, in their plainest form (see [drawPlain]).
  */
-internal class NightBackdrop(size: Size, private val c: SceneColours, static: Boolean, density: Density, private val road: Road, motorway: Boolean = false) {
+internal class NightBackdrop(size: Size, private val c: SceneColours, plain: Boolean, density: Density, private val road: Road, motorway: Boolean = false) {
     private val w = size.width
     private val h = size.height
     private val hz = h * SceneMath.HORIZON
@@ -151,10 +152,10 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img), Size(w + 2 * pan, h)) { nightRoad(SceneMath.HORIZON, lines = false) }
     }
 
-    /** The whole backdrop drawn once, for [static]: the car standing, the road with it. */
-    private val still: ImageBitmap? = if (!static || w < 1f || h < 1f) null else ImageBitmap(w.toInt(), h.toInt()).also { img ->
+    /** What stands still, drawn once for [plain]: all but the lane lines, the posts and the dots. */
+    private val still: ImageBitmap? = if (!plain || w < 1f || h < 1f) null else ImageBitmap(w.toInt(), h.toInt()).also { img ->
         CanvasDrawScope().draw(density, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(img), size) {
-            paint(this, SceneFrame().apply { glow = 0.2f })
+            paint(this, SceneFrame().apply { glow = 0.2f }, standing = true)
         }
     }
 
@@ -175,7 +176,7 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
     }
 
     /** The lane from the bottom edge to the horizon, its far end at [vx]: the asphalt, the sheen, the markings, the edges. */
-    private fun DrawScope.drawRoad(f: SceneFrame, vx: Float) {
+    private fun DrawScope.drawRoad(f: SceneFrame, vx: Float, dashed: Boolean) {
         val n = 14
         lane.rewind()
         for (i in 0..n) {
@@ -190,20 +191,7 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
         lane.close()
         drawPath(lane, asphalt)
         withTransform({ scale(sheenStretch, 1f, Offset(w / 2f, h)) }) { drawCircle(sheen, sheenR, Offset(w / 2f, h)) }
-        // the dashes: 2 m on, 4 m off, short far away and long near, coming on as the car drives
-        var k = 0
-        while (k < SceneMath.DASHES && SceneMath.dash(k, f.metres, seg)) {
-            k++
-            val sn = seg[0].coerceAtMost(1f)
-            val sf = seg[1]
-            if (sn <= sf) continue
-            val a = 0.75f * ((sf - SceneMath.FAR_S) / 0.2f).coerceIn(0f, 1f)
-            val width = unit * (0.8f + 2.4f * (sn + sf) * 0.5f)
-            for (j in 0..1) {
-                val m = if (j == 0) -SceneMath.MARK_M else SceneMath.MARK_M
-                drawLine(mark.copy(alpha = a), Offset(road.x(sn, m, vx), road.y(sn)), Offset(road.x(sf, m, vx), road.y(sf)), width)
-            }
-        }
+        if (dashed) drawDashes(f.metres, vx)
         // the edges: a thin hot line in its glow, brighter near, fading towards the horizon
         for (j in 0..1) {
             val m = if (j == 0) -SceneMath.EDGE_M else SceneMath.EDGE_M
@@ -257,10 +245,10 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
     private fun wideAt(s: Float) = unit * 1.6f + 0.20f * road.mPx * s
 
     /** Neon posts along the lane, passing by: a bar of light, its pool on the floor and its mirror image. */
-    private fun DrawScope.drawNeon(f: SceneFrame, vx: Float) = drawIntoCanvas { cv ->
+    private fun DrawScope.drawNeon(metres: Float, vx: Float, wet: Boolean = true) = drawIntoCanvas { cv ->
         val nc = cv.nativeCanvas
         for (k in POSTS downTo 0) {
-            val s = SceneMath.standing(k, SceneMath.POST_M, f.metres)
+            val s = SceneMath.standing(k, SceneMath.POST_M, metres)
             val a = ((s - 0.05f) / 0.10f).coerceIn(0f, 1f)
             if (a <= 0f) continue
             for (side in -1..1 step 2) {
@@ -268,16 +256,16 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
                 val y = road.y(s)
                 val wide = wideAt(s)
                 if (x < -w * 0.1f || x > w * 1.1f) continue
-                post.spot(nc, x, y, 1.5f * road.mPx * s, 0.30f * road.mPx * s, 0.7f * a)
+                if (wet) post.spot(nc, x, y, 1.5f * road.mPx * s, 0.30f * road.mPx * s, 0.7f * a)
                 post.streak(nc, x, y, wide, x, above(s, 1.7f), wide, a)
                 post.streak(nc, x, above(s, 1.7f), wide, x, y, wide, a)
-                post.streak(nc, x, above(s, -1.3f), wide * 1.6f, x, y, wide * 1.3f, 0.35f * a)
+                if (wet) post.streak(nc, x, above(s, -1.3f), wide * 1.6f, x, y, wide * 1.3f, 0.35f * a)
             }
         }
     }
 
     /** The crash barriers beside the motorway and their reflectors. */
-    private fun DrawScope.drawRails(metres: Float, vx: Float) {
+    private fun DrawScope.drawRails(metres: Float, vx: Float, reflectors: Boolean) {
         val n = 8
         for (side in -1..1 step 2) {
             rail.rewind()
@@ -286,7 +274,7 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
             rail.close()
             drawPath(rail, railFill)
         }
-        drawIntoCanvas { cv ->
+        if (reflectors) drawIntoCanvas { cv ->
             val nc = cv.nativeCanvas
             for (k in POSTS * 2 downTo 0) {
                 val s = SceneMath.standing(k, SceneMath.REFLECTOR_M, metres)
@@ -303,7 +291,7 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
     }
 
     /** Street lamps: the pole, its arm over the road, the light, and what of it lies on the wet asphalt. */
-    private fun DrawScope.drawLampPosts(metres: Float, vx: Float) = drawIntoCanvas { cv ->
+    private fun DrawScope.drawLampPosts(metres: Float, vx: Float, wet: Boolean = true) = drawIntoCanvas { cv ->
         val nc = cv.nativeCanvas
         for (k in POSTS downTo 0) {
             val s = SceneMath.standing(k, SceneMath.POST_M, metres)
@@ -315,8 +303,10 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
                 val lx = road.x(s, side * (POLE_M - 2f), vx)
                 if (lx < -w * 0.15f || lx > w * 1.15f) continue
                 val y = road.y(s)
-                post.spot(nc, lx, y, 3.4f * m, 0.75f * m, 0.55f * a)
-                post.spot(nc, lx, y + 0.5f * m, 0.5f * m, 1.5f * m, 0.35f * a)
+                if (wet) {
+                    post.spot(nc, lx, y, 3.4f * m, 0.75f * m, 0.55f * a)
+                    post.spot(nc, lx, y + 0.5f * m, 0.5f * m, 1.5f * m, 0.35f * a)
+                }
                 val top = above(s, 5f)
                 val thick = (0.13f * m).coerceAtLeast(1f)
                 drawLine(POLE.copy(alpha = a), Offset(x, y), Offset(x, top), thick)
@@ -328,7 +318,24 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
         }
     }
 
-    /** The motorway's lines: dashes on both sides of the car's lane, the unbroken edges two lanes further out. */
+    /** The lane's dashes: 2 m on, 4 m off, short far away and long near, coming on as the car drives. */
+    private fun DrawScope.drawDashes(metres: Float, vx: Float) {
+        var k = 0
+        while (k < SceneMath.DASHES && SceneMath.dash(k, metres, seg)) {
+            k++
+            val sn = seg[0].coerceAtMost(1f)
+            val sf = seg[1]
+            if (sn <= sf) continue
+            val a = 0.75f * ((sf - SceneMath.FAR_S) / 0.2f).coerceIn(0f, 1f)
+            val width = unit * (0.8f + 2.4f * (sn + sf) * 0.5f)
+            for (j in 0..1) {
+                val m = if (j == 0) -SceneMath.MARK_M else SceneMath.MARK_M
+                drawLine(mark.copy(alpha = a), Offset(road.x(sn, m, vx), road.y(sn)), Offset(road.x(sf, m, vx), road.y(sf)), width)
+            }
+        }
+    }
+
+    /** The motorway's dashes on both sides of the car's lane. */
     private fun DrawScope.drawLanes(metres: Float, vx: Float) {
         var k = 0
         // twice the marking of the narrow lane: 4 m on, 8 m off
@@ -343,6 +350,10 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
                 drawLine(mark.copy(alpha = a), Offset(road.x(sn, m, vx), road.y(sn)), Offset(road.x(sf, m, vx), road.y(sf)), unit * (0.7f + 3.4f * (sn + sf) * 0.5f))
             }
         }
+    }
+
+    /** Its unbroken edges, two lanes further out. */
+    private fun DrawScope.drawShoulders(vx: Float) {
         val n = 14
         for (j in 0..1) {
             val m = if (j == 0) -SceneMath.SHOULDER_M else SceneMath.SHOULDER_M
@@ -355,26 +366,29 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
         }
     }
 
-    private fun paintMotorway(scope: DrawScope, img: ImageBitmap, f: SceneFrame) = with(scope) {
+    /** [standing]: without what moves on as the car drives. */
+    private fun paintMotorway(scope: DrawScope, img: ImageBitmap, f: SceneFrame, standing: Boolean) = with(scope) {
         val vx = w / 2f + f.turn * pan * f.moving
         drawImage(img, Offset(vx - w / 2f - pan, 0f))
         if (!road.ok) return@with
         val m = f.metres * SceneMath.ROAD_PACE
-        drawLanes(m, vx)
-        drawRails(m, vx)
-        drawLampPosts(m, vx)
+        if (!standing) drawLanes(m, vx)
+        drawShoulders(vx)
+        drawRails(m, vx, reflectors = !standing)
+        if (!standing) drawLampPosts(m, vx)
         if (f.moving > 0.01f) drawTrails(f, vx)
         drawUnder(0.35f + 0.35f * f.glow)
     }
 
-    private fun paint(scope: DrawScope, f: SceneFrame) = if (picture != null) paintMotorway(scope, picture, f) else with(scope) {
+    /** [standing]: without what moves on as the car drives. */
+    private fun paint(scope: DrawScope, f: SceneFrame, standing: Boolean = false) = if (picture != null) paintMotorway(scope, picture, f, standing) else with(scope) {
         drawSky(0.75f + 0.25f * f.glow)
         // the road bends with a turn ahead: none under the car, its far end swung most (by the height: a wide band
         // swung by its width hid one side's trails behind the car)
         val vx = w / 2f + f.turn * pan * f.moving
         // the floor: dots beside the road, four draw calls, nothing made on the way
-        SceneMath.dots(w, h, SceneMath.rowPhase(f.metres), road, vx, dots, counts)
-        drawIntoCanvas { cv ->
+        if (!standing) SceneMath.dots(w, h, SceneMath.rowPhase(f.metres), road, vx, dots, counts)
+        if (!standing) drawIntoCanvas { cv ->
             val nc = cv.nativeCanvas
             val pull = SceneMath.trailAmount(f.speed, f.accel, f.nitro) * f.moving * 0.055f
             for (b in 0 until SceneMath.BUCKETS) if (counts[b] > 0) {
@@ -392,17 +406,40 @@ internal class NightBackdrop(size: Size, private val c: SceneColours, static: Bo
                 nc.drawLines(to, 0, counts[b] * 2, dotPaints[b])
             }
         }
-        if (road.ok) drawRoad(f, vx)
-        drawRect(floorFade, Offset(0f, hz), Size(w, h - hz))
+        if (road.ok) drawRoad(f, vx, dashed = !standing)
+        if (!standing) drawRect(floorFade, Offset(0f, hz), Size(w, h - hz))
         drawHorizon()
-        if (road.ok) drawNeon(f, vx)
+        if (road.ok && !standing) drawNeon(f.metres, vx)
         if (road.ok && f.moving > 0.01f) drawTrails(f, vx)
         if (road.ok) drawUnder(0.55f + 0.45f * f.glow)
     }
 
+    /**
+     * A weak unit's frame: the picture and what comes on over it, few draw calls and no wide glows on the wet road. Only
+     * the metres driven are read, so a parked car redraws nothing.
+     */
+    private fun drawPlain(scope: DrawScope, img: ImageBitmap, metres: Float) = with(scope) {
+        drawImage(img)
+        val vx = w / 2f
+        if (picture != null) {
+            if (!road.ok) return@with
+            val m = metres * SceneMath.ROAD_PACE
+            drawLanes(m, vx)
+            drawLampPosts(m, vx, wet = false)
+            return@with
+        }
+        SceneMath.dots(w, h, SceneMath.rowPhase(metres), road, vx, dots, counts)
+        drawIntoCanvas { cv ->
+            for (b in 0 until SceneMath.BUCKETS) if (counts[b] > 0) cv.nativeCanvas.drawPoints(dots[b], 0, counts[b], dotPaints[b])
+        }
+        if (road.ok) drawDashes(metres, vx)
+        drawRect(floorFade, Offset(0f, hz), Size(w, h - hz))
+        if (road.ok) drawNeon(metres, vx, wet = false)
+    }
+
     fun draw(scope: DrawScope, f: SceneFrame) {
         val img = still
-        if (img != null) scope.drawImage(img) else paint(scope, f)
+        if (img != null) drawPlain(scope, img, f.metres) else paint(scope, f)
     }
 
     companion object {

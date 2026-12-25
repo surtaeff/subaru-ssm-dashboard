@@ -121,6 +121,8 @@ class StreamCareTest {
         assertEquals("a fragile one keeps its three minutes", 180_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L))
         assertEquals("graphs on the screen", 300_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L, graphs = true))
         assertEquals("an ordinary ROM: as ever", 3000L, StreamCare.tcuGapMs(3000L, fragile = false, pauseMs = 0L, graphs = true))
+        assertEquals("a steady road, cool oil, nothing shown", 600_000L, StreamCare.tcuGapMs(3000L, fragile = true, pauseMs = 2000L, graphs = true, calm = true))
+        assertEquals("only a fragile one waits for it", 3000L, StreamCare.tcuGapMs(3000L, fragile = false, calm = true))
     }
 
     @Test fun aPauseIsUnlearntWhenTheRestartsHold() {
@@ -241,5 +243,23 @@ class StreamCareTest {
         assertTrue(MuteMemory.recent(1000L, 1000L + MuteMemory.DRIVE_MS))
         assertFalse(MuteMemory.recent(1000L, 1001L + MuteMemory.DRIVE_MS))
         assertFalse("a clock that went back", MuteMemory.recent(5000L, 1000L))
+    }
+
+    /** Z259PJUQ, 2026-12-25: four of eight transmission reads ended in 6–17 s of silence. */
+    @Test fun theTransmissionWaitsOnlyWhereNothingCanHappenToIt() {
+        assertTrue(StreamPlan.tcuCanWait(shown = false, atfC = 78, lamp = false, speedKmh = 70))
+        assertFalse("on the screen", StreamPlan.tcuCanWait(shown = true, atfC = 78, lamp = false, speedKmh = 70))
+        assertFalse("warm oil is watched", StreamPlan.tcuCanWait(shown = false, atfC = 85, lamp = false, speedKmh = 70))
+        assertFalse("its lamp", StreamPlan.tcuCanWait(shown = false, atfC = 78, lamp = true, speedKmh = 70))
+        assertFalse("snow, sand, a jam", StreamPlan.tcuCanWait(shown = false, atfC = 78, lamp = false, speedKmh = 12))
+        assertFalse("not read yet", StreamPlan.tcuCanWait(shown = false, atfC = null, lamp = false, speedKmh = 70))
+    }
+
+    @Test fun theRestartPauseCountsFromTheEcusLastWord() {
+        assertEquals("right after the transmission's answer: all of it", 1950L, StreamPlan.restLeft(2000L, 50L))
+        assertEquals("a stream that stopped by itself 1.5 s ago", 500L, StreamPlan.restLeft(2000L, 1500L))
+        assertEquals(0L, StreamPlan.restLeft(2000L, 5000L))
+        assertEquals(0L, StreamPlan.restLeft(0L, 0L))
+        assertEquals("never answered: 0 is not known", 2000L, StreamPlan.restLeft(2000L, 0L))
     }
 }

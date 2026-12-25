@@ -35,7 +35,7 @@ class ClockJumpTest {
             if (!answers) return
             val body = packet.copyOfRange(4, packet.size - 1)
             if (body[0] != 0xA8.toByte()) return
-            val f = byteArrayOf(0x80.toByte(), 0xF0.toByte(), SsmClient.ECU.toByte(), (1 + (body.size - 2) / 3).toByte(), 0xE8.toByte()) +
+            val f = byteArrayOf(0x80.toByte(), 0xF0.toByte(), packet[1], (1 + (body.size - 2) / 3).toByte(), 0xE8.toByte()) +
                 ByteArray((body.size - 2) / 3) { body[4 + it * 3] } + 0
             f[f.size - 1] = checksum(f, f.size - 1)
             onBytes(f)
@@ -58,7 +58,20 @@ class ClockJumpTest {
         assertEquals(300L + KLineTransport.ECU_MUTE_MS, line.ecuSilentForMs())
     }
 
+    /** The pause before a stream's restart counts from the last answer of any unit: the transmission's turn comes right before it. */
+    @Test fun theLineIsNotQuietWhileTheTransmissionAnswers() {
+        val line = Cable()
+        val c = SsmClient(line)
+        assertNotNull(c.read(intArrayOf(0x08)))
+        t += 1_500
+        assertEquals(1_500L, line.unitsSilentForMs())
+        assertNotNull(c.read(intArrayOf(0x4A), SsmClient.TCU))
+        assertEquals(0L, line.unitsSilentForMs())
+        assertEquals("the engine unit itself said nothing", 1_500L, line.ecuSilentForMs())
+    }
+
     @Test fun neverAnsweredIsNoSilence() {
+        assertEquals(0L, Cable().unitsSilentForMs())
         assertEquals(0L, Cable().ecuSilentForMs())
     }
 
