@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta26",
- "name": "1.0-beta26",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta26/subaru-ssm-dashboard.apk",
- "size": 90047289,
- "notes": "IAM: о сбросе ЭБУ только если он виден, Bluetooth-музыка на Topway, ночные сцены движутся на слабых магнитолах, короче паузы по K-Line.",
+ "tag": "v1.0-beta27",
+ "name": "1.0-beta27",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta27/subaru-ssm-dashboard.apk",
+ "size": 90168207,
+ "notes": "Приборы на экране машины через Android Auto (проба), USB-кабель больше не спрашивает доступ двумя окнами сразу.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "d873a5759362ca306819dec54b95835c8986f881c41bc180622ea8b027651c14"
+ "sha256": "098ea70c7af36f07fa1b29732f5845d32232a3bfb4c504f836b8877fb572fa41"
 }
