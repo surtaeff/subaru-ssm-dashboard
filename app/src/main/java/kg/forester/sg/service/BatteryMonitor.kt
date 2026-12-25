@@ -19,6 +19,9 @@ import java.util.Locale
  *    (a cold start is compared with cold starts) and how many seconds the voltage needs to be back at 13.2 V;
  *  - charging: alternator output at idle and at 1800–3500 rpm, with the lowest and highest of the drive.
  * The last value of each kind is restored from the event log on start.
+ *
+ * The times in here go by [kg.forester.sg.data.Mono]: a head unit sets its date a minute after the start, and a minute of
+ * charging was then a year long. The time of day ([dated]) is for what is stored and shown.
  */
 class BatteryMonitor(private val ctx: Context) {
     private data class Sample(val t: Long, val v: Float, val rpm: Int)
@@ -44,6 +47,7 @@ class BatteryMonitor(private val ctx: Context) {
     private var lastAltDuty = 0f
     /** A start whose record waits for the voltage to recover (or a minute to pass). */
     private var pendingCrank: BatteryEvent? = null
+    private var pendingCrankMs = 0L
     private var restingSinceMs = 0L
     /** When the last sample came: a long pause before the next one is the ignition switched off in between. */
     private var lastSampleMs = 0L
@@ -51,6 +55,11 @@ class BatteryMonitor(private val ctx: Context) {
     private val window30 = ArrayDeque<Triple<Long, Float, Int>>()
     /** This drive the alternator was seen charging (13.6 V+): 12.5–13 V later is the ECU's charge cut-out, not a fault. */
     private var seenCharging = false
+    /** Driving (above idle) since the voltage was last at [CHARGING_V], ms, and whether that has been told (see [altLow]). */
+    private var unchargedMs = 0L
+    private var unchargedSaid = false
+    /** How far the time of day is ahead of the clock the times in here go by. */
+    private var ahead = 0L
     /** This run began with a start the app saw, not with a connection to an engine already running (see [altLow]). */
     private var startSeen = false
 
@@ -58,19 +67,23 @@ class BatteryMonitor(private val ctx: Context) {
         restoreFromLog()
     }
 
-    fun process(s: EcuSnapshot) {
+    /** The time of day of [t]. */
+    private fun dated(t: Long) = t + ahead
+
+    /** [now]: the sample's moment by the clock that never leaps. */
+    fun process(s: EcuSnapshot, now: Long = s.timeMs) {
         // below 5 V the ECU itself would be off: a dead or garbled answer read as volts, not the battery (0.00 V
         // resting and crank on a Legacy GT whose link kept dropping)
         val v = s.batteryV?.takeIf { it >= MIN_VALID_V && it <= 20f } ?: return
         val rpm = s.rpm ?: 0
-        val now = s.timeMs
+        ahead = s.timeMs - now
         val running = rpm > 500
 
         recent.addLast(Sample(now, v, rpm))
         while (recent.isNotEmpty() && now - recent.first().t > 4000) recent.removeFirst()
 
         // 1-minute averages for the history chart
-        val slot = now / 60_000 * 60_000
+        val slot = s.timeMs / 60_000 * 60_000
         if (voltSlot != 0L && slot != voltSlot && voltN > 0) {
             Repo.db.addVolt(voltSlot, voltSum / voltN, wasRunning)
             voltSum = 0.0; voltN = 0
@@ -83,20 +96,21 @@ class BatteryMonitor(private val ctx: Context) {
         // reading would say "stood 0 min"), and the stop's resting reading is a new one
         if (lastSampleMs != 0L && now - lastSampleMs > SESSION_GAP_MS) {
             if (wasRunning) {
-                Repo.settings.lastEngineOffMs = lastSampleMs
+                Repo.settings.lastEngineOffMs = dated(lastSampleMs)
                 logCharging(lastSampleMs)
-                finishCrank(lastSampleMs, -1f)
+                finishCrank(-1f)
                 wasRunning = false
             }
             restingSamples.clear()
             restingLogged = false
         }
+        val sinceMs = if (lastSampleMs != 0L) (now - lastSampleMs).coerceIn(0L, 2000L) else 0L
         lastSampleMs = now
 
         if (!running && wasRunning) {
-            Repo.settings.lastEngineOffMs = now
+            Repo.settings.lastEngineOffMs = dated(now)
             logCharging(now)
-            finishCrank(now, -1f)
+            finishCrank(-1f)
         }
         if (rpm == 0) {
             lastStoppedMs = now
@@ -115,7 +129,7 @@ class BatteryMonitor(private val ctx: Context) {
             window30.clear()
             chargeSamples.clear()
             chargeLogged = false
-            seenCharging = false
+            seenCharging = false; unchargedMs = 0L; unchargedSaid = false
             startSeen = now - lastStoppedMs < 10_000
             idleSamples.clear(); revSamples.clear(); chargeMin = Float.NaN; chargeMax = Float.NaN
             // A real start: the engine was stopped within the last 10 s. The ECU can report 0 rpm while
@@ -129,10 +143,11 @@ class BatteryMonitor(private val ctx: Context) {
                     // cranking speed: the ECU's rpm while the starter turns (0 on some ECUs: then unknown)
                     val crankRpm = window.map { it.rpm }.filter { it in 50..499 }.takeIf { it.isNotEmpty() }?.average()?.toInt()
                     Repo.battery.value = Repo.battery.value.copy(
-                        crankMinV = minV, crankTimeMs = now, crankMs = dur, crankRecoveryS = null,
+                        crankMinV = minV, crankTimeMs = dated(now), crankMs = dur, crankRecoveryS = null,
                         crankTempC = s.intakeC, crankRpm = crankRpm,
                     )
-                    pendingCrank = BatteryEvent(now, "crank", minV.toDouble(), dur.toDouble(), info(
+                    pendingCrankMs = now
+                    pendingCrank = BatteryEvent(dated(now), "crank", minV.toDouble(), dur.toDouble(), info(
                         "intake_c" to s.intakeC?.toDouble(), "coolant_c" to s.coolantC?.toDouble(), "crank_rpm" to crankRpm?.toDouble(),
                     ))
                     // cranked before the 5 s of a resting reading: what the ECU gave between the key and the starter
@@ -145,13 +160,14 @@ class BatteryMonitor(private val ctx: Context) {
         }
 
         // recovery after the start: how soon the alternator brings the voltage back to 13.2 V
-        pendingCrank?.let { c ->
-            if (running && v >= 13.2f) finishCrank(now, (now - c.timeMs) / 1000f)
-            else if (now - c.timeMs > 60_000) finishCrank(now, -1f)
+        if (pendingCrank != null) {
+            if (running && v >= 13.2f) finishCrank((now - pendingCrankMs) / 1000f)
+            else if (now - pendingCrankMs > 60_000) finishCrank(-1f)
         }
 
         // charging seen from the first seconds after the start (right after cranking the alternator gives 14+ V)
-        if (running && v >= 13.6f) seenCharging = true
+        if (running && v >= CHARGING_V) { seenCharging = true; unchargedMs = 0L; unchargedSaid = false }
+        else if (rpm >= REV_RPM) unchargedMs += sinceMs
         if (running && now - runningSinceMs > 30_000) {
             window30.addLast(Triple(now, v, rpm))
             while (window30.isNotEmpty() && now - window30.first().first > 30_000) window30.removeFirst()
@@ -165,7 +181,8 @@ class BatteryMonitor(private val ctx: Context) {
                 val flat = window30.maxOf { it.second } - window30.minOf { it.second } < 0.3f
                 // 2001–2008 Subarus cut the charging out at low load: 12.5–13 V on the move is normal there
                 // (docs/knowledge/transmission-awd-electrical.md, charging_cutout_normal)
-                when (altLow(avg, revAvg, seenCharging, startSeen, runMin, flat)) {
+                val unchargedMin = unchargedMs / 60_000f
+                when (altLow(avg, revAvg, seenCharging, startSeen, runMin, flat, unchargedMin)) {
                     AltLow.DANGER -> Alerts.raise("altLow", "Генератор не заряжает: %.2f В на работающем моторе. Машина едет на запасе аккумулятора: ".format(low) +
                         "выключите лишние потребители и проверьте ремень, клеммы и генератор", Alerts.Level.DANGER, 30 * 60_000L)
                     AltLow.WARN -> Alerts.raise("altLow", "Похоже, генератор не заряжает: %.2f В, и с пуска напряжение ни разу не поднималось до 13,6 В. ".format(low) +
@@ -174,7 +191,13 @@ class BatteryMonitor(private val ctx: Context) {
                     AltLow.CUTOUT ->
                         if (kg.forester.sg.data.CanEcu.active) Alerts.raise("altLow", "Напряжение на ходу %.2f В. Со штатным ЭБУ так бывает при умной зарядке, у Link её обычно нет: ".format(low) +
                             "генератор должен давать 13,6–14,6 В, проверьте его и ремень", Alerts.Level.INFO, 60 * 60_000L)
-                        else cutoutInfo(low, now)
+                        else cutoutInfo(low, dated(now))
+                    // once a spell: the lights and the heater are the driver's own test of it
+                    AltLow.UNCHARGED -> if (!unchargedSaid) {
+                        unchargedSaid = true
+                        Alerts.raise("altLow", "Напряжение %.1f В, и уже %d мин езды оно не поднимается до 13,6 В. Или генератор не заряжает, или зарядку отключил блок двигателя: на Subaru 2001–2008 при малой нагрузке так бывает. "
+                            .format(low, unchargedMin.toInt()) + CHARGE_TEST, Alerts.Level.WARN, 3 * 3600_000L)
+                    }
                     AltLow.NONE -> when {
                         last5.size >= 2 && last5.min() > 15.5f -> Alerts.raise("altHigh", "Перезаряд: %.2f В. Неисправен регулятор генератора, это портит аккумулятор и электронику".format(last5.average()),
                             Alerts.Level.DANGER, 30 * 60_000L)
@@ -209,17 +232,18 @@ class BatteryMonitor(private val ctx: Context) {
         wasRunning = running
     }
 
-    /** Once a month: the 12.8 V on the move is the ECU saving fuel, so the driver doesn't take it for a fault. */
+    /** Once a month: the 12.8 V on the move is mostly the ECU saving fuel; how to tell it from a dead alternator is said with it. */
     private fun cutoutInfo(avg: Float, now: Long) {
         val p = ctx.getSharedPreferences("analyzer", Context.MODE_PRIVATE)
         if (now - p.getLong("cutoutInfo", 0L) < 30L * 24 * 3600_000L) return
         p.edit().putLong("cutoutInfo", now).apply()
-        Alerts.raise("altCutout", "Напряжение %.1f В на ходу у этой Subaru нормально: блок двигателя сам временно отключает зарядку при малой нагрузке. ".format(avg) +
-            "Включите фары или печку, и зарядка вернётся", Alerts.Level.INFO, 0L, speak = false)
+        Alerts.raise("altCutout", "Напряжение на ходу %.1f В. Похоже, блок двигателя сам отключил зарядку: на Subaru 2001–2008 при малой нагрузке так и бывает. ".format(avg) +
+            CHARGE_TEST, Alerts.Level.INFO, 0L, speak = false)
     }
 
-    /** A resting voltage [med] read at [now]: on the screen, and the stop's first one in the log. */
-    private fun resting(med: Float, now: Long, s: EcuSnapshot) {
+    /** A resting voltage [med] read at [at]: on the screen, and the stop's first one in the log. */
+    private fun resting(med: Float, at: Long, s: EcuSnapshot) {
+        val now = dated(at)
         Repo.battery.value = Repo.battery.value.copy(restingV = med, restingTimeMs = now)
         val off = Repo.settings.lastEngineOffMs
         val parkedH = if (off > 0 && now > off) (now - off) / 3_600_000f else null
@@ -228,7 +252,7 @@ class BatteryMonitor(private val ctx: Context) {
         restingLogged = true
         // a flat battery: below 12.2 V after standing long enough for the surface charge to go
         if (Repo.settings.feature("battAlert") && med < 12.2f && (parkedH == null || parkedH >= 2f)) {
-            Alerts.raise("battLow", "Аккумулятор разряжен: %.1f В, около %d %%".format(med, socPct(med)), Alerts.Level.WARN, 6 * 3_600_000L)
+            Alerts.raise("battLow", "Аккумулятор разряжен: %.1f В, около %d %%".format(med, socAbout(socPct(med))), Alerts.Level.WARN, 6 * 3_600_000L)
         }
         event(now, "resting", med.toDouble(), 0.0, info(
             "parked_h" to parkedH?.toDouble(), "soc_pct" to socPct(med).toDouble(),
@@ -240,14 +264,14 @@ class BatteryMonitor(private val ctx: Context) {
         // at least a minute of charging and some readings (OBD-II reads the voltage only every few polls)
         if (chargeLogged || chargeSamples.size < 10 || now - runningSinceMs < 90_000) return
         chargeLogged = true
-        event(now, "charging", chargeSamples.map { it.second.toDouble() }.average(), lastAltDuty.toDouble(), info(
+        event(dated(now), "charging", chargeSamples.map { it.second.toDouble() }.average(), lastAltDuty.toDouble(), info(
             "idle_v" to idleSamples.takeIf { it.size >= 5 }?.average(), "rev_v" to revSamples.takeIf { it.size >= 5 }?.average(),
             "min_v" to chargeMin.takeUnless { it.isNaN() }?.toDouble(), "max_v" to chargeMax.takeUnless { it.isNaN() }?.toDouble(),
         ))
     }
 
     /** Writes the waiting start record with its recovery time (-1 = not back at 13.2 V within a minute). */
-    private fun finishCrank(now: Long, recoveryS: Float) {
+    private fun finishCrank(recoveryS: Float) {
         val c = pendingCrank ?: return
         pendingCrank = null
         Repo.battery.value = Repo.battery.value.copy(crankRecoveryS = recoveryS)
@@ -287,7 +311,7 @@ class BatteryMonitor(private val ctx: Context) {
     private fun event(now: Long, type: String, value: Double, extra: Double, info: String = "") {
         val e = BatteryEvent(now, type, value, extra, info)
         Repo.db.addBatteryEvent(e)
-        runCatching {
+        runCatching { synchronized(Housekeeping.journal) {
             val dir = File(ctx.getExternalFilesDir(null), "logs").apply { mkdirs() }
             val f = File(dir, "battery.csv")
             // a file from an older version has fewer columns: keep it aside, start a new one
@@ -302,12 +326,12 @@ class BatteryMonitor(private val ctx: Context) {
                 w.write("$t,$type,${"%.2f".format(Locale.US, value)},${"%.0f".format(Locale.US, extra)}," +
                     CSV_INFO.joinToString(",") { col(it) } + "\n")
             }
-        }
+        } }
         Repo.touch()
     }
 
     /** What the last 30 s of a run say about the charging (see [altLow]). */
-    enum class AltLow { NONE, DANGER, WARN, CUTOUT }
+    enum class AltLow { NONE, DANGER, WARN, CUTOUT, UNCHARGED }
 
     companion object {
         /** Above idle (a cold EJ idles at up to about 1500): the alternator's real output, see [altLow]. */
@@ -327,11 +351,16 @@ class BatteryMonitor(private val ctx: Context) {
          * зарядка» now and then at idle on 1.0-beta14). «Never 13.6 V since the start» counts only after a start the app
          * saw: connected to an engine already running (the head unit up late, the service started again, the link back
          * after more than [SESSION_GAP_MS]) it missed the hard charge right after the start.
+         *
+         * [unchargedMin]: minutes of driving above idle since the voltage was last at [CHARGING_V]. An alternator that
+         * dies on the road sits in the cut-out's 12.35–13.15 V until the battery is nearly flat, and up to beta27 that was
+         * told as «normal for this Subaru» till the end. So the cut-out is believed for [CUTOUT_MIN] minutes. No source
+         * gives the longest real one: hence a warning with a test the driver can do, not a verdict.
          */
-        fun altLow(avg: Float, revAvg: Float?, seenCharging: Boolean, startSeen: Boolean, runMin: Float, flat: Boolean): AltLow {
+        fun altLow(avg: Float, revAvg: Float?, seenCharging: Boolean, startSeen: Boolean, runMin: Float, flat: Boolean, unchargedMin: Float = 0f): AltLow {
             if (revAvg == null) return when {
                 avg < IDLE_LOW_V -> AltLow.DANGER
-                avg < 13.15f && seenCharging && flat -> AltLow.CUTOUT
+                avg < NOT_CHARGING_V && seenCharging && flat -> AltLow.CUTOUT
                 else -> AltLow.NONE
             }
             val neverCharged = startSeen && !seenCharging
@@ -339,10 +368,17 @@ class BatteryMonitor(private val ctx: Context) {
                 // below the cut-out band (12.5–13.1 V), or low without the alternator ever charging this drive
                 revAvg < 12.35f || (revAvg < 12.6f && neverCharged) -> AltLow.DANGER
                 revAvg < 13.0f && neverCharged && runMin >= 5f -> AltLow.WARN
-                revAvg < 13.15f && seenCharging && flat -> AltLow.CUTOUT
+                revAvg < NOT_CHARGING_V && unchargedMin >= CUTOUT_MIN -> AltLow.UNCHARGED
+                revAvg < NOT_CHARGING_V && seenCharging && flat -> AltLow.CUTOUT
                 else -> AltLow.NONE
             }
         }
+
+        /** The voltage a working alternator charges with, and the top of what is no charging at all. */
+        const val CHARGING_V = 13.6f
+        private const val NOT_CHARGING_V = 13.15f
+        const val CUTOUT_MIN = 12f
+        private const val CHARGE_TEST = "Включите фары и печку: если напряжение не поднимется выше 13,5 В, проверьте генератор и ремень"
 
         /** The resting median's window and the charging average's: 40 and 600 samples of the plain polling. */
         private const val RESTING_MS = 10_000L
@@ -377,5 +413,8 @@ class BatteryMonitor(private val ctx: Context) {
             v <= 11.8f -> 0
             else -> ((v - 11.8f) / 0.9f * 100).toInt()
         }
+
+        /** [socPct] as shown, in tens: a straight line through the voltage is good to ±20 %, and 0.01 V moves it by one. */
+        fun socAbout(pct: Int): Int = (pct + 5) / 10 * 10
     }
 }

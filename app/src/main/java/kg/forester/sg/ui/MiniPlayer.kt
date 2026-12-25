@@ -48,6 +48,7 @@ import kg.forester.sg.service.NowPlaying
 import kg.forester.sg.service.audio.AudioPlatforms
 import kg.forester.sg.service.audio.BtTrack
 import kg.forester.sg.service.audio.RadioCap
+import kg.forester.sg.service.audio.drives
 import kg.forester.sg.service.audio.Transport
 import kg.forester.sg.service.pickNow
 import kg.forester.sg.service.playerState
@@ -113,13 +114,15 @@ class MiniPlayerState {
     }
 
     private fun btNow(t: BtTrack): NowPlaying? {
+        // no phone, or a Bluetooth that can't be steered from here: nothing to show a button for
+        if (t.phone == false || t.noControl) return null
         if (t.title.isBlank() && !t.silentUnit && !t.playing) return null
         return NowPlaying("bt", t.title.ifBlank { "Музыка с телефона" }, t.artist, t.art, t.playing, t.posMs, t.totalMs)
     }
 
     private fun tunerNow(ctx: Context): NowPlaying? {
         val radio = AudioPlatforms.current(ctx).radio
-        if (RadioCap.TUNE !in radio.caps) return null
+        if (!radio.drives) return null
         val r = radio.state.value
         if (r.freq <= 0) return null
         val unit = if (r.isFm || r.band == -1) "МГц" else "кГц"
@@ -156,6 +159,8 @@ internal fun miniStep(ctx: Context, now: NowPlaying, next: Boolean) {
         "bt" -> AudioPlatforms.current(ctx).bt.send(if (next) Transport.NEXT else Transport.PREV)
         "fm" -> {
             val radio = AudioPlatforms.current(ctx).radio
+            // one that only searches can't be sent to an own station
+            if (RadioCap.TUNE !in radio.caps) { radio.seek(next); return }
             FmRadio.load(ctx)
             FmRadio.neighbour(radio.state.value.freq, next)?.let { FmRadio.tune(it.freq) } ?: tunerPreset(radio, next)
         }

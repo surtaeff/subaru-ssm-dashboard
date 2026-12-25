@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.lhNow
 
@@ -69,15 +70,15 @@ private val HomeTileBase: Map<String, Pair<String, androidx.compose.ui.graphics.
     "atm" to ("Атм. давление" to Lucide.Cloudy),
     "alt" to ("Генератор" to Lucide.Activity),
     "atf" to ("Темп. ATF" to Lucide.ThermometerSun),
-    "per100" to ("Расход, л/100 км" to Lucide.Fuel),
+    "per100" to ("Расход, л/100" to Lucide.Fuel),
     "range" to ("Запас хода" to Lucide.Milestone),
     "tach" to ("Тахометр" to Lucide.Gauge),
     "speedo" to ("Спидометр" to Lucide.Gauge),
     "car3d" to ("3D-машина" to Lucide.Car),
     "minimap" to ("Мини-карта" to Lucide.Map),
     kg.forester.sg.data.HomeLayout.ROAD to ("Ночная дорога" to Lucide.Route),
-) + ExtraCards + kg.forester.sg.data.MORE_VALUES.mapNotNull { id -> Metrics.of(id, emptyList())?.let { id to (it.title to it.icon) } } +
-    Metrics.lpgValues.associate { it.id to (it.title to it.icon) }
+) + ExtraCards + kg.forester.sg.data.MORE_VALUES.mapNotNull { id -> Metrics.of(id, emptyList())?.let { id to (it.name to it.icon) } } +
+    Metrics.lpgValues.associate { it.id to (it.name to it.icon) }
 
 @Composable
 fun HomeScreen() {
@@ -119,6 +120,8 @@ fun HomeScreen() {
     val preview = LocalFrozen.current != null
     var tip by remember { mutableStateOf(!Repo.settings.homeTipSeen && !preview) }
     if (edit && onTrial(kg.forester.sg.data.HomeLayout.board.key)) edit = false
+    val swap = remember { RowSwap(HomeEdit) }
+    androidx.compose.runtime.LaunchedEffect(rows, edit) { swap.drop() }
     PresetUndoBar(kg.forester.sg.data.HomeLayout.board.key)
     if (kg.forester.sg.data.HomeLayout.board.isFree(layout)) {
         // free layout: the 3D car, the tachometer and the speedometer are cards like the others, anything can
@@ -143,6 +146,7 @@ fun HomeScreen() {
         // a short screen with several rows of cards (1024×600): the 3D block gives up some of its height, down to 0.55
         // of the size picked in the settings, so the cards keep their name and number at full size; a roomy screen keeps it
         val rowsRoom = maxHeight - 12.dp * rows.size
+        val rowWidth = maxWidth
         val clusterShare = if (clusterW > 0f && rows.isNotEmpty()) ((rowsRoom / cardHeight - rows.size) / clusterW).coerceIn(0.55f, 1f) else 1f
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (edit) HomeEditBar { edit = false }
@@ -152,13 +156,16 @@ fun HomeScreen() {
             // the block with the car first, then a row of cards a frame
             rows.forEachIndexed { rowAt, row ->
                 val rowOn = rememberLater(rowAt + 1)
-                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (rowOn) row.forEach { t ->
-                        // keyed by the card: one moved along its row keeps its state (the open edit menu goes with it)
-                        androidx.compose.runtime.key(t.id) {
-                            Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().then(longPress)) {
-                                HomeTile(t.id, t.style, live, trip, gps, tcu, Modifier.fillMaxSize())
-                                if (edit) TileEditOverlay(HomeEdit, t, HomeTileInfo[t.id]?.first ?: "")
+                Row(Modifier.weight(1f).fillMaxWidth().zIndex(swap.level(row)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (rowOn) RowNames(row, HomeTileInfo, columns, rowWidth) {
+                        row.forEach { t ->
+                            // keyed by the card: one moved along its row keeps its state (the open edit menu goes with it)
+                            androidx.compose.runtime.key(t.id) {
+                                Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().zIndex(swap.level(t))
+                                    .then(if (edit) Modifier.swappedByDrag(swap, t.id, rows) else longPress)) {
+                                    HomeTile(t.id, t.style, live, trip, gps, tcu, Modifier.fillMaxSize())
+                                    if (edit) TileEditOverlay(HomeEdit, t, HomeTileInfo[t.id]?.first ?: "")
+                                }
                             }
                         }
                     }
@@ -297,8 +304,10 @@ private fun HomeTile(
             val afr = live.slot(noWb) { if (noWb) null else kg.forester.sg.data.Mixture.shown(it.afr) }
             val floor = live.pick { e -> e.afr?.let { it in 11.1f..11.35f } == true && (e.gaugeKpa ?: 0f) > 30f }
             val mx = kg.forester.sg.data.Mixture
+            val guard = guardState()
+            val waiting by remember { androidx.compose.runtime.derivedStateOf { guard.value.afrWaiting } }
             BarCard(st, "home.$id", icon, title, afr, mx.shown(10f), mx.shown(20f), "", mx.format("%.1f"), m, empty = if (noWb) "нет ШДК" else "—",
-                extra = if (floor) "предел штатного датчика, смесь может быть богаче" else null)
+                extra = if (floor) "предел штатного датчика, смесь может быть богаче" else if (waiting) "датчик ещё не прогрет" else null)
         }
         "afcorr" -> BarCard(st, "home.$id", icon, title, live.slot { it.afCorrPct }, -25f, 25f, "%", "%+.1f", m, rule = Warn.of("afcorr"))
         "aflearn" -> BarCard(st, "home.$id", icon, title, live.slot { it.afLearnPct }, -25f, 25f, "%", "%+.1f", m, rule = Warn.of("aflearn"))
@@ -318,21 +327,28 @@ private fun HomeTile(
             // «AVCS: обе стороны»: the number stays the standard one (the right intake), the line under it gives the rest
             val guard = guardState()
             val sides by remember { androidx.compose.runtime.derivedStateOf {
-                guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR, g.avcsOthersMissing) }
+                guard.value.let { g -> Metrics.avcsSidesText(g.avcsInL, live.value.avcsDeg, g.avcsExL, g.avcsExR, g.avcsOthersMissing, g.avcsOthersOld) }
             } }
             BarCard(st, "home.$id", icon, title, live.slot { it.avcsDeg }, -10f, 50f, "°", "%.0f", m, extra = sides)
         }
         "map" -> BarCard(st, "home.$id", icon, title, live.slot { kg.forester.sg.data.DistanceUnits.pressure(it.mapKpa) }, kg.forester.sg.data.DistanceUnits.pressure(20f), kg.forester.sg.data.DistanceUnits.pressure(220f), kg.forester.sg.data.DistanceUnits.pressureUnit, kg.forester.sg.data.DistanceUnits.format(kg.forester.sg.data.DistanceUnits.Kind.PRESSURE, "%.0f"), m)
-        "atm" -> BarCard(st, "home.$id", icon, title, live.slot { kg.forester.sg.data.DistanceUnits.pressure(it.atmKpa) }, kg.forester.sg.data.DistanceUnits.pressure(70f), kg.forester.sg.data.DistanceUnits.pressure(105f), kg.forester.sg.data.DistanceUnits.pressureUnit, kg.forester.sg.data.DistanceUnits.format(kg.forester.sg.data.DistanceUnits.Kind.PRESSURE, "%.0f"), m)
+        "atm" -> {
+            val guard = guardState()
+            val standIn by remember { androidx.compose.runtime.derivedStateOf { guard.value.atmStandIn } }
+            BarCard(st, "home.$id", icon, title, live.slot { kg.forester.sg.data.DistanceUnits.pressure(it.baroKpa) }, kg.forester.sg.data.DistanceUnits.pressure(70f), kg.forester.sg.data.DistanceUnits.pressure(105f), kg.forester.sg.data.DistanceUnits.pressureUnit, kg.forester.sg.data.DistanceUnits.format(kg.forester.sg.data.DistanceUnits.Kind.PRESSURE, "%.0f"), m,
+                extra = if (standIn) "датчик даёт невозможное число" else null)
+        }
         "alt" -> BarCard(st, "home.$id", icon, title, live.slot { it.altDutyPct }, 0f, 100f, "%", "%.0f", m)
         "atf" -> BarCard(st, "home.$id", icon, title, tcu.slot { it?.atfC?.toFloat() }, 0f, 130f, "°C", "%.0f", m, rule = Warn.of("atf"))
         "per100" -> BarCard(st, "home.$id", icon, kg.forester.sg.data.DistanceUnits.label(title), trip.slot { t -> kg.forester.sg.data.DistanceUnits.consumption(t.instPer100)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f), kg.forester.sg.data.DistanceUnits.consumptionUnit, "%.1f", m)
-        "range" -> BarCard(st, "home.$id", icon, title, trip.slot { t -> kg.forester.sg.data.DistanceUnits.distance(t.rangeKm)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.DISTANCE, 800f), kg.forester.sg.data.DistanceUnits.distanceUnit, "%.0f", m, rule = Warn.ofShown("range", kg.forester.sg.data.DistanceUnits.Kind.DISTANCE))
+        "range" -> BarCard(st, "home.$id", icon, title + ABOUT_MARK, trip.slot { t -> kg.forester.sg.data.DistanceUnits.distance(t.rangeKm)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.DISTANCE, 800f), kg.forester.sg.data.DistanceUnits.distanceUnit, "%.0f", m, rule = Warn.ofShown("range", kg.forester.sg.data.DistanceUnits.Kind.DISTANCE))
         else -> {
             // any other value of the common catalogue
             val ind = Metrics.of(id, emptyList()) ?: return
-            val v = metricSlot(rememberMetricCtx(), id) { ind.read(it) }
-            BarCard(st, "home.$id", icon, title, v, ind.min, ind.max, ind.unit, ind.format, m,
+            val ctx = rememberMetricCtx()
+            val v = metricSlot(ctx, id) { ind.read(it) }
+            val said = saidOf(ctx, ind)
+            BarCard(st, "home.$id", icon, title + said.mark, v, ind.min, said.max, said.unit, ind.format, m.dimOld(ind, ctx),
                 rule = ind.warnRule)
         }
     }
@@ -344,7 +360,7 @@ private fun BigGauge(
 ) {
     Panel(modifier, padding = 10.dp) {
         Row(Modifier.fillMaxWidth().height(LocalCar.current.label.lineDp()), verticalAlignment = Alignment.CenterVertically) {
-            FitText(title, LocalCar.current.label, Modifier.weight(1f), C.Sub)
+            FitText(title, nameSize(), Modifier.weight(1f), C.Sub)
             InfoButton(title)
         }
         RingGauge(
@@ -362,7 +378,7 @@ private fun BarCard(
     // from the reading itself, as it comes: the number goes at its own pace, the warning does not wait for it
     val warn by remember(value, rule) { androidx.compose.runtime.derivedStateOf { rule.hits(value.value) } }
     if (style.isNotEmpty()) {
-        NeedleCard(CardValue(icon, title, null, min, max, unit, format, info, rule.above, live = value, warnRule = rule), dialStyle(style), modifier.fillMaxHeight())
+        NeedleCard(CardValue(icon, title, null, min, max, unit, format, info, rule.above, live = value, warnRule = rule, note = extra.takeIf { info == "home.avcs" }), dialStyle(style), modifier.fillMaxHeight())
         return
     }
     // the screen's card style («Оформление»), when one is picked
@@ -381,8 +397,12 @@ private fun BarCard(
     val widest = remember(format, min, max) { listOf(format.format(min), format.format(max)).maxBy { it.length } }
     val text by rememberDigits { value.value?.let { format.format(it) } ?: empty }
     val noUnit by remember(value, empty) { androidx.compose.runtime.derivedStateOf { value.value == null && empty != "—" } }
+    val from = remember(min, max) { kg.forester.sg.data.TileScale.origin(min, max) }
     val frac = remember(value, min, max) { androidx.compose.runtime.derivedStateOf { value.value?.let { ((it - min) / (max - min)).coerceIn(0f, 1f) } } }
     val rangeNow = if (extra == null) tripRangeState(info.substringAfter('.'), value) else null
+    // a short note («спутников 12, ±4 м») goes beside the number, where the other cards have the trip's extremes: under it, it
+    // took the number's height, and the card's number stood smaller than its neighbours'
+    val beside = remember(extra) { extra != null && kg.forester.sg.data.tr(extra).length <= 28 }
     fun barRange(r: Pair<Float, Float>) = ((r.first - min) / (max - min)).coerceIn(0f, 1f) to ((r.second - min) / (max - min)).coerceIn(0f, 1f)
     val car = LocalCar.current
     val fullTitle = car.label.lineDp()
@@ -423,7 +443,7 @@ private fun BarCard(
                             MinMaxLine(Lucide.ArrowDown, format.format(range.first), loColor(range.first), rangeSp)
                         }
                         Spacer(Modifier.height(gap))
-                        RangeBar(frac, range?.let(::barRange), color, Modifier.fillMaxWidth(), barH, marks)
+                        RangeBar(frac, range?.let(::barRange), color, Modifier.fillMaxWidth(), barH, marks, from)
                     }
                 }
             }
@@ -438,6 +458,10 @@ private fun BarCard(
                     text, if (noUnit) "" else unit, valueSp + 8f * tall, Modifier.weight(1f).fillMaxHeight(),
                     if (warn) C.Warn else C.Ink, widest = widest, everyMs = 0L,
                 )
+                if (extra != null && beside) {
+                    Spacer(Modifier.width(8.dp))
+                    FitText(extra, car.secondary, Modifier.weight(0.9f), C.Sub, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
                 if (range != null) {
                     // the trip's highest over its lowest (as in BtSSM), in the colours of their marks on the bar; as big
                     // as the row lets two lines be: on a 2K screen (Teyes CC3 2K) or with a bigger font they were cut off
@@ -451,9 +475,9 @@ private fun BarCard(
                     }
                 }
             }
-            if (extra != null) FitText(extra, car.secondary, Modifier.fillMaxWidth(), C.Sub)
+            if (extra != null && !beside) FitText(extra, car.secondary, Modifier.fillMaxWidth(), C.Sub)
             Spacer(Modifier.height(gap))
-            RangeBar(frac, range?.let(::barRange), color, Modifier.fillMaxWidth(), barH, marks)
+            RangeBar(frac, range?.let(::barRange), color, Modifier.fillMaxWidth(), barH, marks, from)
         }
     }
 }
@@ -502,8 +526,10 @@ private fun RangeBar(
     fraction: State<Float?>, range: Pair<Float, Float>?, brush: Brush, modifier: Modifier, height: androidx.compose.ui.unit.Dp,
     /** How far the min/max marks reach past the bar, top and bottom together. */
     marks: androidx.compose.ui.unit.Dp = 6.dp,
+    /** Where it grows from (TileScale.origin): the zero of a scale that has it inside, else the start. */
+    from: Float = 0f,
 ) {
-    val reading = remember(fraction) { androidx.compose.runtime.derivedStateOf { (fraction.value ?: 0f).coerceIn(0f, 1f) } }
+    val reading = remember(fraction, from) { androidx.compose.runtime.derivedStateOf { (fraction.value ?: from).coerceIn(0f, 1f) } }
     val anim = rememberSmooth(reading, 1f) { fraction.value != null }
     androidx.compose.foundation.Canvas(modifier.height(height + marks)) {
         anim.quantum = 0.5f / size.width.coerceAtLeast(1f)
@@ -517,7 +543,7 @@ private fun RangeBar(
             drawRoundRect(C.Hair.copy(alpha = 0.16f), androidx.compose.ui.geometry.Offset(x0, top),
                 androidx.compose.ui.geometry.Size((x1 - x0).coerceAtLeast(h), h), rad)
         }
-        if (fraction.value != null) drawRoundRect(brush, androidx.compose.ui.geometry.Offset(0f, top), androidx.compose.ui.geometry.Size((anim.value.floatValue.coerceIn(0f, 1f) * size.width).coerceAtLeast(h * 0.5f), h), rad)
+        if (fraction.value != null) valueBar(brush, anim.value.floatValue, from, top, h)
         if (range != null) {
             val w = 3.dp.toPx()
             for ((f, col) in listOf(range.first to MinMarkColor, range.second to MaxMarkColor)) {
@@ -542,8 +568,8 @@ private fun HomeTip(onClose: () -> Unit) {
     ) {
         Icon(Lucide.Lightbulb, null, tint = C.Violet, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        T("Экран настраивается: нажмите и удерживайте любой виджет — можно убрать лишнее, добавить нужное, сделать " +
-            "крупнее или выбрать «Просто». Нижняя панель тоже: удерживайте её, чтобы выбрать показатели.", LocalCar.current.secondary,
+        T("Экран настраивается: нажмите и удерживайте любой виджет — его можно перетащить, сделать крупнее или " +
+            "убрать, добавить нужное или выбрать «Просто». Нижняя панель тоже: удерживайте её, чтобы выбрать показатели.", LocalCar.current.secondary,
             modifier = Modifier.weight(1f), maxLines = 3)
         Spacer(Modifier.width(10.dp))
         Chip("Понятно", true, onClose)

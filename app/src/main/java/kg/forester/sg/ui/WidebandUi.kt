@@ -97,7 +97,7 @@ fun WidebandSettings() {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 T("Читать ШДК по USB", 15.sp, modifier = Modifier.weight(1f))
                 Switch(cfg.enabled, { save(cfg.copy(enabled = it)) },
-                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    colors = switchColors())
             }
             Spacer(Modifier.height(6.dp))
             T(state.message, 13.sp, if (state.link == WidebandLinkState.RECEIVING) C.Green else C.Orange)

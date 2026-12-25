@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -175,7 +176,7 @@ private val SPOTS = listOf(
     Spot("afr", "Лямбда (A/F)", V3(0.25f, -0.86f, 0.95f), listOf("afr", "afcorr", "aflearn"),
         "Смесь и коррекции. На прогретых холостых смесь около 14,7. Коррекция плюс обучение в сумме ±5% норма, больше +10% похоже на подсос воздуха или слабое топливо."),
     Spot("alt", "Генератор", V3(-0.78f, 0.62f, -1.4f), listOf("battery", "alt"),
-        "Напряжение бортсети. На работающем моторе 13,5–14,5 В. Ниже 13 генератор не заряжает, выше 15 перезаряд."),
+        "Напряжение бортсети. На работающем моторе обычно 13,5–14,5 В. Ниже 12,5 генератор не заряжает, выше 15 перезаряд. 12,5–13 В на ходу у Subaru 2001–2008 бывает и у исправного."),
     Spot("avcs", "Распредвал (AVCS)", V3(-1.55f, 0.45f, -1.1f), listOf("avcs"),
         "Насколько муфта AVCS повернула впускной распредвал. На холостых около нуля, в нагрузке до 20–35°."),
     Spot("oil", "Масло", V3(0f, -0.95f, 0.3f), listOf("oil"),
@@ -250,8 +251,10 @@ private class EngineFrames(val dir: String, val count: Int, val w: Int, val h: I
 internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     val init by Repo.ecuInit.collectAsState()
-    val g by Repo.guard.collectAsState()
-    val guardTurbo = g.turboCar
+    // the readings are handed down as states: read here, each of them (7-13 a second) had the whole screen worked out again,
+    // the places of all the callouts with it
+    val guard = Repo.guard.collectAsState()
+    val guardTurbo = guard.pick { it.turboCar }
     // the engine of this car: from the ECU's ROM, else the car set up; unknown: the generic EJ drawn here
     val demoOn by Repo.demoOn.collectAsState()
     val engine = remember(init, guardTurbo, demoOn) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
@@ -276,15 +279,17 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
         if (frames != null) bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { frames.bitmap(appCtx, frame) } ?: bmp
     }
     val avail by Repo.rrAvailable.collectAsState()
-    val ctx by rememberMetricCtx()
+    val ctx = rememberMetricCtx()
     var yaw by remember { mutableFloatStateOf(0.75f) }
     var pitch by remember { mutableFloatStateOf(0.5f) }
 
     var selected by remember { mutableStateOf<Spot?>(null) }
     var watched by remember { mutableStateOf(false) }
-    val spots = SPOTS.filter { (!it.turboOnly || turbo) && (it.metrics.any { id -> Metrics.of(id, avail)?.read(ctx) != null } || guardNote(it.id, g) != null) }
-        .ifEmpty { SPOTS.filter { !it.turboOnly || turbo } }
-        .filter { frames == null || frames.anchors.containsKey(it.id) }
+    val spots = metricSlot(ctx, listOf(turbo, frames, avail)) { m ->
+        SPOTS.filter { (!it.turboOnly || turbo) && (it.metrics.any { id -> Metrics.of(id, avail)?.read(m) != null } || guardNote(it.id, guard.value) != null) }
+            .ifEmpty { SPOTS.filter { !it.turboOnly || turbo } }
+            .filter { frames == null || frames.anchors.containsKey(it.id) }
+    }.value
 
     val calloutW = calloutWidth()
     BoxWithConstraints(
@@ -405,9 +410,11 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
 
         for (s in spots) {
             val o = placed[s] ?: continue
-            Callout(s, avail, ctx, guardNote(s.id, g), selected == s, calloutH, Modifier.offset { IntOffset(o.x.roundToInt(), o.y.roundToInt()) }) {
-                selected = if (selected == s) null else s
-                watched = false
+            androidx.compose.runtime.key(s.id) {
+                Callout(s, avail, ctx, guard, selected == s, calloutH, Modifier.offset { IntOffset(o.x.roundToInt(), o.y.roundToInt()) }) {
+                    selected = if (selected == s) null else s
+                    watched = false
+                }
             }
         }
 
@@ -454,15 +461,7 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     if (s == null) WatchedDetails()
                     else {
-                        val shown = s.metrics.mapNotNull { id -> Metrics.of(id, avail)?.let { it to it.read(ctx) } }.filter { it.second != null }
-                        if (shown.isNotEmpty()) Row(Modifier.padding(bottom = 8.dp)) {
-                            shown.forEach { (m, v) ->
-                                Column(Modifier.padding(end = 18.dp)) {
-                                    T(m.short, 11.sp, C.Sub)
-                                    T(valueText(m, v), 18.sp, if (m.warn(v)) C.Warn else C.Text, FontWeight.Bold)
-                                }
-                            }
-                        }
+                        SpotValues(s, avail, ctx)
                         when (s.id) {
                             "knock" -> KnockDetails()
                             "oil" -> OilDetails()
@@ -475,6 +474,25 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
                 }
             }
         }
+    }
+}
+
+/** The readings of an open part's card; one of them changing redraws that one. */
+@Composable
+private fun SpotValues(s: Spot, avail: List<kg.forester.sg.ssm.RrParam>, ctx: State<MetricCtx>) {
+    val shown = metricSlot(ctx, s to avail) { m -> s.metrics.filter { id -> Metrics.of(id, avail)?.read(m) != null } }.value
+    if (shown.isNotEmpty()) Row(Modifier.padding(bottom = 8.dp)) {
+        shown.forEach { id -> androidx.compose.runtime.key(s.id, id) { Metrics.of(id, avail)?.let { SpotValue(it, ctx) } } }
+    }
+}
+
+@Composable
+private fun SpotValue(m: Indicator, ctx: State<MetricCtx>) {
+    val text by rememberDigits { valueText(m, m.read(ctx.value)) }
+    val warn = metricSlot(ctx, m) { m.warn(m.read(it)) }.value
+    Column(Modifier.padding(end = 18.dp)) {
+        T(m.short, 11.sp, C.Sub)
+        T(text, 18.sp, if (warn) C.Warn else C.Text, FontWeight.Bold)
     }
 }
 
@@ -533,23 +551,32 @@ private fun MainAndAside(main: @Composable () -> Unit, aside: (@Composable () ->
 /** A callout card: the part, its main value large in the colour of its state, a second value small. */
 @Composable
 private fun Callout(
-    s: Spot, avail: List<kg.forester.sg.ssm.RrParam>, ctx: MetricCtx, note: Pair<String, Color>?, selected: Boolean, height: Dp, modifier: Modifier,
-    onClick: () -> Unit,
+    s: Spot, avail: List<kg.forester.sg.ssm.RrParam>, ctx: State<MetricCtx>, guard: State<kg.forester.sg.service.GuardState>, selected: Boolean, height: Dp,
+    modifier: Modifier, onClick: () -> Unit,
 ) {
-    val main = s.metrics.firstNotNullOfOrNull { Metrics.of(it, avail) }
-    val v = main?.read(ctx)
-    val second = s.metrics.drop(1).firstNotNullOfOrNull { id -> Metrics.of(id, avail)?.let { m -> m.read(ctx)?.let { m to it } } }
+    val main = remember(s, avail) { s.metrics.firstNotNullOfOrNull { Metrics.of(it, avail) } }
+    val note = guard.slot(s.id) { guardNote(s.id, it) }.value
+    val some = metricSlot(ctx, main) { main?.read(it) != null }.value
+    val warn = metricSlot(ctx, main) { m -> main != null && main.read(m).let { it != null && main.warn(it) } }.value
     val state = when {
         note != null && (note.second == C.Red || note.second == C.Orange) -> note.second
-        v == null -> if (note != null) note.second else C.Gray
-        main.warn(v) -> C.Warn
+        !some -> if (note != null) note.second else C.Gray
+        warn -> C.Warn
         else -> C.Green
+    }
+    // the numbers at the pace the eye reads them, as on the cards; the colours above at once
+    val mainText by rememberDigits {
+        val v = main?.read(ctx.value)
+        if (v == null) guardNote(s.id, guard.value)?.first ?: "—" else valueText(main, v)
+    }
+    val secondText by rememberDigits {
+        s.metrics.drop(1).firstNotNullOfOrNull { id -> Metrics.of(id, avail)?.let { m -> m.read(ctx.value)?.let { valueText(m, it) } } }.orEmpty()
     }
     Row(
         modifier.width(calloutWidth()).height(height).clip(RoundedCornerShape(14.dp))
             .background(C.Card.copy(alpha = if (selected) 0.98f else 0.86f))
             // «all fine» stays quiet (the icon says it), so an orange or red frame stands out among a dozen cards
-            .border(1.dp, if (selected) Color.White else state.copy(alpha = if (state == C.Green) 0.3f else 0.7f), RoundedCornerShape(14.dp))
+            .border(1.dp, if (selected) C.Text else state.copy(alpha = if (state == C.Green) 0.3f else 0.7f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -560,14 +587,15 @@ private fun Callout(
         Column {
             // six to a side and the panel low: the value alone at the full size, the icon and a tap say what it is
             val textSp = LocalCar.current.secondary
-            if (height >= textSp.lineDp() * 2f) FitText(s.title, textSp, color = C.Sub)
+            if (height >= textSp.lineDp() * 2f) // the word alone, whole: «Расходомер (MAF)» came out as «Расходомер …»; a tap gives the name in full
+                FitText(if (s.id == "intake") "Впуск" else s.title.substringBefore(" ("), textSp, color = C.Sub, min = (textSp.value * 0.75f).sp)
             // the small second value only when it fits whole beside the main one (it was cut to «0.1…» in the card's
             // fixed width); the main value always stays
             MainAndAside(
-                { FitText(if (v == null && note != null) note.first else main?.let { valueText(it, v) } ?: "—", textSp, color = C.Text, weight = FontWeight.Bold) },
+                { FitText(mainText, textSp, color = C.Text, weight = FontWeight.Bold, min = (textSp.value * 0.75f).sp) },
                 // no reading of its own: the guard's value takes its place
-                if (note != null && v != null) ({ T("  " + note.first, 11.sp, note.second, maxLines = 1) })
-                else if (second != null) ({ T("  " + valueText(second.first, second.second), 11.sp, C.Sub, maxLines = 1) })
+                if (note != null && some) ({ T("  " + note.first, 11.sp, note.second, maxLines = 1) })
+                else if (secondText.isNotEmpty()) ({ T("  $secondText", 11.sp, C.Sub, maxLines = 1) })
                 else null,
             )
         }

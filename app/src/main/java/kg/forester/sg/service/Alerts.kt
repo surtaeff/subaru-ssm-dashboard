@@ -19,11 +19,12 @@ object Alerts {
     /** [undoKey]: the banner saying a kind was just switched off ([muteFromBanner]); it offers «Вернуть» for that kind. */
     data class Alert(val id: String, val text: String, val level: Level, val timeMs: Long, val undoKey: String? = null)
 
-    /** The banner shown now (the latest one), null = none. */
+    /** The banner shown now: the latest one, or a more serious one still standing (see [show]); null = none. */
     val current = MutableStateFlow<Alert?>(null)
     /** Recent warnings, newest first, for the «Мониторинг» screen. */
     val history = MutableStateFlow<List<Alert>>(emptyList())
 
+    /** When each id was last raised, by [kg.forester.sg.data.Mono]: a head unit's clock leaps by years at the start. */
     private val lastShown = HashMap<String, Long>()
     private val lastLevel = HashMap<String, Level>()
     /** Kinds whose red warning has come up this trip: one switched off is then only a line in the history. */
@@ -75,7 +76,8 @@ object Alerts {
      * than last time gets through all the same (a warning must not hold back the danger that follows it).
      */
     fun raise(id: String, text: String, level: Level = Level.WARN, cooldownMs: Long = 10 * 60_000L, speak: Boolean = true, banner: Boolean = true) {
-        val now = System.currentTimeMillis()
+        // the cooldown by the clock that never leaps; the journal keeps the time of day
+        val now = kg.forester.sg.data.Mono.ms()
         synchronized(lastShown) {
             val last = lastShown[id]
             val worse = lastLevel[id]?.let { level > it } ?: false
@@ -91,9 +93,12 @@ object Alerts {
             if (danger && (banner || speak)) dangerSeen.add(key)
             kg.forester.sg.data.AlertMute.route(Repo.alertMute.value, key, danger, first)
         }
+        val a = Alert(id, text, level, System.currentTimeMillis())
+        val wanted = route.history && banner && route.banner
+        val shown = wanted && show(a, cooldownMs)
+        note(a, AlertLog.how(shown, wanted, speak && route.voice && Repo.settings.voiceAlerts && !Repo.settings.demo, route.history))
         if (!route.history) return
-        val a = Alert(id, text, level, now)
-        if (banner && route.banner) current.value = a
+        AlertOutside.raised(a, wanted)
         history.value = (listOf(a) + history.value).take(50)
         save()
         if (!speak || !route.voice || !Repo.settings.voiceAlerts || Repo.settings.demo) return
@@ -101,6 +106,46 @@ object Alerts {
         if (Speech.say(text, level = level)) return
         val beepIfNeeded = { if (level != Level.INFO) beep() }
         if (!systemSay(Speech.spoken(text), level == Level.DANGER, onFail = beepIfNeeded)) beepIfNeeded()
+    }
+
+    private val bannerLock = Any()
+    /** When the banner shown now came up ([kg.forester.sg.data.Mono]) and how long nothing milder takes its place. */
+    private var bannerMs = 0L
+    private var bannerHoldMs = 0L
+
+    /** [a] on the banner; false when a more serious one still has it: then the journal alone keeps [a]. */
+    private fun show(a: Alert, cooldownMs: Long): Boolean = synchronized(bannerLock) {
+        val now = kg.forester.sg.data.Mono.ms()
+        if (keepsBanner(current.value?.level, now - bannerMs, bannerHoldMs, a.level)) return false
+        bannerMs = now
+        bannerHoldMs = holdMs(a.level, cooldownMs)
+        current.value = a
+        true
+    }
+
+    /**
+     * How long a banner stands against a milder one. A red one has no hide timer (it stays until tapped or until its
+     * reason is over, see [clear]), but up to beta27 any note put itself in its place and took it away with itself 6 s
+     * later. It now holds for its own cooldown, when it would be raised again, 1 to 10 min; an own alarm (no cooldown)
+     * for the ten. A yellow one holds for its 6 s on the screen.
+     */
+    fun holdMs(level: Level, cooldownMs: Long): Long = when (level) {
+        Level.DANGER -> if (cooldownMs <= 0L) 10 * 60_000L else cooldownMs.coerceIn(60_000L, 10 * 60_000L)
+        Level.WARN -> 6_000L
+        Level.INFO -> 0L
+    }
+
+    /** The banner of [shown] (null: none), up for [upMs], keeps its place against one of [next]. */
+    fun keepsBanner(shown: Level?, upMs: Long, holdMs: Long, next: Level): Boolean = shown != null && next < shown && upMs in 0L until holdMs
+
+    /** The line in the diagnostic log (see [AlertLog]). */
+    private fun note(a: Alert, how: String) {
+        runCatching {
+            val e = Repo.live.value
+            val t = Repo.tcu.value
+            val age = if (e.timeMs > 0L) (a.timeMs - e.timeMs).coerceAtLeast(0L) else null
+            kg.forester.sg.ssm.SsmTrace.log(AlertLog.line(a.id, a.level, how, e, age, t, t?.let { (a.timeMs - it.timeMs).coerceAtLeast(0L) }), keep = true)
+        }
     }
 
     /** A short beep; the tone generator (a native audio session) is released when it has sounded. */
@@ -199,6 +244,7 @@ object Alerts {
     /** The banner goes away when the condition is over (e.g. the turbo has cooled down). */
     fun clear(id: String) {
         if (current.value?.id == id) current.value = null
+        AlertOutside.cleared(id)
     }
 
     fun dismiss() {
@@ -226,7 +272,9 @@ object Alerts {
             kind != null -> "«${kind.title}» больше не показывается. $WHERE"
             else -> "Такие предупреждения больше не показываются. $WHERE"
         }
-        current.value = Alert(MUTED_ID, text, Level.INFO, System.currentTimeMillis(), undoKey = key)
+        // in the place of the banner tapped; a red one that came up under the finger stays
+        val told = Alert(MUTED_ID, text, Level.INFO, System.currentTimeMillis(), undoKey = key)
+        synchronized(bannerLock) { if (current.value?.level != Level.DANGER) { current.value = told; bannerHoldMs = 0L } }
     }
 
     /**

@@ -231,6 +231,42 @@ class DynoTest {
         dir.deleteRecursively()
     }
 
+    // ---- the mass of a run
+
+    /** The setting is for new runs: an old one changes only when it is counted again, and that can be taken back. */
+    @Test fun aRunIsCountedAgainWithAnotherMassAndBack() {
+        val s = pull(30, 6.0)
+        fun hp(r: DynoRun) = DynoCalc.curve(s, r.countKg, r.speedK).maxOf { it.hp }
+        val old = run(1000L)
+        assertEquals(1550f, old.countKg, 0f)
+        val runs = listOf(old, run(2000L), run(3000L))
+        val again = DynoStore.recounted(runs, setOf(1000L, 3000L), 1650f)
+        assertEquals(listOf(1650f, 1550f, 1650f), again.map { it.countKg })
+        assertEquals("the recorded mass stays", listOf(1550f, 1550f, 1550f), again.map { it.massKg })
+        // 100 kg on 1550 is 6.5 % of the force that speeds the car up, a little less with the air and the tyres
+        assertTrue("${hp(again[0]) / hp(old)}", hp(again[0]) / hp(old) in 1.04f..1.066f)
+        assertEquals(runs, DynoStore.recounted(again, setOf(1000L, 2000L, 3000L), null))
+        assertNull("its own mass is no recount", DynoStore.recounted(runs, setOf(1000L), 1550f)[0].recountKg)
+    }
+
+    @Test fun theRecountIsKeptAndTheRunsFileIsNotTouched() {
+        val dir = Files.createTempDirectory("dyno").toFile()
+        val r = run(7000L)
+        val samples = pull(30, 0.5, t0 = 7000L)
+        DynoStore.write(dir, r, samples, null)
+        val before = dir.resolve("7000.txt").readText()
+        val again = DynoStore.recounted(listOf(r), setOf(7000L), 1700f)
+        assertEquals(again, DynoStore.scan(dir, DynoStore.metaJson(again)))
+        assertEquals(before, dir.resolve("7000.txt").readText())
+        // even a file written again keeps the mass of the pull
+        assertEquals(before, DynoStore.encode(again[0], samples, null))
+        // the list as 1.0-beta27 wrote it, without the field
+        val meta = DynoStore.metaJson(listOf(r))
+        assertFalse(meta, "\"mc\"" in meta)
+        assertEquals(listOf(r), DynoStore.scan(dir, meta))
+        dir.deleteRecursively()
+    }
+
     // ---- what the comparison says
 
     private fun curve(plateauFrom: Int, plateauTo: Int, dropAt: Int): List<DynoPoint> {

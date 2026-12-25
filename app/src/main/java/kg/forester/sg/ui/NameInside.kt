@@ -30,11 +30,10 @@ internal fun NameInsideSwitch() {
     SwitchRow("Название внутри прибора", "На всех круглых приборах: строка с названием уходит, прибор становится крупнее", on) { Repo.settings.nameInside = it }
 }
 
-/** [name] on the face of an ordinary dial: in the opening at the foot of the scale, over the hub where a read-out is there. */
+/** [name] on the face of an ordinary dial: in the opening at the foot of the scale, over the hub ([up]) where the reading is there. */
 @Composable
-internal fun NameOnFace(name: String, st: DialStyle) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+internal fun NameOnFace(name: String, st: DialStyle, up: Boolean) = BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     val d = min(maxWidth, maxHeight)
-    val up = st.readout != null
     Box(Modifier.offset(y = d * (if (up) -0.17f else 0.34f)).fillMaxWidth(if (up) 0.36f else 0.44f), contentAlignment = Alignment.Center) {
         FitText(name, (d.value * 0.075f).coerceIn(9f, 22f).sp, Modifier.fillMaxWidth(), st.unit, FontWeight.SemiBold, textAlign = TextAlign.Center)
     }

@@ -21,6 +21,7 @@ import kg.forester.sg.data.Repo
 import kg.forester.sg.data.lhNow
 import kg.forester.sg.data.TripState
 import kg.forester.sg.service.GuardState
+import kg.forester.sg.service.TcuAge
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.RrParam
 import kg.forester.sg.ssm.TcuSnapshot
@@ -37,7 +38,18 @@ class MetricCtx(
     val box: Map<String, kg.forester.sg.data.BoxReading> = emptyMap(),
     val wideband: kg.forester.sg.data.WidebandState = kg.forester.sg.data.WidebandState(),
     val elapsedMs: Long = 0,
-)
+    /** The car's values are the last ones and not of now ([Repo.stale]): a screen outside the app is drawn dimmed. */
+    val stale: Boolean = false,
+) {
+    /** The transmission's values that change by the second, null once its read is not of now ([TcuAge]). */
+    val fast: TcuSnapshot? get() = TcuAge.fast(t, e)
+    /**
+     * [o] is made of the very same values and is less than [maxMs] later: a picture of this one is still right. The flows
+     * keep the object they have when an equal one comes, so to compare the objects is enough.
+     */
+    fun sameAs(o: MetricCtx, maxMs: Long) = o.elapsedMs - elapsedMs in 0 until maxMs && e === o.e && t === o.t && trip === o.trip &&
+        gps === o.gps && guard === o.guard && rr === o.rr && box === o.box && wideband === o.wideband && stale == o.stale
+}
 
 /**
  * One value the app can show anywhere: a home card, the bottom bar. [id] is shared with the home cards and the
@@ -74,6 +86,8 @@ class Indicator(
     val mixture: Boolean = false,
     /** A real λ to show in lambda mode instead of AFR / 14.7 (a wideband controller's own, whatever its stoichiometry). */
     private val lambdaSource: ((MetricCtx) -> Float?)? = null,
+    /** The value is the last one read and may have changed since: drawn dimmed (the gear between two reads). */
+    val old: ((MetricCtx) -> Boolean)? = null,
     private val source: (MetricCtx) -> Float?,
 ) {
     private val lambdaNow get() = mixture && Mixture.lambda
@@ -82,7 +96,7 @@ class Indicator(
         mixture -> { c -> if (!Mixture.lambda) source(c) else lambdaSource?.invoke(c) ?: Mixture.shown(source(c)) }
         else -> source
     }
-    val unit: String get() = kind?.let(DistanceUnits::unit) ?: unitNow?.invoke() ?: if (mixture) Mixture.unit(fixedUnit) else fixedUnit
+    val unit: String get() = kind?.let { if (it == DistanceUnits.Kind.PRESSURE) DistanceUnits.unitShown(fixedUnit) else DistanceUnits.unit(it) } ?: unitNow?.invoke() ?: if (mixture) Mixture.unit(fixedUnit) else fixedUnit
     val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: if (lambdaNow) Mixture.shown(b) else b }
     private val fixedUnit = unit
     private val fixedBelow = warnBelow
@@ -90,8 +104,12 @@ class Indicator(
     private val fixedShort = short
     private val fixedFormat = format
     private val fixedMin = min
-    val title: String get() = (if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle) + (markNow?.invoke() ?: "")
-    val short: String get() = (if (mixture) Mixture.label(fixedShort) else fixedShort) + (markNow?.invoke() ?: "")
+    /** The name without [mark]: for what keeps it (a list of the cards made once, a menu). */
+    val name: String get() = if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle
+    /** What is to be said of the value now (see [markNow]), or "". */
+    val mark: String get() = markNow?.invoke() ?: ""
+    val title: String get() = name + mark
+    val short: String get() = (if (mixture) Mixture.label(fixedShort) else fixedShort) + mark
     val format: String get() = if (mixture) Mixture.format(fixedFormat) else DistanceUnits.format(kind, fixedFormat)
     private val pressure = kind == DistanceUnits.Kind.PRESSURE
     val min: Float get() = if (pressure) DistanceUnits.pressure(fixedMin) else if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
@@ -110,6 +128,15 @@ class Indicator(
  */
 /** After the oil's name while it is an estimate, not a sensor's reading (uxfix #16): «Масло, оценка». */
 const val OIL_ESTIMATE_MARK = ", оценка"
+/** After the name of a figure that is only near: the range, the fuel counted since the refill (not the sender's), the altitude by the barometer. */
+const val ABOUT_MARK = " ≈"
+
+/** The altitude by the engine's barometer alone, m: its step is 1 kPa (85 m) and the weather moves it as much, so in fifties. */
+fun altitudeByPressure(kpa: Float): Float =
+    (Math.round((44330.0 * (1 - Math.pow(kpa / 101.325, 0.1903))) / 50) * 50).toFloat()
+
+/** The level is known as a part of the tank only, not in litres. */
+private val fuelInPercent: Boolean get() = Repo.trip.value.let { it.fuelLeftL == null && it.fuelShare != null }
 
 object Metrics {
     val builtIn: List<Indicator> = listOf(
@@ -147,11 +174,16 @@ object Metrics {
         Indicator("fuel", "Расход, л/ч", "Расход", Lucide.Fuel, "л/ч", "%.1f", 0f, 40f, "Топливо") { it.trip.lhNow?.toFloat() },
         Indicator("per100", "Расход, л/100", "Расход", Lucide.Fuel, "л/100", "%.1f", 0f, 30f, "Топливо", kind = DistanceUnits.Kind.CONSUMPTION) { it.trip.instPer100?.toFloat() },
         Indicator("tripAvg", "Средний расход поездки", "Ср. расход", Lucide.ChartLine, "л/100", "%.1f", 0f, 30f, "Топливо", kind = DistanceUnits.Kind.CONSUMPTION) { c ->
-            c.trip.trip?.takeIf { it.distanceKm > 1.0 }?.let { (it.fuelL * 100 / it.distanceKm).toFloat() }
+            c.trip.trip?.takeIf { it.fuelKm > 1.0 }?.per100?.toFloat()
         },
-        Indicator("tripFuel", "Топливо за поездку", "За поездку", Lucide.Droplets, "л", "%.1f", 0f, 20f, "Топливо") { it.trip.trip?.fuelL?.toFloat() },
-        Indicator("fuelLeft", "Топливо в баке", "В баке", Lucide.Fuel, "л", "%.0f", 0f, 60f, "Топливо") { it.trip.fuelLeftL?.toFloat() },
-        Indicator("range", "Запас хода", "Запас хода", Lucide.Fuel, "км", "%.0f", 0f, 800f, "Топливо", warnBelow = Warn.of("range").below, kind = DistanceUnits.Kind.DISTANCE) { it.trip.rangeKm?.toFloat() },
+        Indicator("tripFuel", "Топливо за поездку", "За поездку", Lucide.Droplets, "л", "%.1f", 0f, 20f, "Топливо") { it.trip.trip?.takeIf { t -> t.fuelKnown }?.fuelL?.toFloat() },
+        // litres; percent where the car gives only that and nobody gave its tank's size (see Settings.tankL)
+        Indicator("fuelLeft", "Топливо в баке", "В баке", Lucide.Fuel, "л", "%.0f", 0f, 60f, "Топливо",
+            maxNow = { if (fuelInPercent) 100f else 60f }, unitNow = { if (fuelInPercent) "%" else "л" },
+            markNow = { if (Repo.trip.value.let { it.fuelLeftL != null && !it.fuelFromSensor }) ABOUT_MARK else "" }) { c ->
+            c.trip.fuelLeftL?.toFloat() ?: c.trip.fuelShare?.let { it * 100 }
+        },
+        Indicator("range", "Запас хода", "Запас хода", Lucide.Fuel, "км", "%.0f", 0f, 800f, "Топливо", warnBelow = Warn.of("range").below, kind = DistanceUnits.Kind.DISTANCE, markNow = { ABOUT_MARK }) { it.trip.rangeKm?.toFloat() },
         // ignition and knock
         Indicator("timing", "УОЗ", "УОЗ", Lucide.Zap, "°", "%.1f", -10f, 50f, "Зажигание") { it.e.timingDeg },
         Indicator("knock", "Откат по детонации", "Детонация", Lucide.AudioWaveform, "°", "%.1f", -10f, 2f, "Зажигание", warnBelow = Warn.of("knock").below) { it.e.knockDeg },
@@ -167,19 +199,21 @@ object Metrics {
             c.guard.targetBoostKpa?.let { t -> c.e.gaugeKpa?.takeIf { it > 0f }?.let { t - it } }
         },
         Indicator("map", "Абс. давление", "Абс. давл.", Lucide.Gauge, "кПа", "%.0f", 20f, 220f, "Наддув", maxNow = { 100f + Scales.boostKpa }, kind = DistanceUnits.Kind.PRESSURE) { it.e.mapKpa },
-        Indicator("atm", "Атм. давление", "Атм.", Lucide.Cloudy, "кПа", "%.0f", 70f, 105f, "Наддув", kind = DistanceUnits.Kind.PRESSURE) { it.e.atmKpa },
+        Indicator("atm", "Атм. давление", "Атм.", Lucide.Cloudy, "кПа", "%.0f", 70f, 105f, "Наддув", kind = DistanceUnits.Kind.PRESSURE) { it.e.baroKpa },
         Indicator("wgdc", "Wastegate", "Wastegate", Lucide.Tornado, "%", "%.0f", 0f, 100f, "Наддув") { it.e.wastegatePct },
         // transmission
         Indicator("atf", "Темп. ATF", "ATF", Lucide.ThermometerSun, "°C", "%.0f", 0f, 130f, "АКПП", warnAbove = Warn.of("atf").above) { it.t?.atfC?.toFloat() },
         Indicator("gear", "Передача", "Передача", Lucide.Cog, "", "%.0f", 0f, 4f, "АКПП",
-            maxNow = { kg.forester.sg.service.Gears.topSeen.toFloat() }) { it.t?.gear?.also { g -> kg.forester.sg.service.Gears.sawGear(g) }?.toFloat() },
-        Indicator("lockupPct", "Блокировка ГДТ", "Lock-up", Lucide.Lock, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.lockUpPct },
-        Indicator("slip", "Проскальзывание ГДТ", "Проскальз.", Lucide.Percent, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.slipPct },
-        Indicator("transfer", "Муфта полного привода", "AWD", Lucide.Waypoints, "%", "%.0f", 0f, 100f, "АКПП") { it.t?.transferPct },
+            maxNow = { kg.forester.sg.service.Gears.topSeen.toFloat() }, old = { TcuAge.gearOld(it.t, it.e) }) { c -> c.t?.gear?.also { g -> kg.forester.sg.service.Gears.sawGear(g) }; TcuAge.gearShown(c.t, c.e)?.toFloat() },
+        Indicator("lockupPct", "Блокировка ГДТ", "Lock-up", Lucide.Lock, "%", "%.0f", 0f, 100f, "АКПП") { it.fast?.lockUpPct },
+        Indicator("slip", "Проскальзывание ГДТ", "Проскальз.", Lucide.Percent, "%", "%.0f", 0f, 100f, "АКПП") { it.fast?.slipPct },
+        Indicator("transfer", "Муфта полного привода", "AWD", Lucide.Waypoints, "%", "%.0f", 0f, 100f, "АКПП") { it.fast?.transferPct },
         // GPS
         Indicator("gps", "Скорость GPS", "GPS", Lucide.Satellite, "км/ч", "%.0f", 0f, 200f, "GPS", kind = DistanceUnits.Kind.SPEED) { it.gps?.speedKmh },
-        Indicator("altitude", "Высота", "Высота", Lucide.Mountain, "м", "%.0f", 0f, 3000f, "GPS") { c ->
-            c.gps?.altitudeM?.toFloat() ?: c.e.atmKpa?.let { (44330.0 * (1 - Math.pow(it / 101.325, 0.1903))).toFloat() }
+        // GPS; without it by the ECU's barometer, roughly
+        Indicator("altitude", "Высота", "Высота", Lucide.Mountain, "м", "%.0f", 0f, 3000f, "GPS",
+            markNow = { if (Repo.gps.value == null) ABOUT_MARK else "" }) { c ->
+            c.gps?.altitudeM?.toFloat() ?: c.e.baroKpa?.let(::altitudeByPressure)
         },
     )
 
@@ -242,7 +276,7 @@ object Metrics {
             unitNow = { lpgUnit() }) { it.trip.lpg?.leftL?.toFloat() },
         Indicator("lpgPer100", "Расход газа сейчас", "Газ сейчас", Lucide.Flame, "", "%.1f", 0f, 30f, "Топливо",
             unitNow = { gasPer100Unit(Repo.settings.lpgMethane) }) { c -> c.trip.lpg?.let { l -> l.instPer100?.let { gasPer100Shown(it, l.methane) } }?.toFloat() },
-        Indicator("lpgRange", "Запас хода на газу", "На газу", Lucide.Flame, "км", "%.0f", 0f, 600f, "Топливо", kind = DistanceUnits.Kind.DISTANCE) { it.trip.lpg?.rangeKm?.toFloat() },
+        Indicator("lpgRange", "Запас хода на газу", "На газу", Lucide.Flame, "км", "%.0f", 0f, 600f, "Топливо", kind = DistanceUnits.Kind.DISTANCE, markNow = { ABOUT_MARK }) { it.trip.lpg?.rangeKm?.toFloat() },
     )
 
     /**
@@ -273,12 +307,13 @@ object Metrics {
 
     /**
      * The other sides under the AVCS card: «впуск Л 30° П 29° · выпуск Л 5° П 6°», and how far the intakes are apart when
-     * that is a warning. Null while only the standard (right intake) value is read.
+     * that is a warning. Null while only the standard (right intake) value is read. [old]: the left one is read now and
+     * then only, and that was not now: a dash.
      */
-    fun avcsSidesText(inL: Float?, inR: Float?, exL: Float?, exR: Float?, othersMissing: Boolean = false): String? {
+    fun avcsSidesText(inL: Float?, inR: Float?, exL: Float?, exR: Float?, othersMissing: Boolean = false, old: Boolean = false): String? {
         fun d(v: Float?) = v?.let { "%.0f°".format(it) } ?: "—"
         val parts = ArrayList<String>()
-        if (inL != null) parts += "впуск Л ${d(inL)} П ${d(inR)}"
+        if (inL != null || old) parts += "впуск Л ${d(inL)} П ${d(inR)}"
         if (exL != null || exR != null) parts += "выпуск Л ${d(exL)} П ${d(exR)}"
         // «обе стороны» on and the ECU lists no other camshaft: said, not a blank line that looks like a fault
         if (parts.isEmpty()) return if (othersMissing) "вторую сторону ЭБУ не отдаёт" else null
@@ -325,7 +360,7 @@ object Metrics {
         return Indicator(
             "rr:${p.id}", p.name, p.name, iconOf(p), p.unitsRu,
             "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
-            mixture = Mixture.isAfrUnit(p.unitsRu),
+            mixture = Mixture.isAfrUnit(p.unitsRu), old = if (p.target == 2) null else ({ kg.forester.sg.data.RrAge.old(p.id) }),
         ) { kg.forester.sg.data.Unread.clean(p.id, p.units, it.rr[p.id], it.rr)?.toFloat() }
     }
 
@@ -404,6 +439,20 @@ fun rememberMetricCtx(): State<MetricCtx> {
             MetricCtx(e.value, t.value, trip.value, gps.value, guard.value, rr.value, box.value, wideband.value, android.os.SystemClock.elapsedRealtime())
         }
     }
+}
+
+/** What stands around an indicator's number and can change at run time: the mark after its name, the unit, the scale's top. */
+data class Said(val mark: String, val unit: String, val max: Float)
+
+/**
+ * [ind]'s mark, unit and scale for a card. Read from the indicator alone they were those of the moment the card was put
+ * together: percent of a tank came out as «55 л», and «оценка» never came to the oil. They are followed with the values
+ * and taken now: the driver's own switch of the units is no part of the values.
+ */
+@Composable
+fun saidOf(ctx: State<MetricCtx>, ind: Indicator): Said {
+    metricSlot(ctx, "said" to ind.id) { Said(ind.mark, ind.unit, ind.max) }.value
+    return Said(ind.mark, ind.unit, ind.max)
 }
 
 /** What [read] makes of the latest values, changing only when its result does. */

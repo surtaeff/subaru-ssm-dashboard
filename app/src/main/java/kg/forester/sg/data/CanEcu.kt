@@ -35,9 +35,8 @@ object CanEcu {
      * the Link's stream; null without a CANable session.
      */
     fun role(role: String, now: Long = System.currentTimeMillis()): Float? {
-        if (!active) return null
-        val own = CanChannels.list().filter { it.role == role }.mapNotNull { CanChannels.values(now)[it.id] }.maxOrNull()
-        if (own != null) return own.toFloat()
+        if (!active || kg.forester.sg.ssm.CanReplay.active) return null
+        CanChannels.roleValues(role, now).maxOfOrNull { it.first }?.let { return it }
         val v = LinkDash.values(now)
         // an input with no sensor on it sends 0 (oil pressure "none", oil at −50°): only once it has shown a real value
         return when (role) {

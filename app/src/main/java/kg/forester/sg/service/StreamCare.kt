@@ -10,8 +10,14 @@ package kg.forester.sg.service
  * answers for 9–16 s at a time, gave 0.6–0.9 samples a second with holes up to 9 s for the rest of it.
  *
  * So, on a «fragile» ROM ([fragile]): the codes are read before the stream starts and then only while it is down
- * anyway ([CodeWatch.due]), the transmission at most once a minute ([tcuGapMs]), a restart waits a learnt pause
- * ([RestartPause]), and stream or plain requests is chosen by what each one has given ([ModeScore]).
+ * anyway ([CodeWatch.due]), the transmission at most once a minute ([tcuGapMs]), and stream or plain requests is chosen
+ * by what each one has given ([ModeScore]).
+ *
+ * What those silences are came out in beta28 from 6544 plain requests of the four cars: this ECU loses about one byte
+ * in 200 of what we send, whatever the revs and the pause before it, and lets the whole request pass then. A start of
+ * the stream is one request of 100 bytes: 39 of 100 are lost by the count, 42 by the logs. The 2 s pause learnt for it
+ * changed nothing (46 % silent with it, 40 % without). So a start that got no frame is sent again at once
+ * ([StreamPlan.startAgain]) and waited for as long as its bytes take, not 1.5 s ([StreamPlan.frameWaitMs]).
  */
 object StreamCare {
     /** The ROMs seen falling silent on every interrupted stream (A41009, Legacy/Outback BP 2.5/3.0). */
@@ -44,22 +50,104 @@ object StreamCare {
     const val PAUSE_SHARE = 45
 
     /**
+     * Oil that is getting hot is worth the breaks: at 4 °C a minute it goes from the first warning (110°) to the red one's
+     * top (130°) in five minutes, and a fragile ROM read every three to five told of it at 133–141° (simulated on these
+     * constants, beta28). Hence closer reads, and only then: every [ATF_HOT_MS] from 110°, from 100° while it climbs and
+     * whenever it climbs fast; every [ATF_WARM_MS] from 90°; once more after [ATF_DOUBT_MS] when a reading leapt too far
+     * to be believed.
+     */
+    const val ATF_HOT_MS = 60_000L
+    const val ATF_WARM_MS = 120_000L
+    const val ATF_DOUBT_MS = 10_000L
+
+    /** What the last two readings of the oil ask for, ms between reads; null: nothing out of the usual. [lampNew]: its lamp has just come on. */
+    fun atfGapMs(lastC: Int?, beforeC: Int?, betweenMs: Long, lampNew: Boolean = false): Long? {
+        if (lampNew) return ATF_DOUBT_MS
+        val a = lastC ?: return null
+        val rise = if (beforeC != null && betweenMs > 0L) a - beforeC else 0
+        return when {
+            a >= 120 && (beforeC == null || (beforeC < 120 && !AtfRise.believable(beforeC, a, betweenMs))) -> ATF_DOUBT_MS
+            a >= 110 || (a >= 100 && (beforeC == null || a > beforeC)) || (a >= 80 && rise >= 8 && rise * 60_000L >= AtfRise.FAST_C_MIN * betweenMs) -> ATF_HOT_MS
+            a >= 90 -> ATF_WARM_MS
+            else -> null
+        }
+    }
+
+    /**
      * The stream's run between two transmission reads: [base] as it was, at least [TCU_GAP_MS] on a fragile ROM
      * ([TCU_GAP_GRAPHS_MS] with [graphs] on the screen). A ROM with a learnt restart pause ([pauseMs], [RestartPause])
      * pays it at every read, so its reads are that much rarer: the pause is kept over drives and [fragile] is not, and
      * 1.0-beta20 and 21 read the transmission every 3 s with 2 s of silence after each (SVCDLGHS, NBRM9WKE: 0.9 s of
-     * values in every 3.4).
+     * values in every 3.4). [atfGapMs]: hot oil wants it sooner than all that ([StreamCare.atfGapMs]).
      */
-    fun tcuGapMs(base: Long, fragile: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false): Long {
-        val gap = maxOf(base, pauseMs * PAUSE_SHARE)
-        return if (fragile) maxOf(gap, if (calm) TCU_GAP_CALM_MS else if (graphs) TCU_GAP_GRAPHS_MS else TCU_GAP_MS) else gap
+    fun tcuGapMs(base: Long, fragile: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false, atfGapMs: Long? = null): Long {
+        val spared = maxOf(base, pauseMs * PAUSE_SHARE)
+        val gap = if (fragile) maxOf(spared, if (calm) TCU_GAP_CALM_MS else if (graphs) TCU_GAP_GRAPHS_MS else TCU_GAP_MS) else spared
+        return if (atfGapMs == null) gap else minOf(gap, maxOf(base, atfGapMs))
+    }
+}
+
+/** How fast the oil of an automatic can warm up: tells a climb from a garbled byte. */
+object AtfRise {
+    /** Worth a closer look, °C a minute: towing, sand, a long climb. */
+    const val FAST_C_MIN = 3L
+    /**
+     * A climb faster than this is doubted and read again; the readings are whole degrees, hence [SLACK_C]. No source: a
+     * guard against a garbled byte, not a limit. After a long pause nearly any leap would pass, so [MAX_MS] of it count.
+     */
+    const val MAX_C_MIN = 12L
+    private const val SLACK_C = 3
+    private const val MAX_MS = 120_000L
+
+    /** From [before] to [after] in [ms]: a climb the oil of a gearbox can make. */
+    fun believable(before: Int, after: Int, ms: Long): Boolean = after - before <= SLACK_C + MAX_C_MIN * ms.coerceIn(0L, MAX_MS) / 60_000L
+}
+
+/**
+ * Requests an ECU lets pass although the line carried them whole (our echo came back), the next one answered: bytes lost
+ * on its side, not a mute. [ENOUGH] of the last [WINDOW] requests make its ROM one that loses them ([lossy]) for the
+ * drive: UPS9HPYF's Legacy GT 2004 (3C04504316) lost 15 of 176, where MM4VK3FK lost 3 of 1021 and most cars none. The
+ * A41009's ROMs count as such from the start ([StreamCare.KNOWN_FRAGILE]).
+ */
+internal class LostRequests(private val clock: () -> Long) {
+    private class Seen { val last = ArrayDeque<Boolean>(); var lossyAtMs: Long? = null }
+    private val roms = HashMap<String, Seen>()
+
+    /**
+     * The ECU of [rom] answered a request after it had let [lostBefore] of them pass. [MUTE_FROM] and more in a row are a
+     * mute and count for nothing. True when this shows the ROM to be one that loses them, for the log.
+     */
+    @Synchronized
+    fun answered(rom: String, lostBefore: Int = 0): Boolean {
+        val s = roms.getOrPut(rom.uppercase()) { Seen() }
+        val lost = lostBefore in 1 until MUTE_FROM
+        if (lost) repeat(lostBefore) { s.last.addLast(true) }
+        s.last.addLast(false)
+        while (s.last.size > WINDOW) s.last.removeFirst()
+        if (!lost || s.last.count { it } < ENOUGH) return false
+        val was = lossy(rom)
+        s.lossyAtMs = clock()
+        return !was
+    }
+
+    @Synchronized
+    fun lossy(rom: String): Boolean = rom.uppercase() in StreamCare.KNOWN_FRAGILE ||
+        roms[rom.uppercase()]?.lossyAtMs?.let { MuteMemory.recent(it, clock()) } == true
+
+    companion object {
+        const val WINDOW = 100
+        const val ENOUGH = 3
+        const val MUTE_FROM = 5
     }
 }
 
 /**
- * The pause before a stream is started again after an interruption, learnt per ROM: the restarts came ~50 ms after the
- * last answer, and on the A41009 the ECU fell silent on them. Each silent restart moves the ROM one step up [STEPS];
- * frames after a restart keep the step it is on. Kept over drives ([load]/[save]: "ROM=ms,…").
+ * The pause before a stream is started again after an interruption, learnt per ROM: some ECUs may want the line quiet
+ * before it. Each silent restart moves the ROM one step up [STEPS]; frames after a restart keep the step it is on. Kept
+ * over drives ([load]/[save]: "ROM=ms,…"), a step only once the ECU has come back after it ([kept]): a head unit that
+ * goes off with the key kills the app in the middle of the silence, and until beta27 the step the key had made was
+ * already saved (MM4VK3FK: 300 to 1000 ms over one key-off; NBRM9WKE: 2 s before every restart of a stream that had
+ * started 127 times of 128 without any). Not used on an ECU known to lose requests ([LostRequests]): it doesn't help it.
  *
  * [PROVEN] restarts with frames in a row try one step less ([relax]), except on the known fragile ROMs: a silence with
  * another cause left its pause for good. A step tried so and found too short is never tried again ("ROM=ms!").
@@ -83,26 +171,26 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
     private val heldByStep = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** ROMs whose pause has been told in the log as working, once a run. */
     private val told = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
-    /** The pause each ROM had before its last step, while that step's silence is not known to be the ECU's (see [forget]). */
+    /** The last pause of each ROM that is known to be right, while the steps made since are not known to be the ECU's (see [kept], [forget]). */
     private val stepFrom = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     fun pauseMs(rom: String): Long = pauses[rom] ?: 0L
 
-    /** A restart of [rom]'s stream fell silent: the next one waits longer. Returns the new pause. */
+    /** A restart of [rom]'s stream fell silent: the next one waits longer. Returns the new pause, not saved yet (see [kept]). */
     fun silent(rom: String): Long {
         proven.remove(rom)
         if (trial.remove(rom) && held.add(rom)) heldByStep += rom else heldByStep.remove(rom)
         val now = pauseMs(rom)
         val next = STEPS.firstOrNull { it > now } ?: STEPS.last()
-        if (next != now) { stepFrom[rom] = now; pauses[rom] = next; told.remove(rom); persist() } else stepFrom.remove(rom)
+        if (next != now) { stepFrom.putIfAbsent(rom, now); pauses[rom] = next; told.remove(rom) }
         return next
     }
 
     /** The ECU came back after that silent restart (frames, or the mute brought back): the step stays. */
-    fun kept(rom: String) { stepFrom.remove(rom) }
+    fun kept(rom: String) { if (stepFrom.remove(rom) != null) { heldByStep.remove(rom); persist() } }
 
     /**
-     * The silent restart that made the last step was not the ECU's: it never came back (the key turned off on a unit with
+     * The silent restarts since the last [kept] were not the ECU's: it never came back (the key turned off on a unit with
      * no ACC broadcast, a cable on the battery's pin 16 echoing on; see StreamRestarts.forget). The step goes: kept, three
      * key-offs over three drives put 2 s before every restart of that ROM's stream for good, at every transmission read.
      */
@@ -134,7 +222,9 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
         return next
     }
 
-    private fun persist() = save(pauses.entries.joinToString(",") { "${it.key}=${it.value}${if (it.key in held) "!" else ""}" })
+    /** Every ROM's pause as far as it is known to be right: a step still open goes in as what it was made from. */
+    private fun persist() = save(pauses.entries.map { (rom, ms) -> rom to (stepFrom[rom] ?: ms) }.filter { it.second > 0 }
+        .joinToString(",") { (rom, ms) -> "$rom=$ms${if (rom in held && rom !in heldByStep) "!" else ""}" })
 
     companion object {
         /** Restarts in a row with frames that a shorter pause is tried after. */
@@ -152,7 +242,7 @@ internal class RestartPause(load: () -> String = { "" }, private val save: (Stri
  */
 internal class ModeScore(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
     private class Rates(var stream: Double = -1.0, var plain: Double = -1.0)
-    private class Acc { var ms = 0L; var n = 0 }
+    private class Acc { var ms = 0L; var n = 0.0 }
 
     private val rates = HashMap<String, Rates>().also { m ->
         load().split(';').forEach { e ->
@@ -177,21 +267,25 @@ internal class ModeScore(load: () -> String = { "" }, private val save: (String)
         val last = lastMode
         if (lastMs >= 0 && lastRom == rom && last != null) {
             val d = now - lastMs
-            if (d in 0..MAX_GAP_MS) add(rom, last, d, 0)
+            if (d in 0..MAX_GAP_MS) add(rom, last, d, 0.0)
         }
         lastRom = rom; lastMode = stream; lastMs = now
     }
 
-    /** One sample delivered in the mode of the last [at] (none counted in a round of neither). */
+    /**
+     * One sample delivered in the mode of the last [at] (none counted in a round of neither): [share] of the whole list
+     * where only a part of it was asked for (SlowPoll). Counted as whole ones, five short rounds a second beat a stream of
+     * everything seven times a second, on an ECU whose stream was the better by far.
+     */
     @Synchronized
-    fun sample() { val m = lastMode ?: return; if (lastMs >= 0) add(lastRom, m, 0, 1) }
+    fun sample(share: Double = 1.0) { val m = lastMode ?: return; if (lastMs >= 0) add(lastRom, m, 0, share) }
 
-    private fun add(rom: String, stream: Boolean, ms: Long, n: Int) {
+    private fun add(rom: String, stream: Boolean, ms: Long, n: Double) {
         val a = acc.getOrPut(rom to stream) { Acc() }
         a.ms += ms; a.n += n
         if (a.ms < WINDOW_MS) return
         val rate = a.n * 1000.0 / a.ms
-        a.ms = 0; a.n = 0
+        a.ms = 0; a.n = 0.0
         val r = rates.getOrPut(rom) { Rates() }
         val old = if (stream) r.stream else r.plain
         val new = if (old < 0) rate else old * (1 - WEIGHT) + rate * WEIGHT
@@ -289,7 +383,8 @@ internal object StreamPlan {
 
     /** At a start of the stream the watched ones read apart are read again when that was [sinceMs] ago, or are a new list. */
     fun watchAtStart(sinceMs: Long, newList: Boolean): Boolean = newList || sinceMs >= WATCH_AT_START_MS
-    const val WATCH_AT_START_MS = 20_000L
+    /** Just under the shortest usual gap of the transmission's turns ([TcuCalm.EVENT_GAP_MS]): each of those brings them too. */
+    const val WATCH_AT_START_MS = 14_000L
 
     /**
      * The running stream is to be stopped now for the watched parameters ([watchApart]: some are left out of it or
@@ -300,8 +395,20 @@ internal object StreamPlan {
      * second, for the rest of the drive). Every start reads them anyway (the transmission's turn, a mute). The guard's
      * knock and boost roles stay in the stream meanwhile (StreamExtras.guardIn), so the knock beeps don't wait a minute.
      */
-    fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean, pauseMs: Long = 0L): Boolean =
-        watchApart && sinceMs > StreamCare.tcuGapMs(WATCH_APART_MS, fragile, pauseMs)
+    fun watchApartDue(watchApart: Boolean, sinceMs: Long, fragile: Boolean, pauseMs: Long = 0L, withTcu: Boolean = false): Boolean =
+        watchApart && sinceMs > StreamCare.tcuGapMs(if (withTcu) WATCH_WITH_TCU_MS else WATCH_APART_MS, fragile, pauseMs)
+
+    /**
+     * The same where the transmission is read ([withTcu] above): its turn stops the stream every 15 to 45 s anyway, and the
+     * watched ones are read in that stop ([watchAtStart]). A stop of their own only when no turn came for this long.
+     * 4QGQ9K3N on beta27 (log of 2026-12-25, 00:36-00:47 by its clock): its ECU streams 35 addresses and is silent to 46,
+     * so 23 watched ones were read apart, and 19 stops of 64 were for them alone, seconds from one for the transmission.
+     */
+    const val WATCH_WITH_TCU_MS = 60_000L
+
+    /** The stream that came up only with the short list ([short], see [shortStart]) and has run [ranMs]: started anew with the whole one. */
+    fun fullAgainDue(short: Boolean, ranMs: Long): Boolean = short && ranMs >= FULL_AGAIN_MS
+    const val FULL_AGAIN_MS = 20_000L
 
     /** At a connection: [off] no stream; [byScore] its restarts fell silent this drive, but the score says stream. */
     data class Start(val off: Boolean, val byScore: Boolean)
@@ -334,17 +441,64 @@ internal object StreamPlan {
     fun streamAgain(fast: Boolean, offByRestarts: Boolean, fastPollOn: Boolean, prefer: Boolean?): Boolean =
         !fast && offByRestarts && fastPollOn && prefer == true
 
-    /** The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, a minute on a fragile ECU. */
-    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false): Boolean =
-        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs, calm)
+    /**
+     * The transmission's turn after a frame (its request stops the stream): [baseGapMs] apart, three minutes on a fragile
+     * ECU, one with its oil hot ([atfGapMs], see [StreamCare.atfGapMs]).
+     */
+    fun tcuInStream(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, pauseMs: Long = 0L, graphs: Boolean = false, calm: Boolean = false, atfGapMs: Long? = null): Boolean =
+        !manual && now - lastTcuMs >= StreamCare.tcuGapMs(baseGapMs, fragile, pauseMs, graphs, calm, atfGapMs)
 
     /**
      * The transmission can wait ([StreamCare.TCU_GAP_CALM_MS]): nothing of it is [shown], its oil was at [atfC] when last
      * read, far from hot, its lamp off, and the car rolls on at a road speed. Slow going (snow, sand, a jam) heats the oil
-     * in minutes and keeps the usual gap, and so does an oil not read yet.
+     * in minutes and keeps the usual gap, and so does an oil not read yet. From 70° also one still [climbing]
+     * ([TcuCalm.climbing]): 80° at 4 °C a minute more is 120° ten minutes later.
      */
-    fun tcuCanWait(shown: Boolean, atfC: Int?, lamp: Boolean, speedKmh: Int?): Boolean =
-        !shown && !lamp && atfC != null && atfC < 85 && (speedKmh ?: 0) >= 40
+    fun tcuCanWait(shown: Boolean, atfC: Int?, lamp: Boolean, speedKmh: Int?, climbing: Boolean = false): Boolean =
+        !shown && !lamp && atfC != null && atfC < (if (climbing) 70 else 85) && (speedKmh ?: 0) >= 40
+
+    /** The margin over the wire time for the first frame, and over three frames of a running stream. */
+    const val FIRST_FRAME_MARGIN_MS = 200L
+    const val NEXT_FRAME_MARGIN_MS = 100L
+    /** The dyno's short list: three of its frames are less than a stall of a head unit. */
+    const val NEXT_FRAME_MIN_MS = 250L
+    /** The wait for the first frame of an ECU not known to stream, as it always was. */
+    const val FIRST_EVER_MS = 1500L
+    /** The bytes of our start of [addrs] addresses and of one frame, at 4800 baud. */
+    private fun startMs(addrs: Int) = (3L * addrs + 7 + addrs + 6) * 10_000 / 4800
+    private fun frameMs(addrs: Int) = (addrs + 6L) * 10_000 / 4800 + 6
+
+    /**
+     * How long to wait for a frame of a stream of [addrs] addresses that has given [run] since its start: three frames
+     * and a little while it runs (over that by itself: never in 14 220 s of the logs' streams), the start's bytes and the
+     * frame's for the first one (31 addresses: 0.49 s). 1.5 s, as it was for all of them, only for an ECU that has not
+     * been seen to stream ([seen]) nor is known to lose requests ([lossy]), on its last try ([tries]: starts sent again
+     * so far).
+     */
+    fun frameWaitMs(addrs: Int, run: Int, tries: Int, seen: Boolean, lossy: Boolean): Long = when {
+        run > 0 -> (3 * frameMs(addrs) + NEXT_FRAME_MARGIN_MS).coerceAtLeast(NEXT_FRAME_MIN_MS)
+        seen || lossy || tries < RESENDS -> startMs(addrs) + FIRST_FRAME_MARGIN_MS
+        else -> FIRST_EVER_MS
+    }
+
+    /** How often a start with no frame is sent again before anything is made of the silence: any ECU once, one that loses requests four times. */
+    const val RESENDS = 1
+    const val RESENDS_LOSSY = 4
+
+    /**
+     * A start of the stream got no frame though the line [carried] it: sent again now ([tries] so far). A lost byte, not a
+     * mute: counted neither against the ECU nor for a longer pause.
+     */
+    fun startAgain(tries: Int, lossy: Boolean, carried: Boolean): Boolean = carried && tries < (if (lossy) RESENDS_LOSSY else RESENDS)
+
+    /**
+     * The start with [tries] silent ones before it goes with the short list ([SHORT_STREAM] addresses at most: the regular
+     * ones and the guard's few). Every byte less is a chance more: 42 of 100 are lost with 31 addresses, 28 with 20. Not
+     * from the first one: the values the driver ticked would be minutes old until the next restart.
+     */
+    fun shortStart(tries: Int): Boolean = tries >= SHORT_FROM
+    const val SHORT_FROM = 3
+    const val SHORT_STREAM = 20
 
     /** What is left of a restart's learnt [pauseMs] when the line has been quiet for [silentMs] already: it wants the quiet, not the wait. */
     fun restLeft(pauseMs: Long, silentMs: Long): Long = (pauseMs - silentMs.coerceAtLeast(0L)).coerceIn(0L, maxOf(pauseMs, 0L))
@@ -364,6 +518,6 @@ internal object StreamPlan {
      * Before the stream (re)starts, the line quiet anyway: a fragile ECU's transmission turn when it is due, so the first
      * one doesn't stop the stream right after its first frame (it did at every connection, Z259PJUQ 2026-12-03).
      */
-    fun tcuBeforeStart(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean): Boolean =
-        fragile && tcuInStream(now, lastTcuMs, baseGapMs, fragile, manual)
+    fun tcuBeforeStart(now: Long, lastTcuMs: Long, baseGapMs: Long, fragile: Boolean, manual: Boolean, atfGapMs: Long? = null): Boolean =
+        fragile && tcuInStream(now, lastTcuMs, baseGapMs, fragile, manual, atfGapMs = atfGapMs)
 }

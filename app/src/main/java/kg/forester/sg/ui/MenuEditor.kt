@@ -108,7 +108,7 @@ private fun MenuRow(sc: Screen, index: Int, count: Int, shown: Boolean, onMove: 
         // the way back to all this can't be hidden
         androidx.compose.material3.Switch(
             shown, if (pinned) null else onShow, enabled = !pinned,
-            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple),
+            colors = switchColors(),
         )
     }
 }

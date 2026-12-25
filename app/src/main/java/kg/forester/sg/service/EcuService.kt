@@ -30,6 +30,7 @@ import kg.forester.sg.R
 import kg.forester.sg.data.GpsFix
 import kg.forester.sg.data.LinkState
 import kg.forester.sg.data.afterLinkLoss
+import kg.forester.sg.data.lhNow
 import kg.forester.sg.data.Repo
 import kg.forester.sg.addons.AddonRuntimes
 import kg.forester.sg.addons.Addons
@@ -38,6 +39,7 @@ import kg.forester.sg.addons.ModuleHost
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.EcuParams
 import kg.forester.sg.ssm.Elm327
@@ -108,6 +110,30 @@ object EcuLink {
      */
     @Volatile var sideReads: SsmClient? = null
 
+    /** The stream is not started, and a running one is ended by the next plain request, until then ([kg.forester.sg.data.Mono]). */
+    @Volatile private var streamHeldUntil = 0L
+    val streamHeld: Boolean get() = kg.forester.sg.data.Mono.ms() < streamHeldUntil
+
+    /**
+     * The system's installer is about to end this process ([on]), or did not after all: an ECU left streaming goes on
+     * with nobody asking till the ignition is off (MM4VK3FK after an update, 2026-12-25 18:19:03, with the stream those
+     * lamps light on). Plain requests meanwhile, for [INSTALL_HOLD_MS] at most.
+     */
+    fun holdStream(on: Boolean) { streamHeldUntil = if (on) kg.forester.sg.data.Mono.ms() + INSTALL_HOLD_MS else 0L }
+
+    /**
+     * The process is dying of a crash: one stop to a streaming ECU, on a thread of its own and waited for [maxMs] at most.
+     * Takes no lock of the link (the thread that held it may be the one that died).
+     */
+    fun stopStreamOnCrash(maxMs: Long = 300L) {
+        val kl = client?.transport as? kg.forester.sg.ssm.KLineTransport ?: return
+        if (!kl.streaming) return
+        holdStream(true)
+        Thread({ runCatching { kl.stopUnlocked() } }, "stream-stop").apply { isDaemon = true; start(); join(maxMs) }
+    }
+
+    private const val INSTALL_HOLD_MS = 180_000L
+
     suspend fun <T> use(block: (SsmClient) -> T): T? = mutex.withLock {
         val c = client ?: return@withLock null
         runCatching { block(c) }.getOrNull()
@@ -121,7 +147,7 @@ class EcuService : Service() {
     private val modules = ModuleHost(scope, Addons::isOn) { SsmTrace.log(it, keep = true) }
     private val faultWatch = FaultWatch()
     private val codeWatch = CodeWatch()
-    private var pollJob: Job? = null
+    @Volatile private var pollJob: Job? = null
     private val knock by lazy { KnockWatch(this) }
     private val guard = EngineGuard()
     private val tracker by lazy { TripTracker(this) { knock.reset(it); guard.newTrip(it) } }
@@ -140,13 +166,20 @@ class EcuService : Service() {
     /** The defogger button's own file, next to [logger] (DefogLog, uxfix #19). */
     private var defogLogger: CsvLogger? = null
 
+    /** For a switch of the unit's source, which may end the app: the trip, the fuel count and the CSV written now. */
+    private val saveDrive: () -> Unit = {
+        tracker.saveNow()
+        logger?.flush()
+        defogLogger?.flush()
+    }
+
     private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null }
 
     /** [l] for this sample: kept, begun anew when the columns changed, or closed when not [wanted]. */
     private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
         if (!wanted || extras == null) { l?.close(); return null }
         if (l != null && l.extras == extras && l.columns.map { it.key } == LogColumns.enabled().map { it.key } &&
-            l.fullNames == Repo.settings.logFullNames) return l
+            l.fullNames == Repo.settings.logFullNames && !l.clockMoved()) return l
         l?.close()
         return CsvLogger(this, extras, suffix).also(onNew)
     }
@@ -237,10 +270,13 @@ class EcuService : Service() {
         startInForeground()
         SsmTrace.init(this)
         AudioWatch.start(this)
+        kg.forester.sg.service.audio.SourceSwitch.saveDrive = saveDrive
         // a log that did not go last time (only if the upload is on, the address is known and the limits allow)
         LogUpload.auto(this, "start", onlyPending = true)
         // a log the person sent by the button that didn't go (Роман, 2026-11-21: «Журнал отправил», nothing came)
         LogUpload.retryKept(this)
+        // and again soon, or the moment a network comes up (LogUpload.KeptRetry)
+        scope.launch { LogUpload.keepRetrying(this@EcuService) }
         // the open folder for own RomRaider files, there from the first start for a file manager to find
         Thread { kg.forester.sg.data.EcuDefs.prepareFolder(this) }.start()
         Alerts.init(this)
@@ -283,7 +319,6 @@ class EcuService : Service() {
         scope.launch {
             while (isActive) {
                 Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)
-                LogUpload.retryKept(this@EcuService)
                 // a head unit keeps the screen alive for days: look for a new version from here too
                 runCatching { kg.forester.sg.data.Updater.checkDaily(this@EcuService) }
                 delay(3600_000)
@@ -349,6 +384,9 @@ class EcuService : Service() {
         up = false
         SsmTrace.log("service: destroyed", keep = true)
         wakeWatch.stop()
+        // a new service may have put its own there already
+        if (kg.forester.sg.service.audio.SourceSwitch.saveDrive === saveDrive) kg.forester.sg.service.audio.SourceSwitch.saveDrive = null
+        kg.forester.sg.service.audio.AudioPlatforms.letGo()
         scope.launch { tracker.shutdown() }
         closeLogs()
         scope.cancel()
@@ -379,6 +417,8 @@ class EcuService : Service() {
             // the last values must not stay on the screen as if they were live
             Repo.live.value = EcuSnapshot()
             Repo.tcu.value = null
+            chartsEnd()
+            Repo.ecuRate.reset(); Repo.tcuRate.reset()
             refreshNotification()
         }
     }
@@ -393,15 +433,33 @@ class EcuService : Service() {
         while (scope.isActive) {
             if (loss.due(Repo.link.value, kg.forester.sg.data.Mono.ms(), Repo.linkHoldUntil.value)) {
                 SsmTrace.log("link lost for ${kg.forester.sg.data.LINK_LOSS_MS} ms: values cleared")
-                Repo.live.value = EcuSnapshot()
-                Repo.tcu.value = null
-                // what the guard and the trip show of the moment, and the SSM values, go with it; totals and latches stay
-                Repo.guard.value = Repo.guard.value.afterLinkLoss()
-                Repo.trip.value = Repo.trip.value.afterLinkLoss()
-                Repo.rrValues.value = emptyMap()
+                clearLive()
             }
+            Repo.stale.value = Repo.sampleAge.stale(kg.forester.sg.data.Mono.ms())
             delay(250)
         }
+    }
+
+    /**
+     * The values were wiped: an empty reading ends the charts' lines too. Up to 1.0-beta27 their legends and end dots kept
+     * the last one («14.1») for ever, beside cards that said «—». And dashes are not old ([kg.forester.sg.data.SampleAge]).
+     */
+    private fun chartsEnd() {
+        Repo.history.add(EcuSnapshot())
+        Repo.tcuHistory.add(TcuSnapshot())
+        Repo.sampleAge.lost()
+        Repo.stale.value = false
+    }
+
+    private fun clearLive() {
+        Repo.live.value = EcuSnapshot()
+        Repo.tcu.value = null
+        // what the guard and the trip show of the moment, and the SSM values, go with it; totals and latches stay
+        Repo.guard.value = Repo.guard.value.afterLinkLoss()
+        Repo.trip.value = Repo.trip.value.afterLinkLoss()
+        Repo.rrValues.value = emptyMap()
+        kg.forester.sg.data.RrAge.clear()
+        chartsEnd()
     }
 
     private fun reconnectAdapter() {
@@ -412,7 +470,11 @@ class EcuService : Service() {
         val old = pollJob
         scope.launch {
             old?.join()
+            // given away again meanwhile: the release found only the old job to stop, and the new one would take the cable
+            // back from the other app. Looked at once more after the start: the release reads [pollJob] after its flag
+            if (Repo.adapterReleased.value) return@launch
             pollJob = scope.launch { pollLoop() }
+            if (Repo.adapterReleased.value) { pollJob?.cancel(); return@launch }
             refreshNotification()
         }
     }
@@ -474,7 +536,7 @@ class EcuService : Service() {
             ecuInitAtMs = 0L
             val kind = s.adapter
             when (kind) {
-                "elm_bt" -> { bluetoothSession(s.btAddress, s.btName); delay(3000); continue }
+                "elm_bt" -> { bluetoothSession(s.btAddress, s.btName); delay(pauseAfterElm(3000)); continue }
                 "mt_bt" -> { bluetoothSession(s.btAddress, s.btName, multitronics = true); delay(3000); continue }
                 "elm_wifi" -> { wifiSession(explicit = true); delay(3000); continue }
                 // a CAN adapter on Bluetooth or Wi-Fi (RealDash CAN, GVRET); on USB it is found below
@@ -513,13 +575,13 @@ class EcuService : Service() {
                     Repo.link.value = LinkState.NO_CABLE
                     Repo.adapterFound.value = ""
                     Repo.linkMessage.value = "Ожидаю адаптер: поиск на паузе, пока экран выключен и телефон не заряжается"
-                    delay(5000)
+                    UsbArrival.waitFor(5000)
                     continue
                 }
                 // nothing on USB: a Wi-Fi ELM327 we are connected to, then a paired Bluetooth one. Not on a line that is
                 // another device's: an ELM's init goes out on the K-line, it cannot only listen
                 if (kind == "auto" && !s.lineShared) {
-                    if (wifiSession(explicit = false) || autoBluetooth()) { adapterThere(); delay(1000); continue }
+                    if (wifiSession(explicit = false) || autoBluetooth()) { adapterThere(); delay(pauseAfterElm(1000)); continue }
                 }
                 Repo.link.value = LinkState.NO_CABLE
                 Repo.adapterFound.value = ""
@@ -547,7 +609,7 @@ class EcuService : Service() {
                 Repo.linkMessage.value = if (dropping != null) dropping else if (recent)
                     "$base. Был подключён и пропал: магнитола могла перезагрузиться с зажиганием. Перевоткните кабель или попробуйте другой USB-порт"
                 else base
-                delay(2000)
+                UsbArrival.waitFor(2000)
                 continue
             }
             noCableSince = System.currentTimeMillis()
@@ -639,7 +701,7 @@ class EcuService : Service() {
                             port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
                             streams = UsbStreams(port)
                             // remembered as an ELM but silent now: another cable on the same chip, ask again next time
-                            if (!elmSession(Elm327(streams.input, streams.output, streams), "USB") && kind == "auto") s.setUsbKind(id, 0)
+                            if (!elmSession(Elm327(streams.input, streams.output, streams), "USB", "usb $id") && kind == "auto") s.setUsbKind(id, 0)
                         } else if (kind == "elm_usb") {
                             Repo.link.value = LinkState.ERROR
                             Repo.linkMessage.value = "На USB не ELM327 (не отвечает на AT-команды). Это KKL-кабель? Выберите «Авто» или «KKL»"
@@ -857,15 +919,21 @@ class EcuService : Service() {
         (d.device.vendorId == OpenPort13.VID && runCatching { d.device.productName }.getOrNull()?.contains("OpenPort 1.3", true) == true)
 
     /**
-     * One plain read of [read]: with [slow] (a cable of one address per request) only what that round asks, the rest
-     * as it last read (see [SlowPoll]).
+     * One plain round: [raw] the bytes of the whole list, [asked] what was asked for in this round with its bytes [got],
+     * [ages] how old the others are (null: all of it was asked for).
      */
-    private suspend fun readPlain(client: SsmClient, read: IntArray, slow: SlowPoll?): ByteArray? {
-        if (slow == null) return EcuLink.mutex.withLock { client.read(read) }
-        val ask = slow.plan(read)
-        // a round lost (the ECU mute, Bluetooth dropped a moment): the next one reads everything, nothing from before it stays
-        val got = EcuLink.mutex.withLock { client.read(ask) } ?: return null.also { slow.forget() }
-        return slow.fill(read, ask, got)
+    private class PlainRound(val raw: ByteArray, val asked: IntArray, val got: ByteArray, val ages: kg.forester.sg.ssm.ReadAges?)
+
+    /**
+     * One plain read of [read]: with [slow] only what that round asks, the rest as it last read (see [SlowPoll]). A round
+     * lost (the ECU mute, Bluetooth dropped a moment) leaves the values their age, and what gets too old is asked at once.
+     */
+    private suspend fun readPlain(client: SsmClient, read: IntArray, slow: SlowPoll?): PlainRound? {
+        if (slow == null) return EcuLink.mutex.withLock { client.read(read) }?.let { PlainRound(it, read, it, null) }
+        val ask = slow.plan(read, kg.forester.sg.data.Mono.ms(), standing = (Repo.live.value.rpm ?: 0) < TURNING_RPM)
+        val got = EcuLink.mutex.withLock { client.read(ask) } ?: return null
+        val now = kg.forester.sg.data.Mono.ms()
+        return PlainRound(slow.fill(read, ask, got, now), ask, got, if (ask.size < read.size) slow.ages(read, now) else null)
     }
 
     /** A head unit's own serial chip (see [UsbPick.isUnitChip]): never taken for a cable, never reset. */
@@ -934,6 +1002,7 @@ class EcuService : Service() {
             val now = System.currentTimeMillis()
             val (snap, tcu) = Demo.ecu(now)
             Repo.live.value = snap
+            freshSample()
             addHistory(snap)
             knock.process(snap, record = false)
             extras(snap, now)
@@ -970,11 +1039,12 @@ class EcuService : Service() {
                 gasL = demoTrip.gasL + gas.gasL, gasKm = demoTrip.gasKm + if (demoLpg.mode == FuelMode.GAS) km else 0.0, gasEqL = demoTrip.gasEqL + gas.gasEqL,
             )
             val left = tank * 0.62
-            val petrolPer100 = FuelCalc.rangePer100(demoTrip, emptyList())
+            // the demo's own car: a usual figure until its trip has the km for an average
+            val petrolPer100 = FuelCalc.rangePer100(demoTrip, emptyList()) ?: 10.0
             Repo.trip.value = Repo.trip.value.copy(
-                trip = demoTrip, instLh = lh, instKnown = true, instPer100 = if (v >= 5) lh / v * 100 else null, fuelLeftL = left,
+                trip = demoTrip, instLh = lh, instKnown = true, instPer100 = if (v >= 5) lh / v * 100 else null, fuelLeftL = left, fuelShare = (left / tank).toFloat(),
                 // as with the car: the trip's first minutes (a jam, a hard pull) must not swing the range
-                rangeKm = left / petrolPer100 * 100,
+                rangeKm = FuelCalc.rangeStep(left / petrolPer100 * 100),
                 lpg = demoLpg.now(now, lpgCfg, lh, v.toDouble(), demoTrip, petrolPer100),
             )
             delay(if (dynoFast) 33 else 250)
@@ -984,6 +1054,8 @@ class EcuService : Service() {
         Repo.tcu.value = null
         Repo.history.clear()
         Repo.tcuHistory.clear()
+        Repo.sampleAge.lost()
+        Repo.stale.value = false
         Repo.gps.value = null
         Repo.trip.value = kg.forester.sg.data.TripState()
         Repo.guard.value = GuardState()
@@ -1018,7 +1090,7 @@ class EcuService : Service() {
             Repo.adapterFound.value = "Bluetooth $name → ELM327"
             try { delay(BtLinkPlan.SETTLE_MS) } catch (e: kotlinx.coroutines.CancellationException) { runCatching { sock.close() }; throw e }
             var failure = ElmOpenFailure.NOT_ELM
-            if (elmSession(Elm327(sock.inputStream, sock.outputStream, sock), "Bluetooth", opened = { btWorked(addr, kind) }) { failure = BtLinkPlan.classify(it) }) return true
+            if (elmSession(Elm327(sock.inputStream, sock.outputStream, sock), "Bluetooth", "bt $addr", opened = { btWorked(addr, kind) }) { failure = BtLinkPlan.classify(it) }) return true
             currentCoroutineContext().ensureActive()
             if (failure == ElmOpenFailure.NOT_ELM) {
                 // a live link, not an ELM327: perhaps a Multitronics box (on a new connection: the ELM's reset went to it as noise)
@@ -1167,11 +1239,25 @@ class EcuService : Service() {
             mt.active = true
             val seen = HashSet<String>()
             var failures = 0
+            val silence = kg.forester.sg.ssm.ObdSilence()
             while (scope.isActive && failures < 5 && !Repo.settings.demo && Repo.settings.adapter.let { it == "mt_bt" || it == "auto" || it == "elm_bt" }) {
                 val now = System.currentTimeMillis()
+                // the pause by the clock that never leaps: with the unit's set back an hour it would last an hour
+                val began = kg.forester.sg.data.Mono.ms()
                 val f = box.request(mt.STATUS, 1000)?.takeIf { mt.isStatus(it) }
-                if (f == null) { failures++; tracker.tick(now); continue }
+                if (f == null) {
+                    failures++
+                    if (silence.silent(kg.forester.sg.data.Mono.ms())) {
+                        SsmTrace.log("Multitronics: silent, values cleared")
+                        clearLive()
+                        Repo.link.value = LinkState.NO_ECU
+                        Repo.linkMessage.value = "Multitronics не отвечает"
+                    }
+                    tracker.tick(now)
+                    continue
+                }
                 failures = 0
+                silence.good(kg.forester.sg.data.Mono.ms())
                 val v = mt.values(f, seen)
                 mt.publish(v)
                 Repo.link.value = LinkState.CONNECTED
@@ -1182,7 +1268,7 @@ class EcuService : Service() {
                 Repo.rrValues.value = mt.extras(v)
                 Repo.pollAddresses.value = v.size
                 onSnapshot(mt.snapshot(v, now, Repo.settings.tankL), now)
-                delay((200 - (System.currentTimeMillis() - now)).coerceAtLeast(0))
+                delay((200 - (kg.forester.sg.data.Mono.ms() - began)).coerceAtLeast(0))
             }
             Repo.link.value = LinkState.NO_ECU
             Repo.linkMessage.value = "Multitronics не отвечает"
@@ -1322,21 +1408,26 @@ class EcuService : Service() {
         if (!explicit) wifiAutoPause.reset()
         wifiFailTold = ""
         Repo.adapterFound.value = "Wi-Fi $host:$port → ELM327"
-        elmSession(Elm327(sock.getInputStream(), sock.getOutputStream(), sock), "Wi-Fi")
+        elmSession(Elm327(sock.getInputStream(), sock.getOutputStream(), sock), "Wi-Fi", "wifi $host")
         return true
     }
 
     /**
-     * An ELM327 on any link: SSM on the K-line or CAN first, standard OBD-II when the car does not answer SSM.
+     * An ELM327 on any link: SSM on the K-line or CAN first, standard OBD-II when the car does not answer SSM. A car
+     * known through this adapter ([key]) as no SSM one goes straight to the OBD-II of its last connection (see ObdLinkMemo).
      * Returns false if the adapter did not answer as an ELM327 at all; [failed] is then told why, instead of the message
      * on screen. [opened]: it did answer.
      */
-    private suspend fun elmSession(elm: Elm327, via: String, opened: () -> Unit = {}, failed: ((Exception) -> Unit)? = null): Boolean {
+    private suspend fun elmSession(elm: Elm327, via: String, key: String, opened: () -> Unit = {}, failed: ((Exception) -> Unit)? = null): Boolean {
+        val note = kg.forester.sg.ssm.ObdLinkNote(key, { Repo.settings.obdLinks }, { Repo.settings.obdLinks = it })
+        elmNote = note
+        fun obd(savedOnly: Boolean): ElmObd? = ElmObd(elm, note.memo.habits) { note.habits(it) }
+            .takeIf { it.openSaved(fresh = savedOnly) || (!savedOnly && it.open()) }
         try {
             try {
                 elm.open()
             } catch (e: Exception) {
-                SsmTrace.log("ELM ($via) does not answer: $e")
+                SsmTrace.log("ELM ($via) does not answer: $e (${elm.story()}${if (via == "Bluetooth") "; ${btState()}" else ""})")
                 if (failed != null) { failed(e); return false }
                 Repo.link.value = LinkState.ERROR
                 Repo.linkMessage.value = "Адаптер не отвечает как ELM327"
@@ -1344,7 +1435,12 @@ class EcuService : Service() {
             }
             SsmTrace.log("ELM ($via): ${elm.version}")
             opened()
-            session(obd = { ElmObd(elm).takeIf { it.open() } }) { kline ->
+            if (note.memo.obdFirst(otherKnown(), subaruKnown())) {
+                Repo.linkMessage.value = "Подключаюсь по OBD-II, как в прошлый раз…"
+                SsmTrace.log("OBD-II first, protocol ${note.memo.habits.protocol}: not an SSM car by its last connections")
+                runCatching { obd(savedOnly = true) }.onFailure { SsmTrace.log("obd: $it") }.getOrNull()?.let { obdSession(it, first = true) }
+            }
+            session(obd = { obd(savedOnly = false) }) { kline ->
                 if (kline) ElmKLineTransport(elm).also { it.open() } else ElmCanTransport(elm).also { it.open() }
             }
             return true
@@ -1353,16 +1449,54 @@ class EcuService : Service() {
             throw e
         } catch (e: Exception) {
             SsmTrace.log("error: $e")
+            // what the link did before it went, and what else the radio had to do: the cause of the break, for the next journal
+            SsmTrace.log("ELM ($via) link: ${elm.story()}${if (via == "Bluetooth") "; ${btState()}" else ""}", keep = elm.held)
+            elmHeld = elm.held && e is java.io.IOException && e !is kg.forester.sg.ssm.ElmTimeout
             Repo.link.value = LinkState.ERROR
             Repo.linkMessage.value = kg.forester.sg.data.Failure.link(e, "Ошибка связи")
             return true
         } finally {
+            elmNote = null
             EcuLink.client?.close()
             EcuLink.client = null
             elm.close()
             closeLogs()
         }
     }
+
+    /** What is remembered of the ELM327 in use; null on any other link. */
+    private var elmNote: kg.forester.sg.ssm.ObdLinkNote? = null
+
+    /** The last ELM327 link had carried answers for a while and broke: made again at once. */
+    private var elmHeld = false
+
+    /** The pause before an ELM327 is connected to again: [usual], or just what the Bluetooth stack needs after a dropout. */
+    private fun pauseAfterElm(usual: Long): Long = if (elmHeld) BtLinkPlan.RETRY_PAUSE_MS.also { elmHeld = false } else usual
+
+    /** The car has shown it is a Subaru: its SSM ROM, its VIN, or the driver's word. */
+    private fun subaruKnown(): Boolean = Repo.settings.lastRomId.isNotEmpty() || Repo.settings.carKind == "subaru" ||
+        Repo.settings.lastVin.let { v -> v.isNotEmpty() && runCatching { kg.forester.sg.data.Brands.get(this).isSubaru(v) }.getOrDefault(false) }
+
+    /**
+     * The car is another make for sure: the driver's word, or its VIN. Not [kg.forester.sg.data.CarKind.other], which one
+     * OBD-II session without a VIN turns on: an old Subaru whose SSM was silent once would never be asked for it again.
+     */
+    private fun otherKnown(): Boolean = Repo.settings.carKind == "other" ||
+        Repo.settings.lastVin.let { v -> v.isNotEmpty() && runCatching { kg.forester.sg.data.Brands.get(this).let { it.makeFromVin(v) != null && !it.isSubaru(v) } }.getOrDefault(false) }
+
+    /** What else holds the Bluetooth radio, for the journal's line about a break. */
+    @SuppressLint("MissingPermission")
+    private fun btState(): String = runCatching {
+        val a = (getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter
+        fun on(profile: Int) = runCatching { a.getProfileConnectionState(profile) == android.bluetooth.BluetoothProfile.STATE_CONNECTED }.getOrDefault(false)
+        "Bluetooth " + listOfNotNull(
+            if (a.isEnabled) "on" else "off",
+            "music connected".takeIf { on(android.bluetooth.BluetoothProfile.A2DP) },
+            "phone connected".takeIf { on(android.bluetooth.BluetoothProfile.HEADSET) },
+            "a search running".takeIf { runCatching { a.isDiscovering }.getOrDefault(false) },
+            "the tyre sensors' scan on".takeIf { Repo.settings.tpms },
+        ).joinToString(", ")
+    }.getOrDefault("Bluetooth state unknown")
 
     private fun openOp2(op2: OpenPort2, kline: Boolean): SsmTransport =
         if (kline) Op2KLineTransport(op2).also { it.open() } else Op2CanTransport(op2).also { it.open(Repo.settings.canListen) }
@@ -1385,6 +1519,8 @@ class EcuService : Service() {
     private val capsTold = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     /** The pause before a stream restart per ROM (see [RestartPause]). */
     private val restartPause = RestartPause(load = { Repo.settings.streamPauses }, save = { Repo.settings.streamPauses = it })
+    /** ECUs that let a request pass now and then, by ROM (see [LostRequests]). */
+    private val lostRequests = LostRequests { android.os.SystemClock.elapsedRealtime() }
     /** What the stream and plain requests have each given per ROM (see [ModeScore]). */
     private val modeScore = ModeScore(load = { Repo.settings.streamModeScores }, save = { Repo.settings.streamModeScores = it })
     /**
@@ -1412,11 +1548,12 @@ class EcuService : Service() {
     /**
      * An ECU that went mute earlier in this drive ([muteSeen]) left a request unanswered on a live line (our echo came
      * back): the recovery starts now. A41009 logs: the same request sent again 4-8 ms after a timeout failed 95 % of the
-     * time (Z259PJUQ 1314 of 1375), and the ladder waited 2.5 s of those.
+     * time (Z259PJUQ 1314 of 1375), and the ladder waited 2.5 s of those. One that loses single requests as well
+     * ([lostRequests]) has let as many of them pass in a row as a start of its stream is sent.
      */
     private fun muteEarly(t: SsmTransport?, rom: String): Boolean {
         val k = t as? kg.forester.sg.ssm.KklTransport ?: return false
-        return muteSeen.recent(rom) && k.echoedLately()
+        return muteSeen.recent(rom) && k.echoedLately() && (!lostRequests.lossy(rom) || k.ignoredRequests >= StreamPlan.RESENDS_LOSSY)
     }
 
     /** The steps tried on a mute, and how each went per ROM this run (see [MuteLadder]). */
@@ -1483,7 +1620,7 @@ class EcuService : Service() {
                     delay(MuteLadder.PAUSE_MS)
                     EcuLink.mutex.withLock { client.read(intArrayOf(probe)) } != null
                 }
-                MuteLadder.Step.INIT -> EcuLink.mutex.withLock { initAgain(client, rom) }
+                MuteLadder.Step.INIT -> EcuLink.mutex.withLock { initAgain(client, rom, quick = true) }
                 MuteLadder.Step.LINE_LOW -> {
                     Repo.linkMessage.value = "ЭБУ молчит, сбрасываю K-линию…"
                     val low = EcuLink.mutex.withLock { kl.holdLineLow(MuteLadder.LINE_LOW_MS) }
@@ -1505,9 +1642,98 @@ class EcuService : Service() {
     }
 
     /** One init request (no second try): true when the same ECU ([rom]) answers it. */
-    private fun initAgain(client: SsmClient, rom: String): Boolean {
-        val data = client.transport.exchange(SsmClient.ECU, byteArrayOf(0xBF.toByte())) ?: return false
+    private fun initAgain(client: SsmClient, rom: String, quick: Boolean = false): Boolean {
+        val kl = client.transport as? kg.forester.sg.ssm.KLineTransport
+        val ask = byteArrayOf(0xBF.toByte())
+        val data = (if (quick && kl != null) kl.exchange(SsmClient.ECU, ask, kl.initWaitMs) else client.transport.exchange(SsmClient.ECU, ask)) ?: return false
         return data.size >= 9 && data[0] == 0xFF.toByte() && data.copyOfRange(4, 9).toHex() == rom
+    }
+
+    private suspend fun stopStream(client: SsmClient) = EcuLink.mutex.withLock { client.stopStream() }
+
+    /** What follows from a stream that fell silent on [rom] (see StreamPlan.afterSilent), in the trace. */
+    private fun logAfterSilent(rom: String, verdict: StreamPlan.AfterSilent, prefer: Boolean?, pause: Long, tcuGapMs: () -> Long) {
+        val next = if (pause >= 0) ", the next restart after $pause ms" else ""
+        when (verdict) {
+            // fallen silent twice, but plain requests have given this ECU far less: the stream stays,
+            // the restarts spared (no code look, the transmission once a minute)
+            StreamPlan.AfterSilent.STAYS -> SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, but " +
+                "${modeScore.describe(rom)}: the stream stays$next")
+            StreamPlan.AfterSilent.OFF -> SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM $rom this drive" +
+                if (prefer != null) " (${modeScore.describe(rom)})" else "")
+            StreamPlan.AfterSilent.NOTED -> SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every ${tcuGapMs() / 1000} s$next")
+            StreamPlan.AfterSilent.NOT_COUNTED -> Unit
+        }
+    }
+
+    /** What a connection's stream carries beside the regular list, kept over its restarts. */
+    private class StreamLoad {
+        val extras = StreamExtras()
+        /** It carries the watched list, or with that dropped the guard's few (see StreamExtras.guardIn). */
+        var watched = false
+        var guard = false
+        /** The camshafts' other sides in it: 2 with the valves' currents, 1 the angles alone, 0 none (see StreamExtras.sides). */
+        var sides = 0
+        /** The last whole frame: its addresses, bytes and time (see [streamList]). */
+        var frame: Triple<IntArray, ByteArray, Long>? = null
+        /** The watched ones that are not in the stream: last read apart, and whether their list is a new one. */
+        var readMs = 0L
+        var isNew = true
+        /** When the watched list was left out of the stream (elapsed ms), and when this stream was started. */
+        var droppedAtMs = 0L
+        var startMs = 0L
+
+        fun none() { watched = false; guard = false; sides = 0 }
+    }
+
+    /**
+     * The addresses of the stream about to start on [rom]: the regular ones [addrs] and what goes with them (into [load]).
+     * The watched ones left out of it are read here. [was]: the list of the stream before. Out of [session], which with
+     * all of it had grown past the 64 KB a method may have.
+     */
+    private suspend fun streamList(client: SsmClient, rom: String, addrs: IntArray, was: IntArray, load: StreamLoad, fragile: Boolean): IntArray {
+        // a list already read on its own needs no second read after each transmission request: that
+        // would leave the stream silent for one more request every N × 250 ms
+        // (the ones left out of the stream are read here each time it starts)
+        load.extras.before = watchKey(rom, ecuWatch.addresses) in streamedWatch
+        if (load.extras.backIn(if (fragile) 0L else android.os.SystemClock.elapsedRealtime() - load.droppedAtMs))
+            SsmTrace.log("fast poll: the watched addresses back in the stream once: " +
+                if (load.extras.before) "they streamed in an earlier connection" else "a second try")
+        // (not at each of them: with the transmission's turns every few seconds that was one more
+        // request of a quarter second each time, 4QGQ9K3N on beta24)
+        if ((!ecuWatch.answers || load.extras.dropped) && StreamPlan.watchAtStart(load.startMs - load.readMs, load.isNew)) {
+            // what the stream has just brought (the guard's few of them) is not asked for again
+            val had = load.frame?.takeIf { ecuWatch.answers && it.first === was && load.startMs - it.third in 0L..FRAME_FRESH_MS }
+            if (had != null) ecuWatch.pollAlongside(client, had.first, had.second) else ecuWatch.poll(client)
+            if (!ecuWatch.answers && lostRequests.lossy(rom)) ecuWatch.poll(client)
+            load.readMs = System.currentTimeMillis()
+            load.isNew = false
+        }
+        val inStream = ecuWatch.answers && !load.extras.dropped
+        val want = if (inStream) ecuWatch.addresses.count { it !in addrs } else 0
+        val room = (client.transport.maxReadAddrs - addrs.size).coerceAtLeast(0)
+        val extra = if (inStream) ecuWatch.extraFor(addrs, room) else IntArray(0)
+        if (extra.size < want) SsmTrace.log("fast poll: ${want - extra.size} watched addresses left out")
+        // the rest read apart (once a minute on a fragile ECU): the knock and boost roles stream on
+        val guardExtra = if (load.extras.guardIn()) ecuWatch.provenFor(addrs, guard.streamRoles(),
+            minOf(room, StreamExtras.GUARD_ROOM)) else IntArray(0)
+        load.watched = extra.isNotEmpty()
+        load.guard = guardExtra.isNotEmpty()
+        // the other camshafts beside the right intake, which streams: a byte each (RrAge)
+        val sidesRoom = minOf(room - guardExtra.size, StreamExtras.SIDES_ROOM)
+        fun sidesOf(level: Int) = if (load.extras.guardIn() && sidesRoom > 0) ecuWatch.provenFor(addrs + guardExtra, guard.sideRoles(level), sidesRoom) else IntArray(0)
+        val sidesExtra = sidesOf(load.extras.sides)
+        load.sides = if (sidesExtra.isEmpty()) 0 else if (sidesExtra.size > sidesOf(1).size) 2 else 1
+        return addrs + extra + guardExtra + sidesExtra
+    }
+
+    /** A stream of [inAll] addresses, [regular] of them the regular list, gave no frame: what is left out of the next one. */
+    private fun logLeftOut(load: StreamLoad, inAll: Int, regular: Int) {
+        if (!load.watched && load.sides > 0) SsmTrace.log("fast poll: no frame with ${inAll} addresses, " +
+            if (load.extras.sides > 0) "the AVCS valves' currents read apart" else "the AVCS sides read apart", keep = true)
+        else SsmTrace.log("fast poll: no frame with ${inAll - regular} ${if (load.watched) "watched" else "guard"} " +
+            "addresses in the stream (${inAll} in all), streaming the regular ${regular}, " +
+            if (load.watched) "the watched ones read apart" else "the guard's read apart with the watched ones")
     }
 
     /**
@@ -1566,8 +1792,10 @@ class EcuService : Service() {
                 transportKline = kline
                 syncListenOnly(transport)
                 // a laptop or a gauge already polling: heard before our first request, not garbled by it
+                // (the whole second only where the line is not silent, or another tester was ever heard on this car's)
                 if (transport is kg.forester.sg.ssm.KLineTransport && !transport.listenOnly) {
-                    delay(LISTEN_FIRST_MS)
+                    delay(LISTEN_QUICK_MS)
+                    if (transport.heardAny || Repo.settings.testerHeard) delay(LISTEN_FIRST_MS - LISTEN_QUICK_MS)
                     // or the ECU still streaming what an earlier run asked for: stopped before the init collides with it
                     EcuLink.mutex.withLock { transport.stopLeftoverStream() }
                 }
@@ -1580,7 +1808,7 @@ class EcuService : Service() {
             val answer = EcuLink.mutex.withLock { client.init() }
             if (answer == null && transport.passive) continue
             // no answer to the diagnostics, but the bus talks by itself: show what it says
-            if (answer == null && !kline && Repo.settings.canListen && kg.forester.sg.ssm.CanBroadcast.fresh()) {
+            if (answer == null && !kline && canOnlyPossible()) {
                 canOnlyRound()
                 continue
             }
@@ -1653,6 +1881,28 @@ class EcuService : Service() {
                     Repo.linkMessage.value = "ЭБУ молчит, переподключаю кабель…"
                     return
                 }
+                // the same for a car that is silent from the start of the app, not only after it has spoken (see SilentStart)
+                if (roundDone && klineOnly && !ecuSpoke) {
+                    val known = Repo.settings.lastRomId.isNotEmpty() && !kg.forester.sg.data.CarKind.other.value && kl?.listenOnly != true
+                    when (silentStart.next(known, roundEcho)) {
+                        SilentStart.Step.LINE_LOW -> {
+                            Repo.linkMessage.value = "ЭБУ молчит, сбрасываю K-линию…"
+                            if (kl?.holdLineLow(2500) == true) {
+                                SsmTrace.log("ECU silent since the start while the cable echoes: K-line held low 2.5 s", keep = true)
+                                roundEcho = false
+                                kl.heardEcho = false
+                                delay(500)
+                                continue
+                            }
+                        }
+                        SilentStart.Step.REOPEN -> {
+                            SsmTrace.log("ECU silent since the start while the cable echoes: reopening the cable", keep = true)
+                            Repo.linkMessage.value = "ЭБУ молчит, переподключаю кабель…"
+                            return
+                        }
+                        null -> Unit
+                    }
+                }
                 val echoThisRound = roundEcho
                 if (roundDone) roundEcho = false
                 // the K-line OBD init (fast and 5-baud, the line pulsed with breaks) only on a live K-line: the cable heard its
@@ -1710,6 +1960,7 @@ class EcuService : Service() {
                 continue
             }
             silentRounds = 0
+            silentStart.reset()
             // the cable is on the line: its silent rounds without an echo start again from none (GentleConnect.holds)
             noEchoRounds = 0
             ecuSpoke = true
@@ -1717,6 +1968,7 @@ class EcuService : Service() {
             obdFailed = false
             accTold = false
             UnitPower.state.ecuAnswered()
+            elmNote?.ssmAnswered()
             // the DTR/RTS levels this cable got the answer on: the next connection opens with them (see kklLines)
             (transport as? kg.forester.sg.ssm.KklTransport)?.let { k ->
                 val id = openDevice
@@ -1762,18 +2014,16 @@ class EcuService : Service() {
             writeTimeoutStreak = 0
             openDevice?.let { ecuDevices += it }
             guard.romIam = EngineGuard.RomIam()
-            val addrs = choosePollAddresses(client, init)
-            if (addrs == null) {
+            Repo.vin.value = vins[init.romId]?.takeIf { MuteMemory.recent(it.second, ecuInitAtMs) }?.first.orEmpty()
+            val chosen = choosePollAddresses(client, init)
+            if (chosen == null) {
                 Repo.link.value = LinkState.ERROR
                 Repo.linkMessage.value = "ЭБУ ${init.romId} ответил на init, но не отдаёт параметры"
                 delay(3000)
                 continue
             }
+            val addrs = chosen.addrs
             Repo.pollAddresses.value = addrs.size
-            if (!gentlePoll) runCatching { connectChecks(client, init) }.onFailure { SsmTrace.log("connect checks: $it") }
-            if (!gentlePoll) runCatching { readRomIam(client, init) }.onFailure { SsmTrace.log("rom iam: $it") }
-            // a ROM no definition knows: its extended addresses looked for beside the polling (RomProbe)
-            if (!gentlePoll) runCatching { RomProbeJob.start(scope, this, client, init) }.onFailure { SsmTrace.log("rom probe: $it") }
             ecuWatch.setup(init)
             handBits.setup(answer, init, addrs, ecuAvail, RomRaider.load(this))
             tcuWatch.clear()
@@ -1821,11 +2071,9 @@ class EcuService : Service() {
             var fastAddrs: IntArray = addrs
             var fastFrameSeen = false
             var fastRun = 0
-            var fastTcuMs = 0L
-            var fastWatchMs = 0L
-            /** The watched ones that are not in the stream: last read apart, and whether their list is a new one. */
-            var watchReadMs = 0L
-            var watchNew = true
+            // by the clock that never leaps, which starts at the unit's boot: «long ago» is far below 0
+            var fastTcuMs = Long.MIN_VALUE / 2
+            val load = StreamLoad()
             // the dyno on the screen, the pedal floored: the short list only, into the last full read (see DynoPoll)
             val dynoPoll = DynoPoll()
             var dynoFine = true
@@ -1835,23 +2083,43 @@ class EcuService : Service() {
             /** Plain requests: the ticked parameters go in the regular read until that is refused (see joinRefused). */
             var joinWatch = true
             var joinRefused = 0
+            /** A fragile ECU now (see [StreamCare]): its stream is spared the code look and most transmission reads. */
+            fun fragileNow() = StreamCare.fragile(init.romId, streamRestarts.silentCountInDrive(init.romId), Repo.settings.streamCare)
+            /** An ECU that lets a request pass now and then (see [LostRequests]): its starts are sent again, with no pause before them. */
+            fun lossyNow() = lostRequests.lossy(init.romId)
+            fun restartPauseMs() = if (lossyNow()) 0L else restartPause.pauseMs(init.romId)
+            client.onAnswered = { passed ->
+                if (lostRequests.answered(init.romId, passed)) SsmTrace.log("K-line: ROM ${init.romId} lets single requests pass and answers the next, " +
+                    "taken as lost bytes: its stream's starts are sent again up to ${StreamPlan.RESENDS_LOSSY} times", keep = true)
+            }
+            /** Starts of the stream with no frame, sent again since the last frame (see [StreamPlan.startAgain]). */
+            var startTries = 0
+            /** When the first of them went out. */
+            var startedAtMs = 0L
             /** A cable of one address per request (ELM327): the moving gauges every round, the rest in turn (see SlowPoll). */
             val slow = client.transport.maxReadAddrs == 1
-            val slowPoll = SlowPoll()
+            client.wholeValues = { ecuWatch.wholeValues() }
+            val slowPoll = SlowPoll(kline = !slow)
+            /**
+             * Plain requests on a K-line cable: short ones, the needles in each and the rest in turn. For an ECU that lets
+             * requests pass too (the A41009: about 0.5 % for every byte of one, 28 % of those for 20 addresses against 39 %
+             * for its 31): the short one gets through more often, and the needles have five tries in the time of three.
+             */
+            val turns = slow || transport is kg.forester.sg.ssm.KLineTransport
             var slowTold = false
-            /** Plain requests: the misfire counters about once a second, not in every round (see SlowRound). */
+            /** The watched list as it was last answered in one request with the regular one: a miss then is a lost answer, not a refusal. */
+            var joinedList: IntArray? = null
+            /** Watched addresses refused in one request with the regular ones, read apart: last at (elapsed ms). */
+            var apartAtMs = 0L
+            /** Plain requests for the whole list: the misfire counters about once a second, not in every round (see SlowRound). */
             val slowRound = SlowRound()
             /** The transmission read in the stream only when there is a reason to stop it (see TcuCalm). */
             val tcuCalm = TcuCalm()
             /** When the watched addresses last left the stream, for their second try ([StreamExtras.backIn]). */
-            var extrasDroppedAtMs = 0L
             /** The AVCS switches as last probed for in this connection (see [probeAvcs]); null: not yet. */
             var avcsAsked: Pair<Boolean, Boolean>? = null
             /** The ticked parameters in the stream: left out of it for this connection when they silence it (see StreamExtras). */
-            val streamExtras = StreamExtras()
-            /** The stream carries the watched list ([fastWatched]), or with it dropped the guard's few ([fastGuard], see StreamExtras.guardIn). */
-            var fastWatched = false
-            var fastGuard = false
+            val streamExtras = load.extras
             /** [Repo.fastPollRetry] as this connection last saw it: the switch on again tries the stream at once. */
             var retrySeen = Repo.fastPollRetry.value
             /** A mute ended by [recoverMute] with the engine running up to it: real, the long gap kept for this ROM. */
@@ -1868,8 +2136,6 @@ class EcuService : Service() {
             var restarting = false
             /** Our requests stopped coming back off the line: the cable is reopened, not the K-line reset (see echoGone). */
             var cableQuiet = false
-            /** A fragile ECU now (see [StreamCare]): its stream is spared the code look and most transmission reads. */
-            fun fragileNow() = StreamCare.fragile(init.romId, streamRestarts.silentCountInDrive(init.romId), Repo.settings.streamCare)
             /** The engine unit silent on our requests: the cable gone quiet, or a mute to bring back early (see [muteEarly]). */
             fun cableGone(): Boolean {
                 val kl = transport as? kg.forester.sg.ssm.KLineTransport ?: return false
@@ -1884,6 +2150,63 @@ class EcuService : Service() {
              * since is left to the reconnect, as before 1.0-beta20.
              */
             var recoveredAtCycle = -1
+            // the read that chose the addresses is the first sample: until beta27 it was thrown away, and the VIN, the test
+            // mode and the stream's start went before the first number (1.1 s of it on MM4VK3FK, 2026-12-25)
+            chosen.raw?.let { raw ->
+                val now = System.currentTimeMillis()
+                logFirstRead(addrs, raw)
+                if (turns) slowPoll.fill(addrs, addrs, raw, chosen.atMs)
+                var snap = decodeEcu(addrs, raw, now, skip)
+                if (!afSensor) snap = snap.copy(lambda = null)
+                dynoPoll.noteFull(snap, now)
+                onSnapshot(snap, now)
+                cycle++
+            }
+            /** One plain round of the regular values between two of the connection's own questions: the needles go on. */
+            suspend fun beat() {
+                if (slow || client.transport.passive) return
+                if (turns) {
+                    slowPoll.wants = guard.pollWants(kline = true, ecuWatch.params, ecuWatch.ticked)
+                    slowPoll.round = SlowPoll.roundFor(client.ecuReadLimit, gentlePoll)
+                }
+                val round = readPlain(client, addrs, if (turns) slowPoll else null) ?: return
+                val now = System.currentTimeMillis()
+                var snap = decodeEcu(addrs, round.raw, now, skip, round)
+                if (!afSensor) snap = snap.copy(lambda = null)
+                dynoPoll.noteFull(snap, now)
+                onSnapshot(snap, now)
+                cycle++
+            }
+            if (!gentlePoll) {
+                runCatching { connectChecks(client, init, ::beat) }.onFailure { SsmTrace.log("connect checks: $it") }
+                runCatching { readRomIam(client, init) }.onFailure { SsmTrace.log("rom iam: $it") }
+                // a ROM no definition knows: its extended addresses looked for beside the polling (RomProbe)
+                runCatching { RomProbeJob.start(scope, this, client, init) }.onFailure { SsmTrace.log("rom probe: $it") }
+            }
+            // what would stop the stream in its first seconds, asked before it starts: the watched values, the codes and
+            // the transmission (three starts in ten seconds on MM4VK3FK, 2026-12-25, 2-2.5 s of nothing at each)
+            if (fast && !gentlePoll && !client.transport.passive) {
+                guard.pickRoles()
+                ecuWatch.refresh()
+                if (ecuWatch.addresses.isNotEmpty()) {
+                    // one lost answer is not a refusal: asked once more
+                    ecuWatch.poll(client)
+                    if (!ecuWatch.answers) { beat(); ecuWatch.poll(client) }
+                    load.readMs = System.currentTimeMillis()
+                    load.isNew = !ecuWatch.answers
+                    beat()
+                }
+                codeWatch.beforeStream(kg.forester.sg.data.Mono.ms())
+                checkCodes(streaming = false, fragile = fragileNow(), between = ::beat)
+                if (Repo.settings.gearbox != "mt") {
+                    beat()
+                    val at = System.currentTimeMillis()
+                    pollTcu(client, at)
+                    fastTcuMs = kg.forester.sg.data.Mono.ms()
+                    tcuCalm.read(fastTcuMs, Repo.tcu.value?.takeIf { it.timeMs == at })
+                    beat()
+                }
+            }
             /** The ECU mute on a live line: true when [recoverMute] brought it back and the poll goes on. */
             suspend fun muteEnds(): Boolean {
                 if (recoveredAtCycle == cycle) {
@@ -1933,11 +2256,11 @@ class EcuService : Service() {
                 if (avcsWant != avcsAsked && !gentlePoll) {
                     avcsAsked = avcsWant
                     if (avcsWant.first || avcsWant.second) {
-                        if (client.streaming) EcuLink.mutex.withLock { client.stopStream() }
+                        if (client.streaming) stopStream(client)
                         runCatching { probeAvcs(client, init, addrs.firstOrNull()) }.onFailure { SsmTrace.log("avcs probe: $it") }
                     }
                 }
-                if (fast && !Repo.settings.streamOn) { fast = false; EcuLink.mutex.withLock { client.stopStream() } }
+                if (fast && !Repo.settings.streamOn) { fast = false; stopStream(client) }
                 // the Fast Poll switch on again while connected: the stream is tried now, whatever turned it off (until
                 // 1.0-beta14 only the next connection did, and Enderold's 572 stayed on plain requests the whole drive
                 // whichever way the switch went)
@@ -1955,11 +2278,11 @@ class EcuService : Service() {
                     DynoPoll.shortList(addrs, dynoSkip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
                 // the round counts to its mode's rate when it reads the regular list: not a side job's reads (RomProbe),
                 // the dyno's short list, or the plain wait for the codes' start-up look (see ModeScore.at)
-                modeScore.at(init.romId, if (EcuLink.sideReads === client || dynoShort != null || codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) null
+                modeScore.at(init.romId, if (EcuLink.sideReads === client || EcuLink.streamHeld || dynoShort != null || codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) null
                     else fast, android.os.SystemClock.elapsedRealtime())
                 // another job reading on this link (EcuLink.sideReads): plain requests meanwhile, the stream again after it
                 // (a fragile ECU whose first look found codes: plain requests until the look again, see CodeWatch.found)
-                if (fast && EcuLink.sideReads !== client && !codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) {
+                if (fast && EcuLink.sideReads !== client && !EcuLink.streamHeld && !codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) {
                     // a pull goes on with the rest of the values as they were: a whole read every couple of seconds
                     // keeps them fresh for the alerts (the request itself stops the stream, the next round starts it)
                     if (dynoShort != null && dynoPoll.fullDue(dynoNow)) {
@@ -1986,50 +2309,53 @@ class EcuService : Service() {
                         cycle++
                         continue
                     }
-                    if (client.streaming && (dynoShort != null) != fastShort) EcuLink.mutex.withLock { client.stopStream() }
+                    if (client.streaming && (dynoShort != null) != fastShort) stopStream(client)
                     // the ticked parameters ride along in the stream, but each new list is read on its own first:
                     // an address this ECU doesn't know would silence the whole stream, not just them
                     if (dynoShort == null && ecuWatch.refresh()) {
+                        startTries = 0 // another list: started anew
                         streamExtras.listChanged()
-                        watchNew = true
-                        if (client.streaming) EcuLink.mutex.withLock { client.stopStream() }
+                        load.isNew = true
+                        if (client.streaming) stopStream(client)
                     }
                     // ticked ones that didn't answer get another try now and then, and those left out of the stream a
                     // fresh read (a manual gearbox never stops the stream)
                     // (on a fragile ECU only once a minute: each restart risks its silence, see StreamPlan.watchApartDue)
                     if (dynoShort == null && client.streaming && StreamPlan.watchApartDue((!ecuWatch.answers || streamExtras.dropped) &&
-                            ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - maxOf(watchReadMs, 0L), fragileNow(), restartPause.pauseMs(init.romId)))
-                        EcuLink.mutex.withLock { client.stopStream() }
+                            ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - maxOf(load.readMs, 0L), fragileNow(), restartPauseMs(),
+                            withTcu = Repo.settings.gearbox != "mt" && Repo.tcu.value != null))
+                        stopStream(client)
+                    if (dynoShort == null && client.streaming && startTries == 0 && StreamPlan.fullAgainDue(streamExtras.shortRun, System.currentTimeMillis() - load.startMs))
+                        stopStream(client)
+                    if (!client.streaming && startTries > 0 && (dynoShort != null) == fastShort) {
+                        // the last start got no frame though the line carried it: the same again, the last tries shorter
+                        if (!fastShort && StreamPlan.shortStart(startTries) && (load.watched || load.guard) && fastAddrs.size > StreamPlan.SHORT_STREAM) {
+                            streamExtras.shorten()
+                            load.droppedAtMs = android.os.SystemClock.elapsedRealtime()
+                            val few = ecuWatch.provenFor(addrs, guard.streamRoles(), (StreamPlan.SHORT_STREAM - addrs.size).coerceAtLeast(0))
+                            load.watched = false
+                            load.guard = few.isNotEmpty()
+                            load.sides = 0
+                            fastAddrs = addrs + few
+                            fullAddrs = fastAddrs
+                        }
+                        while (fastFrames.tryReceive().isSuccess) Unit
+                        fastRun = 0
+                        if (!EcuLink.mutex.withLock { client.startStream(fastAddrs) { fastFrames.trySend(it) } }) {
+                            fast = false
+                            SsmTrace.log("fast poll: stream not started, plain requests")
+                            continue
+                        }
+                        streamInitAtMs = android.os.SystemClock.elapsedRealtime()
+                    }
                     if (!client.streaming) {
-                        fastWatchMs = System.currentTimeMillis()
+                        startTries = 0
+                        streamExtras.freshStart()
+                        load.startMs = System.currentTimeMillis()
                         fastShort = dynoShort != null
-                        if (dynoShort != null) { fastAddrs = dynoShort; fastWatched = false; fastGuard = false }
+                        if (dynoShort != null) { fastAddrs = dynoShort; load.none() }
                         else {
-                            // a list already read on its own needs no second read after each transmission request: that
-                            // would leave the stream silent for one more request every N × 250 ms
-                            // (the ones left out of the stream are read here each time it starts)
-                            streamExtras.before = watchKey(init.romId, ecuWatch.addresses) in streamedWatch
-                            if (streamExtras.backIn(if (fragileNow()) 0L else android.os.SystemClock.elapsedRealtime() - extrasDroppedAtMs))
-                                SsmTrace.log("fast poll: the watched addresses back in the stream once: " +
-                                    if (streamExtras.before) "they streamed in an earlier connection" else "a second try")
-                            // (not at each of them: with the transmission's turns every few seconds that was one more
-                            // request of a quarter second each time, 4QGQ9K3N on beta24)
-                            if ((!ecuWatch.answers || streamExtras.dropped) && StreamPlan.watchAtStart(fastWatchMs - watchReadMs, watchNew)) {
-                                ecuWatch.poll(client)
-                                watchReadMs = System.currentTimeMillis()
-                                watchNew = false
-                            }
-                            val inStream = ecuWatch.answers && !streamExtras.dropped
-                            val want = if (inStream) ecuWatch.addresses.count { it !in addrs } else 0
-                            val room = (client.transport.maxReadAddrs - addrs.size).coerceAtLeast(0)
-                            val extra = if (inStream) ecuWatch.extraFor(addrs, room) else IntArray(0)
-                            if (extra.size < want) SsmTrace.log("fast poll: ${want - extra.size} watched addresses left out")
-                            // the rest read apart (once a minute on a fragile ECU): the knock and boost roles stream on
-                            val guardExtra = if (streamExtras.guardIn()) ecuWatch.provenFor(addrs, guard.streamRoles(),
-                                minOf(room, StreamExtras.GUARD_ROOM)) else IntArray(0)
-                            fastWatched = extra.isNotEmpty()
-                            fastGuard = guardExtra.isNotEmpty()
-                            fastAddrs = addrs + extra + guardExtra
+                            fastAddrs = streamList(client, init.romId, addrs, fastAddrs, load, fragileNow())
                             fullAddrs = fastAddrs
                         }
                         // a fragile ECU: its codes while the stream is down anyway (before the first start, after the
@@ -2041,25 +2367,28 @@ class EcuService : Service() {
                             continue
                         }
                         // and its transmission turn when due: not right after the stream's first frame (see StreamPlan)
-                        if (!fastShort && StreamPlan.tcuBeforeStart(System.currentTimeMillis(), fastTcuMs,
-                                streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), Repo.settings.gearbox == "mt")) {
-                            pollTcu(client, System.currentTimeMillis())
-                            fastTcuMs = System.currentTimeMillis()
+                        if (!fastShort && StreamPlan.tcuBeforeStart(kg.forester.sg.data.Mono.ms(), fastTcuMs,
+                                streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), Repo.settings.gearbox == "mt", tcuCalm.atfGapMs())) {
+                            val at = System.currentTimeMillis()
+                            pollTcu(client, at)
+                            fastTcuMs = kg.forester.sg.data.Mono.ms()
+                            tcuCalm.read(fastTcuMs, Repo.tcu.value?.takeIf { it.timeMs == at })
                         }
                         // a restart: the pause this ROM has needed before its stream starts again (see RestartPause)
                         restarting = fastFrameSeen
                         // counted from the last answer on the line, the transmission's too: a stream that stopped by itself
-                        // has been quiet for 1.5 s already, and the whole pause on top made each such stop a hole of 4 s
+                        // has been quiet for a while already, and the whole pause on top made each such stop a hole of 4 s
                         // (Z259PJUQ, 2026-12-25)
                         if (restarting) {
                             val quiet = (client.transport as? kg.forester.sg.ssm.KLineTransport)?.unitsSilentForMs() ?: 0L
-                            StreamPlan.restLeft(restartPause.pauseMs(init.romId), quiet).let { if (it > 0) delay(it) }
+                            StreamPlan.restLeft(restartPauseMs(), quiet).let { if (it > 0) delay(it) }
                         }
                         while (fastFrames.tryReceive().isSuccess) Unit
                         val read = fastAddrs
                         fastRun = 0
                         // refused (another tester took the line, a list too long): plain requests for this connection,
                         // or the wait below would go round forever with nothing coming
+                        startedAtMs = System.currentTimeMillis()
                         if (!EcuLink.mutex.withLock { client.startStream(read) { fastFrames.trySend(it) } }) {
                             fast = false
                             SsmTrace.log("fast poll: stream not started, plain requests")
@@ -2067,22 +2396,37 @@ class EcuService : Service() {
                         }
                         streamInitAtMs = android.os.SystemClock.elapsedRealtime()
                     }
-                    val raw = withTimeoutOrNull(1500) { fastFrames.receive() }
+                    // as long as the bytes take (31 addresses: half a second for the first frame), in two waits: after a
+                    // stall of the whole unit the first one is over at once, the reader needs a moment to hand over what came
+                    val waitMs = StreamPlan.frameWaitMs(fastAddrs.size, fastRun, startTries, fastFrameSeen, lossyNow())
+                    val raw = withTimeoutOrNull(waitMs - FRAME_LAST_WAIT_MS) { fastFrames.receive() } ?: withTimeoutOrNull(FRAME_LAST_WAIT_MS) { fastFrames.receive() }
                     val now = System.currentTimeMillis()
                     if (raw == null) {
                         // the cable was taken from us (its connection closed): nothing more will come
                         if (SensorBoxLink.ecuLease?.permitted == false) break
                         // stopped by another request in between (trouble codes, a write): start it again
                         if (!client.streaming) continue
-                        EcuLink.mutex.withLock { client.stopStream() }
+                        // a lost start: asked before the stop, whose own echo would count
+                        val again = fastRun == 0 && !UnitPower.state.keyOff(silentForMs(transport)) &&
+                            StreamPlan.startAgain(startTries, lossyNow(), (transport as? kg.forester.sg.ssm.KLineTransport)?.carriedLately() == true)
+                        stopStream(client)
                         streamInitAtMs = 0L
+                        if (again) { startTries++; continue }
+                        startTries = 0
+                        // it ran and stopped by itself, nothing asked of the ECU: started again at once, whatever it was shows then
+                        if (fastRun >= 3) {
+                            SsmTrace.log("fast poll: the stream went quiet by itself after $fastRun frames, " +
+                                "nothing asked of the ECU, silent for ${silentForMs(transport)} ms", keep = true)
+                            tracker.tick(now)
+                            if (cableGone()) break
+                            continue
+                        }
                         // not a frame with the ticked parameters in it: the request may be too long for this ECU. The
                         // regular list streams on without them, neither the ECU's mute nor an ECU that doesn't stream
-                        if (!fastShort && streamExtras.silent(fastWatched, fastRun, fastGuard)) {
-                            if (fastWatched) extrasDroppedAtMs = android.os.SystemClock.elapsedRealtime()
-                            SsmTrace.log("fast poll: no frame with ${fastAddrs.size - addrs.size} ${if (fastWatched) "watched" else "guard"} " +
-                                "addresses in the stream (${fastAddrs.size} in all), streaming the regular ${addrs.size}, " +
-                                if (fastWatched) "the watched ones read apart" else "the guard's read apart with the watched ones")
+                        // (nor from an ECU that loses requests: it has had its tries, the last ones without them)
+                        if (!fastShort && !lossyNow() && streamExtras.silent(load.watched, fastRun, load.guard, load.sides)) {
+                            if (load.watched) load.droppedAtMs = android.os.SystemClock.elapsedRealtime()
+                            logLeftOut(load, fastAddrs.size, addrs.size)
                             continue
                         }
                         if (streamExtras.takeCleared()) SsmTrace.log("fast poll: the regular list was silent too, so it wasn't the watched " +
@@ -2107,25 +2451,15 @@ class EcuService : Service() {
                                 streamRestarts.silent(init.romId, fastRun, fastFrameSeen, ignored) else 0
                             if (n > 0) restartCounted = true
                             silentInRow++
-                            if (fastRun >= 3) SsmTrace.log("fast poll: the stream went quiet by itself after $fastRun frames, " +
-                                "nothing asked of the ECU, silent for $silentMs ms", keep = true)
-                            // the next restart of this ROM waits longer (its pause is learnt over drives)
-                            val pause = if (n > 0 && restarting) restartPause.silent(init.romId) else -1L
+                            // the next restart of this ROM waits longer (its pause is learnt over drives); not one that loses
+                            // requests, no pause helps it
+                            val pause = if (n > 0 && restarting && !lossyNow()) restartPause.silent(init.romId) else -1L
                             val prefer = modeScore.preferStream(init.romId)
                             val verdict = StreamPlan.afterSilent(n, prefer, silentInRow)
-                            if (verdict == StreamPlan.AfterSilent.STAYS) {
-                                // fallen silent twice, but plain requests have given this ECU far less: the stream stays,
-                                // the restarts spared (no code look, the transmission once a minute)
-                                SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, but ${modeScore.describe(init.romId)}: " +
-                                    "the stream stays" + if (pause >= 0) ", the next restart after $pause ms" else "")
-                            } else if (verdict == StreamPlan.AfterSilent.OFF) {
-                                fast = false
-                                fastOffByRestarts = true
-                                SsmTrace.log("fast poll: the ECU fell silent on a stream restart again, plain requests for ROM ${init.romId} this drive" +
-                                    if (prefer != null) " (${modeScore.describe(init.romId)})" else "")
-                            } else if (verdict == StreamPlan.AfterSilent.NOTED) SsmTrace.log("fast poll: the ECU fell silent on a stream restart, transmission every " +
-                                "${StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), restartPause.pauseMs(init.romId)) / 1000} s" +
-                                if (pause >= 0) ", the next restart after $pause ms" else "")
+                            if (verdict == StreamPlan.AfterSilent.OFF) { fast = false; fastOffByRestarts = true }
+                            logAfterSilent(init.romId, verdict, prefer, pause) {
+                                StreamCare.tcuGapMs(streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery), fragileNow(), restartPauseMs())
+                            }
                             failures++
                             tracker.tick(now)
                             if (cableGone()) break
@@ -2135,6 +2469,14 @@ class EcuService : Service() {
                     }
                     failures = 0
                     if (++fastRun == 1) {
+                        if (startTries > 0) {
+                            SsmTrace.log("fast poll: the ECU let $startTries of the stream's starts pass, frames on the next (${fastAddrs.size} addresses)")
+                            client.onAnswered(startTries)
+                            startTries = 0
+                            streamExtras.shortUp()
+                            // the transmission's turn counts from the stream's start as if the first one had been heard
+                            if (fastTcuMs > 0) fastTcuMs += (now - startedAtMs).coerceIn(0L, 10_000L)
+                        }
                         streamRestarts.streamed(init.romId); streamNever.streamed(init.romId)
                         silentInRow = 0
                         restartPause.kept(init.romId)
@@ -2142,36 +2484,38 @@ class EcuService : Service() {
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
                         if (restarting) restartPause.relax(init.romId)?.let { SsmTrace.log("fast poll: the restarts hold on ROM ${init.romId}, a $it ms pause tried") }
                     }
-                    if (!fastShort) streamExtras.framed(fastWatched, fastGuard)
-                    if (!fastShort && fastWatched && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
+                    if (!fastShort) streamExtras.framed(load.watched, load.guard, load.sides > 0)
+                    if (!fastShort && load.watched && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
                     streamInitAtMs = 0L
                     if (!fastFrameSeen) { fastFrameSeen = true; SsmTrace.log("fast poll: ${fastAddrs.size} addresses") }
-                    if (cycle == 0) logFirstRead(addrs, raw)
                     var snap = decodeEcu(fastAddrs, raw, now, skip)
                     if (!afSensor) snap = snap.copy(lambda = null)
                     if (fastShort) {
-                        val fresh = dynoFresh(fastAddrs, raw)
+                        val fresh = dynoFresh(fastAddrs, raw, snap)
                         snap = dynoPoll.full?.let { DynoPoll.merge(it, snap) } ?: snap
-                        onSnapshot(snap, now, merged = true, knockFresh = fresh)
+                        onSnapshot(snap, now, merged = true, fresh = fresh)
                     } else {
                         ecuWatch.take(fastAddrs, raw)
+                        load.frame = Triple(fastAddrs, raw, now)
                         dynoPoll.noteFull(snap, now)
                         onSnapshot(snap, now)
                     }
                     modeScore.sample()
                     cycle++
-                    tcuCalm.sample(snap.rpm, snap.speedKmh, now, snap.mapKpa)
+                    val tick = kg.forester.sg.data.Mono.ms()
+                    tcuCalm.sample(snap.rpm, snap.speedKmh, tick, snap.mapKpa)
                     // the transmission in between; its request stops the stream, the next round starts it again. The gap
                     // counts from the end of the last one, so the stream always runs [fastTcuGapMs] in between (a minute
                     // on a fragile ECU, see StreamCare)
                     val fragile = fragileNow()
-                    if (!fastShort && StreamPlan.tcuInStream(now, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
-                            fragile, Repo.settings.gearbox == "mt", restartPause.pauseMs(init.romId), Repo.graphsShown.value,
-                            calm = StreamPlan.tcuCanWait(tcuWanted() || Repo.gearShown.value > 0, Repo.tcu.value?.atfC, Repo.tcu.value?.atfLamp == true, snap.speedKmh)) &&
-                        tcuCalm.due(now, now - fastTcuMs, tcuWanted(), Repo.tcu.value, snap, Repo.gearShown.value > 0)) {
+                    if (!fastShort && StreamPlan.tcuInStream(tick, fastTcuMs, streamRestarts.tcuGapMs(init.romId, Repo.settings.tcuEvery),
+                            fragile, Repo.settings.gearbox == "mt", restartPauseMs(), Repo.graphsShown.value,
+                            calm = StreamPlan.tcuCanWait(tcuWanted() || gearWanted(), Repo.tcu.value?.atfC, Repo.tcu.value?.atfLamp == true, snap.speedKmh, tcuCalm.climbing()),
+                            atfGapMs = tcuCalm.atfGapMs()) &&
+                        tcuCalm.due(tick, tick - fastTcuMs, tcuWanted(), Repo.tcu.value, snap, gearWanted())) {
                         pollTcu(client, now)
-                        tcuCalm.read()
-                        fastTcuMs = System.currentTimeMillis()
+                        fastTcuMs = kg.forester.sg.data.Mono.ms()
+                        tcuCalm.read(fastTcuMs, Repo.tcu.value?.takeIf { it.timeMs == now })
                     }
                     if (!fastShort) checkCodes(client.streaming, fragile, moving = (snap.speedKmh ?: 0) > 0)
                     continue
@@ -2189,8 +2533,8 @@ class EcuService : Service() {
                     if (short != null) {
                         failures = 0
                         val snap = decodeEcu(dynoShort, short, now, skip)
-                        val fresh = dynoFresh(dynoShort, short)
-                        onSnapshot(dynoPoll.full?.let { DynoPoll.merge(it, snap) } ?: snap, now, merged = true, knockFresh = fresh)
+                        val fresh = dynoFresh(dynoShort, short, snap)
+                        onSnapshot(dynoPoll.full?.let { DynoPoll.merge(it, snap) } ?: snap, now, merged = true, fresh = fresh)
                         modeScore.sample()
                         cycle++
                         continue
@@ -2202,26 +2546,34 @@ class EcuService : Service() {
                 // the ticked parameters that answered on their own ride in the same request, as in the stream: read
                 // apart, they were a request later than the regular values (load_grev and P200 differed in the log)
                 ecuWatch.refresh()
-                // the misfire counters (EngineGuard.slowRoles): in this round only when their second is up (SlowRound),
-                // 4 bytes an address a round on the K-line; a cable of one address per request asks them in turn anyway
-                val later = if (slow) emptySet() else slowRound.later(ecuWatch.onlyOf(guard.slowRoles()), kg.forester.sg.data.Mono.ms())
+                // the misfire counters (EngineGuard.slowRoles): in this round only when their second is up (SlowRound); requests
+                // in turns have a pace for each value (SlowPoll)
+                val later = if (turns) emptySet() else slowRound.later(ecuWatch.onlyOf(guard.slowRoles()), kg.forester.sg.data.Mono.ms())
                 val extra = if (joinWatch && ecuWatch.answers) ecuWatch.addresses.filter { it !in addrs && it !in later }.toIntArray() else IntArray(0)
                 var read = addrs + extra
-                if (slow) slowPoll.alsoEvery = ecuWatch.addressesOf(guard.pedalRoles()).toSet()
-                var raw = readPlain(client, read, if (slow) slowPoll else null)
-                if (raw == null && extra.isNotEmpty() && !transport.passive) {
+                if (turns) {
+                    slowPoll.wants = guard.pollWants(kline = !slow, ecuWatch.params, ecuWatch.ticked)
+                    slowPoll.round = SlowPoll.roundFor(client.ecuReadLimit, gentlePoll)
+                }
+                var round = readPlain(client, read, if (turns) slowPoll else null)
+                // (not once the two have been answered together: an ECU that lets some requests pass, the A41009, would
+                // have its watched values read apart for good after two lost answers)
+                if (round == null && extra.isNotEmpty() && !(turns && joinedList === ecuWatch.addresses) && !transport.passive) {
                     read = addrs
-                    raw = readPlain(client, read, if (slow) slowPoll else null)
+                    round = readPlain(client, read, if (turns) slowPoll else null)
                     // refused together only when the regular ones then answer on their own, twice running: one lost
                     // answer, or the ECU going mute, read the ticked ones apart for good on a Legacy BP and an alps unit
-                    if (raw != null && ++joinRefused >= 2) {
+                    if (round != null && ++joinRefused >= 2) {
                         joinWatch = false
                         SsmTrace.log("watched addresses refused together with the regular ones: read apart")
                     }
-                } else if (raw != null && extra.isNotEmpty()) joinRefused = 0
+                } else if (round != null && extra.isNotEmpty()) {
+                    joinRefused = 0
+                    if (round.ages == null) joinedList = ecuWatch.addresses
+                }
                 val now = System.currentTimeMillis()
-                if (raw == null && transport.passive) continue
-                if (raw == null) {
+                if (round == null && transport.passive) continue
+                if (round == null) {
                     slowRound.lost()
                     failures++
                     tracker.tick(now)
@@ -2230,26 +2582,31 @@ class EcuService : Service() {
                     continue
                 }
                 failures = 0
-                if (cycle == 0) logFirstRead(addrs, raw)
-                if (slow && !slowTold && slowPoll.rounds(read) > 1) {
+                val raw = round.raw
+                if (!slowTold && round.ages != null) {
                     slowTold = true
                     val every = read.distinct().count { slowPoll.everyRound(it) }
-                    SsmTrace.log("one address per request: $every addresses every round, the other ${read.distinct().size - every} " +
-                        "${SlowPoll.SLICE} at a time (all of them every ${slowPoll.rounds(read)} rounds)")
+                    SsmTrace.log((if (slow) "one address per request: " else "plain requests in turns: ") + "$every addresses every round" +
+                        ", the other ${read.distinct().size - every} by their age, ${round.asked.size - every} now (all of them every ${slowPoll.rounds(read)} rounds)")
                 }
-                var snap = decodeEcu(read, raw, now, skip)
+                var snap = decodeEcu(read, raw, now, skip, round)
                 // SSM answers any address; an A/F byte from an ECU without the wideband sensor would fake
                 // "enrichment" in the fuel calculation
                 if (!afSensor) snap = snap.copy(lambda = null)
-                if (read.size > addrs.size) ecuWatch.take(read, raw) else ecuWatch.pollAlongside(client, read, raw, later)
+                if (read.size > addrs.size) ecuWatch.take(read, raw, round.asked, round.got)
+                // refused together: a request of their own about once a second, not one for every short round
+                else if (!turns || joinWatch || android.os.SystemClock.elapsedRealtime() - apartAtMs >= WATCH_APART_MS) {
+                    apartAtMs = android.os.SystemClock.elapsedRealtime()
+                    ecuWatch.pollAlongside(client, read, raw, later, round.asked, round.got)
+                }
                 // the round that asked the slow ones has them: in the joined request, or read apart just now
                 if (read.size > addrs.size || ecuWatch.answers) slowRound.answered() else slowRound.lost()
                 dynoPoll.noteFull(snap, now)
                 onSnapshot(snap, now)
-                modeScore.sample()
+                modeScore.sample(slowPoll.share(read, round.asked))
                 // not in a pull: its turn would cost the short list one more request
-                // a short round of a slow cable (see SlowPoll) is not a whole one: the transmission about as often as before
-                val tcuEvery = Repo.settings.tcuEvery.coerceAtLeast(1) * (if (slow) slowPoll.shortRounds(read) else 1) * (if (gentlePoll) 4 else 1)
+                // a short round (see SlowPoll) is not a whole one: the transmission about as often as before
+                val tcuEvery = Repo.settings.tcuEvery.coerceAtLeast(1) * (if (turns) slowPoll.shortRounds(read) else 1) * (if (gentlePoll) 4 else 1)
                 if (++cycle % tcuEvery == 0 && dynoShort == null && Repo.settings.gearbox != "mt") pollTcu(client, now)
                 if (dynoShort == null && (!gentlePoll || codeWatch.askedNow)) checkCodes()
             } } finally {
@@ -2303,6 +2660,9 @@ class EcuService : Service() {
         }
     }
 
+    /** An ECU silent from the start of the app: the line and the cable reset now and then (see [SilentStart]). */
+    private val silentStart = SilentStart()
+
     /** The ECU link let go for a call on the head unit (see [callPause]). */
     private var callPaused = false
 
@@ -2334,13 +2694,27 @@ class EcuService : Service() {
         })
     }
 
-    /** Only listening to CAN: no unit answers the diagnostics, the values come from what is broadcast. */
+    /**
+     * The bus says something of its own that we can read: a Subaru's ids, or the driver's own channels. Another make's
+     * frames under the same ids are other things, and while they were «listened to» its OBD-II was never asked.
+     */
+    private fun canOnlyPossible(): Boolean = Repo.settings.canListen && kg.forester.sg.ssm.CanBroadcast.fresh() && !otherKnown() &&
+        (kg.forester.sg.ssm.CanBroadcast.known() || kg.forester.sg.data.CanChannels.values().isNotEmpty())
+
+    /**
+     * Only listening to CAN: no unit answers the diagnostics, the values come from what is broadcast. For [CAN_ONLY_MS],
+     * then the diagnostics are asked again (that takes up to 1.5 s, and after each sample it was one in two seconds).
+     */
     private suspend fun canOnlyRound() {
-        Repo.link.value = LinkState.CONNECTED
-        Repo.linkMessage.value = "Слушаю CAN без диагностики: видно кадров ${kg.forester.sg.ssm.CanBroadcast.idsSeen}"
-        val now = System.currentTimeMillis()
-        onSnapshot(kg.forester.sg.ssm.CanBroadcast.snapshot(now), now)
-        delay(250)
+        val until = kg.forester.sg.data.Mono.ms() + CAN_ONLY_MS
+        do {
+            Repo.link.value = LinkState.CONNECTED
+            Repo.linkMessage.value = "Слушаю CAN без диагностики: видно кадров ${kg.forester.sg.ssm.CanBroadcast.idsSeen}"
+            val now = System.currentTimeMillis()
+            onSnapshot(kg.forester.sg.ssm.CanBroadcast.snapshot(now), now, answered = false)
+            delay(150)
+        } while (scope.isActive && kg.forester.sg.data.Mono.ms() < until && !Repo.settings.demo && canOnlyPossible() &&
+            SensorBoxLink.ecuLease?.permitted != false && !CallGuard.unitCallOn(this))
     }
 
     /**
@@ -2353,6 +2727,7 @@ class EcuService : Service() {
         if (!wasPassive || shared != wasShared) {
             wasPassive = true
             wasShared = shared
+            if (!shared) Repo.settings.testerHeard = true // its line is listened to for longer from now on
             Repo.link.value = LinkState.CONNECTED
             Repo.linkMessage.value = if (shared) "K-линия занята другим прибором: только слушаю, показываю то, что спрашивает он"
                 else "Тихий режим: на K-линии второй диагност (ноутбук). Не мешаю ему, читаю то, что он спрашивает"
@@ -2384,7 +2759,7 @@ class EcuService : Service() {
         linkLpgMs = now
         d.step(now, snap, lh * dt / 3600.0, cfg)
         val speed = (snap.speedKmh ?: 0).toDouble()
-        Repo.trip.value = Repo.trip.value.copy(lpg = d.now(now, cfg, lh, speed, null, FuelCalc.rangePer100(null, emptyList())))
+        Repo.trip.value = Repo.trip.value.copy(lpg = d.now(now, cfg, lh, speed, null, 10.0))
     }
 
     /** The Link demo ended: its gas goes with it (a drive's tracker sets its own again with the next sample). */
@@ -2395,12 +2770,19 @@ class EcuService : Service() {
         Repo.trip.value = Repo.trip.value.copy(lpg = null)
     }
 
+    /** The values on the screens are of now again, at once (going old is noticed by [linkLossWatch]). */
+    private fun freshSample() {
+        Repo.sampleAge.sample(kg.forester.sg.data.Mono.ms())
+        Repo.stale.value = false
+    }
+
     /** Everything a fresh sample feeds: live values, charts, battery, trip and fuel, knock, CSV log. */
     private var historyMs = 0L
 
     /**
-     * The charts' last minute: a point per ~250 ms, as the plain polling gives, kept by time. The fast poll's 12
-     * samples a second would triple what every chart draws on each new sample.
+     * The charts' last minute, every sample of the stream (64-144 ms apart): up to 1.0-beta27 one per 200 ms, and a knock
+     * or a boost peak of one frame was in the log but not on the chart. What a chart draws it thins itself, keeping the
+     * lowest and the highest (see ChartRing). Only the dyno's short frames, 30 a second, still come here every other one.
      */
     private fun addHistory(snap: EcuSnapshot) {
         val t = snap.timeMs
@@ -2411,38 +2793,46 @@ class EcuService : Service() {
 
     /**
      * The ROM's own values read in a short frame ([read], [raw] in its order) go where the full read puts them.
-     * True when the FBKC was among them: the knock events can be fed from this frame.
+     * What this frame ([short] as decoded) is fresh for: with the FBKC in it, the knock events too.
      */
-    private fun dynoFresh(read: IntArray, raw: ByteArray): Boolean {
+    private fun dynoFresh(read: IntArray, raw: ByteArray, short: EcuSnapshot): Set<String> {
         val (fbkc, map) = guard.fastRoles()
         val got = listOfNotNull(fbkc, map).filter { ecuWatch.proven(listOf(it)).let { a -> a.isNotEmpty() && a.all { x -> x in read } } }
         ecuWatch.takeOnly(got, read, raw)
-        return fbkc != null && fbkc in got
+        return DynoPoll.freshIds(short, if (fbkc != null && fbkc in got) fbkc.id else null, if (map != null && map in got) map.id else null, ownMap = map != null)
     }
 
     /**
-     * [merged]: a short frame of the dyno over the last full read, see [DynoPoll.route]; [knockFresh]: with the FBKC in
-     * the frame itself.
+     * [merged]: a short frame of the dyno over the last full read, see [DynoPoll.route]; [fresh]: what it read itself
+     * (see [DynoPoll.freshIds]). [answered]: false where the round goes on by itself, whether or not anything came (see
+     * [RateMeter]).
      */
-    private fun onSnapshot(raw0: EcuSnapshot, now: Long, merged: Boolean = false, knockFresh: Boolean = false) {
-        val route = DynoPoll.route(merged, knockFresh)
+    private fun onSnapshot(raw0: EcuSnapshot, now: Long, merged: Boolean = false, fresh: Set<String> = emptySet(), answered: Boolean = true) {
+        val route = DynoPoll.route(merged, "fbkc" in fresh)
         // what the CAN bus broadcasts fills what the diagnostics did not give
-        val raw = if (Repo.settings.canListen) kg.forester.sg.ssm.CanBroadcast.fill(raw0, now) else raw0
+        val raw = if (Repo.settings.canListen && !kg.forester.sg.data.CarKind.other.value) kg.forester.sg.ssm.CanBroadcast.fill(raw0, now) else raw0
         // the own CAN channels heard on the same bus: read like the ticked parameters (a CANable session has them already)
-        if (Repo.settings.canListen && !kg.forester.sg.data.CanEcu.active) Repo.rrValues.value = kg.forester.sg.data.CanChannels.withValues(Repo.rrValues.value, now)
+        if (Repo.settings.canListen && !kg.forester.sg.data.CanEcu.active) Repo.rrValues.update { kg.forester.sg.data.CanChannels.withValues(it, now) }
+        // (a merged frame repeats the last full read's standard values)
+        if (!merged) guard.judgeRom(raw, kg.forester.sg.data.Mono.ms())
         val read = guard.withDirectMap(raw)
         val snap = read.saneMaf(kg.forester.sg.data.Scales.maf.top.value)
         if (snap !== read && !mafDropLogged) {
             mafDropLogged = true
             SsmTrace.log("MAF %.2f g/s at %s rpm is impossible, ignored".format(read.mafGs, read.rpm))
         }
+        if (snap.ages != null) LogColumns.turnsSeen = true
         Repo.live.value = snap
-        sampleGaps.tick(android.os.SystemClock.elapsedRealtime())
+        freshSample()
+        val tickMs = android.os.SystemClock.elapsedRealtime()
+        sampleGaps.tick(tickMs)
+        // a merged frame is mostly the last full read again, the Link demo is no car
+        if (!merged && answered && !Repo.linkDemo.value) Repo.ecuRate.tick(tickMs)
         // a sample from the car: the ignition is on, an ACC off or a screen off from before it was not the key (see
         // UnitPower.ecuAnswered); not the Link demo's made-up drive
         if (!Repo.linkDemo.value) UnitPower.state.ecuAnswered()
         addHistory(snap)
-        if (route.rules) battery.process(snap)
+        if (route.rules) battery.process(snap, kg.forester.sg.data.Mono.ms())
         // the Link demo's made-up drive is no trip of this car (as the regular demo's isn't)
         if (!Repo.linkDemo.value) tracker.process(snap, Repo.gps.value) // first: a new trip clears the knock events
         else linkDemoLpg(snap, now) // its gas system (ГБО) switches as a drive's would, counted in memory only
@@ -2450,7 +2840,7 @@ class EcuService : Service() {
         // a merged frame's MAF and timing are from the last full read: a load from them with the fresh rpm would put a
         // full-throttle knock down as part throttle
         if (route.knock) knock.process(if (merged) snap.copy(mafGs = null, timingDeg = null) else snap)
-        extras(snap, now, route.rules)
+        extras(snap, now, route.rules, fresh)
         // merged rows stay out of the log: old values with a new time. DynoStore keeps the fast samples
         if (merged) { /* the file goes on with the next full read */ }
         // the usual log by its switch, on a running engine; «Запись лога кнопкой обогрева»: a press of the rear
@@ -2467,8 +2857,9 @@ class EcuService : Service() {
             defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
             // the button's file, once closed, can be deleted at once (wip/uxfix review: it stayed «being written» until the next press)
             if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null
-            logger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
-            defogLogger?.write(snap, Repo.gps.value, Repo.trip.value.instLh, Repo.tcu.value, Repo.rrValues.value)
+            val rr = kg.forester.sg.data.RrAge.fresh(Repo.rrValues.value)
+            logger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)
+            defogLogger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)
         }
         updateNotification()
     }
@@ -2497,6 +2888,8 @@ class EcuService : Service() {
             guard.reset()
         }
         s.lastRomId = romId
+        // the stream off once on a car whose lamps have lit with it (see LampCare), before this connection starts one
+        if (s.lampCare(romId)) SsmTrace.log("fast poll: off on ROM $romId, the ABS and DCCD lamps lit with it there", keep = true)
         val known = kg.forester.sg.ssm.EcuIds.car(this, romId)
         // the gear guess picks its gearbox table by the car, the fuel count without a MAF its cylinders by the engine
         Gears.car = known
@@ -2548,12 +2941,13 @@ class EcuService : Service() {
     }
 
     /** Engine guard, G-meter, acceleration timer: everything that only reads the samples. */
-    private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true) {
+    private fun extras(snap: EcuSnapshot, now: Long, rules: Boolean = true, fresh: Set<String> = emptySet()) {
         faultWatch.sample(snap.rpm, now)
+        LampLog.state.sample(snap.rpm)
         if ((snap.rpm ?: 0) > 0) engineSeenMs = kg.forester.sg.data.Mono.ms()
         // «Открывать приложение при пуске двигателя»: a real engine only, the demos' made-up rpm opens nothing
         if (!Repo.settings.demo && !Repo.linkDemo.value) WakeWatch.engineSample(this, snap.rpm, snap.speedKmh)
-        runCatching { guard.process(snap, Repo.tcu.value, now, rules) }.onFailure { SsmTrace.log("guard: $it") }
+        runCatching { guard.process(snap, Repo.tcu.value, now, rules, kg.forester.sg.data.Mono.ms(), fresh) }.onFailure { SsmTrace.log("guard: $it") }
         val s = Repo.settings
         if (s.feature("motion")) runCatching { Motion.process(snap, Repo.gps.value, now) }
         if (s.feature("perf")) runCatching { Perf.process(snap, Repo.gps.value, now) }.onFailure { SsmTrace.log("perf: $it") }
@@ -2711,17 +3105,28 @@ class EcuService : Service() {
         // the one adapter the transmit gate may write to while this session runs
         kg.forester.sg.ssm.CanTx.attach(bus)
         var lastFrame = System.currentTimeMillis()
-        var lastSample = 0L
+        // by the clock that never leaps: the unit's set back would stop the samples until it has caught up
+        var lastSample = Long.MIN_VALUE / 2
         var linkLogged = false
         var limitsLogged = emptyList<String>()
+        var replaying = false
         try {
             while (scope.isActive && !Repo.settings.demo && on() && SensorBoxLink.ecuLease?.permitted != false) {
                 val frames = bus.read(100)
                 val now = System.currentTimeMillis()
-                for (f in frames) kg.forester.sg.ssm.CanBus.dispatch(f, now, link = true)
+                for (f in frames) kg.forester.sg.ssm.CanBus.live(f, now, link = true)
                 if (frames.isNotEmpty()) lastFrame = now
-                if (now - lastSample < 200) continue
-                lastSample = now
+                val tick = kg.forester.sg.data.Mono.ms()
+                if (tick - lastSample < 100) continue
+                lastSample = tick
+                // a log is played back: its values are for the sniffer, not a drive of this car (no alarms, no trip, no log)
+                if (kg.forester.sg.ssm.CanReplay.active) {
+                    if (!replaying) { replaying = true; clearLive() }
+                    Repo.linkMessage.value = "$name: идёт воспроизведение записи CAN, данные машины не читаются"
+                    tracker.tick(now)
+                    continue
+                }
+                replaying = false
                 // a sports ECU says how many by itself, in its stream: no request
                 kg.forester.sg.data.CanEcu.values()["${kg.forester.sg.data.CanEcu.PREFIX}FAULTS"]?.toInt()?.let { n ->
                     if (Repo.checkEngine.value?.engine != n) Repo.checkEngine.value = CheckEngine(engine = n)
@@ -2734,6 +3139,7 @@ class EcuService : Service() {
                     continue
                 }
                 val id = link.id
+                if (id != null) kg.forester.sg.ssm.CanTx.ecuHeard()
                 if (id != null && !linkLogged) { linkLogged = true; SsmTrace.log("Link ${link.format?.title} on CAN id %03X (%d)".format(id, id)) }
                 link.limits(now).takeIf { it != limitsLogged }?.let { limitsLogged = it; if (it.isNotEmpty()) SsmTrace.log("Link limits: ${it.joinToString()}") }
                 Repo.link.value = LinkState.CONNECTED
@@ -2743,8 +3149,9 @@ class EcuService : Service() {
                 Repo.rrPolled.value = Repo.rrAvailable.value
                 Repo.rrValues.value = kg.forester.sg.data.CanEcu.values(now)
                 Repo.pollAddresses.value = Repo.rrAvailable.value.size
-                val snap = if (link.fresh(now)) link.snapshot(now) else EcuSnapshot(timeMs = now)
-                onSnapshot(snap, now)
+                val heard = link.fresh(now)
+                val snap = if (heard) link.snapshot(now) else EcuSnapshot(timeMs = now)
+                onSnapshot(snap, now, answered = heard && now - lastFrame < 300)
             }
         } finally {
             kg.forester.sg.ssm.CanTx.detach(bus)
@@ -2755,12 +3162,16 @@ class EcuService : Service() {
         }
     }
 
-    /** Standard OBD-II polling until the ECU goes silent. Returns false if the ECU did not answer at all. */
-    private suspend fun obdSession(link: ObdLink): Boolean {
+    /**
+     * Standard OBD-II polling until the ECU goes silent. Returns false if the ECU did not answer at all. [first]: SSM was
+     * not asked before it (see [elmSession]).
+     */
+    private suspend fun obdSession(link: ObdLink, first: Boolean = false): Boolean {
         val obd = Obd2(link)
         try {
             if (EcuLink.mutex.withLock { runCatching { obd.init() }.getOrDefault(false) } != true) return false
             EcuLink.obd = obd
+            if (!first) elmNote?.ssmSilent()
             ecuWatch.clear(); tcuWatch.clear(); handBits.clear()
             // a new connection takes up what the last one learned, before anything watches obdMode (CarKind writes it once it
             // knows the car is another make)
@@ -2770,7 +3181,9 @@ class EcuService : Service() {
             Repo.ecuInit.value = null; Repo.ecuInitRaw.value = null
             Repo.tcuStatus.value = "АКПП: недоступна в режиме OBD-II"
             Repo.link.value = LinkState.CONNECTED
-            Repo.linkMessage.value = "OBD-II · ${link.name}: основные параметры (SSM не ответил)"
+            val title = if (first || kg.forester.sg.data.CarKind.other.value) "OBD-II · ${link.name}: основные параметры"
+                else "OBD-II · ${link.name}: основные параметры (SSM не ответил)"
+            Repo.linkMessage.value = title
             // the VIN once: the make for the trouble codes and OBDb, the car for the header
             val vin = EcuLink.mutex.withLock { runCatching { obd.vin() }.getOrNull() }
             SsmTrace.log(if (vin != null) "VIN read ok, ${vin.length} bytes (OBD 09 02)" else "VIN read failed (OBD 09 02)")
@@ -2788,17 +3201,26 @@ class EcuService : Service() {
             Repo.obdEcu.value = ecuIds.orEmpty()
             // PID 0B's scale as this car's last connection settled it (O-05): right from the start, the engine running or not
             val scaleKey = kg.forester.sg.ssm.ObdScaleMemo.key(vin, ecuIds)
+            val otherCar = elmNote?.car(scaleKey) == true
+            if (otherCar) (link as? ElmObd)?.otherCar()
+            // the adapter sits in another car than last time, or in a Subaru: SSM gives it all, so it is asked after all
+            if (first && (otherCar || (vin != null && runCatching { kg.forester.sg.data.Brands.get(this).isSubaru(vin) }.getOrDefault(false)))) {
+                SsmTrace.log("OBD-II first: another car on this adapter, SSM is asked")
+                return true
+            }
             if (obd.mapScale.needsEvidence) obd.restoreMapScale(kg.forester.sg.ssm.ObdScaleMemo.get(Repo.settings.obdMapScales, scaleKey, obd.mapScale.maxKpa))
             var scaleKept = obd.mapScale.verdict
             var obdb = obdbPoller(vin)
             var obdbSeen = kg.forester.sg.ssm.Obdb.changed.value
             Repo.pollAddresses.value = obd.polledCount
             var failures = 0
+            val silence = kg.forester.sg.ssm.ObdSilence()
             SsmTrace.polling = true
             Repo.checkEngine.value = null
             codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             while (scope.isActive && failures < 5 && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
                 val now = System.currentTimeMillis()
+                val began = kg.forester.sg.data.Mono.ms()
                 // a set downloaded or switched on while connected
                 if (obdbSeen != kg.forester.sg.ssm.Obdb.changed.value) {
                     obdbSeen = kg.forester.sg.ssm.Obdb.changed.value
@@ -2811,13 +3233,28 @@ class EcuService : Service() {
                 val avail = obd.extraParams() + (obdb?.params ?: emptyList())
                 if (Repo.rrAvailable.value != avail) Repo.rrAvailable.value = avail
                 Repo.rrPolled.value = avail.filter { it.id in ticked }
-                val snap = EcuLink.mutex.withLock { runCatching { obd.poll(now) }.getOrNull() }
+                val polled = EcuLink.mutex.withLock { runCatching { obd.poll(now) } }
+                // the adapter's link broke: nothing more comes through it, connected to again at once
+                if (link.broken) polled.exceptionOrNull()?.let { throw it }
+                val snap = polled.getOrNull()
                 if (snap == null) {
                     failures++
+                    if (silence.silent(kg.forester.sg.data.Mono.ms())) {
+                        SsmTrace.log("OBD: the ECU is silent, values cleared")
+                        obd.forget()
+                        clearLive()
+                        Repo.link.value = LinkState.NO_ECU
+                        Repo.linkMessage.value = "ЭБУ не отвечает: зажигание выключено или адаптер отошёл"
+                    }
                     tracker.tick(now)
                     continue
                 }
                 failures = 0
+                if (silence.good(kg.forester.sg.data.Mono.ms())) {
+                    SsmTrace.log("OBD: the ECU answers again")
+                    Repo.link.value = LinkState.CONNECTED
+                    Repo.linkMessage.value = title
+                }
                 // a scale the engine-off evidence settled is kept for the car's next connection
                 val scale = obd.mapScale
                 if (scaleKey != null && scale.needsEvidence && scale.maxKpa != null && scale.verdict != scaleKept &&
@@ -2831,10 +3268,13 @@ class EcuService : Service() {
                 if (codeWatch.due(kg.forester.sg.data.Mono.ms())) {
                     // mode 01 PID 01: one request, the lamp and the stored codes' count
                     codeWatch.done(kg.forester.sg.data.Mono.ms())
-                    EcuLink.mutex.withLock { runCatching { obd.readiness() }.getOrNull() }?.let { Repo.checkEngine.value = CheckEngine(it.dtcCount, 0, it.mil) }
+                    EcuLink.mutex.withLock { runCatching { obd.readiness() }.getOrNull() }?.let {
+                        Repo.checkEngine.value = CheckEngine(it.dtcCount, 0, it.mil)
+                        CodeJournal.counted(it.dtcCount)
+                    }
                 }
-                // a fast CAN adapter would go round 100 times a second: 5 a second is plenty
-                delay((200 - (System.currentTimeMillis() - now)).coerceAtLeast(0))
+                // a fast CAN adapter would go round 100 times a second: 10 a second is plenty
+                delay(((if (link.isCan) 100L else 200L) - (kg.forester.sg.data.Mono.ms() - began)).coerceAtLeast(0))
             }
             Repo.link.value = LinkState.NO_ECU
             Repo.linkMessage.value = "Связь с ЭБУ потеряна"
@@ -3049,10 +3489,13 @@ class EcuService : Service() {
         ecuWatch.setProbed(avcsKept(rom))
     }
 
-    /** [EcuParams.decode], with the read shown to [handBits] first. */
-    private fun decodeEcu(addrs: IntArray, raw: ByteArray, now: Long, skip: Set<Int>): kg.forester.sg.ssm.EcuSnapshot {
-        handBits.see(addrs, raw, now)
-        return EcuParams.decode(addrs, raw, now, skip)
+    /**
+     * [EcuParams.decode], with the read shown to [handBits] first: of a [round] in turns only what it asked for (a byte
+     * carried over ten rounds counted as ten readings, and a value two real ones old was dropped as junk).
+     */
+    private fun decodeEcu(addrs: IntArray, raw: ByteArray, now: Long, skip: Set<Int>, round: PlainRound? = null): kg.forester.sg.ssm.EcuSnapshot {
+        handBits.see(round?.asked ?: addrs, round?.got ?: raw, now)
+        return EcuParams.decode(addrs, raw, now, skip, round?.ages)
     }
     private val tcuWatch = Watch(SsmClient.TCU, tcu = true)
 
@@ -3109,6 +3552,7 @@ class EcuService : Service() {
             profile = Repo.settings.loggerProfile
             probed = if (tcu) emptyList() else avcsKept(init.romId)
             avcsJunk.clear()
+            if (!tcu && guard.trust.start(init.romId)) Repo.rrDistrust.value = emptySet()
             avail = withProbed(RomRaider.available(this@EcuService, init, tcu, profile))
             this.init = init
             custom = Repo.customVersion.value
@@ -3116,6 +3560,7 @@ class EcuService : Service() {
             if (tcu) tcuAvail = avail else ecuAvail = avail
             tickVe()
             SsmTrace.log("RomRaider: ${avail.size} parameters for ${if (tcu) "TCU" else "ECU"} ROM ${init.romId}")
+            if (!tcu) RomRaider.misplacedNote(init.romId)?.let { SsmTrace.log(it) }
             version = -1
             params = emptyList()
             publishWatch()
@@ -3137,9 +3582,22 @@ class EcuService : Service() {
 
         /** What to read for the ticked parameters. */
         val addresses: IntArray get() = addrs
+
+        private var wholeOf: List<RrParam>? = null
+        private var whole: List<IntArray> = emptyList()
+
+        /** The addresses of each watched value longer than a byte (see SsmClient.wholeValues). */
+        fun wholeValues(): List<IntArray> {
+            val ps = params
+            if (wholeOf !== ps) { whole = ps.map { it.addresses }.filter { it.size > 1 }; wholeOf = ps }
+            return whole
+        }
         /** The last read of [addresses] on their own was answered: they can join the engine unit's stream. */
         var answers = false
             private set
+
+        /** This very list has been answered once: see [missed]. */
+        private var answered = false
 
         /** Brings the list up to date with the ticks and the own addresses; true when it changed. */
         fun refresh(): Boolean {
@@ -3151,9 +3609,12 @@ class EcuService : Service() {
                 if (newProfile) {
                     profile = Repo.settings.loggerProfile
                     // the channels the old list had must not stay on the screens with their last values
-                    Repo.rrValues.value = Repo.rrValues.value - avail.map { it.id }.toSet()
+                    val gone = avail.map { it.id }.toSet()
+                    Repo.rrValues.update { it - gone }
                 }
                 custom = Repo.customVersion.value
+                // the driver's own file may bring the right addresses: judged afresh
+                if (!tcu && defsSeen != Repo.defsVersion.value && guard.trust.reset()) Repo.rrDistrust.value = emptySet()
                 defsSeen = Repo.defsVersion.value
                 all = defs()
                 init?.let { avail = withProbed(RomRaider.available(this@EcuService, it, tcu, profile)); if (tcu) tcuAvail = avail else ecuAvail = avail; tickVe() }
@@ -3170,6 +3631,7 @@ class EcuService : Service() {
             addrs = RomRaider.readList(params, all)
             fails = 0
             answers = false
+            answered = false
             publishWatch()
             return true
         }
@@ -3178,42 +3640,79 @@ class EcuService : Service() {
          * [poll] after a read of [have] ([haveRaw] in its order): only the addresses that read lacks are asked for. A
          * Legacy BP read 0x09 0x0A 0x0E 0x0F 0x1C 0x3A 0x3C twice a cycle, in the regular list and again here.
          */
-        suspend fun pollAlongside(client: SsmClient, have: IntArray, haveRaw: ByteArray, later: Set<Int> = emptySet()) {
+        suspend fun pollAlongside(
+            client: SsmClient, have: IntArray, haveRaw: ByteArray, later: Set<Int> = emptySet(), asked: IntArray = have, got: ByteArray = haveRaw,
+        ) {
             refresh()
             if (addrs.isEmpty()) return
             // [later]: the slow round's, not this round (see SlowRound)
             val missing = addrs.filter { it !in have && it !in later }.toIntArray()
-            if (missing.isEmpty() && addrs.any { it in later && it !in have }) return take(have, haveRaw)
+            if (missing.isEmpty() && addrs.any { it in later && it !in have }) return take(have, haveRaw, asked, got)
             if (missing.size == addrs.size) return poll(client)
             val raw = if (missing.isEmpty()) ByteArray(0) else EcuLink.mutex.withLock { client.read(missing, dest) }
-            if (raw == null) {
-                answers = false
-                if (++fails >= 3) prune(client)
-                return
-            }
+            if (raw == null) return missed(client)
             fails = 0
             answers = true
-            take(have + missing, haveRaw + raw)
+            answered = true
+            take(have + missing, haveRaw + raw, asked + missing, got + raw)
         }
 
         suspend fun poll(client: SsmClient) {
             refresh()
             if (addrs.isEmpty()) return
             val raw = EcuLink.mutex.withLock { client.read(addrs, dest) }
-            if (raw == null) {
-                answers = false
-                if (++fails >= 3) prune(client)
-                return
-            }
+            if (raw == null) return missed(client)
             fails = 0
             answers = true
+            answered = true
             take(addrs, raw)
         }
 
-        /** The ticked parameters' values out of a read of [read] ([raw] in its order) that has their addresses. */
-        fun take(read: IntArray, raw: ByteArray) {
+        /**
+         * The list got no answer: refused after [REFUSED] misses, more on an ECU that loses requests (45 of 100 of a long
+         * one on the A41009). A list this unit has answered before is not refused, whatever it is silent from.
+         */
+        private suspend fun missed(client: SsmClient) {
+            answers = false
+            if (++fails >= (if (lostRequests.lossy(init?.romId.orEmpty())) 2 * REFUSED else REFUSED) && !answered) prune(client)
+        }
+
+        /**
+         * The ticked parameters' values out of a read of [read] ([raw] in its order) that has their addresses. [asked] with
+         * [got]: what of it was really read now, the rest carried over (see [SlowPoll]).
+         */
+        fun take(read: IntArray, raw: ByteArray, asked: IntArray = read, got: ByteArray = raw) {
             if (params.isEmpty()) return
-            Repo.rrValues.value = withoutHandJunk(Repo.rrValues.value + RomRaider.decode(params, read, raw, all), read, raw)
+            val was = Repo.rrValues.value
+            show(was, withoutHandJunk(was.with(params, read, raw, asked), asked, got))
+        }
+
+        /**
+         * [next], made of the values as they were ([was]), into [Repo.rrValues]. Not once the link is gone: linkLossWatch
+         * wipes them from another thread, and a write made from what was there before it brought them all back.
+         */
+        private fun show(was: Map<String, Double>, next: Map<String, Double>) {
+            val put = next.filter { (id, v) -> was[id] != v }
+            val drop = was.keys - next.keys
+            Repo.rrValues.update { if (Repo.link.value == LinkState.CONNECTED) it + put - drop else it }
+        }
+
+        /**
+         * These values with those of [list] out of a read of [read]: one that has none in it now (the load per revolution
+         * with the engine stopped, see RomRaider.noValue; a stub, see Unread) is taken out, not left at its last number. Only what is in [asked] was read just now.
+         */
+        private fun Map<String, Double>.with(list: List<RrParam>, read: IntArray, raw: ByteArray, asked: IntArray = read): Map<String, Double> {
+            val got = RomRaider.decode(list, read, raw, all)
+            val fresh = if (tcu || asked === read) got.keys
+                else list.filter { it.id in got && RomRaider.readList(listOf(it), all).all { a -> a in asked } }.map { it.id }.toSet()
+            if (!tcu) {
+                guard.paramsRead(fresh)
+                kg.forester.sg.data.RrAge.note(list.filter { it.id in fresh && it.units != "°C" }.map { it.id })
+            }
+            val none = RomRaider.noValue(list, got.keys, read, all)
+            if (!tcu) guard.trust.read(list, got.filterKeys { it in fresh }, kg.forester.sg.data.Mono.ms())
+            val out = kg.forester.sg.data.Unread.strip((if (none.isEmpty()) this else this - none) + got, list)
+            return if (tcu || guard.trust.dropped.isEmpty()) out else out - guard.trust.dropped
         }
 
         /** [v] less what a hand-set capability bit lets in while it is looked at or once found junk (HandBits). */
@@ -3241,11 +3740,9 @@ class EcuService : Service() {
         fun extraFor(base: IntArray, room: Int): IntArray =
             StreamExtras.fit(base, params.map { RomRaider.readList(listOf(it), all) }, room)
 
-        /** The addresses of those of [list] that are watched. */
-        fun addressesOf(list: List<RrParam>): IntArray = RomRaider.readList(list.filter { it in params }, all)
-
         /** The driver's ticks as of the last [refresh]: a ticked parameter is read every round, a role of it or not. */
-        private var ticked: Set<String> = emptySet()
+        var ticked: Set<String> = emptySet()
+            private set
         private var onlyParams: List<RrParam>? = null
         private var onlyFor: List<RrParam>? = null
         private var only: Set<Int> = emptySet()
@@ -3281,7 +3778,8 @@ class EcuService : Service() {
         /** Only the values of [list] out of a read that has their addresses. */
         fun takeOnly(list: List<RrParam>, read: IntArray, raw: ByteArray) {
             if (list.isEmpty()) return
-            Repo.rrValues.value = withoutHandJunk(Repo.rrValues.value + RomRaider.decode(list, read, raw, all), read, raw)
+            val was = Repo.rrValues.value
+            show(was, withoutHandJunk(was.with(list, read, raw), read, raw))
         }
 
         /** The unit keeps refusing the request: keep only the parameters that answer on their own. */
@@ -3290,7 +3788,11 @@ class EcuService : Service() {
                 val a = RomRaider.readList(listOf(p), all)
                 a.isNotEmpty() && EcuLink.mutex.withLock { client.read(a, dest) } != null
             }
-            SsmTrace.log("RomRaider: dropped ${(params - ok.toSet()).joinToString(" ") { it.id }}")
+            val dropped = params - ok.toSet()
+            SsmTrace.log("RomRaider: dropped ${dropped.joinToString(" ") { it.id }}")
+            // no longer read: a dash, not the last number for the rest of the connection
+            val gone = dropped.map { it.id }.toSet()
+            Repo.rrValues.update { it - gone }
             params = ok
             addrs = RomRaider.readList(params, all)
             fails = 0
@@ -3302,15 +3804,29 @@ class EcuService : Service() {
      * The SG answers the whole list at once. Other ECUs stay silent when one address in the request is
      * unknown to them, so fall back to the addresses the init marks as supported, then probe one by one.
      */
-    private suspend fun choosePollAddresses(client: SsmClient, init: EcuInit): IntArray? {
-        suspend fun works(a: IntArray) = a.isNotEmpty() &&
-            (1..2).any { EcuLink.mutex.withLock { client.read(a) } != null }
+    private suspend fun choosePollAddresses(client: SsmClient, init: EcuInit): Chosen? {
+        var last: Chosen? = null
+        suspend fun works(a: IntArray) = a.isNotEmpty() && (1..2).any {
+            EcuLink.mutex.withLock { client.read(a) }?.also { raw -> last = Chosen(a, raw, kg.forester.sg.data.Mono.ms()) } != null
+        }
+        fun chosen(a: IntArray) = last?.takeIf { it.addrs.contentEquals(a) } ?: Chosen(a, null, 0L)
 
-        val base = chooseBaseAddresses(client, init, ::works) ?: return null
         val extra = EcuParams.optionalSupported(init)
-        if (extra.isNotEmpty() && works(base + extra)) return base + extra
-        return base
+        // this ECU has answered the two together before: one request, not two
+        val whole = EcuParams.basePoll(init) + extra
+        if (extra.isNotEmpty() && Repo.settings.wholePoll(init.romId, whole) && works(whole)) return chosen(whole)
+        val base = chooseBaseAddresses(client, init, ::works) ?: return null
+        if (extra.isNotEmpty() && works(base + extra)) {
+            if ((base + extra).contentEquals(whole)) Repo.settings.setWholePoll(init.romId, whole)
+            return chosen(base + extra)
+        }
+        return chosen(base)
     }
+
+    /** The regular list of a connection: [addrs], with the bytes ([raw], null: none) they were answered with at [atMs] (see Mono). */
+    private class Chosen(val addrs: IntArray, val raw: ByteArray?, val atMs: Long)
+    /** The VIN each ECU gave (by ROM) and when it was read (elapsed ms): not asked again at every reconnect of a drive. */
+    private val vins = HashMap<String, Pair<String, Long>>()
 
     private suspend fun chooseBaseAddresses(
         client: SsmClient, init: EcuInit, works: suspend (IntArray) -> Boolean,
@@ -3330,18 +3846,22 @@ class EcuService : Service() {
      * Once per connection, only where the init says the ECU has it (FreeSSM's flag bytes, + 8 in our numbering):
      * the VIN (byte 36 bit 0: a 3-byte pointer at 0xDA, 17 ASCII bytes there) and the test mode connectors
      * (byte 11 bit 5: 0x61 bit 5). Joined green connectors make the check engine lamp blink and store false codes.
+     * [between] two of them the needles are read on.
      */
-    private suspend fun connectChecks(client: SsmClient, init: EcuInit) {
-        Repo.vin.value = ""
-        if (init.supports(44, 0)) {
+    private suspend fun connectChecks(client: SsmClient, init: EcuInit, between: suspend () -> Unit = {}) {
+        if (Repo.vin.value.isEmpty() && init.supports(44, 0)) {
             val p = EcuLink.mutex.withLock { client.read(intArrayOf(0xDA, 0xDB, 0xDC)) }
             if (p != null && p.size == 3) {
                 val at = ((p[0].toInt() and 0xFF) shl 16) or ((p[1].toInt() and 0xFF) shl 8) or (p[2].toInt() and 0xFF)
                 val raw = EcuLink.mutex.withLock { SsmTrace.muted { client.read(IntArray(17) { at + it }) } }
                 val vin = raw?.map { (it.toInt() and 0xFF).toChar() }?.joinToString("")?.trim()
-                if (vin != null && vin.length == 17 && vin.all { it.isLetterOrDigit() }) Repo.vin.value = vin
+                if (vin != null && vin.length == 17 && vin.all { it.isLetterOrDigit() }) {
+                    Repo.vin.value = vin
+                    vins[init.romId] = vin to android.os.SystemClock.elapsedRealtime()
+                }
                 SsmTrace.log(if (vin != null) "VIN read ok, ${vin.length} bytes" else "VIN read failed")
             }
+            between()
         }
         // on CAN the same unit also answers standard OBD-II: one request (mode 09 PID 02) for a VIN SSM did not give
         if (Repo.vin.value.isNullOrEmpty() && client.transport.isCan) {
@@ -3408,22 +3928,28 @@ class EcuService : Service() {
      * that gives no answer keeps its last count: one lost request must not put the icon out.
      */
     /** The codes' look when [codeWatch] says so; by the clock that never jumps (see Mono). */
-    private suspend fun checkCodes(streaming: Boolean = false, fragile: Boolean = false, moving: Boolean = false) {
+    private suspend fun checkCodes(streaming: Boolean = false, fragile: Boolean = false, moving: Boolean = false, between: suspend () -> Unit = {}) {
         val now = kg.forester.sg.data.Mono.ms()
         if (!codeWatch.due(now, streaming, fragile, moving)) return
         codeWatch.done(now)
         // a failed look is only a missed check-engine icon, never a reason to drop the polling
-        val ecu = runCatching { Repo.ecuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.ECU) } }
+        val ecuCodes = runCatching { Repo.ecuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.ECU, it.romId, between) } }
             .onFailure { SsmTrace.log("codes: ECU read failed: ${it.message}") }.getOrNull()
+        val ecu = ecuCodes?.size
         // the transmission only after the engine answered: two more long requests on a line that just lost one
-        val tcu = if (Repo.settings.gearbox == "mt") 0 else if (ecu == null) null
-            else runCatching { Repo.tcuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.TCU) } }
+        val tcuCodes = if (Repo.settings.gearbox == "mt" || ecu == null) null
+            else runCatching { Repo.tcuInit.value?.let { between(); kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.TCU, it.romId, between) } }
                 .onFailure { SsmTrace.log("codes: TCU read failed: ${it.message}") }.getOrNull()
+        val tcu = if (Repo.settings.gearbox == "mt") 0 else tcuCodes?.size
         // a fragile ECU's first look that found codes is made again when its start-up checks are over (CodeWatch.found)
-        codeWatch.found(kg.forester.sg.data.Mono.ms(), (ecu ?: 0) + (tcu ?: 0) > 0)
-        if (ecu == null && tcu == null) return
+        // (a manual car's lost look said «none» until beta27: no transmission to ask counted as its answer)
+        if (ecu == null) { codeWatch.lost(kg.forester.sg.data.Mono.ms()); return }
+        val settled = codeWatch.found(kg.forester.sg.data.Mono.ms(), (ecu ?: 0) + (tcu ?: 0) > 0)
         val old = Repo.checkEngine.value
+        // no codes before the ECU's start-up checks are over is not known yet, not «none»
+        if (!settled && (ecu ?: 0) + (tcu ?: 0) == 0 && old == null) return
         Repo.checkEngine.value = CheckEngine(ecu ?: old?.engine ?: 0, tcu ?: old?.gearbox ?: 0)
+        if (settled && codeWatch.startUpOver(kg.forester.sg.data.Mono.ms())) CodeJournal.look(ecuCodes, tcuCodes)
     }
 
     /** The transmission unit answers at 0x18 on the same K-line; poll it every few ECU cycles. */
@@ -3472,6 +3998,7 @@ class EcuService : Service() {
                     tcuAddrs = null
                     tcuNextTryMs = now + TCU_RETRY_MS
                     Repo.tcu.value = null
+                    Repo.tcuHistory.add(TcuSnapshot())
                     Repo.tcuStatus.value = TCU_QUIET
                     SsmTrace.log("TCU: $TCU_MISSES_MAX requests unanswered, values cleared, init again in ${TCU_RETRY_MS / 1000} s")
                 }
@@ -3485,11 +4012,15 @@ class EcuService : Service() {
         tcuWatch.pollAlongside(client, addrs, raw)
         val t = lockUp(TcuParams.decode(addrs, raw, now, Repo.tcuInit.value), Repo.live.value, now)
         Repo.tcu.value = t
+        Repo.tcuRate.tick(android.os.SystemClock.elapsedRealtime())
         Repo.tcuHistory.add(t)
     }
 
     /** A card on the screen or an own alarm goes by the transmission's fast values. */
-    private fun tcuWanted() = Repo.tcuShown.value > 0 || Repo.customAlarms.value.any { it.on && it.metric in TcuCalm.FAST }
+    private fun tcuWanted() = Repo.tcuShown.value > 0 || TcuAge.Outside.fast() || Repo.customAlarms.value.any { it.on && it.metric in TcuCalm.FAST }
+
+    /** The gear or the selector is on a screen. */
+    private fun gearWanted() = Repo.gearShown.value > 0 || TcuAge.Outside.gear()
 
     /** What to read from the transmission: all it has, or with "only ATF" the temperature and the selector, a much shorter request. */
     private fun tcuList(init: EcuInit): IntArray {
@@ -3501,6 +4032,7 @@ class EcuService : Service() {
     }
 
     private val lockWatch = LockWatch()
+    private val tcuPace = TcuAge.Pace()
 
     /**
      * Converter slip from the engine and turbine speeds, and the lock-up state checked against it: a TCU that
@@ -3515,7 +4047,9 @@ class EcuService : Service() {
                     .format(slip, t.lockUpPct), Alerts.Level.WARN, 30 * 60_000L,
             )
         }
-        return t.copy(slipPct = slip, lock = lock)
+        // what the engine did at this read, if its sample is of that moment
+        val ratio = live.takeIf { kotlin.math.abs(now - it.timeMs) <= 1500L }?.let { TcuAge.ratio(it) }
+        return t.copy(slipPct = slip, lock = lock, holdMs = tcuPace.read(kg.forester.sg.data.Mono.ms(), tcuWanted()), ratio = ratio)
     }
 
     private fun forceUsbHostMode() {
@@ -3597,7 +4131,8 @@ class EcuService : Service() {
             )
             // every fix to the run timer; the screens a couple of times a second (a 10 Hz receiver would redraw them
             // ten times a second)
-            if (Repo.settings.feature("perf")) TraceBuffer.fix(fix)
+            if (Repo.settings.feature("perf")) { TraceBuffer.fix(fix); Perf.fix(fix) }
+            GpsPath.add(fix) // the trip's km while the ECU is silent
             if (now - gpsShownMs >= 450) { gpsShownMs = now; Repo.gps.value = fix }
         }
 
@@ -3781,7 +4316,9 @@ class EcuService : Service() {
         lastNotifMs = now
         val t = Repo.trip.value
         val text = if (Repo.adapterReleased.value) "Адаптер отпущен для другой программы"
-        else t.instPer100?.let { kg.forester.sg.data.DistanceUnits.consumptionText(it) } ?: "%.1f л/ч".format(t.instLh)
+        else t.instPer100?.let { kg.forester.sg.data.DistanceUnits.consumptionText(it) } ?: t.lhNow?.let { "%.1f л/ч".format(it) }
+            // no fuel to show (the link is down, or the car gives nothing to count it by): the state of the link
+            ?: Repo.linkMessage.value.ifEmpty { "—" }
         getSystemService(NotificationManager::class.java).notify(1, buildNotification(text))
     }
 
@@ -3813,8 +4350,8 @@ class EcuService : Service() {
     }
 
     companion object {
-        /** The charts' step (see addHistory): every sample of the plain polling, every third of the fast poll. */
-        private const val HISTORY_STEP_MS = 200L
+        /** The charts' step (see addHistory): under the stream's shortest frame, 64 ms. */
+        private const val HISTORY_STEP_MS = 50L
 
         /**
          * The stream's run between two transmission reads: N × 250 ms as with plain requests, but at least 3 s. Each
@@ -3828,10 +4365,14 @@ class EcuService : Service() {
 
         /** A freshly opened K-line only listens this long: another tester or gauge polling is heard before our init. */
         private const val LISTEN_FIRST_MS = 1000L
+        /** The same on a line where nothing is heard: a stream left running shows within 150 ms, a tester polls several times a second. */
+        private const val LISTEN_QUICK_MS = 300L
         /** A sample with the engine turning this long before the ECU's silence: it ran up to it (see engineRanBefore). */
         private const val ENGINE_RAN_MS = 5000L
         /** After the head unit's ACC off: the quiet init this often until the ECU answers or ACC is back. */
         private const val ACC_OFF_INIT_MS = 5000L
+        /** Listening to CAN with no diagnostics: how long between two tries of the diagnostics. */
+        private const val CAN_ONLY_MS = 10_000L
 
         /**
          * Consecutive USB write-timeouts the pollLoop puts up with before it resets the USB device on the next pass.
@@ -3881,6 +4422,16 @@ class EcuService : Service() {
         internal const val TCU_RETRY_MS = 30_000L
         /** «Щадящий обмен»: the line quiet this long before each request ([kg.forester.sg.data.Settings.gentlePoll]). */
         internal const val GENTLE_GAP_MS = 250L
+        /** The end of the wait for a stream's frame that is waited for apart (see the loop). */
+        private const val FRAME_LAST_WAIT_MS = 100L
+        /** Misses in a row that make a watched list one the unit refuses. */
+        private const val REFUSED = 3
+        /** The engine turns, or the starter is on it: under this the battery's voltage is read every round (see [SlowPoll.plan]). */
+        private const val TURNING_RPM = 500
+        /** Watched addresses the ECU refuses in one request with the regular ones: how often they are read apart. */
+        private const val WATCH_APART_MS = 1000L
+        /** A frame of the stream is of now for the read right after its stop: the stop and the transmission's turn. */
+        private const val FRAME_FRESH_MS = 1500L
         private const val TCU_QUIET = "Блок АКПП перестал отвечать, пробую снова"
 
         /**
@@ -4076,7 +4627,31 @@ internal class StreamExtras {
     /** [backIn] has put the list back once in this connection. */
     private var backed = false
 
-    fun listChanged() { dropped = false; trial = false; proven = false; backed = false; guardOut = false; guardTrial = false; guardProven = false }
+    /** The list is out of the stream only until it starts anew ([shorten]). */
+    var shortRun = false
+        private set
+    /** Streams that came up only without the list, though it has never streamed itself. */
+    private var shortOnly = 0
+
+    /** The last tries of a start an ECU keeps losing go without the watched addresses; they go back in at the next start ([freshStart]). */
+    fun shorten() {
+        if (dropped) return
+        dropped = true
+        shortRun = true
+    }
+
+    /**
+     * The first frame of the stream that [shorten] left the watched addresses out of. Three lost starts with the list are chance once in 14 times on the A41009, and it goes
+     * back in; [SHORT_ONLY] times over and never a frame with it, and the list itself is what the ECU lets pass.
+     */
+    fun shortUp() {
+        if (shortRun && !proven && !before && ++shortOnly >= SHORT_ONLY) shortRun = false
+    }
+
+    /** The stream is about to start anew, not for another try. */
+    fun freshStart() { if (shortRun) { shortRun = false; dropped = false } }
+
+    fun listChanged() { sides = SIDES_ALL; sidesProven = false; shortRun = false; shortOnly = 0; dropped = false; trial = false; proven = false; backed = false; guardOut = false; guardTrial = false; guardProven = false }
 
     /**
      * The guard's few safety-critical values (the knock FBKC, FLKC and IAM, the boost pressure and the target AFR, see
@@ -4088,6 +4663,14 @@ internal class StreamExtras {
     /** The guard's addresses silenced the stream of the regular list with them: out for the connection. */
     var guardOut = false
         private set
+    /**
+     * The camshafts' other sides (EngineGuard.sideRoles) beside the guard's few: 2 the angles and the valves' currents,
+     * 1 the angles, 0 none. A stream silent with them loses the currents first, then the angles, then the guard's own.
+     */
+    var sides = SIDES_ALL
+        private set
+    /** A frame came on a stream with the sides in it. */
+    private var sidesProven = false
     /** [guardOut] not yet shown to be theirs: the next stream, the regular list alone, tells (as [trial]). */
     private var guardTrial = false
     /** A frame came on a stream with the guard's addresses in it. */
@@ -4106,7 +4689,8 @@ internal class StreamExtras {
     }
 
     /** A frame came on a stream that had watched addresses in it ([withExtras]), or on the regular list alone. */
-    fun framed(withExtras: Boolean, withGuard: Boolean = false) {
+    fun framed(withExtras: Boolean, withGuard: Boolean = false, withSides: Boolean = false) {
+        if (withSides) sidesProven = true
         if (withGuard) guardProven = true
         if (withExtras) proven = true else if (trial) trial = false
         if (!withGuard && guardTrial) guardTrial = false
@@ -4118,19 +4702,20 @@ internal class StreamExtras {
      * The regular list alone silent as well on that trial: the watched ones go back in ([takeCleared]) and false,
      * the silence is handled as the ECU's.
      */
-    fun silent(withExtras: Boolean, run: Int, withGuard: Boolean = false): Boolean {
+    fun silent(withExtras: Boolean, run: Int, withGuard: Boolean = false, withSides: Int = 0): Boolean {
         if (withExtras) {
             if (run > 0 || proven) return false
             dropped = true; trial = true
             return true
         }
+        if (withSides > 0 && run == 0 && !sidesProven) { sides = withSides - 1; return true }
         // the regular list with the guard's few ([guardIn]): as the watched list, put down to them once
         if (withGuard) {
             if (run > 0 || guardProven) return false
             guardOut = true; guardTrial = true
             return true
         }
-        if (guardTrial && run == 0) { guardTrial = false; guardOut = false }
+        if (guardTrial && run == 0) { guardTrial = false; guardOut = false; sides = SIDES_ALL }
         if (trial && run == 0) { trial = false; dropped = false; cleared = true }
         return false
     }
@@ -4139,11 +4724,16 @@ internal class StreamExtras {
     fun takeCleared(): Boolean = cleared.also { cleared = false }
 
     companion object {
+        /** See [shortUp]. */
+        const val SHORT_ONLY = 2
         /** A watched list that silenced its stream is tried in it once more after this. */
         const val SECOND_TRY_MS = 3 * 60_000L
 
         /** At most this many of the guard's addresses ride in a stream whose watched list is [dropped] (see [guardIn]). */
         const val GUARD_ROOM = 12
+        /** And of the camshafts' sides: three angles and four currents, a byte each ([sides]). */
+        const val SIDES_ROOM = 7
+        const val SIDES_ALL = 2
 
         /**
          * The Fast Poll switch turned on again ([retry] has moved on from [seen]) while this connection polls with
@@ -4241,8 +4831,8 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList(), suffix: S
     val columns: List<LogColumn> = LogColumns.enabled()
     /** The header's style when the file began: a change starts a new file, as a change of columns does. */
     val fullNames = Repo.settings.logFullNames
-    /** The start: now, down to the whole second the file name shows. */
-    private val t0 = System.currentTimeMillis() / 1000 * 1000
+    private val clock = LogClock(System.currentTimeMillis(), kg.forester.sg.data.Mono.ms())
+    private val t0 = clock.t0
 
     init {
         val dir = File(ctx.getExternalFilesDir(null), "logs").apply { mkdirs() }
@@ -4253,7 +4843,7 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList(), suffix: S
         w.write(LogColumns.header(LogColumns.names(columns, fullNames) + extras.map { p -> "${p.id} ${p.nameEn} ${p.units}".trim().replace(',', ' ') }) + "\n")
     }
 
-    fun write(s: kg.forester.sg.ssm.EcuSnapshot, g: GpsFix?, lh: Double, t: TcuSnapshot?, extra: Map<String, Double> = emptyMap()) {
+    fun write(s: kg.forester.sg.ssm.EcuSnapshot, g: GpsFix?, lh: Double?, t: TcuSnapshot?, extra: Map<String, Double> = emptyMap()) {
         val row = LogRow(s, g, lh, t, Repo.guard.value)
         val values = columns.map { it.get(row) } + extras.map { p ->
             extra[p.id]?.let { v ->
@@ -4261,9 +4851,16 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList(), suffix: S
                 else "%.4f".format(Locale.US, v).trimEnd('0').trimEnd('.')
             } ?: ""
         }
-        w.write(LogColumns.line(s.timeMs, t0, values.joinToString(",")) + "\n")
+        val time = clock.time(s.timeMs, System.currentTimeMillis(), kg.forester.sg.data.Mono.ms())
+        w.write(LogColumns.line(s.timeMs, t0, values.joinToString(","), time) + "\n")
         if (++lines % 20 == 0) w.flush()
     }
+
+    /** The unit's clock was set since this file began (see [LogClock]). */
+    fun clockMoved() = clock.moved(System.currentTimeMillis(), kg.forester.sg.data.Mono.ms())
+
+    /** What is written so far to the disk, from any thread: the writer has its own lock. */
+    fun flush() { runCatching { w.flush() } }
 
     fun close() {
         runCatching { w.flush(); w.close() }

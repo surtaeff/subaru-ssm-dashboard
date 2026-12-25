@@ -331,8 +331,7 @@ private fun MiniMapOn(map: MapView, styleText: String, modifier: Modifier, onSty
 @Composable
 private fun fuelFraction(): androidx.compose.runtime.State<Float?> {
     val ts = Repo.trip.collectAsState()
-    val tank = Repo.settings.tankL
-    return remember(ts, tank) { androidx.compose.runtime.derivedStateOf { ts.value.fuelLeftL?.takeIf { tank > 0 }?.let { (it / tank).toFloat().coerceIn(0f, 1f) } } }
+    return remember(ts) { androidx.compose.runtime.derivedStateOf { ts.value.fuelShare } }
 }
 
 /** Icon on a dark disc that says what a health / armour bar shows (fuel, battery). */

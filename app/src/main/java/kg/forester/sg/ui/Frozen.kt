@@ -56,7 +56,7 @@ class PreviewData(turbo: Boolean, nowElapsed: Long = android.os.SystemClock.elap
         val now = System.currentTimeMillis()
         trip = TripState(
             trip = Trip(startMs = now - 31 * 60_000L, endMs = now, distanceKm = 24.0, fuelL = 2.35, cityKm = 9.0, cityL = 1.1, hwyKm = 15.0, hwyL = 1.25),
-            instLh = 11.6, instPer100 = 10.4, fuelLeftL = 38.0, rangeKm = 372.0,
+            instLh = 11.6, instPer100 = 10.4, fuelLeftL = 38.0, fuelShare = 38f / 60f, rangeKm = 370.0,
         )
         gps = GpsFix(speedKmh = (ecu.speedKmh ?: 0).toFloat(), altitudeM = 812.0, accuracyM = 4f, satellites = 11, timeMs = now,
             bearing = 64f, lat = 42.8746, lon = 74.6122, arrivedMs = nowElapsed)

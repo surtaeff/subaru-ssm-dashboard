@@ -114,6 +114,15 @@ object TileScale {
         if (max > min && min < 0f) ((0f - min) / (max - min)).coerceIn(0f, 1f) else 0f
 
     /**
+     * The lit part of a bar for [frac] of the scale, growing from [from] (see [origin]) to whichever side the value went,
+     * as fractions; null when it stands on that zero: a pull of 0.0 lit five sixths of «Откат по детонации»'s bar.
+     */
+    fun litPart(frac: Float, from: Float): Pair<Float, Float>? {
+        val f = if (frac.isNaN()) from else frac.coerceIn(0f, 1f)
+        return if (from > 0f && abs(f - from) < 0.002f) null else minOf(f, from) to maxOf(f, from)
+    }
+
+    /**
      * Segment [i] of [n] is lit for [lit] segments counted from the start, with the bar growing from [from] segments
      * in: the ones between the two, whichever way the value went.
      */

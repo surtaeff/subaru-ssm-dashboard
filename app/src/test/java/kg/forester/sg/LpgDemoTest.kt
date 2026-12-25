@@ -45,7 +45,7 @@ class LpgDemoTest {
             trip = trip.copy(distanceKm = trip.distanceKm + v * dtH, fuelL = trip.fuelL + lh * dtH, gasL = trip.gasL + split.gasL, gasEqL = trip.gasEqL + split.gasEqL,
                 gasKm = trip.gasKm + if (d.mode == FuelMode.GAS) v * dtH else 0.0)
             modes += d.mode
-            last = d.now(now, cfg, lh, v.toDouble(), trip, FuelCalc.rangePer100(trip, emptyList()))
+            last = d.now(now, cfg, lh, v.toDouble(), trip, FuelCalc.rangePer100(trip, emptyList()) ?: 10.0)
             if (d.mode == FuelMode.GAS && v >= 20) atSpeed = last
         }
         return Run(modes, gas, trip, last, d, atSpeed)

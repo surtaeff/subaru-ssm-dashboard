@@ -36,6 +36,9 @@ object Unread {
     val IAM = setOf("P90", "E31", "E96", "E111", "E1")
     val KNOCK = setOf("P91", "E41", "E95", "E101", "E12", "E39", "E94", "E102", "E10")
 
+    /** This car's ECU has reported an alternator duty (see DeadValue): only then is its 0 a reading. */
+    @Volatile var altReported = false
+
     /** Every counter of [counts] stuck at the byte's top: the ECU has none. One of them at 255 may be a real count. */
     fun misfires(counts: List<Int?>): Boolean = counts.size > 1 && counts.all { it == 255 }
 
@@ -47,6 +50,15 @@ object Unread {
         id in IAM -> v.takeIf { kg.forester.sg.service.EngineGuard.iamOf(it.toFloat(), units) != null }
         // the correction only takes timing away, or gives a couple of degrees back
         id in KNOCK -> v.takeIf { it in -20.0..20.0 }
+        // the barometer (746T4Z4J answers 150 kPa) and the alternator duty, as their own cards show them
+        id == "P24" && units == "kPa" -> v.takeIf { it.toFloat() in kg.forester.sg.service.EngineGuard.ATM_OK }
+        id == "P46" -> v.takeIf { it != 0.0 || altReported }
         else -> v
+    }
+
+    /** [v] less those of [params] that are no reading (see [clean]): so «Датчики», the cards and the log's columns agree. */
+    fun strip(v: Map<String, Double>, params: List<kg.forester.sg.ssm.RrParam>): Map<String, Double> {
+        val bad = params.filter { p -> v[p.id]?.let { clean(p.id, p.units, it, v) == null } == true }
+        return if (bad.isEmpty()) v else v - bad.map { it.id }.toSet()
     }
 }

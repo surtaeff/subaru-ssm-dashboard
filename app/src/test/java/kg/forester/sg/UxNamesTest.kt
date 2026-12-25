@@ -14,7 +14,7 @@ class UxNamesTest {
 
     @Test fun theTwoConsumptionCardsAreToldApart() {
         assertTrue(home.contains("\"fuel\" to (\"Расход, л/ч\""))
-        assertTrue(home.contains("\"per100\" to (\"Расход, л/100 км\""))
+        assertTrue(home.contains("\"per100\" to (\"Расход, л/100\""))
         // the cards show the catalogue's title, not a bare «Расход»
         assertFalse(home.contains("icon, \"Расход\", trip.slot"))
         assertTrue(home.contains("\"per100\" -> BarCard(st, \"home.\$id\", icon, kg.forester.sg.data.DistanceUnits.label(title)"))

@@ -41,6 +41,7 @@ object AddonRuntimes {
     fun media(ctx: Context) = AddonRuntime.of(AddonCatalog.MEDIA, {}) {
         runCatching { ctx.stopService(Intent(ctx, PlayerService::class.java)) }
         if (LocalMusic.playerOrNull() != null) LocalMusic.release()
+        kg.forester.sg.service.audio.AudioPlatforms.letGo()
     }
 
     /** The films: TorrServer, if one is running, goes with its 60–150 MB. */

@@ -175,7 +175,7 @@ class AutoScreen(ctx: CarContext) : Screen(ctx), SurfaceCallback, DefaultLifecyc
         val aw = a[2] - a[0] - edge * 2
         val alert = Alerts.current.value
         val note = if (alert != null) tr(alert.text)
-            else tr(AutoDisplay.note(EcuService.up, Repo.demoOn.value || Repo.linkDemo.value, Repo.link.value))
+            else tr(AutoDisplay.note(EcuService.up, Repo.demoOn.value || Repo.linkDemo.value, Repo.link.value, m.stale))
         // the line under the page takes its room, so it covers no value
         val bar = if (note.isEmpty()) 0 else (h * 0.085f).toInt()
         val ah = a[3] - a[1] - (if (bar > 0) bar else edge)

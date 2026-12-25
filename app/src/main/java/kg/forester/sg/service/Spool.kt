@@ -52,11 +52,11 @@ object Spool {
     fun process(e: EcuSnapshot, now: Long) {
         val st = Repo.perf.value.spool
         if (!st.armed) return
-        val gas = e.pedalPct ?: e.throttlePct ?: return
+        if (e.pedalPct == null && e.throttlePct == null) return
         val rpm = e.rpm ?: return
         val kpa = e.gaugeKpa ?: return
         val kmh = e.speedKmh ?: 0
-        val floored = gas >= (if (e.pedalPct != null) PerfCalc.WOT_PEDAL else PerfCalc.WOT_THROTTLE)
+        val floored = PerfCalc.fullGas(e.pedalPct, e.throttlePct)
         if (startMs == 0L) {
             val hint = when {
                 !floored -> ""

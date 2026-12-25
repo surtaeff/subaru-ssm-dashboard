@@ -71,6 +71,24 @@ class Beta25UnitsTest {
         assertEquals("the boost card's own bar stays", list[2], again[2])
     }
 
+    /** E51, E113, E89: the ROM's own pressures stayed in kPa beside the rest in bar (beta28). */
+    @Test fun aPressureKeepsWhatItIsMeasuredFrom() {
+        assertEquals("кПа абс.", DistanceUnits.unitShown("кПа абс."))
+        assertEquals("°C", DistanceUnits.unitShown("°C"))
+        val p = kg.forester.sg.ssm.RrParam("E51", kg.forester.sg.ssm.RrParam.Kind.EXT, 1, "E51", "E51", "", 0xFF64C8, 4, -1, "kPa absolute", "0.0", "float",
+            kg.forester.sg.ssm.RrExpr.parse("x"), emptyList(), emptyMap())
+        assertEquals("152.0 кПа абс.", p.shownText(152.0) + " " + p.shownUnit)
+        DistanceUnits.bar = true
+        assertEquals("бар абс.", DistanceUnits.unitShown("кПа абс."))
+        assertEquals("бар отн. уровня моря", DistanceUnits.unitShown("кПа отн. уровня моря"))
+        assertEquals("1.520 бар абс.", p.shownText(152.0) + " " + p.shownUnit)
+        val alarm = CustomAlarm(1, "rr:E51", true, 250f, 5f, "", "кПа абс.")
+        val bar = CustomAlarms.inPressureUnit(listOf(alarm), true) { it.startsWith("rr:") }.single()
+        assertEquals("бар абс.", bar.unit); assertEquals(2.5f, bar.limit, 1e-5f); assertEquals(0.05f, bar.hyst, 1e-5f)
+        val again = CustomAlarms.inPressureUnit(listOf(bar), false) { it.startsWith("rr:") }.single()
+        assertEquals("кПа абс.", again.unit); assertEquals(250f, again.limit, 1e-3f)
+    }
+
     @Test fun theSpeedShown() {
         assertEquals("the ECU's as it is", 100, SpeedShown.pick(100, 93f))
         SpeedShown.learnt = 0.95f

@@ -81,7 +81,7 @@ fun ObdexDetails(code: String) {
             entry.causes.forEach { c ->
                 Row(verticalAlignment = Alignment.Top) {
                     val l = Obdex.likelihoodRu(c.likelihood)
-                    T(l.ifEmpty { "•" }, 11.sp, if (c.likelihood == "high") C.Red else C.Sub, modifier = Modifier.width(56.dp))
+                    T(l.ifEmpty { "•" }, 11.sp, if (c.likelihood == "high") C.Red else C.Sub, modifier = Modifier.width(roomFor(56.dp, 11f)))
                     T(c.text, 12.sp, modifier = Modifier.weight(1f))
                 }
             }

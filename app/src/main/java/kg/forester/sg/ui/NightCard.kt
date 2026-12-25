@@ -38,7 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-/** The last two minutes of one value, a point a second. The time is the uptime clock's: a head unit sets its own late. */
+/**
+ * The last two minutes of one value, a point a second. The time is the uptime clock's: a head unit sets its own late.
+ * No reading is kept as one: the line has a hole there, not a stroke from the value before it to the one after.
+ */
 class SparkLog(private val size: Int = 120) {
     private val v = FloatArray(size)
     private val t = LongArray(size)
@@ -46,18 +49,34 @@ class SparkLog(private val size: Int = 120) {
     private var next = 0
 
     fun add(value: Float?, now: Long) {
-        if (value == null || value.isNaN()) return
-        v[next] = value; t[next] = now
+        v[next] = value ?: Float.NaN; t[next] = now
         next = (next + 1) % size
         if (n < size) n++
     }
 
     /** Oldest first, (seconds ago, value), of the last [windowMs] only. */
-    fun points(now: Long, windowMs: Long): List<Pair<Float, Float>> =
-        (0 until n).map { (next - n + it + size) % size }.filter { now - t[it] in 0..windowMs }.map { (now - t[it]) / 1000f to v[it] }
+    fun points(now: Long, windowMs: Long): List<Pair<Float, Float>> = pieces(now, windowMs).flatten()
+
+    /** The same as the line's pieces: a new one after no reading, or after the card was off the screen (nothing was kept then). */
+    fun pieces(now: Long, windowMs: Long): List<List<Pair<Float, Float>>> {
+        val out = ArrayList<ArrayList<Pair<Float, Float>>>()
+        var before = -1L
+        for (k in 0 until n) {
+            val i = (next - n + k + size) % size
+            if (now - t[i] !in 0..windowMs) continue
+            if (v[i].isNaN()) { before = -1L; continue }
+            if (before < 0L || t[i] - before > BREAK_MS) out += ArrayList<Pair<Float, Float>>()
+            out.last() += (now - t[i]) / 1000f to v[i]
+            before = t[i]
+        }
+        return out
+    }
 
     companion object {
         const val WINDOW_MS = 120_000L
+
+        /** Three of the line's seconds with no point: a hole. */
+        const val BREAK_MS = 3_500L
 
         /** The scale of a line of [values]: its own lowest and highest, but at least an eighth of [min]..[max], so noise stays flat. */
         fun scale(values: List<Float>, min: Float, max: Float): Pair<Float, Float> {
@@ -131,7 +150,8 @@ private fun Spark(key: String, value: State<Float?>, min: Float, max: Float, col
     val tick = remember { mutableIntStateOf(0) }
     if (!frozen) LaunchedEffect(log, value) {
         while (true) {
-            log.add(value.value, SystemClock.elapsedRealtime())
+            // an old value is no reading of this second: it would draw a level stretch nobody measured
+            log.add(value.value.takeUnless { kg.forester.sg.data.Repo.stale.value }, SystemClock.elapsedRealtime())
             tick.intValue++
             delay(1000)
         }
@@ -146,21 +166,28 @@ private fun Spark(key: String, value: State<Float?>, min: Float, max: Float, col
         val span = SparkLog.WINDOW_MS / 1000f
         onDrawBehind {
             tick.intValue
-            val pts = if (frozen) (value.value ?: min).let { v -> List(25) { i -> (24 - i) * span / 24f to v + (max - min) * 0.05f * kotlin.math.sin(i * 0.9f) * (i % 5) / 4f } }
-                else log.points(SystemClock.elapsedRealtime(), SparkLog.WINDOW_MS)
-            if (pts.size < 2) {
-                drawLine(col.copy(alpha = 0.35f), Offset(0f, size.height - pad), Offset(size.width, size.height - pad), line.width)
-                return@onDrawBehind
-            }
-            val (lo, hi) = SparkLog.scale(pts.map { it.second }, min, max)
-            path.reset(); area.reset()
+            val pieces = if (frozen) listOf((value.value ?: min).let { v -> List(25) { i -> (24 - i) * span / 24f to v + (max - min) * 0.05f * kotlin.math.sin(i * 0.9f) * (i % 5) / 4f } })
+                else log.pieces(SystemClock.elapsedRealtime(), SparkLog.WINDOW_MS)
             fun x(ago: Float) = size.width * (1f - ago / span)
+            // along the foot where there is no reading: before the first one, in the holes, after the last one
+            var from = 0f
+            val foot = size.height - pad
+            val quiet = col.copy(alpha = 0.35f)
+            for (p in pieces) {
+                if (x(p.first().first) - from > line.width) drawLine(quiet, Offset(from, foot), Offset(x(p.first().first), foot), line.width)
+                from = x(p.last().first)
+            }
+            if (pieces.isEmpty() || pieces.last().last().first * 1000f > SparkLog.BREAK_MS) drawLine(quiet, Offset(from, foot), Offset(size.width, foot), line.width)
+            if (pieces.isEmpty()) return@onDrawBehind
+            val (lo, hi) = SparkLog.scale(pieces.flatten().map { it.second }, min, max)
+            path.reset(); area.reset()
             fun y(v: Float) = size.height - pad - (size.height - 2 * pad) * ((v - lo) / (hi - lo))
-            // before the first reading the line lies at its level, so a fresh card isn't a stub in the corner
-            path.moveTo(0f, y(pts[0].second))
-            for ((ago, v) in pts) path.lineTo(x(ago), y(v))
-            area.addPath(path)
-            area.lineTo(x(pts.last().first), size.height); area.lineTo(0f, size.height); area.close()
+            for (p in pieces) {
+                path.moveTo(x(p[0].first), y(p[0].second))
+                area.moveTo(x(p[0].first), size.height)
+                for ((ago, v) in p) { path.lineTo(x(ago), y(v)); area.lineTo(x(ago), y(v)) }
+                area.lineTo(x(p.last().first), size.height); area.close()
+            }
             drawPath(area, fill)
             if (!flat) drawPath(path, col.copy(alpha = 0.22f), style = halo)
             drawPath(path, col, style = line)

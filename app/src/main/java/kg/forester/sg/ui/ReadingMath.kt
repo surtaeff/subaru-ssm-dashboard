@@ -120,10 +120,69 @@ internal object ReadingMath {
         return best
     }
 
-    /** Where the unit's line starts, under the reading and under the hub. */
-    fun unitTop(st: DialStyle, place: ReadingPlace, shown: Boolean): Float {
+    /** The face's edge at the foot of the scale: no numbers and no ticks there. */
+    private const val FOOT = 0.93f
+    /** The unit stands between the hub and a reading under it. */
+    private const val ROOF = 0.40f
+    /** A read-out window's height against its width. */
+    const val WINDOW_TALL = 0.38f
+
+    /**
+     * The largest place, up to [want], in the opening at the foot of the scale: under the hub and its unit, clear of the
+     * scale's numbers and of the needle at either end. The needle never comes there, so it neither hides behind a number nor
+     * crosses it. The shape is [halfW] and [halfH] of its size to a side; [tight] leaves less air, for a size of the driver's own.
+     */
+    fun foot(st: DialStyle, halfW: Float, halfH: Float, spots: List<DialSpot>, want: Float, tight: Boolean = false): ReadingPlace {
+        val edge = if (tight) 0.97f else FOOT
+        val air = if (tight) 0f else GAP
+        val roof = if (tight) ROOF - 0.03f else ROOF
+        val needle = if (tight) 0.03f else 0.07f
+        val slope = kotlin.math.tan(((360f - st.sweep) / 2f).coerceIn(1f, 89f) * (PI / 180.0).toFloat())
+        fun fits(size: Float, y: Float): Boolean {
+            val w = halfW * size
+            val h = halfH * size
+            if (y - h < roof || hypot(w, y + h) > edge || w > (y - h) * slope - needle) return false
+            return spots.none { abs(it.x) < w + it.halfW + air && abs(it.y - y) < h + it.halfH + air }
+        }
+        var best = ReadingPlace(0f, 0f)
+        var y = ROOF
+        while (y < 0.9f) {
+            if (fits(want, y)) return ReadingPlace(want, y)
+            var lo = 0f
+            var hi = want
+            repeat(9) { val m = (lo + hi) / 2f; if (fits(m, y)) lo = m else hi = m }
+            if (lo > best.size + 0.002f) best = ReadingPlace(lo, y)
+            y += 0.01f
+        }
+        return best
+    }
+
+    /** The app's own round dial's reading: at the [foot] of the scale where a needle turns on a hub, else where [plain] has it. */
+    fun clear(st: DialStyle, em: Float, spots: List<DialSpot>): ReadingPlace {
+        if (!hasHub(st)) return plain(st, em, spots)
+        val usual = foot(st, em / 2f, HALF_DIGIT, spots, CAP)
+        // a very long number between large numbers of the driver's own: over the hub, as it was
+        if (usual.size < 0.26f) return plain(st, em, spots)
+        val scale = st.reading
+        return if (scale <= 1f) ReadingPlace(usual.size * scale, usual.y)
+            else foot(st, em / 2f, HALF_DIGIT, spots, usual.size * scale, tight = true)
+    }
+
+    /** A read-out window (its size is its width): at the [foot] of the scale too; with a needle's tip alone, in the middle. */
+    fun window(st: DialStyle, spots: List<DialSpot>): ReadingPlace {
+        val want = 0.88f * st.reading.coerceAtMost(1.3f)
+        if (!hasHub(st)) return if (st.shortNeedle) ReadingPlace(minOf(want, 0.80f), -0.05f) else ReadingPlace(want, 0f)
+        return foot(st, 0.5f, WINDOW_TALL / 2f, spots, want, tight = st.reading > 1f)
+    }
+
+    /** Whether the reading stands under the hub: its unit goes over it then, and what stood at the foot over the hub. */
+    fun atFoot(st: DialStyle, place: ReadingPlace): Boolean = hasHub(st) && place.y > 0f
+
+    /** Where the unit's line starts, under the reading and under the hub; [tall]: half the reading's height against its size. */
+    fun unitTop(st: DialStyle, place: ReadingPlace, shown: Boolean, tall: Float = HALF_DIGIT): Float {
+        if (shown && atFoot(st, place)) return HUB + 0.02f
         val under = if (hasHub(st)) HUB + 0.02f else if (shown) 0f else -0.1f
-        return if (shown) maxOf(under, place.y + HALF_DIGIT * place.size + 0.05f) else under
+        return if (shown) maxOf(under, place.y + tall * place.size + 0.05f) else under
     }
 
     /** A read-out window always shows room for three digits. */

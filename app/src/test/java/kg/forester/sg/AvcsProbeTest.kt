@@ -162,7 +162,7 @@ class AvcsProbeTest {
 
     @Test fun theProbesTimeoutsSetNoLongGap() {
         val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        val probe = src.substringAfter("private suspend fun probeAvcs(").substringBefore("/** [EcuParams.decode]")
+        val probe = src.substringAfter("private suspend fun probeAvcs(").substringBefore("private fun decodeEcu(")
         assertTrue(probe.contains("AvcsProbe.singles(cands)"))
         assertTrue(probe.contains("kl.longGap = false"))
         assertFalse("no mute ladder from the probe", probe.contains("ecuMuteOnLine") || probe.contains("recoverMute"))

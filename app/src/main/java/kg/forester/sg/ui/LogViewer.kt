@@ -33,6 +33,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -57,8 +60,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.composables.icons.lucide.*
+import kg.forester.sg.data.LogBlocks
+import kg.forester.sg.data.LogReader
+import kg.forester.sg.data.logHoles
 import kg.forester.sg.service.LogColumns
+import kg.forester.sg.service.LogRate
+import kg.forester.sg.service.Pauses
+import kg.forester.sg.service.PullFinder
+import kg.forester.sg.service.RateText
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -66,66 +78,62 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** One numeric column of a CSV log; NaN where the cell was empty. */
-private class LogSeries(val key: String, val title: String, val unit: String, val group: String, val v: FloatArray)
+/** One numeric column of a CSV log; NaN where the cell was empty; [holes]: before which rows the line breaks (see logHoles). */
+private class LogSeries(val key: String, val title: String, val unit: String, val group: String, val v: FloatArray, holes: java.util.BitSet) {
+    val blocks by lazy(LazyThreadSafetyMode.NONE) { LogBlocks(v, holes) }
+}
 
 /**
  * A CSV log read back: [t] seconds from the first line, [startMs] the wall clock of the first line if known;
- * [sep] the file's separator and [timeCol] its time column (to cut a piece of the file out the same way).
+ * [sep] the file's separator (to cut a piece of the file out the same way); [rate] how often it has a row and its pauses
+ * (null for battery.csv, whose records are minutes apart); [pulls] its full-throttle pulls, null when it has no revs or
+ * no gas to tell them by.
  */
-private class LogData(val t: DoubleArray, val startMs: Long?, val series: List<LogSeries>, val sep: Char = ',', val timeCol: Int = 0) {
+private class LogData(
+    val t: DoubleArray, val startMs: Long?, val series: List<LogSeries>, val sep: Char = ',',
+    val rate: LogRate? = null, val pulls: PullFinder.Found? = null,
+) {
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
+
+    /**
+     * How far in the charts go: 256 times, and down to [SHORTEST_S] whatever the length of the drive: on an hour's log 256
+     * times was 14 s, two pulls in one window.
+     */
+    val maxZoom get() = if (rate == null) MAX_ZOOM else maxOf(MAX_ZOOM, (duration / SHORTEST_S).toFloat())
+
+    private companion object {
+        const val MAX_ZOOM = 256f
+        const val SHORTEST_S = 4.0
+    }
 }
 
 private val COLORS get() = listOf(C.Blue, C.Orange, C.Green, C.Violet)
-
-/** The rows of a log under its header: blank and one-cell lines dropped (the same rule when a piece is cut out). */
-private fun logRows(lines: List<String>, sep: Char): List<List<String>> =
-    lines.drop(1).map { kg.forester.sg.data.CsvRead.split(it, sep) }.filter { it.size >= 2 }
 
 /**
  * Reads a log the app wrote (or battery.csv), or a CSV from elsewhere: the time column, then the numeric ones
  * become charts. Another program's file may use ; or tabs, a decimal comma, units in brackets and clock times.
  */
 private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = emptyMap()): LogData {
-    val lines = f.bufferedReader().use { r -> r.lineSequence().filter { it.isNotBlank() }.take(400_000).toList() }
-    if (lines.size < 2) return LogData(DoubleArray(0), null, emptyList())
-    val sep = kg.forester.sg.data.CsvRead.separator(lines[0].removePrefix("\uFEFF"))
-    val head = kg.forester.sg.data.CsvRead.split(lines[0].removePrefix("\uFEFF"), sep)
-    val rows = logRows(lines, sep)
-    val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-    // the app's own files: ms (from the start or the epoch) or a date in the first column, read as always
-    val own = sep == ',' && rows.all { r -> r[0].toLongOrNull() != null || runCatching { dateFmt.parse(r[0]) }.getOrNull() != null }
-    val tc = if (own) 0 else kg.forester.sg.data.CsvRead.timeColumn(head)
-    val ms = if (own) rows.mapIndexed { i, r ->
-        val c = r[0]
-        c.toLongOrNull() ?: runCatching { dateFmt.parse(c)?.time }.getOrNull() ?: (i * 1000L)
-    } else kg.forester.sg.data.CsvRead.times(rows.map { it.getOrElse(tc) { "" } }, head.getOrElse(tc) { "" }).let { raw ->
-        // a clock of the day that passes midnight, or rows out of order: time never goes back on the chart
-        var add = 0L
-        var prev = Long.MIN_VALUE
-        raw.map { v ->
-            var x = v + add
-            if (x < prev && prev - x > 43_200_000L && v < 86_400_000L) { add += 86_400_000L; x += 86_400_000L }
-            x = maxOf(x, prev); prev = x; x
-        }
-    }
+    val tb = LogReader.read({ f.bufferedReader() }, f.length()) ?: return LogData(DoubleArray(0), null, emptyList())
+    val head = tb.head
+    val ms = tb.ms
     // the wall clock: epoch ms in the first column, else (ms from the start there) the start in the file name
-    val wall = ms.firstOrNull()?.takeIf { it > 1_000_000_000_000L } ?: ms.firstOrNull()?.let { first ->
-        Regex("\\d{4}-\\d{2}-\\d{2}[_ ]\\d{2}-\\d{2}-\\d{2}").find(f.name)?.value
+    val wall = ms[0].takeIf { it > 1_000_000_000_000L }
+        ?: Regex("\\d{4}-\\d{2}-\\d{2}[_ ]\\d{2}-\\d{2}-\\d{2}").find(f.name)?.value
             ?.let { runCatching { SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).parse(it.replace(' ', '_'))?.time }.getOrNull() }
-            ?.let { it + first }
-    }
-    val t0 = ms.firstOrNull() ?: 0L
-    val t = DoubleArray(ms.size) { (ms[it] - t0) / 1000.0 }
+            ?.let { it + ms[0] }
+    val t = DoubleArray(ms.size) { (ms[it] - ms[0]) / 1000.0 }
+    val rate = Pauses.of(t)
+    val holes = logHoles(t, rate?.limitS ?: (Pauses.MIN_MS / 1000.0))
     // battery.csv: a type per line (resting / crank / charging) — the voltage and the further numbers of each type
-    val ti = head.indexOf("type"); val vi = head.indexOf("volts")
-    if (ti >= 0 && vi >= 0) {
+    val types = tb.words
+    if (types != null) {
+        val vi = head.indexOf("volts")
         fun col(name: String) = head.indexOf(name)
         fun series(key: String, title: String, unit: String, group: String, type: String, c: Int, k: Float = 1f): LogSeries? {
-            if (c < 0) return null
-            val v = FloatArray(rows.size) { i -> if (rows[i].getOrNull(ti) == type) rows[i].getOrNull(c)?.toFloatOrNull()?.times(k) ?: Float.NaN else Float.NaN }
-            return if (v.all { it.isNaN() }) null else LogSeries(key, title, unit, group, v)
+            val from = tb.column(c) ?: return null
+            val v = FloatArray(from.size) { i -> if (types[i] == type) from[i] * k else Float.NaN }
+            return if (v.all { it.isNaN() }) null else LogSeries(key, title, unit, group, v, holes)
         }
         val list = listOfNotNull(
             series("resting", "Напряжение покоя", "В", "Покой", "resting", vi),
@@ -141,19 +149,19 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             series("rev_v", "На 1800–3500 об/мин", "В", "Генератор", "charging", col("rev_v")),
             series("min_v", "Минимум за поездку", "В", "Генератор", "charging", col("min_v")),
             series("max_v", "Максимум за поездку", "В", "Генератор", "charging", col("max_v")),
-            series("duty", "Загрузка генератора", "%", "Генератор", "charging", col("extra")),
+            // 0 stands for an ECU that doesn't report it (DeadValue): no line then
+            series("duty", "Загрузка генератора", "%", "Генератор", "charging", col("extra"))?.takeIf { d -> d.v.any { it > 0f } },
         )
         return LogData(t, wall, list)
     }
-    if (!own) {
+    if (!tb.own) {
         // a file from another program: every numeric column but the time, the unit from its header
-        val list = head.indices.filter { it != tc }.mapNotNull { c ->
-            val v = FloatArray(rows.size) { kg.forester.sg.data.CsvRead.number(rows[it].getOrElse(c) { "" }, sep) }
-            if (v.all { it.isNaN() }) return@mapNotNull null
+        val list = head.indices.filter { it != tb.timeCol }.mapNotNull { c ->
+            val v = tb.column(c) ?: return@mapNotNull null
             val (name, unit) = kg.forester.sg.data.CsvRead.nameAndUnit(head[c])
-            LogSeries("c$c ${head[c]}", name.ifEmpty { "#${c + 1}" }, kg.forester.sg.data.CsvRead.unitRu(unit), "Из файла", v)
+            LogSeries("c$c ${head[c]}", name.ifEmpty { "#${c + 1}" }, kg.forester.sg.data.CsvRead.unitRu(unit), "Из файла", v, holes)
         }
-        return LogData(t, wall, list, sep, tc)
+        return LogData(t, wall, list, tb.sep, rate)
     }
     val known = LogColumns.all.associateBy { it.key }
     // a log written with «Полные названия столбцов» reads as one with the short ones
@@ -164,22 +172,28 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         if (param != null && LogColumns.twinOf(param) in keys) return@mapNotNull null
         // the second clock at the end (the wall clock, or ms from the start in 0.9-beta21's logs) is no chart
         if (head[c].trim() == LogColumns.EPOCH_MS || head[c].trim() == LogColumns.T_MS) return@mapNotNull null
-        val v = FloatArray(rows.size) { rows[it].getOrNull(c)?.toFloatOrNull() ?: Float.NaN }
-        if (v.all { it.isNaN() }) return@mapNotNull null
+        val v = tb.column(c) ?: return@mapNotNull null
         val key = LogColumns.keyOf(head[c])
         val col = known[key]
         val unit = LogColumns.unit(key)
         // the file stays in metric; a chart of it speaks the driver's unit
-        fun shownValues(u: String): FloatArray = kg.forester.sg.data.DistanceUnits.kindOf(u)?.let { k -> FloatArray(v.size) { i -> if (v[i].isNaN()) v[i] else kg.forester.sg.data.DistanceUnits.shown(k, v[i]) } } ?: v
+        fun shownValues(u: String): FloatArray {
+            kg.forester.sg.data.DistanceUnits.kindOf(u)?.let { k -> for (i in v.indices) if (!v[i].isNaN()) v[i] = kg.forester.sg.data.DistanceUnits.shown(k, v[i]) }
+            return v
+        }
         when {
-            col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit))
+            col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes)
             // a RomRaider parameter ticked on «Датчики»: "P12 Name units"
-            param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) "Датчики АКПП" else "Датчики ЭБУ", shownValues(param.unitsRu))
-            Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", "Датчики ЭБУ", v)
-            else -> LogSeries(key, key, "", "Прочее", v)
+            param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) "Датчики АКПП" else "Датчики ЭБУ", shownValues(param.unitsRu), holes)
+            Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", "Датчики ЭБУ", v, holes)
+            else -> LogSeries(key, key, "", "Прочее", v, holes)
         }
     }
-    return LogData(t, wall, series)
+    // found here, off the main thread, with the file; the columns as the log names them (the units of these are never changed)
+    fun col(key: String) = series.firstOrNull { it.key == key }?.v
+    val pulls = PullFinder.find(t, col("rpm"), col("pedal_pct"), col("throttle_pct"), col("boost_kpa"), col("fbkc_deg"),
+        col("wideband_afr") ?: col("afr"), col("gear"))
+    return LogData(t, wall, series, tb.sep, rate, pulls)
 }
 
 private fun groupIcon(g: String): ImageVector = when (g) {
@@ -217,15 +231,26 @@ fun fileSize(b: Long): String = when {
     else -> "%.1f МБ".format(b / 1048576.0)
 }
 
+/**
+ * Work on a file off the main thread (a drive's log is 13 MB an hour: copied in the tap itself, the app stood still for
+ * it), then what it says as a toast. It is not dropped when the screen is left meanwhile: half a file is worse than none.
+ */
+private fun CoroutineScope.fileWork(ctx: Context, work: () -> String) {
+    launch(NonCancellable) { say(ctx, withContext(Dispatchers.IO) { work() }) }
+}
+
+private fun say(ctx: Context, text: String) = android.widget.Toast.makeText(ctx, kg.forester.sg.data.tr(text), android.widget.Toast.LENGTH_LONG).show()
+
 /** Hands the file to another app (Telegram, mail, Drive…) through a copy in the shared cache folder. */
-private fun shareLog(ctx: Context, f: File) {
-    runCatching {
-        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
-        val copy = File(dir, f.name).also { f.copyTo(it, overwrite = true) }
-        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", copy)
-        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/csv")
-            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Отправить лог")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+private fun CoroutineScope.shareLog(ctx: Context, f: File) {
+    launch(NonCancellable) {
+        runCatching {
+            val copy = withContext(Dispatchers.IO) { f.copyTo(File(File(ctx.cacheDir, "share").apply { mkdirs() }, f.name), overwrite = true) }
+            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", copy)
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/csv")
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Отправить лог")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log share: $it") }
     }
 }
 
@@ -248,14 +273,16 @@ fun LogFileActions(file: File, small: Boolean = false, onDeleted: (() -> Unit)? 
     val writing = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name ||
         kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name
     var ask by remember(file) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val save = { askMemory(ctx)?.let { say(ctx, it) } ?: scope.fileWork(ctx) { saveLog(ctx, file) } }
     if (small) {
-        IconTap(Lucide.Download, "Скачать", { saveLog(ctx, file) }, tint = C.Text)
-        IconTap(Lucide.Share2, "Поделиться", { shareLog(ctx, file) }, tint = C.Text)
+        IconTap(Lucide.Download, "Скачать", { save() }, tint = C.Text)
+        IconTap(Lucide.Share2, "Поделиться", { scope.shareLog(ctx, file) }, tint = C.Text)
         if (onDeleted != null) IconTap(Lucide.Trash2, "Удалить", { ask = true }, tint = C.Text, enabled = !writing)
     } else {
-        Chip("Скачать", false, { saveLog(ctx, file) }, Lucide.Download)
+        Chip("Скачать", false, { save() }, Lucide.Download)
         Spacer(Modifier.width(6.dp))
-        Chip("Поделиться", false, { shareLog(ctx, file) }, Lucide.Share2)
+        Chip("Поделиться", false, { scope.shareLog(ctx, file) }, Lucide.Share2)
         if (onDeleted != null && !writing) {
             Spacer(Modifier.width(6.dp))
             Chip("Удалить", false, { ask = true }, Lucide.Trash2)
@@ -282,30 +309,49 @@ fun LogFileActions(file: File, small: Boolean = false, onDeleted: (() -> Unit)? 
     )
 }
 
-/** Copies the log into the public Downloads folder, where a file manager or a USB cable finds it. */
-private fun saveLog(ctx: Context, f: File) {
-    val msg = runCatching {
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            val values = android.content.ContentValues().apply {
-                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, f.name)
-                put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/csv")
-                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/CarPulse")
-            }
-            val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("нет доступа")
-            ctx.contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
-        } else {
-            val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-            if (ctx.checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                (ctx as? android.app.Activity)?.requestPermissions(arrayOf(perm), 41)
-                error("разрешите доступ к памяти и нажмите ещё раз")
-            }
-            @Suppress("DEPRECATION")
-            val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "CarPulse").apply { mkdirs() }
-            f.copyTo(File(dir, f.name), overwrite = true)
+/** Android 9 and older give the shared memory by a permission: asked for here, and what to say meanwhile; null when a file can go there. */
+private fun askMemory(ctx: Context): String? {
+    if (android.os.Build.VERSION.SDK_INT >= 29) return null
+    val perm = android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+    if (ctx.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+    (ctx as? android.app.Activity)?.requestPermissions(arrayOf(perm), 41)
+    return "Не удалось сохранить: разрешите доступ к памяти и нажмите ещё раз"
+}
+
+/** Copies the log into the public Downloads folder, where a file manager or a USB cable finds it; what to tell the driver. Off the main thread. */
+private fun saveLog(ctx: Context, f: File): String = runCatching {
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Downloads.DISPLAY_NAME, f.name)
+            put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/csv")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/CarPulse")
         }
-        "Сохранено: Загрузки/CarPulse/${f.name}"
-    }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("log save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
-    android.widget.Toast.makeText(ctx, kg.forester.sg.data.tr(msg), android.widget.Toast.LENGTH_LONG).show()
+        val uri = ctx.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("нет доступа")
+        ctx.contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
+    } else {
+        @Suppress("DEPRECATION")
+        val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "CarPulse").apply { mkdirs() }
+        f.copyTo(File(dir, f.name), overwrite = true)
+    }
+    "Сохранено: Загрузки/CarPulse/${f.name}"
+}.getOrElse { kg.forester.sg.ssm.SsmTrace.log("log save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
+
+/**
+ * The part of a log on the charts: its rows [i0] to [i1], [w0] to [w1] s, and where the [cursor] is in it. The cursor is
+ * read by what shows it (the time, the values, its own layer over the curves), not by the viewer: a finger moved over the
+ * charts had all of it composed again at every step.
+ */
+private class LogWindow(val d: LogData, val i0: Int, val i1: Int, val w0: Double, val w1: Double, val cursor: MutableFloatState) {
+    val at get() = w0 + cursor.floatValue * (w1 - w0)
+    /** The row at the cursor or the next after it. */
+    val row get() = lowerBound(d.t, at).coerceIn(0, d.t.size - 1)
+    /** The sample of [s] nearest to the cursor (the battery journal has one every few minutes). */
+    fun nearest(s: LogSeries): Int? = nearestRow(s.v, d.t, at, row)
+    /** The cursor to where [s] is the highest or the lowest of the window. */
+    fun toExtreme(s: LogSeries, highest: Boolean) {
+        val i = s.blocks.extreme(i0, i1, highest) ?: return
+        cursor.floatValue = ((d.t[i] - w0) / (w1 - w0)).toFloat().coerceIn(0f, 1f)
+    }
 }
 
 /**
@@ -323,13 +369,14 @@ fun LogViewer(file: File, onClose: () -> Unit) {
     var error by remember(file) { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
         runCatching { withContext(Dispatchers.IO) { readLog(file, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }) } }
-            .onSuccess { data = it }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log read: $it"); error = kg.forester.sg.data.Failure.text(it, "файл испорчен") }
+            .onSuccess { data = it }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log read: $it"); error = if (it is OutOfMemoryError) "лог слишком большой для этой магнитолы" else kg.forester.sg.data.Failure.text(it, "файл испорчен") }
     }
     var picked by remember(file) { mutableStateOf(listOf<String>()) }
     // the window shown: centre and width as fractions of the whole file
     var zoom by remember(file) { mutableStateOf(1f) }
     var centre by remember(file) { mutableStateOf(0.5f) }
-    var cursor by remember(file) { mutableStateOf(0.5f) } // 0…1 across the window
+    val cursor = remember(file) { mutableFloatStateOf(0.5f) } // 0…1 across the window
+    val scope = rememberCoroutineScope()
     // all picked lines on one tall chart (each in its own scale), and a value scale over the whole file
     var together by remember { mutableStateOf(false) }
     var wholeScale by remember { mutableStateOf(false) }
@@ -353,14 +400,17 @@ fun LogViewer(file: File, onClose: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 T(file.name, 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                val bytes = remember(file, d) { file.length() }
                 val info = d?.let {
                     val start = it.startMs?.let { ms -> SimpleDateFormat("d MMM, HH:mm", Locale("ru")).format(Date(ms)) + " · " } ?: ""
-                    "$start${clock(it.duration)} · ${it.t.size} строк · ${fileSize(file.length())}"
+                    // how often it was read and where it was not: the peaks between two rows are not in the file
+                    val rate = it.rate?.let { r -> " · " + RateText.log(r) } ?: ""
+                    "$start${clock(it.duration)} · ${it.t.size} строк · ${fileSize(bytes)}$rate"
                 } ?: (error?.let { "не удалось прочитать: $it" } ?: "читаю…")
-                T(info, 12.sp, C.Sub, maxLines = 1)
+                T(info, 12.sp, C.Sub, maxLines = 2)
             }
             IconTap(Lucide.ZoomOut, "Уменьшить", { zoom = (zoom / 2f).coerceAtLeast(1f) }, tint = C.Text, enabled = zoom > 1f)
-            IconTap(Lucide.ZoomIn, "Увеличить", { centre = windowAt(centre, zoom, cursor); zoom = (zoom * 2f).coerceAtMost(256f); cursor = 0.5f }, tint = C.Text, enabled = d != null && zoom < 256f)
+            IconTap(Lucide.ZoomIn, "Увеличить", { centre = windowAt(centre, zoom, cursor.floatValue); zoom = (zoom * 2f).coerceAtMost(d?.maxZoom ?: 1f); cursor.floatValue = 0.5f }, tint = C.Text, enabled = d != null && zoom < d.maxZoom)
             IconTap(Lucide.Maximize2, "Весь график", { zoom = 1f; centre = 0.5f }, tint = C.Text, enabled = zoom > 1f)
             // the piece on screen as its own file: easier to send than the whole drive
             IconTap(Lucide.Scissors, "Сохранить показанный отрезок", {
@@ -368,7 +418,8 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     val half = 0.5f / zoom
                     val cc = centre.coerceIn(half, 1f - half)
                     val total = dd.duration.coerceAtLeast(1.0)
-                    saveWindow(ctx, file, dd, dd.t.first() + (cc - half) * total, dd.t.first() + (cc + half) * total)
+                    askMemory(ctx)?.let { say(ctx, it) }
+                        ?: scope.fileWork(ctx) { saveWindow(ctx, file, dd, dd.t.first() + (cc - half) * total, dd.t.first() + (cc + half) * total) }
                 }
             }, tint = C.Text, enabled = d != null && zoom > 1f)
             Spacer(Modifier.width(6.dp))
@@ -387,8 +438,7 @@ fun LogViewer(file: File, onClose: () -> Unit) {
         val w1 = d.t.first() + (c + half) * total
         val i0 = lowerBound(d.t, w0).coerceIn(0, n - 1)
         val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0 + 1, n)
-        val at = w0 + cursor * (w1 - w0)
-        val ic = lowerBound(d.t, at).coerceIn(0, n - 1)
+        val win = remember(d, i0, i1, w0, w1) { LogWindow(d, i0, i1, w0, w1, cursor) }
         // a log with GPS: where the car was, the dot follows the cursor
         val track = remember(d) {
             val la = d.series.firstOrNull { it.key == "gps_lat" }
@@ -429,14 +479,14 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                         if (t < w0 || t > w1) centre = cc
                         val a = if (t < w0 || t > w1) d.t.first() + (cc - half) * total else w0
                         val b = if (t < w0 || t > w1) d.t.first() + (cc + half) * total else w1
-                        cursor = ((t - a) / (b - a)).toFloat().coerceIn(0f, 1f)
+                        cursor.floatValue = ((t - a) / (b - a)).toFloat().coerceIn(0f, 1f)
                     }
                     Canvas(
                         Modifier.fillMaxWidth().weight(1f)
                             .pointerInput(track, zoom, centre) { detectTapGestures { p -> seek(size, p) } }
                             .pointerInput(track, zoom, centre) { detectDragGestures { ch, _ -> seek(size, ch.position) } },
                     ) {
-                        drawTracks(listOf(TrackLine(track, C.Violet, 3.5f, hi = if (zoom > 1f) i0 until i1 else null, mark = ic, start = true, finish = true)))
+                        drawTracks(listOf(TrackLine(track, C.Violet, 3.5f, hi = if (zoom > 1f) i0 until i1 else null, mark = win.row, start = true, finish = true)))
                     }
                 }
                 // parameters to show
@@ -451,7 +501,6 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     }
                     Spacer(Modifier.height(8.dp))
                     val list = rememberScrollState()
-                    val scope = rememberCoroutineScope()
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Column(Modifier.fillMaxSize().cueScroll(null, list), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SeriesGroups(d.series, picked, toggle)
@@ -472,14 +521,23 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Lucide.Clock, null, tint = C.Sub, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    // the time of the record the values below are from
-                    val ik = shown.firstOrNull()?.let { nearest(it.v, d.t, at, ic) } ?: ic
-                    val wall = d.startMs?.let { "  ·  " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it + (d.t[ik] * 1000).toLong())) } ?: ""
-                    T("${clock(d.t[ik])}$wall", 13.sp, C.Text, weight = FontWeight.Medium, maxLines = 1)
+                    MomentText(win, shown.firstOrNull())
                     Spacer(Modifier.width(12.dp))
                     // the hint is what gives way: the time squeezed to nothing broke by the letter, a row as tall as the charts
-                    FitText(if (zoom > 1f) "показано ${clock(w1 - w0)} из ${clock(total)}" else "палец: курсор, два пальца: масштаб", 12.sp, Modifier.weight(1f), C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        if (maxWidth >= 96.dp) FitText(if (zoom > 1f) "показано ${clock(w1 - w0)} из ${clock(total)}" else "палец: курсор, два пальца: масштаб", 12.sp, Modifier.fillMaxWidth(), C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                    }
                     Spacer(Modifier.width(8.dp))
+                    d.pulls?.let { found ->
+                        PullsChip(found, d.startMs) { p ->
+                            val (a, b) = PullFinder.window(p, d.t)
+                            zoom = (total / (b - a)).toFloat().coerceIn(1f, d.maxZoom)
+                            centre = (((a + b) / 2 - d.t.first()) / total).toFloat()
+                            // the cursor at the start of the pull
+                            cursor.floatValue = ((p.startS - a) / (b - a)).toFloat().coerceIn(0f, 1f)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     if (shown.size > 1) { Chip("Вместе", together, { together = !together }, Lucide.Layers); Spacer(Modifier.width(6.dp)) }
                     Chip("Шкала по всему логу", wholeScale, { wholeScale = !wholeScale }, Lucide.MoveVertical)
                 }
@@ -493,7 +551,9 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                             // one finger moves the cursor; two fingers zoom about the point between them and move the window
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                cursor = frac(down.position.x)
+                                // a tap on a lane's «мин» or «макс» moves the cursor there, not under the finger
+                                if (down.isConsumed) return@awaitEachGesture
+                                cursor.floatValue = frac(down.position.x)
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val pressed = ev.changes.filter { it.pressed }
@@ -505,12 +565,12 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                                         val oldW = 1f / zoom
                                         val start = centre.coerceIn(oldW / 2, 1f - oldW / 2) - oldW / 2
                                         val p = start + fx * oldW
-                                        val nz = (zoom * z).coerceIn(1f, 256f)
+                                        val nz = (zoom * z).coerceIn(1f, d.maxZoom)
                                         val nw = 1f / nz
                                         val ns = p - fx * nw - pan.x / (size.width - left - right) * nw
                                         zoom = nz
                                         centre = (ns + nw / 2).coerceIn(nw / 2, 1f - nw / 2)
-                                    } else cursor = frac(pressed[0].position.x)
+                                    } else cursor.floatValue = frac(pressed[0].position.x)
                                     ev.changes.forEach { it.consume() }
                                 }
                             }
@@ -519,43 +579,37 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                 ) {
                     if (shown.isEmpty()) T("Выберите параметры слева.", 14.sp, C.Sub)
                     if (together && shown.size > 1) {
-                        OverlayLane(d, shown, picked, i0, i1, w0, w1, at, ic, cursor, wholeScale, n, cacheOf)
+                        OverlayLane(win, shown, picked, wholeScale, cacheOf)
                         TimeAxis(w0, w1, d.startMs)
                         return@Column
                     }
                     shown.forEachIndexed { idx, s ->
                         val color = COLORS[picked.indexOf(s.key).coerceIn(0, 3)]
-                        val stats = remember(s, i0, i1) { stats(s.v, i0, i1) }
-                        val scaleStats = if (wholeScale) remember(s) { stats(s.v, 0, n) } else stats
-                        val (lo, hi) = axis(scaleStats)
-                        // the sample nearest to the cursor (the battery journal has one every few minutes)
-                        val k = nearest(s.v, d.t, at, ic)
+                        val stats = remember(s, i0, i1) { s.blocks.stats(i0, i1) }
+                        val scaleStats = if (wholeScale) remember(s) { s.blocks.stats(0, n) } else stats
+                        val range = axis(scaleStats)
                         Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
                             .padding(horizontal = LANE_PAD, vertical = 6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(9.dp).clip(CircleShape).background(color))
                                 Spacer(Modifier.width(6.dp))
                                 T(s.title, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
-                                T(k?.let { num(s.v[it]) } ?: "—", 16.sp, color, weight = FontWeight.Bold)
-                                if (s.unit.isNotEmpty()) { Spacer(Modifier.width(3.dp)); T(s.unit, 11.sp, C.Sub) }
-                                Spacer(Modifier.width(12.dp))
-                                T("мин ${num(stats[0])} · ср ${num(stats[1])} · макс ${num(stats[2])}", 11.sp, C.Sub)
+                                ValueAt(win, s, color)
+                                Spacer(Modifier.width(6.dp))
+                                MarkChip(kg.forester.sg.data.I18n.pick("мин", "min"), stats[0]) { win.toExtreme(s, highest = false) }
+                                T("· ${kg.forester.sg.data.I18n.pick("ср", "avg")} ${num(stats[1])} ·", 11.sp, C.Sub, maxLines = 1)
+                                MarkChip(kg.forester.sg.data.I18n.pick("макс", "max"), stats[2]) { win.toExtreme(s, highest = true) }
                             }
-                            Canvas(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-                                val g = GUTTER.toPx()
-                                drawScale(lo, hi, g)
-                                inset(left = g, top = 0f, right = 0f, bottom = 0f) {
-                                    drawSeries(cacheOf(s.key), d.t, s.v, i0, i1, w0, w1, lo, hi, color, fill = idx == 0)
-                                    val x = cursor * size.width
-                                    drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
-                                    if (k != null && !lo.isNaN()) {
-                                        val px = ((d.t[k] - w0) / (w1 - w0) * size.width).toFloat()
-                                        val py = size.height - (s.v[k] - lo) / (hi - lo) * size.height
-                                        drawCircle(C.Ink, 6.5f, Offset(px, py))
-                                        drawCircle(color, 4.5f, Offset(px, py))
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+                                // a layer of its own: the cursor over it moves without the curve being drawn again
+                                Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
+                                    val g = GUTTER.toPx()
+                                    drawScale(range.first, range.second, g)
+                                    inset(left = g, top = 0f, right = 0f, bottom = 0f) {
+                                        drawSeries(cacheOf(s.key), d.t, s, i0, i1, w0, w1, range.first, range.second, color, fill = idx == 0)
                                     }
                                 }
+                                Canvas(Modifier.fillMaxSize()) { drawCursor(win, listOf(Triple(s, color, range))) }
                             }
                         }
                     }
@@ -564,14 +618,14 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                 // the whole file, with the zoomed window marked; tap or drag to move it
                 Spacer(Modifier.height(8.dp))
                 val first = shown.firstOrNull() ?: d.series.first()
-                val all = remember(first) { stats(first.v, 0, n) }
+                val all = remember(first) { first.blocks.stats(0, n) }
                 Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(C.Card)
                     .border(1.dp, C.Border, RoundedCornerShape(8.dp))
                     .pointerInput(file) { detectTapGestures { p -> centre = (p.x / size.width).coerceIn(0f, 1f) } }
                     .pointerInput(file) { detectDragGestures { ch, _ -> centre = (ch.position.x / size.width).coerceIn(0f, 1f) } }) {
                     Canvas(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
                         val (alo, ahi) = axis(all)
-                        drawSeries(overview, d.t, first.v, 0, n, d.t.first(), d.t.first() + total, alo, ahi, C.Gray, fill = false)
+                        drawSeries(overview, d.t, first, 0, n, d.t.first(), d.t.first() + total, alo, ahi, C.Gray, fill = false)
                         if (zoom > 1f) {
                             val l = (c - half) * size.width
                             drawRect(C.Violet.copy(alpha = 0.22f), Offset(l, -4f), Size(size.width / zoom, size.height + 8f))
@@ -596,12 +650,12 @@ fun LogViewer(file: File, onClose: () -> Unit) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
-    d: LogData, shown: List<LogSeries>, picked: List<String>, i0: Int, i1: Int, w0: Double, w1: Double,
-    at: Double, ic: Int, cursor: Float, wholeScale: Boolean, n: Int, cacheOf: (String) -> CurveCache,
+    win: LogWindow, shown: List<LogSeries>, picked: List<String>, wholeScale: Boolean, cacheOf: (String) -> CurveCache,
 ) {
-    val from = if (wholeScale) 0 else i0
-    val to = if (wholeScale) n else i1
-    val ranges = remember(d, picked, from, to) { shown.map { axis(stats(it.v, from, to)) } }
+    val d = win.d
+    val from = if (wholeScale) 0 else win.i0
+    val to = if (wholeScale) d.t.size else win.i1
+    val ranges = remember(d, picked, from, to) { shown.map { axis(it.blocks.stats(from, to)) } }
     val lanes = shown.mapIndexed { k, s ->
         val color = COLORS[picked.indexOf(s.key).coerceIn(0, 3)]
         Triple(s, color, ranges[k])
@@ -610,36 +664,80 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
         .padding(horizontal = LANE_PAD, vertical = 6.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             lanes.forEach { (s, color, _) ->
-                val k = nearest(s.v, d.t, at, ic)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(color))
                     Spacer(Modifier.width(6.dp))
                     T(s.title, 13.sp, C.Sub, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
-                    T(k?.let { num(s.v[it]) } ?: "—", 16.sp, color, weight = FontWeight.Bold)
-                    if (s.unit.isNotEmpty()) { Spacer(Modifier.width(3.dp)); T(s.unit, 11.sp, C.Sub) }
+                    ValueAt(win, s, color)
                 }
             }
         }
-        Canvas(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-            val g = GUTTER.toPx()
-            val (lo0, hi0) = lanes.first().third
-            drawScale(lo0, hi0, g)
-            inset(left = g, top = 0f, right = 0f, bottom = 0f) {
-                lanes.forEachIndexed { idx, (s, color, range) ->
-                    drawSeries(cacheOf(s.key), d.t, s.v, i0, i1, w0, w1, range.first, range.second, color, fill = idx == 0, grid = idx == 0)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+            Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
+                val g = GUTTER.toPx()
+                val (lo0, hi0) = lanes.first().third
+                drawScale(lo0, hi0, g)
+                inset(left = g, top = 0f, right = 0f, bottom = 0f) {
+                    lanes.forEachIndexed { idx, (s, color, range) ->
+                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, win.w0, win.w1, range.first, range.second, color, fill = idx == 0, grid = idx == 0)
+                    }
                 }
-                val x = cursor * size.width
-                drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
-                lanes.forEach { (s, color, range) ->
-                    val k = nearest(s.v, d.t, at, ic) ?: return@forEach
-                    if (range.first.isNaN()) return@forEach
-                    val px = ((d.t[k] - w0) / (w1 - w0) * size.width).toFloat()
-                    val py = size.height - (s.v[k] - range.first) / (range.second - range.first) * size.height
-                    drawCircle(C.Ink, 6.5f, Offset(px, py))
-                    drawCircle(color, 4.5f, Offset(px, py))
-                }
+            }
+            Canvas(Modifier.fillMaxSize()) { drawCursor(win, lanes) }
+        }
+    }
+}
+
+/** «Разгоны: 3»: the full-throttle pulls of the log, one a line; a tap on one shows that piece of the drive. */
+@Composable
+private fun PullsChip(found: PullFinder.Found, startMs: Long?, onPick: (PullFinder.Pull) -> Unit) {
+    var open by remember(found) { mutableStateOf(false) }
+    Box {
+        Chip("Разгоны: ${found.pulls.size}", false, { open = true }, Lucide.Gauge)
+        CarDropdownMenu(open, { open = false }) {
+            if (found.pulls.isEmpty()) T(PullFinder.nothing(found), 15.sp, C.Sub, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
+            found.pulls.forEachIndexed { i, p ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open = false; onPick(p) }.padding(horizontal = 18.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.CenterStart) { T(PullFinder.text(p, i + 1, startMs), 15.sp, C.Text) }
+            }
+        }
+    }
+}
+
+/** When the record under the cursor was made (the one the values below are from), by the drive's clock and the wall's. */
+@Composable
+private fun MomentText(win: LogWindow, first: LogSeries?) {
+    val t = win.d.t[first?.let(win::nearest) ?: win.row]
+    val wall = win.d.startMs?.let { "  ·  " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it + (t * 1000).toLong())) } ?: ""
+    T("${clock(t)}$wall", 13.sp, C.Text, weight = FontWeight.Medium, maxLines = 1)
+}
+
+/** What [s] was under the cursor, with its unit. */
+@Composable
+private fun ValueAt(win: LogWindow, s: LogSeries, color: Color) {
+    T(win.nearest(s)?.let { num(s.v[it]) } ?: "—", 16.sp, color, weight = FontWeight.Bold)
+    if (s.unit.isNotEmpty()) { Spacer(Modifier.width(3.dp)); T(s.unit, 11.sp, C.Sub) }
+}
+
+/** «мин 12.4», «макс 14.6»: a tap brings the cursor to it. */
+@Composable
+private fun MarkChip(name: String, v: Float, onClick: () -> Unit) = T("$name ${num(v)}", 11.sp, C.Text, maxLines = 1,
+    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !v.isNaN(), onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp))
+
+/** The cursor's line and a dot on each of [lanes] at the record nearest to it. */
+private fun DrawScope.drawCursor(win: LogWindow, lanes: List<Triple<LogSeries, Color, Pair<Float, Float>>>) {
+    inset(left = GUTTER.toPx(), top = 0f, right = 0f, bottom = 0f) {
+        val x = win.cursor.floatValue * size.width
+        drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
+        lanes.forEach { (s, color, range) ->
+            val k = win.nearest(s)
+            if (k != null && !range.first.isNaN()) {
+                val px = ((win.d.t[k] - win.w0) / (win.w1 - win.w0) * size.width).toFloat()
+                val py = size.height - (s.v[k] - range.first) / (range.second - range.first) * size.height
+                drawCircle(C.Ink, 6.5f, Offset(px, py))
+                drawCircle(color, 4.5f, Offset(px, py))
             }
         }
     }
@@ -647,25 +745,17 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
 
 /**
  * Saves the rows from [w0] to [w1] s (the zoomed window) as a file of their own with the same header, in
- * «Загрузки/CarPulse»: half a minute of a pull is easier to send than the whole drive.
+ * «Загрузки/CarPulse»: half a minute of a pull is easier to send than the whole drive. What to tell the driver; off the
+ * main thread.
  */
-private fun saveWindow(ctx: Context, f: File, d: LogData, w0: Double, w1: Double) {
-    val name = runCatching {
-        val lines = f.bufferedReader().use { r -> r.lineSequence().filter { it.isNotBlank() }.take(400_000).toList() }
-        val rows = lines.drop(1).filter { kg.forester.sg.data.CsvRead.split(it, d.sep).size >= 2 }
-        val i0 = lowerBound(d.t, w0).coerceIn(0, rows.size)
-        val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0, rows.size)
-        val a = clock(d.t.getOrElse(i0) { 0.0 }).replace(':', '-'); val b = clock(d.t.getOrElse(i1 - 1) { 0.0 }).replace(':', '-')
-        val out = File(File(ctx.cacheDir, "share").apply { mkdirs() }, "${f.nameWithoutExtension}_${a}_$b.csv")
-        out.bufferedWriter().use { w ->
-            w.write(lines[0]); w.newLine()
-            for (i in i0 until i1) { w.write(rows[i]); w.newLine() }
-        }
-        saveLog(ctx, out)
-        out.delete()
-    }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log window save: $it") }
-    if (name.isFailure) android.widget.Toast.makeText(ctx, kg.forester.sg.data.tr("Не удалось сохранить: ${kg.forester.sg.data.Failure.text(name.exceptionOrNull()!!)}"), android.widget.Toast.LENGTH_LONG).show()
-}
+private fun saveWindow(ctx: Context, f: File, d: LogData, w0: Double, w1: Double): String = runCatching {
+    val i0 = lowerBound(d.t, w0).coerceIn(0, d.t.size)
+    val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0, d.t.size)
+    val a = clock(d.t.getOrElse(i0) { 0.0 }).replace(':', '-'); val b = clock(d.t.getOrElse(i1 - 1) { 0.0 }).replace(':', '-')
+    val out = File(File(ctx.cacheDir, "share").apply { mkdirs() }, "${f.nameWithoutExtension}_${a}_$b.csv")
+    f.bufferedReader().use { r -> out.bufferedWriter().use { w -> LogReader.cut(r, w, d.sep, i0, i1) } }
+    saveLog(ctx, out).also { out.delete() }
+}.getOrElse { kg.forester.sg.ssm.SsmTrace.log("log window save: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
 
 private val LANE_PAD = 10.dp
 private val GUTTER = 40.dp
@@ -700,7 +790,7 @@ internal fun niceStep(x: Double): Double {
 }
 
 /** The index of the non-empty sample of [v] closest in time to [at] ([from] = the index at or after it). */
-private fun nearest(v: FloatArray, t: DoubleArray, at: Double, from: Int): Int? {
+private fun nearestRow(v: FloatArray, t: DoubleArray, at: Double, from: Int): Int? {
     var a = from; var b = from - 1
     var best: Int? = null
     var steps = 0
@@ -762,19 +852,6 @@ private fun lowerBound(t: DoubleArray, x: Double): Int {
     return lo
 }
 
-/** min, mean, max of the numbers in [i0, i1). */
-private fun stats(v: FloatArray, i0: Int, i1: Int): FloatArray {
-    var mn = Float.POSITIVE_INFINITY; var mx = Float.NEGATIVE_INFINITY; var sum = 0.0; var k = 0
-    for (i in i0 until i1.coerceAtMost(v.size)) {
-        val x = v[i]
-        if (x.isNaN()) continue
-        if (x < mn) mn = x
-        if (x > mx) mx = x
-        sum += x; k++
-    }
-    return if (k == 0) floatArrayOf(Float.NaN, Float.NaN, Float.NaN) else floatArrayOf(mn, (sum / k).toFloat(), mx)
-}
-
 /** The line of a series as drawn: [area] under it when filled; a sparse log has a [trend] and a dot per record instead. */
 private class Curve(val line: Path, val area: Path?, val trend: Path?, val dots: List<Offset>)
 
@@ -792,65 +869,58 @@ private class CurveCache {
 }
 
 private fun DrawScope.drawSeries(
-    cache: CurveCache, t: DoubleArray, v: FloatArray, i0: Int, i1: Int, w0: Double, w1: Double,
+    cache: CurveCache, t: DoubleArray, s: LogSeries, i0: Int, i1: Int, w0: Double, w1: Double,
     min: Float, max: Float, color: Color, fill: Boolean, grid: Boolean = true,
 ) {
     val w = size.width; val h = size.height
     if (grid) for (k in 1..3) drawLine(C.Border.copy(alpha = 0.5f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
     if (min.isNaN()) return
-    val c = cache.get(listOf(v, i0, i1, w0, w1, min, max, w, h, fill)) { curveOf(t, v, i0, i1, w0, w1, min, max, w, h, fill) }
+    val c = cache.get(listOf(s, i0, i1, w0, w1, min, max, w, h, fill)) { curveOf(t, s, i0, i1, w0, w1, min, max, w, h, fill) }
     c.trend?.let { drawPath(it, color.copy(alpha = 0.45f), style = Stroke(1.5f)) }
     for (p in c.dots) drawCircle(color, 3.5f, p)
     c.area?.let { drawPath(it, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent))) }
     drawPath(c.line, color, style = Stroke(2.5f))
 }
 
-/** One line per two pixels (the low and high of the samples there), broken where the log has a gap. */
+/**
+ * One line per two pixels (the low and high of the samples there), broken where the log has a gap; a record alone between
+ * two gaps is a dot.
+ */
 private fun curveOf(
-    t: DoubleArray, v: FloatArray, i0: Int, i1: Int, w0: Double, w1: Double,
+    t: DoubleArray, s: LogSeries, i0: Int, i1: Int, w0: Double, w1: Double,
     min: Float, max: Float, w: Float, h: Float, fill: Boolean,
 ): Curve {
     val span = (max - min).takeIf { it > 0f } ?: 1f
     fun y(x: Float) = h - (x - min) / span * h
-    val path = Path()
-    var started = false
-    var bucket = -1; var lo = 0f; var hi = 0f; var lastT = Double.NaN
-    var firstX = 0f; var lastX = 0f
-    fun flush() {
-        if (bucket < 0) return
-        val x = bucket * 2f
-        if (!started) { path.moveTo(x, y(lo)); started = true; firstX = x } else path.lineTo(x, y(lo))
-        if (hi != lo) path.lineTo(x, y(hi))
-        lastX = x
-    }
-    for (i in i0 until i1) {
-        val x = v[i]
-        if (x.isNaN() || (!lastT.isNaN() && t[i] - lastT > 5.0)) { flush(); bucket = -1; started = false; if (x.isNaN()) continue }
-        lastT = t[i]
-        val b = (((t[i] - w0) / (w1 - w0)) * w / 2).toInt()
-        if (b != bucket) { flush(); bucket = b; lo = x; hi = x } else { if (x < lo) lo = x; if (x > hi) hi = x }
-    }
-    flush()
-    // sparse samples (the battery journal: minutes apart) would be only gaps: draw each one as a dot
-    var n = 0
-    for (i in i0 until i1) if (!v[i].isNaN()) n++
-    val sparse = n > 0 && (t[(i1 - 1).coerceAtLeast(i0)] - t[i0]) / n > 5.0
-    var trend: Path? = null
     val dots = ArrayList<Offset>()
-    if (sparse) {
-        // a thin line through the records shows the trend, a dot marks each record
-        val tr = Path()
-        var first = true
+    // sparse samples (the battery journal: minutes apart) would be only gaps: a thin line through the records shows the
+    // trend, a dot marks each record
+    val n = s.blocks.stats(i0, i1)[3].toInt()
+    if (n > 0 && (t[(i1 - 1).coerceAtLeast(i0)] - t[i0]) / n > 5.0) {
+        val trend = Path()
         for (i in i0 until i1) {
-            if (v[i].isNaN()) continue
-            val p = Offset(((t[i] - w0) / (w1 - w0) * w).toFloat(), y(v[i]))
-            if (first) { tr.moveTo(p.x, p.y); first = false } else tr.lineTo(p.x, p.y)
+            if (s.v[i].isNaN()) continue
+            val p = Offset(((t[i] - w0) / (w1 - w0) * w).toFloat(), y(s.v[i]))
+            if (dots.isEmpty()) trend.moveTo(p.x, p.y) else trend.lineTo(p.x, p.y)
             dots += p
         }
-        trend = tr
+        return Curve(Path(), null, trend, dots)
     }
-    val area = if (fill && started && !sparse) Path().apply { addPath(path); lineTo(lastX, h); lineTo(firstX, h); close() } else null
-    return Curve(path, area, trend, dots)
+    val line = Path()
+    // each piece closed to the bottom by itself: as one, the fill of all but the last was cut off along a slant
+    val area = if (fill) Path() else null
+    for (p in s.blocks.pieces(t, i0, i1, w0, w1, w / 2f)) {
+        if (p.size == 3 && p[1] == p[2]) { dots += Offset(p[0] * 2f, y(p[1])); continue }
+        val piece = Path()
+        for (k in p.indices step 3) {
+            val x = p[k] * 2f
+            if (k == 0) piece.moveTo(x, y(p[1])) else piece.lineTo(x, y(p[k + 1]))
+            if (p[k + 2] != p[k + 1]) piece.lineTo(x, y(p[k + 2]))
+        }
+        line.addPath(piece)
+        area?.addPath(Path().apply { addPath(piece); lineTo(p[p.size - 3] * 2f, h); lineTo(p[0] * 2f, h); close() })
+    }
+    return Curve(line, area, null, dots)
 }
 
 /** The log's parameters by group, a chip each; a picked one in the colour of its chart. */

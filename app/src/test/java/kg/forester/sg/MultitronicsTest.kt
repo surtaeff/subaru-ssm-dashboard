@@ -74,6 +74,9 @@ class MultitronicsTest {
         assertEquals(12.5f / 3.6f, s.mafGs!!, 1e-4f)
         assertEquals(0.92f, s.fuelRateLh!!, 1e-4f)
         assertEquals(50f, s.fuelLevelPct!!, 1e-3f)
+        // its litres are its own: no tank size needed for them
+        assertEquals(30f, Multitronics.snapshot(v, 1000L, 0.0).fuelLitres!!, 0f)
+        assertNull(Multitronics.snapshot(v, 1000L, 0.0).fuelLevelPct)
         assertEquals(-60f, s.gaugeKpa!!, 0f)
         // the rest goes to «Датчики»: the tank in litres, not the oil pressure that never came
         assertEquals(30.0, Multitronics.extras(v)["MT_TANK"]!!, 0.0)

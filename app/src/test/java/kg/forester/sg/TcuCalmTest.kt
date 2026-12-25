@@ -92,7 +92,7 @@ class TcuCalmTest {
 
     @Test fun theServiceAsksIt() {
         val s = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        for (call in listOf("tcuCalm.sample(", "tcuCalm.due(", "tcuCalm.read()")) assertTrue(call, call in s)
+        for (call in listOf("tcuCalm.sample(", "tcuCalm.due(", "tcuCalm.read(", "tcuCalm.atfGapMs()")) assertTrue(call, call in s)
         assertFalse(TcuCalm.unusual(TcuSnapshot(), EcuSnapshot()))
     }
 }

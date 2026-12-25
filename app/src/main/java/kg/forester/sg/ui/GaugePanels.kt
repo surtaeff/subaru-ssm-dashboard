@@ -272,7 +272,7 @@ private fun TachoPanel(look: TachoLook, m: Modifier) {
                     if (c > 0.01f) drawArc(col, 180f - halfSide, halfSide * 2 * c, false, sTl, sSz, style = sideS)
                 }
                 val t = trip.value
-                GaugeMath.fuelShare(t.fuelLeftL, tank)?.let { f ->
+                t.fuelShare?.let { f ->
                     val col = if (Warn.of("range").hits(t.rangeKm?.toFloat())) warnCol else Color(0xFF3FE0C4)
                     if (f > 0.01f) drawArc(col, halfSide, -halfSide * 2 * f, false, sTl, sSz, style = sideS)
                 }

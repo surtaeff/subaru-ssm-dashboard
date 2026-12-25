@@ -145,3 +145,45 @@ object GentleConnect {
     /** Silent rounds without an echo after which gentle mode stops holding the search back (about 40 s on a KKL). */
     const val ECHOLESS_ROUNDS = 2
 }
+
+/**
+ * A known SSM2 car whose cable echoes and whose ECU is silent from the very start of the app. The line held low and the
+ * cable reopened were kept for an ECU that had answered in the same session, so after a restart of the app one that had
+ * gone mute was only asked «init» again, forever: 8N9TN2Y8 (JDM Forester XT, CH340, beta27, 2026-12-25) sat silent for
+ * five minutes with the engine running and answered two seconds after the cable was pulled and plugged in again.
+ *
+ * The ignition off looks the same on a cable fed from the battery's pin 16, so the pair comes at once and then ever more
+ * seldom ([waitMs]). Kept across sessions (the reopen ends one), forgotten once the ECU answers or the cable changes.
+ */
+class SilentStart(private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
+    enum class Step { LINE_LOW, REOPEN }
+
+    private var done = 0
+    private var lastMs = 0L
+
+    /** A silent round over: what to try now, or null for another plain init. [known]: this car has answered SSM2 before. */
+    @Synchronized fun next(known: Boolean, echo: Boolean): Step? {
+        if (!known || !echo) return null
+        val now = clock()
+        val pair = done / 2
+        if (done % 2 == 0 && pair > 0 && now - lastMs < waitMs(pair)) return null
+        lastMs = now
+        return if (done++ % 2 == 0) Step.LINE_LOW else Step.REOPEN
+    }
+
+    @Synchronized fun reset() { done = 0; lastMs = 0L }
+
+    companion object {
+        /** Before the pair number [pair] (from 1): 1, 2, 4 and then every 8 minutes. */
+        fun waitMs(pair: Int): Long = 60_000L shl (pair - 1).coerceIn(0, 3)
+    }
+}
+
+/**
+ * ROMs of cars whose ABS and DCCD lamps light while the ECU streams («Быстрый опрос»): there the switch starts off, and
+ * the plain requests in turns ([SlowPoll]) take its place. Only what an owner has tested: 4D42594006, the EDM Impreza STI
+ * 2007 (MM4VK3FK, 2026-12-25: lit in two starts of three with the stream, in none of five without it).
+ */
+private val LAMP_ROMS = setOf("4D42594006")
+
+fun lampRom(rom: String): Boolean = rom.uppercase() in LAMP_ROMS

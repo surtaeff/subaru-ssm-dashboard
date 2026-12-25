@@ -53,6 +53,8 @@
         <package android:name="com.microntek.bluetooth" />
         <package android:name="com.nwd.kernel" />
         <package android:name="com.nwd.radio.service" />
+        <!-- NWD's Bluetooth module service: the phone's track and its buttons there (NwdBt) -->
+        <package android:name="com.bt.bc03" />
         <package android:name="com.ts.MainUI" />
         <package android:name="com.spd.radio" />
         <package android:name="com.hcn.autoradio" />

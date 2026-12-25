@@ -38,8 +38,11 @@ data class Interval(val from: Int, val to: Int, val mi: Boolean = false) {
     }
 }
 
-/** The speed a run is counted on: [t] seconds from the start of the trace, [v] km/h; [source] says where it came from. */
-class SpeedSeries(val t: DoubleArray, val v: DoubleArray, val source: String, val gps: Boolean) {
+/**
+ * The speed a run is counted on: [t] seconds from the start of the trace, [v] km/h; [source] says where it came from.
+ * [checked]: it is GPS speed, or the ECU's with a factor from GPS (of this run or learned); false = the ECU's as it is.
+ */
+class SpeedSeries(val t: DoubleArray, val v: DoubleArray, val source: String, val gps: Boolean, val checked: Boolean = true) {
     val size get() = t.size
 
     /** Samples a second over the series. */
@@ -48,13 +51,15 @@ class SpeedSeries(val t: DoubleArray, val v: DoubleArray, val source: String, va
     /**
      * How close the times are: a crossing falls between two samples, and at 150–200 km/h the speed grows ~1 km/h in
      * 0.1 s. GPS from 10 Hz or the ECU's fast poll (~12 a second) keep it near ±0.1 s; GPS at 4–5 Hz or the plain ECU
-     * polling (~4 a second, 100–200 off by ~0.25 s) about ±0.3 s.
+     * polling (~4 a second, 100–200 off by ~0.25 s) about ±0.3 s. That is the timing alone: the ECU's own speed is a few
+     * per cent off (tyres, wear), and 3 % at 100 km/h is 0.4 s of a 0–100 in 8 s, so unless [checked] it is no better.
      */
-    val precisionSec: Double get() = if (hz >= (if (gps) 9.0 else 8.0)) 0.1 else 0.3
+    val precisionSec: Double get() = if (!checked) 0.4 else if (hz >= (if (gps) 9.0 else 8.0)) 0.1 else 0.3
 
     /** «GPS 10 Гц, точность около ±0,1 с». */
     fun precisionText(): String =
-        (if (gps) "GPS %.0f Гц".format(hz) else "ЭБУ ~%.0f Гц".format(hz)) + ", точность около ±%s с".format(if (precisionSec < 0.2) "0,1" else "0,3")
+        (if (gps) "GPS %.0f Гц".format(hz) else "ЭБУ ~%.0f Гц".format(hz)) + (if (checked) "" else ", скорость не сверена с GPS") +
+            ", точность около ±%s с".format(if (!checked) "0,4" else if (precisionSec < 0.2) "0,1" else "0,3")
 
     /** The speed at [time], straight between the samples. */
     fun at(time: Double): Double {
@@ -178,6 +183,19 @@ object PerfCalc {
     const val WOT_PEDAL = 95f
     // a cable throttle's sensor rarely reads the full 100 % with the pedal down
     const val WOT_THROTTLE = 90f
+    /** The pedal from here on is full gas too while the throttle stands wide open: the rest of its way changes nothing. */
+    const val WOT_PEDAL_OPEN = 85f
+
+    /**
+     * Full gas: the pedal down, or nearly down with the throttle wide open; without a pedal sensor the throttle alone. A
+     * real first-gear pull (EJ25, 2026-10-13, 3450 to 6840 rpm) held the pedal at 87-95 % with the throttle at 95-100 %.
+     * [slack]: that much less still holds it.
+     */
+    fun fullGas(pedal: Float?, throttle: Float?, slack: Float = 0f): Boolean = when {
+        pedal == null -> throttle != null && throttle >= WOT_THROTTLE - slack
+        pedal >= WOT_PEDAL - slack -> true
+        else -> pedal >= WOT_PEDAL_OPEN - slack && throttle != null && throttle >= WOT_THROTTLE - slack
+    }
 
     // ---- the speed
 
@@ -196,10 +214,12 @@ object PerfCalc {
         }
         val fit = fitK(tr)
         val k = (fit ?: tr.k).toDouble()
+        // a factor of exactly 1 is the one nothing was learned for yet
+        val checked = fit != null || tr.k != 1f
         val e = tr.ecu
         val ehz = if (e.size >= 2) (e.size - 1) / ((e.last().t - e.first().t) / 1000.0).coerceAtLeast(0.001) else 0.0
         return SpeedSeries(DoubleArray(e.size) { e[it].t / 1000.0 }, DoubleArray(e.size) { e[it].kmh * k },
-            "ЭБУ ~%.0f Гц ×%.3f".format(ehz, k) + if (fit != null) " по GPS замера" else "", false)
+            if (checked) "ЭБУ ~%.0f Гц ×%.3f".format(ehz, k) + (if (fit != null) " по GPS замера" else "") else "ЭБУ ~%.0f Гц, не сверено с GPS".format(ehz), false, checked)
     }
 
     /** The raw ECU speed at [ms] on the trace, null outside it. */
@@ -521,9 +541,8 @@ object PerfCalc {
             return out
         }
         val pedal = tr.ecu.any { it.pedal != null }
-        val limit = if (pedal) WOT_PEDAL else WOT_THROTTLE
         // a quarter of a second to get the foot down; the lifts of a manual's shifts are left out
-        if (tr.ecu.any { it.gas != null } && badTime(tr, h.from + 0.25, h.to, m.shifts) { (it.gas ?: 100f) < limit } > 0.25) out += Flag.WOT
+        if (tr.ecu.any { it.gas != null } && badTime(tr, h.from + 0.25, h.to, m.shifts) { it.gas != null && !fullGas(it.pedal, it.thr) } > 0.25) out += Flag.WOT
         if (pedal && badTime(tr, h.from + 0.25, h.to, m.shifts) { (it.pedal ?: 0f) >= WOT_PEDAL && (it.thr ?: 100f) < 60f } > 0.3) out += Flag.LIMP
         val s = m.speed
         // a standing interval or distance (with the roll-out it starts a foot on): the stops counted from the launch

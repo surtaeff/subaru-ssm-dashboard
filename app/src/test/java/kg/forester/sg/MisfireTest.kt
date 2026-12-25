@@ -16,10 +16,11 @@ class MisfireTest {
     /** The rules with a sink that keeps each alert's cooldown, as Alerts does. */
     private class Run {
         val said = ArrayList<Triple<String, String, Alerts.Level>>()
-        private val last = HashMap<String, Long>()
+        private val last = HashMap<String, Pair<Long, Alerts.Level>>()
         var now = 1_000_000_000L
+        // as Alerts.raise: a worse level gets through the cooldown
         val a = Analyzer(MemoryRuleStore(), { id, text, level: Alerts.Level, cooldown: Long ->
-            if (last[id]?.let { now - it < cooldown } != true) { last[id] = now; said += Triple(id, text, level) }
+            if (last[id]?.let { (t, was) -> now - t < cooldown && level <= was } != true) { last[id] = now to level; said += Triple(id, text, level) }
         }) { }
         fun feed(seconds: Int, input: (Long) -> RuleInput) { repeat(seconds * 2) { now += 500; a.process(input(now)) } }
         fun said(id: String) = said.filter { it.first == id }
@@ -41,8 +42,9 @@ class MisfireTest {
 
     @Test fun oneCylinderAloneIsItsPlugOrCoil() {
         // cylinder 2 counts up to 7 within the minute, the rest stay at 0
-        val r = run { i -> listOf(0, minOf(7, i / 10), 0, 0) }
-        val s = r.said("misfire")
+        // 20 in a minute at 750 rpm: 1.3 % of its 1500 ignitions
+        val r = run { i -> listOf(0, minOf(20, i / 5), 0, 0) }
+        val s = r.said("misfire").filter { it.third != Alerts.Level.INFO }
         assertEquals(1, s.size)
         assertEquals(Alerts.Level.WARN, s[0].third)
         assertTrue(s[0].second.contains("цилиндре 2"))
@@ -50,9 +52,34 @@ class MisfireTest {
 
     @Test fun allOfThemTogetherIsWhatTheyShare() {
         val r = run { i -> List(4) { minOf(6, i / 15) } }
-        val s = r.said("misfire")
+        val s = r.said("misfire").filter { it.third != Alerts.Level.INFO }
         assertEquals(1, s.size)
-        assertEquals(Alerts.Level.INFO, s[0].third)
+        assertEquals(Alerts.Level.WARN, s[0].third)
+    }
+
+    /** beta28 audit, 15: 7 a minute at idle is 0.5 %, under the 1 % the factory sets its code at. */
+    @Test fun aFewAMinuteAreOnlyRemarked() {
+        val one = run { i -> listOf(0, minOf(7, i / 10), 0, 0) }.said("misfire")
+        assertEquals(listOf(Alerts.Level.INFO), one.map { it.third })
+        assertTrue(one[0].second, one[0].second.startsWith("Редкие пропуски зажигания в цилиндре 2"))
+        assertEquals(listOf(Alerts.Level.INFO), run { i -> List(4) { minOf(3, i / 15) } }.said("misfire").map { it.third })
+    }
+
+    /** A cylinder that doesn't fire at all, at idle and at 3000 rpm: a warning within seconds. */
+    @Test fun aDeadCylinderIsAWarningWithinSeconds() {
+        for (rpm in listOf(750, 3000)) {
+            val r = Run()
+            r.feed(60) { RuleInput(idle(it).copy(rpm = rpm), misfires = listOf(0, 0, 0, 0)) }
+            var n = 0f
+            r.feed(6) { n += rpm / 240f; RuleInput(idle(it).copy(rpm = rpm), misfires = listOf(0, 0, n.toInt() % 256, 0)) }
+            assertTrue("$rpm rpm", r.said("misfire").any { it.third == Alerts.Level.WARN && it.second.contains("цилиндре 3") })
+        }
+        // a counter that gives only forty of them in a fast minute
+        val few = Run()
+        few.feed(60) { RuleInput(idle(it).copy(rpm = 3000), misfires = listOf(0, 0, 0, 0)) }
+        var i = 0
+        few.feed(60) { RuleInput(idle(it).copy(rpm = 3000), misfires = listOf(0, i++ / 3, 1, 0)) }
+        assertTrue(few.said("misfire").any { it.third == Alerts.Level.WARN })
     }
 
     @Test fun aCounterStartingOverIsNoMisfire() {

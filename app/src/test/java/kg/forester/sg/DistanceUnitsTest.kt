@@ -95,6 +95,7 @@ class DistanceUnitsTest {
         assertEquals(Kind.CONSUMPTION, DistanceUnits.kindOf("л/100 км"))
         assertEquals(Kind.CONSUMPTION, DistanceUnits.kindOf("л/100"))
         assertEquals(Kind.PRESSURE, DistanceUnits.kindOf("кПа"))
+        for (u in listOf("кПа абс.", "кПа отн.", "кПа отн. уровня моря")) assertEquals(Kind.PRESSURE, DistanceUnits.kindOf(u))
         assertNull(DistanceUnits.kindOf("м"))
     }
 

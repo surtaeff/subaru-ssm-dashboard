@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -156,7 +155,7 @@ private fun ShortcutEditor(initial: Shortcut, apps: List<InstalledApp>, onSave: 
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Открывать рядом с приборами", 13.sp, modifier = Modifier.weight(1f))
-                Switch(split, { split = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                Switch(split, { split = it }, colors = switchColors())
             }
             Spacer(Modifier.height(6.dp))
             T("Иконка", 13.sp, C.Sub)

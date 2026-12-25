@@ -2,6 +2,8 @@ package kg.forester.sg.service
 
 import kg.forester.sg.data.Bucket
 import kg.forester.sg.data.GpsFix
+import kg.forester.sg.data.MeterStep
+import kg.forester.sg.data.Mono
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.Trip
 import kg.forester.sg.data.TripState
@@ -9,6 +11,7 @@ import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.Fuel
 import kg.forester.sg.ssm.FuelSpec
 import kotlin.math.abs
+import kotlin.math.floor
 
 object FuelCalc {
     // the fuel's stoichiometric ratio and density: FuelSpec (petrol 745 g/L as before, so a calibrated k stays right)
@@ -116,8 +119,13 @@ object FuelCalc {
     /**
      * Longest silence between two running samples that is bridged: the engine ran all along, only answers were lost.
      * 40 s: a Legacy BP ECU (Серёга) went fully mute for about 30 s every two minutes until the line was reset.
+     * A longer one, up to the trip's end after [TRIP_END_MS], is not guessed from its two ends: the km come from GPS or
+     * not at all ([GpsPath]), and no fuel is made up for them (see [Trip.noFuelKm]).
      */
     const val BRIDGE_MAX_S = 40.0
+
+    /** The engine off (or the ECU silent) for this long ends the trip, ms. */
+    const val TRIP_END_MS = 120_000L
 
     /**
      * Seconds to count between two samples that both had the engine running when the line was silent for more than
@@ -130,34 +138,64 @@ object FuelCalc {
         return if (gap > 2.0 && gap <= BRIDGE_MAX_S) gap else null
     }
 
+    /** A step of the clock up to this is its trimming (or a few seconds between reading it and using it), not a jump, ms. */
+    const val CLOCK_STEP_MS = 5_000L
+
     /**
-     * How far the unit's clock went back between two samples, ms (negative), or null when it didn't. Some units lose
-     * the time on the way and come back with a date a year old; a trip then ended before it began (Enderold: a trip
-     * of -11614 h). A step back of a few seconds is the clock being trimmed, not a jump.
+     * How far the unit's clock was set between two moments, ms (minus is back), or null when it wasn't: what the wall
+     * clock moved by ([lastWall] to [wall]) less the time that really passed ([lastMono] to [mono], Mono.ms(), which
+     * nobody sets and which counts sleep). Back: units that lose the time on the way and come back with a date a year
+     * old; a trip then ended before it began (Enderold: a trip of -11614 h). Forward: units that start at 1 January and
+     * get the date from GPS or the network with the engine already running (log NTKFT86J, from 01-01 to 11-30); the
+     * trip then looked 11 months without the engine and was closed as a trip of 8000 h.
      */
-    fun clockBackMs(lastMs: Long, now: Long): Long? =
-        if (lastMs != 0L && now < lastMs - 5_000L) now - lastMs else null
+    fun clockStepMs(lastWall: Long, wall: Long, lastMono: Long, mono: Long): Long? {
+        if (lastWall == 0L) return null
+        val step = (wall - lastWall) - (mono - lastMono)
+        return if (abs(step) > CLOCK_STEP_MS) step else null
+    }
+
+    /**
+     * The trip saved last ([last]) goes on after the app was stopped in the middle of it (killed, updated, crashed):
+     * the same rule as with the app running, less than [TRIP_END_MS] since its engine last ran. Only in the same car
+     * ([carThen] and [carNow], see TripTracker.carKey; an unknown car is not taken for the same), and not when fuel was
+     * put in since ([lastRefillMs]): the litres and the price either side of a refill stay in trips of their own.
+     */
+    fun goesOn(last: Trip, now: Long, carThen: String, carNow: String, lastRefillMs: Long?): Boolean =
+        carNow.isNotEmpty() && carNow == carThen && now - last.endMs in 0L..TRIP_END_MS &&
+            (lastRefillMs == null || lastRefillMs < last.endMs)
 
     /** Distance the range's average consumption covers: the trips before this one too, not just this one. */
     const val RANGE_KM = 300.0
+    /** Under this many km of history there is no average, and no range. */
+    const val RANGE_MIN_KM = 20.0
+
+    /**
+     * The range as shown: in whole tens of km, downwards. It is good to 10–15 %, and «372 км» promised more; down,
+     * because running dry is worse than a refill too early. The last 20 km to the km.
+     */
+    fun rangeStep(km: Double): Double = if (km < 20) floor(km) else floor(km / 10) * 10
 
     /**
      * l/100 km the range is counted with: [current] and the trips before it ([past], newest first) until
      * [RANGE_KM] are covered. The trip's own figure climbs with every minute in a jam (litres without km), and the
      * range taken from it fell from 71 to 30 km in ten minutes of traffic that burnt a few hundred ml.
+     * Km without counted fuel don't count, nor do trips without any. Null before [RANGE_MIN_KM]: the range then says
+     * «—». It was 10 l/100 for every car there: a third too far for a WRX, a third too short for a small one.
      */
-    fun rangePer100(current: Trip?, past: List<Trip>): Double {
+    fun rangePer100(current: Trip?, past: List<Trip>): Double? {
         var km = 0.0
         var l = 0.0
         // the current trip is saved as it goes: its row in [past] is an older copy of it
         val trips = listOfNotNull(current) + past.filter { current == null || current.id == 0L || it.id != current.id }
         for (t in trips) {
             if (km >= RANGE_KM) break
-            km += t.distanceKm
+            if (!t.fuelKnown) continue
+            km += t.fuelKm
             l += t.fuelL
         }
         // a junk MAF reading in an old trip must not turn the range into nonsense either way
-        return if (km > 20 && l > 0) (l / km * 100).coerceIn(4.0, 30.0) else 10.0
+        return if (km > RANGE_MIN_KM) (l / km * 100).coerceIn(4.0, 30.0) else null
     }
 
     /**
@@ -184,7 +222,7 @@ object FuelCalc {
         }.getOrDefault(false)
         // the driver's injectors when set (a Link car's are rarely stock), else typical for the engine
         val ccPerMin = runCatching { kg.forester.sg.data.Repo.settings.injectorCc }.getOrDefault(0).takeIf { it in 100..3000 }?.toDouble()
-            ?: if (turbo) 380.0 else 260.0
+            ?: if (turbo) TURBO_CC else runCatching { kg.forester.sg.data.Repo.settings.naInjectorCc }.getOrDefault(NA_CC).toDouble()
         val at14 = runCatching { kg.forester.sg.data.Repo.settings.injectorDeadMs }.getOrDefault(0f).takeIf { it in DEAD_RANGE }?.toDouble()
             ?: DEAD_MS_14V
         return byInjectors(pw, rpm, ccPerMin, deadTimeMs(at14, volts), cylinders) * k
@@ -246,6 +284,18 @@ object FuelCalc {
      */
     fun byInjectors(pw: Float, rpm: Int, ccPerMin: Double, deadMs: Double, cylinders: Int = 4): Double =
         rpm * (pw - deadMs).coerceAtLeast(0.0) * ccPerMin * 2e-6 * cylinders / 4.0
+
+    /**
+     * The stock injectors' flow, cc/min, when the driver set none. Measured on cars that have both a MAF and the
+     * injection time (the flow that burns the fuel the air asks for: warm, closed loop, [DEAD_MS_14V]). Turbo: 394 on ROM
+     * 4244307006 (467 samples), near the 380 taken. Without a turbo: 365 on ROM 2F04207006 (761 samples, the middle
+     * 80 % within 334–395) and 356 on ROM 2F04207406 (265 samples), both Legacy BP. It was 260 up to 1.0-beta27: more
+     * than a quarter of the fuel was missing. Two ROMs of one model are little; the refills' k takes up the rest.
+     */
+    const val TURBO_CC = 380.0
+    const val NA_CC = 360
+    /** The one before, kept with a coefficient that was calibrated on it (see Settings.naInjectorCc). */
+    const val NA_CC_OLD = 260
 
     /** The injectors' opening time at 14 V when the driver set none, ms. */
     const val DEAD_MS_14V = 0.6
@@ -372,6 +422,18 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     private var bucketKm = 0.0
     private var bucketGas = 0.0
     private var bucketGasEq = 0.0
+    private var bucketNoFuel = 0.0
+
+    /** The clock and Mono.ms() at the last look (see [followClock]), and the latter at the last sample. */
+    private var wallMs = 0L
+    private var monoMs = 0L
+    private var sampleMonoMs = 0L
+
+    /** Seconds in a row that the readings gave nothing to count the fuel by, with the engine running. */
+    private var noSourceS = 0.0
+    private var everCounted = false
+    /** The fuel can't be counted on this car: the screens say «—» and not 0.0. */
+    private var uncounted = false
 
     private val speedWindow = ArrayDeque<Pair<Long, Double>>()
     private var speedK = s.speedK
@@ -384,11 +446,14 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     private var standMarked = false
 
     init {
-        // the trip in memory is gone after a restart; its saved row stays as it is and a new trip starts
-        s.currentTripId = 0
+        // the trip in memory is gone after a restart; s.currentTripId still names its row, for [lastTrip]
         Repo.fuelSenderMarks.value = sensorCal.marked
     }
     private var sensorLeftL: Double? = null
+    /** The sender's part of the tank while the tank's size isn't known; [sensorLeftL] is null then. */
+    private var sensorShare: Float? = null
+    /** The tank's size at the last sample, and before the first the one of the level carried over; -1: not known. */
+    private var tankWas = s.fuelShownTankL
     /** Starts from the level shown at the last stop: a restart on a slope or after an ignition cycle doesn't jump. */
     private val levelFilter = FuelLevelFilter(s.fuelShownL.takeIf { it >= 0 })
     private var lhShown = 0.0
@@ -429,12 +494,18 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         val now = e.timeMs
         // a garbled answer (bad line, an address this ECU maps elsewhere) must not end up in the trip and fuel totals
         if ((e.rpm ?: 0) > 10_000 || (e.speedKmh ?: 0) > 300 || (e.mafGs ?: 0f) > kg.forester.sg.ssm.MAF_CEIL) return
-        FuelCalc.clockBackMs(lastSampleMs, now)?.let { shiftClock(it) }
-        tick(now) // closes the trip after 2 min with the engine off, even while the ECU keeps answering
+        followClock(now)
+        closeIfStopped(now) // the trip ends after 2 min with the engine off, even while the ECU keeps answering
         val engineOn = (e.rpm ?: 0) > 300
         val bridge = FuelCalc.bridgeDt(lastSampleMs, now, lastSampleRunning, engineOn)
         val dt = FuelCalc.sampleDt(lastSampleMs, now)
+        // a silence too long to bridge but shorter than the trip's end: the road by GPS, if it saw it all
+        val gpsKm = if (trip != null && lastSampleMs != 0L && (now - lastSampleMs) / 1000.0 > FuelCalc.BRIDGE_MAX_S)
+            GpsPath.km(sampleMonoMs, monoMs) else null
+        /** The length of that silence, s, for the counters' engine time. */
+        val gpsGapS = if (gpsKm != null && lastSampleRunning) (now - lastSampleMs) / 1000.0 else null
         lastSampleMs = now
+        sampleMonoMs = monoMs
         lastSampleRunning = engineOn
 
         val gpsFresh = gps != null && now - gps.timeMs < 3000 && gps.accuracyM < 15
@@ -446,9 +517,23 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         }
 
         val lh = if (engineOn) FuelCalc.litersPerHour(e, s.fuelK) else 0.0
+        val noSource = engineOn && FuelCalc.source.isEmpty()
+        if (engineOn) {
+            // a value missing from a frame or two is not a car without fuel data: 3 s of it, or never any yet
+            noSourceS = if (noSource) noSourceS + dt else 0.0
+            if (!noSource) everCounted = true
+            uncounted = noSource && (!everCounted || noSourceS >= 3.0)
+        }
         // a bridged gap: the mean of both ends over the whole silence, not 2 s at the new sample's rate
         val dFuel = if (bridge != null) (lastLh + lh) / 2 * bridge / 3600.0 else lh * dt / 3600.0
-        val dKm = if (bridge != null) (lastSpeed + speed) / 2 * bridge / 3600.0 else speed * dt / 3600.0
+        /** Km of the samples themselves, the ones the fuel was counted with. */
+        val seenKm = if (bridge != null) (lastSpeed + speed) / 2 * bridge / 3600.0 else speed * dt / 3600.0
+        // the km by GPS over a long silence belong to the trip, but nobody knows the litres that went on them: they are
+        // marked so ([Trip.noFuelKm]) and the averages (the trip's, the range's, the charts') leave them out. Counted
+        // in, they would make the car look thriftier; a guessed litre would make the count look measured
+        val gapKm = gpsKm?.let { (it - seenKm).coerceAtLeast(0.0) } ?: 0.0
+        val dKm = seenKm + gapKm
+        val dNoFuel = if (noSource) dKm else gapKm
         // with a gas system the same petrol figure is gas times k while the gas ECU has switched: the petrol tank
         // stays as it is (a gas ECU emulates the petrol injectors, so the petrol ECU's metering goes on)
         val lpgOn = s.lpgEnabled
@@ -460,12 +545,14 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
                 "или впишите остаток в «Настройки → Машина и адаптер → ГБО (газ)»", Alerts.Level.INFO, 30 * 60_000L,
         )
         val split = LpgCalc.split(dFuel, step.mode, if (step.mode == FuelMode.GAS) s.lpgK else 1.0)
-        val gasKm = if (step.mode == FuelMode.GAS) dKm else 0.0
+        val gasKm = if (step.mode == FuelMode.GAS) seenKm else 0.0
 
         if (engineOn) {
             lastEngineOnMs = now
             if (trip == null) {
-                trip = Trip(startMs = now, endMs = now, distanceKm = 0.0, fuelL = 0.0)
+                val last = lastTrip(now)
+                s.currentTripId = last?.id ?: 0L
+                trip = last ?: Trip(startMs = now, endMs = now, distanceKm = 0.0, fuelL = 0.0)
                 onNewTrip(now)
             }
         }
@@ -490,14 +577,18 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
                 if (accel < -3.5) { hardB = 1; lastHardEventMs = now }
             }
             t = t.copy(
-                endMs = now,
+                // the trip ends when its engine stopped: the two minutes the ECU may still answer after that are not
+                // driving, and they made the trip longer and its average speed lower
+                endMs = if (engineOn) now else t.endMs,
                 distanceKm = t.distanceKm + dKm,
                 fuelL = t.fuelL + dFuel,
-                cityKm = t.cityKm + if (moving && avg < 45) dKm else 0.0,
+                noFuelKm = t.noFuelKm + dNoFuel,
+                // the km by GPS over a silence stay out of the modes: each mode shows its own litres per 100 km
+                cityKm = t.cityKm + if (moving && avg < 45) seenKm else 0.0,
                 cityL = t.cityL + if (moving && avg < 45) dFuel else 0.0,
-                hwyKm = t.hwyKm + if (moving && avg >= 75) dKm else 0.0,
+                hwyKm = t.hwyKm + if (moving && avg >= 75) seenKm else 0.0,
                 hwyL = t.hwyL + if (moving && avg >= 75) dFuel else 0.0,
-                mixKm = t.mixKm + if (moving && avg >= 45.0 && avg < 75.0) dKm else 0.0,
+                mixKm = t.mixKm + if (moving && avg >= 45.0 && avg < 75.0) seenKm else 0.0,
                 mixL = t.mixL + if (moving && avg >= 45.0 && avg < 75.0) dFuel else 0.0,
                 idleS = t.idleS + if (engineOn && !moving) (bridge ?: dt) else 0.0,
                 idleL = t.idleL + if (!moving) dFuel else 0.0,
@@ -510,6 +601,10 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
                 gasEqL = t.gasEqL + split.gasEqL,
             )
             trip = t
+            TripMeters.add(MeterStep(
+                dKm, dNoFuel, dFuel, split.petrolL, split.gasL,
+                engineS = MeterStep.engineS(engineOn, bridge, gpsGapS, dt), idleS = if (engineOn && !moving) (bridge ?: dt) else 0.0,
+            ))
         }
         lastSpeed = speed
         lastLh = lh
@@ -517,12 +612,19 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         // written to the settings every 30 s, not 4 times a second (flash wear)
         if (split.petrolL > 0) pendingFuel += split.petrolL
         if (split.gasL > 0) pendingGas += split.gasL
-        addToBucket(now, dFuel, dKm, split.gasL, split.gasEqL)
-        if (e.fuelLevelPct != null && s.tankL > 0) {
+        addToBucket(now, dFuel, dKm, split.gasL, split.gasEqL, dNoFuel)
+        // another tank size: the litres the filter holds are of the old one
+        val tank = s.tankL
+        if (tank != tankWas) { if (tankWas >= 0) levelFilter.reset(); tankWas = tank }
+        // percent of a tank nobody gave the size of: filtered as litres of a usual one, shown as a share only
+        val shareOnly = e.fuelLitres == null && e.fuelLevelPct != null && tank <= 0
+        if (e.fuelLitres != null) {
+            sensorLeftL = e.fuelLitres.toDouble()
+        } else if (e.fuelLevelPct != null) {
             // OBD-II gives the level in percent already
-            sensorLeftL = e.fuelLevelPct / 100.0 * s.tankL
+            sensorLeftL = e.fuelLevelPct / 100.0 * (if (shareOnly) USUAL_TANK_L else tank)
         } else if (e.fuelSensorV != null || e.fuelSensorOhm != null) {
-            val known = if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0) else null
+            val known = counted()
             sensorLeftL = sensorCal.process(e.fuelSensorV, e.fuelSensorOhm, known, speed < 1, s.tankL, now)
             // a point marked by hand in the settings (the tank full or empty now) at this reading, or all of them gone
             Repo.fuelSenderMark.value?.let { l ->
@@ -536,7 +638,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
             // no level from the ECU: the gauge wire on the SensorBox, learnt the same way, if one is wired
             val line = kg.forester.sg.data.SensorBox.role("fuelLevel")
             sensorLeftL = if (line != null && line in 0.05f..15f) {
-                val known = if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0) else null
+                val known = counted()
                 val learnt = boxCal.process(line, null, known, speed < 1, s.tankL, now)
                 // standing 15 s (the fuel in the tank settles) with the litres known from a full tank: a point by itself
                 if (speed < 1 && engineOn) {
@@ -554,27 +656,54 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         }
         // the sender's level goes down by the petrol only: on gas the tank's level holds
         sensorLeftL = levelFilter.feed(sensorLeftL, split.petrolL, dt, standing = engineOn && speed < 1)
+        sensorShare = if (shareOnly) sensorLeftL?.let { (it / USUAL_TANK_L).toFloat().coerceIn(0f, 1f) } else null
+        if (shareOnly) sensorLeftL = null
 
         if (now - lastSaveMs > 30_000) save(now)
         // the number on screen is smoothed over ~1.5 s; the trip totals above use the raw flow. By time, not per
         // sample: the fast poll's 12 samples a second would make it three times as jumpy
         lhShown += (lh - lhShown) * (dt / 0.8).coerceAtMost(1.0)
-        publish(lhShown, speed, now)
+        publish(lhShown, speed, now, known = !engineOn || !uncounted)
+    }
+
+    /** The unit's clock was set since the last look (see [FuelCalc.clockStepMs]): the times kept here go with it. */
+    private fun followClock(now: Long) {
+        val mono = Mono.ms()
+        FuelCalc.clockStepMs(wallMs, now, monoMs, mono)?.let { shiftClock(it) }
+        wallMs = now
+        monoMs = mono
     }
 
     /**
-     * The clock went back by -[d] ms mid-trip: move every time kept here by the same step, so the trip goes on with
-     * its length intact instead of ending before it began, and the 2 min engine-off timer still runs.
+     * What the car is known by, for [FuelCalc.goesOn]: the ECU's ROM on SSM, else the VIN (OBD-II), as a hash, enough to
+     * tell two cars apart; empty when neither is known, and then no trip goes on after a restart.
+     */
+    private fun carKey(): String = Repo.ecuInit.value?.romId?.takeIf { it.isNotBlank() }?.let { "rom:$it" }
+        ?: Repo.vin.value.takeIf { it.isNotBlank() }?.let { "vin:" + it.hashCode().toString(16) }.orEmpty()
+
+    /** The trip the app was stopped in the middle of, when it goes on now; null: a new one starts. */
+    private fun lastTrip(now: Long): Trip? {
+        val id = s.currentTripId // 0 once a trip ended by itself or was reset by hand
+        if (id == 0L) return null
+        val last = db.trips(1).firstOrNull()?.takeIf { it.id == id } ?: return null
+        return last.takeIf { FuelCalc.goesOn(it, now, s.tripCar, carKey(), db.refills().firstOrNull()?.timeMs) }
+    }
+
+    /**
+     * The clock was set by [d] ms mid-trip (minus is back): move every time kept here by the same step, so the trip
+     * goes on with its length intact instead of ending before it began or a year later, and the 2 min engine-off timer
+     * still runs.
      */
     private fun shiftClock(d: Long) {
         trip = trip?.let { it.copy(startMs = it.startMs + d, endMs = it.endMs + d) }
-        lastSampleMs += d
+        if (lastSampleMs != 0L) lastSampleMs += d
         if (lastEngineOnMs != 0L) lastEngineOnMs += d
         if (lastHardEventMs != 0L) lastHardEventMs += d
         if (accelFromMs != 0L) accelFromMs += d
         lastSaveMs += d
         lastSpeedKSave += d
         lpg.shift(d)
+        TripMeters.shift(d)
         val w = speedWindow.map { (it.first + d) to it.second }
         speedWindow.clear(); speedWindow.addAll(w)
         flushBucket()
@@ -583,12 +712,18 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
     /** Called periodically even without ECU data so trips close when the engine stops. */
     @Synchronized
     fun tick(now: Long) {
+        followClock(now)
+        closeIfStopped(now)
+    }
+
+    private fun closeIfStopped(now: Long) {
         val t = trip ?: return
-        if (now - lastEngineOnMs > 120_000) {
+        if (now - lastEngineOnMs > FuelCalc.TRIP_END_MS) {
+            TripMeters.save()
+            s.currentTripId = 0
             if (t.distanceKm > 0.05 || t.fuelL > 0.02) {
                 val id = db.upsertTrip(t)
                 trip = null
-                s.currentTripId = 0
                 pastTrips = null
                 Repo.touch()
                 if (id < 0) return
@@ -602,29 +737,47 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
 
     @Synchronized
     fun resetTrip() {
+        val now = System.currentTimeMillis()
+        followClock(now)
         trip?.let { if (it.distanceKm > 0.05) db.upsertTrip(it) }
         pastTrips = null
-        trip = trip?.let { Trip(startMs = System.currentTimeMillis(), endMs = System.currentTimeMillis(), distanceKm = 0.0, fuelL = 0.0) }
+        trip = trip?.let { Trip(startMs = now, endMs = now, distanceKm = 0.0, fuelL = 0.0) }
         s.currentTripId = 0
-        onNewTrip(System.currentTimeMillis())
+        onNewTrip(now)
         Repo.touch()
-        publish(0.0, 0.0, System.currentTimeMillis())
+        publish(0.0, 0.0, now, known = !uncounted)
     }
 
     @Synchronized
     fun shutdown() {
+        val now = System.currentTimeMillis()
+        followClock(now)
         flushFuel()
-        save(System.currentTimeMillis())
+        save(now)
         flushBucket()
         if (RefillBook.flush === flushRef) RefillBook.flush = null
+    }
+
+    /**
+     * Everything counted up to now to the disk, the trip going on: before the head unit is asked for another source, which
+     * may end the app (service/audio/SourceSwitch). The 10 s bucket under way is written as it stands and keeps counting:
+     * its row is replaced when it is full, so nothing is counted twice and nothing is lost.
+     */
+    @Synchronized
+    fun saveNow() {
+        save(System.currentTimeMillis())
+        // what comes after it in the same 10 s is added to the row (see Db.addBucket)
+        flushBucket()
     }
 
     private fun save(now: Long) {
         lastSaveMs = now
         flushFuel()
+        TripMeters.save()
         // the level shown, for the next start (see FuelLevelFilter); -1: none to carry over (marked anew, no sender)
         val shown = levelFilter.shown ?: -1.0
         if (kotlin.math.abs(shown - s.fuelShownL) >= 0.05) s.fuelShownL = shown
+        if (tankWas != s.fuelShownTankL) s.fuelShownTankL = tankWas
         pastTrips = null
         val t = trip ?: return
         if (t.distanceKm < 0.05 && t.fuelL < 0.02) return
@@ -633,6 +786,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
             s.currentTripId = id
         }
         trip = t.copy(id = s.currentTripId)
+        carKey().let { if (it != s.tripCar) s.tripCar = it }
         Repo.touch()
     }
 
@@ -651,7 +805,7 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         }
     }
 
-    private fun addToBucket(now: Long, dFuel: Double, dKm: Double, dGas: Double, dGasEq: Double) {
+    private fun addToBucket(now: Long, dFuel: Double, dKm: Double, dGas: Double, dGasEq: Double, dNoFuel: Double) {
         val slot = now / 10_000 * 10_000
         if (bucketStart != 0L && slot != bucketStart) flushBucket()
         if (bucketStart == 0L) bucketStart = slot
@@ -659,35 +813,49 @@ class TripTracker(ctx: android.content.Context, private val onNewTrip: (Long) ->
         bucketKm += dKm
         bucketGas += dGas
         bucketGasEq += dGasEq
+        bucketNoFuel += dNoFuel
     }
 
     private fun flushBucket() {
         if (bucketStart != 0L && (bucketFuel > 0 || bucketKm > 0)) {
-            db.addBucket(Bucket(bucketStart, bucketFuel, bucketKm, bucketGas, bucketGasEq))
+            db.addBucket(Bucket(bucketStart, bucketFuel, bucketKm, bucketGas, bucketGasEq, bucketNoFuel))
         }
-        bucketStart = 0L; bucketFuel = 0.0; bucketKm = 0.0; bucketGas = 0.0; bucketGasEq = 0.0
+        bucketStart = 0L; bucketFuel = 0.0; bucketKm = 0.0; bucketGas = 0.0; bucketGasEq = 0.0; bucketNoFuel = 0.0
     }
 
-    private fun publish(lh: Double, speed: Double, now: Long) {
-        // the learned fuel sender wins when the ECU has one; otherwise count from the refills (SG)
-        val left = sensorLeftL
-            ?: if (s.fuelAtRefillL >= 0) (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0) else null
+    /** The litres left by the refills and the count since; null when the level at the refill isn't known or nothing is counted. */
+    private fun counted(): Double? =
+        if (s.fuelAtRefillL < 0 || s.levelGuessed || uncounted) null else (s.fuelAtRefillL - s.usedSinceRefillL - pendingFuel).coerceAtLeast(0.0)
+
+    /** [known] false: this car gives nothing to count the fuel by, [lh] says nothing. */
+    private fun publish(lh: Double, speed: Double, now: Long, known: Boolean = true) {
+        // the learned fuel sender wins when the ECU has one; otherwise count from the refills (SG). Where nothing is
+        // counted the litres after a refill would stand still however far the car drives: nothing then ([counted])
+        val left = sensorLeftL ?: counted()
+        val tank = s.tankL
         val t = trip
         val past = pastTrips ?: db.trips(100).also { pastTrips = it }
         val avg = FuelCalc.rangePer100(t, past)
         Repo.trip.value = TripState(
             trip = t,
-            instLh = lh, instKnown = true,
+            instLh = lh, instKnown = known,
             // below 20 km/h litres per 100 km shoot past 100 when pulling away: show litres per hour there
-            instPer100 = if (speed >= 20) lh / speed * 100 else null,
+            instPer100 = if (known && speed >= 20) lh / speed * 100 else null,
             fuelLeftL = left,
             fuelFromSensor = sensorLeftL != null,
-            rangeKm = left?.let { it / avg * 100 },
+            fuelShare = if (left != null && tank > 0) (left / tank).toFloat().coerceIn(0f, 1f) else sensorShare,
+            // «—» until there is an average of this car's own (see [FuelCalc.rangePer100])
+            rangeKm = if (left != null && avg != null) FuelCalc.rangeStep(left / avg * 100) else null,
             lpg = if (s.lpgEnabled) lpgNow(lh, speed, now, t, past, avg) else null,
         )
     }
 
     /** The gas side for the screens: the count's level and range, the burn now while on gas, what the switch waits for. */
-    private fun lpgNow(lh: Double, speed: Double, now: Long, t: Trip?, past: List<Trip>, petrolPer100: Double): LpgNow =
+    private fun lpgNow(lh: Double, speed: Double, now: Long, t: Trip?, past: List<Trip>, petrolPer100: Double?): LpgNow =
         lpgNowOf(lpg, now, LpgCfg.of(s), LpgCalc.left(s.lpgAtRefillL, s.lpgUsedSinceRefillL, pendingGas), lh, speed, t, past, petrolPer100)
+
+    private companion object {
+        /** A tank to run the level's filter on (its thresholds are litres) while the real size isn't known. */
+        const val USUAL_TANK_L = 60.0
+    }
 }

@@ -500,7 +500,7 @@ private fun SideColumn(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             T("Правый руль", 20.sp, PresetTone.muted, maxLines = 1, modifier = Modifier.weight(1f))
-            androidx.compose.material3.Switch(mirror, null, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = PresetTone.accentFill))
+            androidx.compose.material3.Switch(mirror, null, colors = switchColors(PresetTone.accentFill))
         }
     }
 }

@@ -108,11 +108,15 @@ object CanTx {
     /** The policy of the moment; the settings put theirs here ([kg.forester.sg.data.CanConfig]). */
     @Volatile var policy: () -> Policy = { Policy() }
 
-    fun attach(s: CanSource) { source = s; gate.reset() }
+    fun attach(s: CanSource) { source = s; gate.reset(); ecuSeen = false }
     fun detach(s: CanSource) { if (source === s) source = null }
 
     /** The bus carries a sports ECU's stream: its powertrain, whatever the driver marked. */
-    private fun powertrain(bus: Int): Boolean = bus == 0 && LinkDash.id != null
+    private fun powertrain(bus: Int): Boolean = bus == 0 && (ecuSeen || CanReplay.active || LinkDash.id != null)
+
+    /** The session has found that stream: it stays so to its end, a log played over it ([CanReplay]) doesn't hide it. */
+    @Volatile private var ecuSeen = false
+    fun ecuHeard() { ecuSeen = true }
 
     /** [f] through the gate and, if it passes and simulation is off, to the adapter. */
     fun send(f: CanFrame, now: Long = System.currentTimeMillis()): Verdict {

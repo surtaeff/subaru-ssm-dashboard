@@ -145,6 +145,7 @@ abstract class KLineTransport : SsmTransport {
     /** Bytes received from the line (with or without the echo of our own request). */
     protected fun onBytes(data: ByteArray) {
         synchronized(lock) {
+            lock.notifyAll() // whoever waits for the answer (see awaitBytes) looks at it now, not at the end of a sleep
             lastRxMs = System.currentTimeMillis()
             // the cable hears the line, whatever these bytes are (see echoGone)
             if (data.isNotEmpty()) unheard = 0
@@ -325,6 +326,9 @@ abstract class KLineTransport : SsmTransport {
     /** The last request to the engine unit came back off the line (the line is live), and the ECU let it pass. */
     fun echoedLately(): Boolean = echoSeen && unechoed == 0 && ecuEchoes >= 1
 
+    /** The same, or a cable that shows no echo at all (an OpenPort 2.0): nothing says the request was not on the line. */
+    fun carriedLately(): Boolean = !echoSeen || echoedLately()
+
     /**
      * A cable that echoed has stopped: [NO_ECHO_REQUESTS] requests running came back with nothing at all, not even a
      * garbled byte or the ECU's answer. Not the ECU: the cable's power (the socket's pin 16) or its USB side. The caller
@@ -337,6 +341,15 @@ abstract class KLineTransport : SsmTransport {
      * length ([readTimeoutMs]) instead of the 2 s for a first answer. Off for adapters that frame the bytes themselves.
      */
     protected open val quickAnswers: Boolean get() = false
+    /**
+     * How long the first init waits. An awake unit answers one in at most 323 ms (160 inits in the logs); until beta27 each
+     * try waited 2 s, so a car switched on just after one had begun was found that much later. The second try has the 2 s.
+     */
+    val initWaitMs: Long get() = if (quickAnswers) INIT_QUICK_MS else ANSWER_WAIT_MS
+    /** The line quiet for this long after our stop: the stream has ended. */
+    protected open val streamQuietMs: Long get() = STREAM_QUIET_MS
+    /** Any byte has come off the line since the cable was opened. */
+    val heardAny: Boolean get() = lastRxMs > 0
     /** Units that have answered a plain read (A8 00) on this line. */
     private val answeredReads = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>()) // newKeySet needs API 24
     /** Our own request has come back at the start of the answer before: this cable echoes. */
@@ -359,6 +372,7 @@ abstract class KLineTransport : SsmTransport {
         SsmTrace.log("TX stream", packet)
         streamSink = sink
         send(packet)
+        kg.forester.sg.service.LampLog.state.streamOn()
         return true
     }
 
@@ -371,6 +385,7 @@ abstract class KLineTransport : SsmTransport {
     fun stopStream(): Boolean {
         if (streamSink == null) return true
         streamSink = null
+        kg.forester.sg.service.LampLog.state.streamOff()
         // another tester's request has already stopped it, and ours would garble his
         if (passive) return true
         ioError?.let { throw IOException(it) }
@@ -379,20 +394,35 @@ abstract class KLineTransport : SsmTransport {
             // into the pause after a whole frame: the line is busy nearly all the time (a 33-address frame takes 81 ms
             // at 4800 baud, one comes every 80 ms), and a stop sent at any moment landed inside one every time
             afterFrame(STOP_WAIT_MS)
+            // quiet already (a start the ECU let pass, a stream that ended by itself): only the stop's own bytes to wait
+            // for, with a gap behind them, or the next start would come on their heels
+            val quiet = System.currentTimeMillis() - lastRxMs > streamQuietMs
             send(stop)
-            val deadline = System.currentTimeMillis() + 600
-            while (System.currentTimeMillis() < deadline) {
-                Thread.sleep(15)
-                if (System.currentTimeMillis() - lastRxMs > STREAM_QUIET_MS) {
+            val deadline = tick() + 600
+            while (tick() < deadline) {
+                val now = System.currentTimeMillis()
+                val left = if (quiet) STOP_SENT_MS - (now - lastTxMs) else streamQuietMs - (now - maxOf(lastRxMs, lastTxMs))
+                if (left <= 0) {
                     synchronized(lock) { inbox.reset(); stream.reset() }
                     SsmTrace.log("stream stopped")
                     return true
                 }
+                Thread.sleep(left.coerceIn(1L, STREAM_QUIET_MS))
             }
         }
         synchronized(lock) { inbox.reset() }
         SsmTrace.log("stream: the ECU keeps sending")
         return false
+    }
+
+    /**
+     * One stop for a process about to die: into the pause after a frame like [stopStream]'s, but with no wait for the
+     * silence and without its lock (see EcuLink.stopStreamOnCrash). The stream stays marked as running.
+     */
+    fun stopUnlocked() {
+        if (streamSink == null || passive || ioError != null) return
+        afterFrame(CRASH_STOP_WAIT_MS)
+        writeRaw(packet(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0x00)))
     }
 
     /** Waits (at most [maxMs]) for the engine unit to finish a frame; at once when the line is quiet. */
@@ -401,7 +431,7 @@ abstract class KLineTransport : SsmTransport {
         val until = System.currentTimeMillis() + maxMs
         while (ecuFrames == n) {
             val now = System.currentTimeMillis()
-            if (now >= until || now - lastRxMs > STREAM_QUIET_MS) return
+            if (now >= until || now - lastRxMs > streamQuietMs) return
             Thread.sleep(1)
         }
     }
@@ -456,8 +486,11 @@ abstract class KLineTransport : SsmTransport {
         return stopStream()
     }
 
+    override fun exchange(dest: Int, body: ByteArray): ByteArray? = exchange(dest, body, ANSWER_WAIT_MS)
+
+    /** [exchange] with an answer waited for at most [maxMs] when the unit hasn't answered such a request before. */
     @Synchronized
-    override fun exchange(dest: Int, body: ByteArray): ByteArray? {
+    fun exchange(dest: Int, body: ByteArray, maxMs: Long): ByteArray? {
         lastMissAnswered = false
         // someone else has the line: asking now would garble both
         if (passive) return null
@@ -479,11 +512,20 @@ abstract class KLineTransport : SsmTransport {
         // unit has answered before, on a plain cable: as long as the line needs plus a margin (they come in 60-250 ms;
         // a Legacy BP that let one in ten pass froze the gauges 2 s each time)
         val plainRead = body.size >= 5 && body[0] == 0xA8.toByte() && body[1] == 0x00.toByte()
-        val waitMs = if (quickAnswers && plainRead && dest in answeredReads) readTimeoutMs(packet.size, (body.size - 2) / 3) else 2000L
-        val deadline = System.currentTimeMillis() + waitMs
+        val waitMs = if (quickAnswers && plainRead && dest in answeredReads) readTimeoutMs(packet.size, (body.size - 2) / 3) else maxMs
+        val deadline = tick() + waitMs
         var all = ByteArray(0)
-        while (System.currentTimeMillis() < deadline) {
-            Thread.sleep(15)
+        while (true) {
+            val left = deadline - tick()
+            if (left <= 0) break
+            val rest = packet.size - all.size
+            when {
+                // the rest of our own echo is still on its way: no look at every few bytes of it
+                all.isNotEmpty() && rest > 2 && startsWith(packet, all, 0) -> Thread.sleep(minOf(left, rest * 10_000L / 4800))
+                // a chip pouring bytes in without end (see onBytes): not at each of them
+                all.size > INBOX_KEEP / 4 -> Thread.sleep(minOf(left, 15L))
+                else -> awaitBytes(all.size, left)
+            }
             var rxMs = 0L
             all = synchronized(lock) { rxMs = inboxMs; inbox.toByteArray() }
             val resp = stripEcho(all, packet)
@@ -533,6 +575,17 @@ abstract class KLineTransport : SsmTransport {
         if (at == 0) cableEchoes = true
         return all.copyOfRange(at + packet.size, all.size)
     }
+
+    /**
+     * Waits for [inbox] to hold more than the [seen] bytes looked at already, at most [ms]: woken by the byte itself. The
+     * look every 15 ms it replaces cost a plain request 7-15 ms, one in ten of the time of a short one.
+     */
+    private fun awaitBytes(seen: Int, ms: Long) {
+        synchronized(lock) { if (inbox.size() == seen) lock.wait(ms.coerceIn(1L, ANSWER_WAIT_MS)) }
+    }
+
+    /** The clock of the waits here: the wall clock may jump in the middle of one (NTKFT86J: a year), and a wait would never end. */
+    private fun tick(): Long = System.nanoTime() / 1_000_000L
 
     /** When the last bytes went into [inbox]. */
     @Volatile private var inboxMs = 0L
@@ -593,6 +646,9 @@ abstract class KLineTransport : SsmTransport {
     companion object {
         /** The other tester quiet this long: the line is ours again. */
         const val QUIET_MS = 3000L
+        /** The wait for a first answer, and for the first try of the init (see [initWaitMs]). */
+        const val ANSWER_WAIT_MS = 2000L
+        const val INIT_QUICK_MS = 600L
         /** Silent this long, with [ECU_MUTE_ECHOES] of our requests heard back: see [ecuMute]. */
         const val ECU_MUTE_MS = 2500L
         /** Requests running with no echo at all after which an echoing cable counts as gone quiet (see [echoGone]). */
@@ -611,8 +667,20 @@ abstract class KLineTransport : SsmTransport {
         const val GAP_WAIT_MAX_MS = 500L
         /** The longest wait for a stream frame to end before the stop goes anyway (two frames of 64 addresses). */
         const val STOP_WAIT_MS = 300L
-        /** No byte this long: the stream has stopped. */
+        const val CRASH_STOP_WAIT_MS = 200L
+        /** No byte this long: the stream has stopped (see [streamQuietMs] for the plain cables). */
         const val STREAM_QUIET_MS = 120L
+        /** The stop's 7 bytes on the line and a request's gap. */
+        const val STOP_SENT_MS = 30L
+        /** An FTDI hands over what it has every [FTDI_LATENCY_MS]; the stream's frames come 5-6 ms apart. */
+        const val FTDI_QUIET_MS = 60L
+        /** A chip that may hand over 32 bytes at a time (a CH340): those take 67 ms on the line. */
+        const val CHIP_QUIET_MS = 90L
+        /**
+         * An FTDI keeps received bytes back for this long, 16 ms as it comes out of the box: at the end of every answer.
+         * Not 1: at 4800 baud each byte would be a transfer of its own, 480 a second.
+         */
+        const val FTDI_LATENCY_MS = 4
         const val BREAK_SETTLE_MS = 50L
         /** The inbox past this many bytes keeps only its last [INBOX_KEEP]: an echo and an answer take under 1 KB. */
         const val INBOX_MAX = 8192
@@ -706,6 +774,8 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val
             if (mode == 0) "" else modes[mode].let { (d, r) -> ", DTR ${if (d) 1 else 0} RTS ${if (r) 1 else 0}" }
     override val lineModes get() = modes.size
     override val quickAnswers get() = true
+    private val ftdi = port as? com.hoho.android.usbserial.driver.FtdiSerialDriver.FtdiSerialPort
+    override val streamQuietMs get() = if (ftdi != null) FTDI_QUIET_MS else CHIP_QUIET_MS
     override val requestGapMs get() = REQUEST_GAP_MS
     override val longGapMs get() = LONG_GAP_MS
     /** This transport on the port's one reader (see [PortReader]), from [open] to [close]. */
@@ -752,6 +822,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val
     /** [start]: the line levels the ECU answered on through this cable before (an index of its list). */
     fun open(start: Int = 0) {
         port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+        ftdi?.let { runCatching { it.latencyTimer = FTDI_LATENCY_MS } }
         base = start.mod(modes.size)
         applyMode(base)
         reading = PortReader.of(port).attach(::received) { ioError = it }
@@ -783,8 +854,12 @@ class SsmClient(val transport: SsmTransport) {
         val (cmd, ok) = if (transport.isCan) 0xAA to 0xEA else 0xBF to 0xFF
         // the engine unit gets one more try on K-line: just woken up, it may let the first request pass unanswered
         // (not the transmission: its retries every minute would freeze the gauges twice as long)
-        val data = transport.exchange(dest, byteArrayOf(cmd.toByte()))
-            ?: (if (transport.isCan || dest != ECU) null else transport.exchange(dest, byteArrayOf(cmd.toByte())))
+        val ask = byteArrayOf(cmd.toByte())
+        val kl = transport as? KLineTransport
+        // the quick wait is the first of two tries: the transmission has one only, and it is waited for as before
+        val first = if (kl != null && dest == ECU) kl.exchange(dest, ask, kl.initWaitMs) else transport.exchange(dest, ask)
+        val data = first
+            ?: (if (transport.isCan || dest != ECU) null else transport.exchange(dest, ask))
             ?: return null
         if (data.size < 9 || data[0] != ok.toByte()) return null
         return EcuInit(
@@ -890,16 +965,20 @@ class SsmClient(val transport: SsmTransport) {
         return null
     }
 
-    /** In even parts of at most [step]: 33 by 12 is 11+11+11, by 8 it is 6+6+7+7+7 (not 8+8+8+8+1). */
+    /**
+     * The addresses of the values longer than a byte in what is asked for, one array for each, besides the standard
+     * [PAIRS]: [readSplit] keeps each of them in one request. Given by who knows the list (EcuService: the watched ones).
+     */
+    @Volatile var wholeValues: () -> List<IntArray> = { emptyList() }
+
+    /** In even parts of at most [step], cut between values only (see [cuts]): the bytes of one value are of one moment. */
     private fun readSplit(addresses: IntArray, dest: Int, step: Int): ByteArray? {
         if (addresses.size <= step) return readChunk(addresses, dest)
-        val parts = (addresses.size + step - 1) / step
         val out = java.io.ByteArrayOutputStream(addresses.size)
         var from = 0
-        for (p in 0 until parts) {
-            val n = (addresses.size - from) / (parts - p)
-            out.write(readChunk(addresses.copyOfRange(from, from + n), dest) ?: return null)
-            from += n
+        for (to in cuts(addresses, step, if (dest == ECU) PAIRS + wholeValues() else emptyList())) {
+            out.write(readChunk(addresses.copyOfRange(from, to), dest) ?: return null)
+            from = to
         }
         return out.toByteArray()
     }
@@ -932,10 +1011,26 @@ class SsmClient(val transport: SsmTransport) {
         return readOnce(addresses, dest)
     }
 
+    /** The engine unit answered a plain read after it had let so many of them pass, our echo of each back whole (see LostRequests). */
+    @Volatile var onAnswered: (Int) -> Unit = {}
+    private var passed = 0
+    /** Addresses the engine unit has answered on this connection: a request with any other one may be refused, not lost. */
+    private val known = HashSet<Int>()
+
+    private fun countPassed(kl: KLineTransport, addresses: IntArray, ok: Boolean) {
+        if (ok) {
+            for (a in addresses) known.add(a)
+            val n = passed; passed = 0; onAnswered(n)
+        } else if (!kl.echoedLately()) passed = PASSED_UNKNOWN // the cable's, not the ECU's: these count for nothing
+        else if (addresses.size <= provenChunk && addresses.all { it in known } && !kl.lastMissAnswered) passed++
+    }
+
     private fun readOnce(addresses: IntArray, dest: Int): ByteArray? {
         requests++
         wireBytes += 3 * addresses.size + 7
-        val data = transport.exchange(dest, readBody(addresses, 0x00)) ?: return null
+        val data = transport.exchange(dest, readBody(addresses, 0x00))
+        if (dest == ECU) (transport as? KLineTransport)?.let { countPassed(it, addresses, data != null) }
+        if (data == null) return null
         // exactly one byte per address: a longer E8 frame is the stream's or another request's answer, not ours
         if (data.isEmpty() || data[0] != 0xE8.toByte() || data.size != 1 + addresses.size) return null
         wireBytes += addresses.size + 6
@@ -1012,8 +1107,55 @@ class SsmClient(val transport: SsmTransport) {
     companion object {
         const val ECU = 0x10
         const val TCU = 0x18
+        /** [passed] once a request got lost on the way: far over what counts as lost (LostRequests.MUTE_FROM). */
+        private const val PASSED_UNKNOWN = 1000
         /** The fewest addresses per request [read] goes down to. */
         const val MIN_SPLIT = 8
+
+        /** The standard two-byte values: rpm, MAF, the front, the rear and the second front O2 sensor. */
+        private val PAIRS = listOf(intArrayOf(0x0E, 0x0F), intArrayOf(0x13, 0x14), intArrayOf(0x16, 0x17), intArrayOf(0x18, 0x19), intArrayOf(0x1A, 0x1B))
+
+        /**
+         * Where [addresses] are cut into requests of at most [step], the end of each: as few and as even as can be (33 by
+         * 12 is 11+11+11, by 8 it is 6+6+7+7+7, not 8+8+8+8+1), but never inside one of [values]. Its bytes from two
+         * requests are of two moments: at a warm idle of 2.5 g/s MAF_H as the last of one request and MAF_L as the first
+         * of the next, 160 ms later, read 0.00 and then 5.09 g/s (Z259PJUQ, 2026-12-10). A value wider than [step] (a
+         * cable of one address per request) can't be kept whole.
+         */
+        internal fun cuts(addresses: IntArray, step: Int, values: List<IntArray>): List<Int> {
+            val size = addresses.size
+            val free = BooleanArray(size + 1) { true }
+            if (step > 1 && values.isNotEmpty()) {
+                val at = HashMap<Int, Int>(size * 2)
+                addresses.forEachIndexed { i, a -> if (a !in at) at[a] = i }
+                for (v in values) {
+                    var lo = size
+                    var hi = -1
+                    for (a in v) { val i = at[a] ?: continue; if (i < lo) lo = i; if (i > hi) hi = i }
+                    if (hi - lo in 1 until step) for (i in lo + 1..hi) free[i] = false
+                }
+            }
+            val parts = (size + step - 1) / step
+            for (n in parts..size) even(size, step, n, free)?.let { return it }
+            // values that overlap over more than [step]: nothing keeps them whole
+            return even(size, step, parts, BooleanArray(size + 1) { true }) ?: listOf(size)
+        }
+
+        /** At most [parts] parts cut at the [free] places nearest to even ones, or null when they don't do. */
+        private fun even(size: Int, step: Int, parts: Int, free: BooleanArray): List<Int>? {
+            val out = ArrayList<Int>(parts)
+            var from = 0
+            for (left in parts downTo 1) {
+                if (from == size) break
+                val want = from + (size - from) / left
+                val to = (from + 1..minOf(from + step, size)).filter { free[it] && size - it <= (left - 1) * step }
+                    .minByOrNull { kotlin.math.abs(it - want) } ?: return null
+                out += to
+                from = to
+            }
+            return out
+        }
+
         /** A learnt limit's first try of the whole request (see [reprobe]), and the longest gap between two. */
         const val REPROBE_FIRST_MS = 60_000L
         const val REPROBE_MAX_MS = 10 * 60_000L

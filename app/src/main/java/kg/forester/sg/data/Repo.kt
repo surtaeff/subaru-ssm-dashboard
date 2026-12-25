@@ -67,12 +67,15 @@ data class BatteryState(
 data class TripState(
     val trip: Trip? = null,
     val instLh: Double = 0.0,
-    /** False after the link was lost: [instLh] says nothing then. */
+    /** False after the link was lost, and on a car that gives nothing to count the fuel by: [instLh] says nothing then. */
     val instKnown: Boolean = true,
     val instPer100: Double? = null,
     val fuelLeftL: Double? = null,
     /** [fuelLeftL] comes from the ECU's fuel sender, not from counting since the refill. */
     val fuelFromSensor: Boolean = false,
+    /** The part of the tank left, 0..1: of [fuelLeftL], or the car's own percent where the tank's size isn't known. Null: not known, no bar and no 0 %. */
+    val fuelShare: Float? = null,
+    /** Null without the litres left, and until there are 20 km of trips to take the average from (FuelCalc.rangePer100). */
     val rangeKm: Double? = null,
     /** The gas side, null without a gas system (see [kg.forester.sg.service.LpgNow]). */
     val lpg: kg.forester.sg.service.LpgNow? = null,
@@ -96,6 +99,9 @@ class Settings private constructor(
         /** The unit tests' settings: [p] a map of their own, no Android behind it (behaviour, not the source's text). */
         @androidx.annotation.VisibleForTesting
         internal fun over(p: SharedPreferences, phone: Boolean = false): Settings = Settings(p, phone, null)
+
+        /** The Forester SG's and the Impreza's tank, litres. */
+        private const val DEFAULT_TANK_L = 60f
     }
 
     init {
@@ -103,6 +109,18 @@ class Settings private constructor(
         val empty = p.all.isEmpty()
         // installs from before the currency setting priced fuel in KGS: keep that for them
         if (!p.contains("currency") && p.contains("price")) p.edit().putString("currency", "KGS").apply()
+        // a refill of a part of the tank with an unknown level was counted from an empty one («В баке ≈ 20 л» with a tank
+        // half full): such a level goes back to unknown, once. With a full refill behind it, it was a real one (the mark
+        // [fuelLevelKnown] is younger than the refills)
+        if (!p.contains("fuelKnownSettled")) {
+            val e = p.edit().putBoolean("fuelKnownSettled", true)
+            if (p.getFloat("fuelAtRefill", -1f) >= 0f && !p.getBoolean("fuelKnown", false)) {
+                if (p.getBoolean("hadFull", false)) e.putBoolean("fuelKnown", true) else e.putFloat("fuelAtRefill", -1f)
+            }
+            e.apply()
+        }
+        // a level counted while nobody had given the tank's size was counted from 60 l, partial refills and all
+        if (!p.contains("fuelGuess")) p.edit().putBoolean("fuelGuess", !p.contains("tank") && p.getFloat("fuelAtRefill", -1f) >= 0f).apply()
         // a new install starts in «Графит», with «Авто по теме» behind the 3D car (the night scene in a dark theme); an
         // updated one, or one with a driver's settings restored into it, keeps its look and the classic scene (see ThemeDefaults)
         val times = ctx?.let { c -> runCatching { c.packageManager.getPackageInfo(c.packageName, 0).let { it.firstInstallTime to it.lastUpdateTime } }.getOrNull() }
@@ -111,9 +129,37 @@ class Settings private constructor(
         }
     }
 
+    /**
+     * What the tank holds, litres; 0 = not known. Until the driver says it, a Subaru has its 60 and another make none:
+     * its level is then shown in percent, where the car gives one. (60 for every car made a tank of 45 l a third too
+     * big, with a range to match.)
+     */
     var tankL: Double
-        get() = p.getFloat("tank", 60f).toDouble() // 0 = unknown
-        set(v) = p.edit().putFloat("tank", v.toFloat()).apply()
+        get() = if (tankEntered || !CarKind.other.value) p.getFloat("tank", DEFAULT_TANK_L).toDouble() else 0.0
+        set(v) {
+            // counted from a full tank of 60 l ([levelGuessed]): from a full one of this size it is as much less
+            if (levelGuessed && v > 0) fuelAtRefillL = (fuelAtRefillL + v - DEFAULT_TANK_L).coerceIn(0.0, v)
+            p.edit().putFloat("tank", v.toFloat()).putBoolean("fuelGuess", false).apply()
+        }
+
+    /** The driver gave the tank's size (or saved the form with it): it is never changed or doubted. */
+    val tankEntered: Boolean get() = p.contains("tank")
+
+    /**
+     * The level counts from a "full tank" of the default 60 l on a car whose tank nobody gave: no level at all. Marked
+     * where it is counted: told by the figure 60, a part of a tank poured on top of it was «≈ 50 л» in a tank of 45.
+     */
+    val levelGuessed: Boolean get() = !tankEntered && CarKind.other.value && fuelAtRefillL >= 0 && p.getBoolean("fuelGuess", false)
+
+    /** Filled up while the tank's size is nobody's word: a level once it is entered ([tankL]), a Subaru's 60 l till then. */
+    fun fullOfDefaultTank() {
+        p.edit().putFloat("fuelAtRefill", DEFAULT_TANK_L).putBoolean("fuelKnown", true).putBoolean("fuelGuess", true).apply()
+    }
+
+    /** The driver says there are [l] litres in the tank now. */
+    fun levelEntered(l: Double) {
+        p.edit().putFloat("fuelAtRefill", l.toFloat()).putFloat("usedSinceRefill", 0f).putBoolean("fuelKnown", true).putBoolean("fuelGuess", false).apply()
+    }
 
     var pricePerL: Double
         get() = p.getFloat("price", 82f).toDouble()
@@ -150,7 +196,28 @@ class Settings private constructor(
             if (v.isNaN() || v !in kg.forester.sg.service.FuelCal.K_RANGE) { p.edit().putFloat("fuelK", 1f).apply(); return 1.0 }
             return v
         }
-        set(v) = p.edit().putFloat("fuelK", v.coerceIn(kg.forester.sg.service.FuelCal.K_RANGE).toFloat()).apply()
+        set(v) {
+            p.edit().putFloat("fuelK", v.coerceIn(kg.forester.sg.service.FuelCal.K_RANGE).toFloat()).apply()
+            if (v == 1.0) naInjectorCc = kg.forester.sg.service.FuelCalc.NA_CC // started over: nothing is calibrated any more
+        }
+
+    /**
+     * The injectors taken for a car without a MAF and a turbo when the driver set none, cc/min. The figure was corrected
+     * in 1.0-beta28 (260 to 360), and a coefficient learned from refills belongs to the figure it was learned with: a
+     * car calibrated before, or with a full-to-full count under way, keeps the old one with its k, so its consumption
+     * doesn't jump. (Multiplying k by 260/360 instead gives the same litres, but not every car is known for a turbo
+     * before its first boost, nor for one without a MAF before its first drive, and a k changed for the wrong car
+     * can't be told from a right one.) Settled at the first use.
+     */
+    var naInjectorCc: Int
+        get() {
+            if (!p.contains("naInjCc")) {
+                val counting = p.getBoolean("hadFull", false) && usedSinceFullL >= 1.0
+                naInjectorCc = if (fuelK != 1.0 || counting) kg.forester.sg.service.FuelCalc.NA_CC_OLD else kg.forester.sg.service.FuelCalc.NA_CC
+            }
+            return p.getInt("naInjCc", kg.forester.sg.service.FuelCalc.NA_CC)
+        }
+        set(v) = p.edit().putInt("naInjCc", v).apply()
 
     /**
      * The coefficient a full-to-full interval asked for when it was too far off to be taken (data fault or not), 0 =
@@ -261,7 +328,12 @@ class Settings private constructor(
         get() = p.getFloat("fuelShownL", -1f).toDouble()
         set(v) = p.edit().putFloat("fuelShownL", v.toFloat()).apply()
 
-    /** Litres in the tank at the moment of the last refill. */
+    /** The tank's size [fuelShownL] was of (0: not known then); -1: not kept yet. */
+    var fuelShownTankL: Double
+        get() = p.getFloat("fuelShownTankL", -1f).toDouble()
+        set(v) = p.edit().putFloat("fuelShownTankL", v.toFloat()).apply()
+
+    /** Litres in the tank at the moment of the last refill; -1 = not known: neither a full tank since nor a figure from the driver. */
     var fuelAtRefillL: Double
         get() = p.getFloat("fuelAtRefill", -1f).toDouble()
         set(v) = p.edit().putFloat("fuelAtRefill", v.toFloat()).apply()
@@ -391,6 +463,16 @@ class Settings private constructor(
         get() = p.getString("ecuDefRoles", "{}")!!
         set(v) = p.edit().putString("ecuDefRoles", v).apply()
 
+    /** Another make's usual oil pressure by the engine speed ([OilPressNorm.format]). */
+    var oilPressNorm: String
+        get() = str("oilPressNorm", "")
+        set(v) = putStr("oilPressNorm", v)
+
+    /** Own CAN channels whose sensor has shown a real value once ([CanChannels.waits]), a line each. */
+    var canProven: String
+        get() = str("canProven", "")
+        set(v) = putStr("canProven", v)
+
     /** Values the driver reads off a CAN stream by id and bytes (see CanChannels), JSON. */
     var canChannels: String
         get() = p.getString("canChannels", "[]")!!
@@ -469,9 +551,12 @@ class Settings private constructor(
         p.edit().putBoolean("f_$id", on).apply(); Repo.featureVersion.value++
     }
 
-    /** K-line: the ECU sends the values by itself (SSM continuous mode, RomRaider's «fast poll»), where it can. */
+    /**
+     * K-line: the ECU sends the values by itself (SSM continuous mode, RomRaider's «fast poll»), where it can. Off until the
+     * driver turns it on for a ROM of [kg.forester.sg.service.lampRom].
+     */
     var fastPoll: Boolean
-        get() = p.getBoolean("fastPoll", true)
+        get() = p.getBoolean("fastPoll", !kg.forester.sg.service.lampRom(lastRomId))
         set(v) {
             p.edit().putBoolean("fastPoll", v).apply()
             // the switch turned on again is "try once more": the per-ROM decisions that turned it off go
@@ -479,9 +564,27 @@ class Settings private constructor(
         }
 
     /**
+     * Once on a ROM of [kg.forester.sg.service.lampRom]: the saved choice goes (made by hand while testing, before it was
+     * known what the stream does there), so the switch is off, and the driver is told once ([lampNote]). Turned on again
+     * by hand after that, it stays on. True when it was done now.
+     */
+    fun lampCare(rom: String): Boolean {
+        if (!kg.forester.sg.service.LampCare.clearDue(rom, p.getBoolean("lampCared", false))) return false
+        p.edit().remove("fastPoll").putBoolean("lampCared", true).putBoolean("lampNote", true).apply()
+        Repo.lampNote.value = true
+        return true
+    }
+
+    /** The note about the lamps is still to be shown. */
+    var lampNote: Boolean
+        get() = p.getBoolean("lampNote", false)
+        set(v) { p.edit().putBoolean("lampNote", v).apply(); Repo.lampNote.value = v }
+
+    /**
      * «Щадящий обмен»: short requests with quiet between them, no stream and nothing but the gauges' own values. For a car
      * whose other units on the K-line take the exchange badly: on MM4VK3FK (STI 2007 with DCCD) the ABS and DCCD lamps
-     * light a second or two after the app connects, on any cable. That the density of the exchange does it is a guess.
+     * light with the stream, though not every time, and lit neither with this mode nor with plain requests that keep the
+     * line about as busy (its owner's tests, 2026-12-25). So it is the stream, not the traffic; this mode is the fallback.
      */
     var gentlePoll: Boolean
         get() = p.getBoolean("gentlePoll", false)
@@ -538,10 +641,27 @@ class Settings private constructor(
         get() = p.getBoolean("streamCare", true)
         set(v) = p.edit().putBoolean("streamCare", v).apply()
 
-    /** The pause before a stream restart, learnt per ROM (service.RestartPause): "ROM=ms,…". */
+    /**
+     * The pause before a stream restart, learnt per ROM (service.RestartPause): "ROM=ms,…". What beta27 and older saved is
+     * dropped once: a key-off taught it as well as a silent ECU did, and put 2 s before every gearbox read of healthy cars.
+     */
     var streamPauses: String
-        get() = p.getString("streamPauses", "")!!
+        get() {
+            if (!p.getBoolean("streamPausesClean", false)) p.edit().remove("streamPauses").putBoolean("streamPausesClean", true).apply()
+            return p.getString("streamPauses", "")!!
+        }
         set(v) = p.edit().putString("streamPauses", v).apply()
+
+    /** Another tester was heard on the K-line once: a new connection listens a full second before its first request. */
+    var testerHeard: Boolean
+        get() = p.getBoolean("testerHeard", false)
+        set(v) { if (v != testerHeard) p.edit().putBoolean("testerHeard", v).apply() }
+
+    /** The ECU of [rom] has answered [list] (the regular addresses with the optional ones) in one request before. */
+    fun wholePoll(rom: String, list: IntArray): Boolean = p.getString("wholePoll", "") == "$rom ${list.contentHashCode()}"
+    fun setWholePoll(rom: String, list: IntArray) {
+        if (!wholePoll(rom, list)) p.edit().putString("wholePoll", "$rom ${list.contentHashCode()}").apply()
+    }
 
     /** Samples a second per ROM with the stream and with plain requests (service.ModeScore): "ROM:stream:plain;…". */
     var streamModeScores: String
@@ -701,6 +821,16 @@ class Settings private constructor(
         get() = p.getBoolean("voiceAlerts", true)
         set(v) = p.edit().putBoolean("voiceAlerts", v).apply()
 
+    /** The journal of trouble codes as JSON: see [CodeLog], kept by kg.forester.sg.service.CodeJournal. */
+    var codesLog: String
+        get() = str("codesLog", "")
+        set(v) = p.edit().putString("codesLog", v).apply()
+
+    /** Which warnings come as a card while another app is in front: see kg.forester.sg.service.AlertOutside. */
+    var alertsOutside: String
+        get() = str("alertsOutside", kg.forester.sg.service.AlertOutside.DANGER)
+        set(v) = p.edit().putString("alertsOutside", v).apply()
+
     /** Warning kinds switched off or silenced one by one in «Предупреждения» (see [AlertMute]); also read as [Repo.alertMute]. */
     var alertMute: AlertMute
         get() = AlertMute(AlertMute.parse(str("alertsHidden", "")), AlertMute.parse(str("alertsSilent", "")))
@@ -823,6 +953,11 @@ class Settings private constructor(
     var tpmsWheels: String
         get() = str("tpmsWheels", "{}")
         set(v) = putStr("tpmsWheels", v)
+
+    /** The wheels' own sensors as learned on the road (service.TyreWheels): wheel → sensor address, JSON object. */
+    var tpmsOwn: String
+        get() = str("tpmsOwn", "{}")
+        set(v) = putStr("tpmsOwn", v)
 
     /** Head unit tilt sensor zero: gravity at rest "x,y,z", "" = not calibrated. */
     var tiltZero: String
@@ -1215,7 +1350,7 @@ class Settings private constructor(
             if (v == pressureBar) return
             p.edit().putBoolean("pressureBar", v).apply()
             DistanceUnits.bar = v
-            val kpa = Repo.rrAvailable.value.filter { it.unitsRu == "кПа" }.map { "rr:" + it.id }.toSet()
+            val kpa = Repo.rrAvailable.value.filter { DistanceUnits.kindOf(it.unitsRu) == DistanceUnits.Kind.PRESSURE }.map { "rr:" + it.id }.toSet()
             customAlarms = CustomAlarms.inPressureUnit(customAlarms, v) { DistanceUnits.kindOfMetric(it) == DistanceUnits.Kind.PRESSURE || it in kpa }
         }
 
@@ -1270,6 +1405,11 @@ class Settings private constructor(
         get() = p.getString("obdMapScales", "") ?: ""
         set(v) = p.edit().putString("obdMapScales", v).apply()
 
+    /** What each ELM327 and the car on it are known for (ssm.ObdLinkMemo): the protocol, what was refused. */
+    var obdLinks: String
+        get() = p.getString("obdLinks", "") ?: ""
+        set(v) = p.edit().putString("obdLinks", v).apply()
+
     var carTurbo: Boolean
         get() = p.getBoolean("carTurbo", true)
         set(v) { p.edit().putBoolean("carTurbo", v).apply(); Repo.carTurbo.value = v }
@@ -1296,9 +1436,27 @@ class Settings private constructor(
         get() = p.getFloat("screenInches", 0f)
         set(v) { p.edit().putFloat("screenInches", v).apply(); Repo.screenInches.value = v }
 
+    /** The row of the trip going on now; 0 when none is, or it isn't saved yet. After a restart: the trip the app was stopped in. */
     var currentTripId: Long
         get() = p.getLong("tripId", 0)
         set(v) = p.edit().putLong("tripId", v).apply()
+
+    /** The car of that trip (TripTracker.carKey): it goes on after a restart only in the same one. */
+    var tripCar: String
+        get() = p.getString("tripCar", "")!!
+        set(v) = p.edit().putString("tripCar", v).apply()
+
+    /** The counters А and Б ([TripMeter]) as JSON; empty: not begun yet. */
+    var tripMeterA: String
+        get() = str("tripMeterA", "")
+        set(v) = p.edit().putString("tripMeterA", v).apply()
+    var tripMeterB: String
+        get() = str("tripMeterB", "")
+        set(v) = p.edit().putString("tripMeterB", v).apply()
+    /** What «Информация о поездке» shows: "trip", "a" or "b". */
+    var tripMeterShown: String
+        get() = str("tripMeterShown", "trip")
+        set(v) = p.edit().putString("tripMeterShown", v).apply()
 }
 
 /** Process-wide state shared between the service and the UI. */
@@ -1310,8 +1468,17 @@ object Repo {
     /** Until when (Mono.ms()) a lost link keeps the last values: a mute ECU being brought back (see LINK_RECOVERY_MS). */
     val linkHoldUntil = MutableStateFlow(0L)
 
-    /** A mute ECU is being brought back in place (EcuService.recoverMute): the values on screen are the last ones, dimmed. */
+    /** A mute ECU is being brought back in place (EcuService.recoverMute): what the header says while the values are [stale]. */
     val linkRecovering = MutableStateFlow(false)
+
+    /** When the last sample came and how often they come on this link; fed by EcuService.onSnapshot. */
+    val sampleAge = SampleAge()
+
+    /**
+     * The values on the screens are the last ones and no longer of now ([SampleAge]), with the link still up: the cards are
+     * dimmed, the voice says so. False with the next sample, and once the values are wiped (dashes are not old).
+     */
+    val stale = MutableStateFlow(false)
     /**
      * The fuel sender the ECU reports, marked by hand in the settings: the litres in the tank now (a point at its
      * present reading, see FuelSensorCal.mark), or a negative value to forget the points; taken by the trip tracker.
@@ -1343,8 +1510,11 @@ object Repo {
     /** The defogger button's own file while it is written (service.DefogLog, uxfix #19). */
     val defogLogFile = MutableStateFlow<String?>(null)
 
-    /** Last ~60 s of samples for the live charts. */
-    val history = SampleLog<EcuSnapshot>(300)
+    /**
+     * Last ~60 s of samples for the live charts: the stream's 7-15 a second, all of them. About half a kilobyte each,
+     * 0.6 MB in all, which a 1 GB unit has.
+     */
+    val history = SampleLog<EcuSnapshot>(1200)
     val tcuInit = MutableStateFlow<EcuInit?>(null)
     val tcu = MutableStateFlow<TcuSnapshot?>(null)
     val tcuHistory = SampleLog<TcuSnapshot>(600)
@@ -1392,13 +1562,20 @@ object Repo {
     val topIcons = MutableStateFlow(TopIcons())
     /** Counts the times the Fast Poll switch was turned on: «try once more» for what the running service has learnt against the stream. */
     val fastPollRetry = MutableStateFlow(0)
+    /** The one-time note that «Быстрый опрос» is off on this car because of the ABS and DCCD lamps ([Settings.lampCare]). */
+    val lampNote = MutableStateFlow(false)
     val carVersion = MutableStateFlow(0)
     /** How many parameters the ECU is polled for (fewer than all = some are not supported). */
     val pollAddresses = MutableStateFlow(0)
+    /** When the engine unit, and the transmission's, last answered: how often the values really come (see RateMeter). */
+    val ecuRate = kg.forester.sg.service.RateMeter()
+    val tcuRate = kg.forester.sg.service.RateMeter(256, 600_000L)
     /** What the connected engine and transmission units can give from the RomRaider list. */
     val rrAvailable = MutableStateFlow<List<kg.forester.sg.ssm.RrParam>>(emptyList())
     /** Latest values of the ticked parameters, by id. */
     val rrValues = MutableStateFlow<Map<String, Double>>(emptyMap())
+    /** Extended parameters of this ROM found not to be what the base says (service.RomTrust): no values, the screens say why. */
+    val rrDistrust = MutableStateFlow<Set<String>>(emptySet())
     /** Ticked parameters that are being read now (the rest are not supported or answered nothing). */
     val rrPolled = MutableStateFlow<List<kg.forester.sg.ssm.RrParam>>(emptyList())
     val watchVersion = MutableStateFlow(0)
@@ -1510,6 +1687,8 @@ object Repo {
                 if (m.notice) settings.scaleResetNotice = true
             }
             uiScale.value = settings.uiScale
+            if (settings.lampCare(settings.lastRomId)) kg.forester.sg.ssm.SsmTrace.log("fast poll: off on ROM ${settings.lastRomId}, the ABS and DCCD lamps lit with it there", keep = true)
+            lampNote.value = settings.lampNote
             textScale.value = settings.textScale
             DistanceUnits.miles = settings.distanceUnit == DistanceUnits.MI
             DistanceUnits.bar = settings.pressureBar
@@ -1533,7 +1712,11 @@ object Repo {
             lpgOn.value = settings.lpgEnabled && kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.LPG)
             topIcons.value = settings.topIcons
             alertMute.value = settings.alertMute
-            customAlarms.value = settings.customAlarms
+            // «кПа абс.» and «кПа отн.» follow «Давление: бар» since beta28: an alarm set on one before gets its line in bar
+            // too, or it would wait paused for a new limit
+            val own = settings.customAlarms
+            val inUnit = if (DistanceUnits.bar) CustomAlarms.inPressureUnit(own, true) { it.startsWith("rr:") } else own
+            if (inUnit != own) settings.customAlarms = inUnit else customAlarms.value = own
             nameInside.value = settings.nameInside
             kg.forester.sg.ui.C.applyPalette(settings.uiTheme)
             kg.forester.sg.ui.C.applyTheme(settings.accentTheme)

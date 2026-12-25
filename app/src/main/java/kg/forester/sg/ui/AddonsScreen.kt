@@ -213,14 +213,15 @@ private fun snapshotWhy(why: String): String = when (why) {
  * Three segments: how much the add-ons on weigh on a weak unit. In the theme's accent at every level: a measure, not an
  * alarm (everything on is how every updated install starts, and nothing is wrong with it).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LoadMeter(weights: Int) {
     val level = AddonLoad.of(weights)
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            T("Нагрузка на магнитолу:", 13.sp, C.Sub)
-            Spacer(Modifier.width(4.dp))
-            T(AddonLoad.TITLES[level], 13.sp, C.Violet, FontWeight.SemiBold)
+        // beside its name where both fit, else on a line of its own: squeezed at the end of the row, it broke as «средня/я»
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            T("Нагрузка на магнитолу:", 13.sp, C.Sub, maxLines = 1)
+            T(AddonLoad.TITLES[level], 13.sp, C.Violet, FontWeight.SemiBold, maxLines = 1)
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -324,7 +325,7 @@ private fun AddonCard(a: Addon, on: Boolean, used: List<String>, moving: Boolean
             T(a.title, 16.sp, if (on) C.Text else C.Sub, FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 2)
             androidx.compose.material3.Switch(
                 on, if (moving) null else onSwitch, enabled = !moving,
-                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple),
+                colors = switchColors(),
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -453,7 +454,7 @@ private fun AddonDetails(id: String, moving: Boolean, onClose: () -> Unit, onSwi
             }
             androidx.compose.material3.Switch(
                 on, if (moving) null else onSwitch, enabled = !moving,
-                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple),
+                colors = switchColors(),
             )
             IconTap(Lucide.X, "Закрыть", onClose, tint = C.Sub)
         }
@@ -529,8 +530,8 @@ fun PacksSheet(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AddonBadgeIcon(a.id, a.id in on, 28.dp)
                 Spacer(Modifier.width(8.dp))
-                T(a.title, 15.sp, weight = FontWeight.SemiBold)
-                if (a.id !in on) T("  · выключено", 13.sp, C.Sub)
+                T(a.title, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
+                if (a.id !in on) T("  · выключено", 13.sp, C.Sub, maxLines = 1)
             }
             list.forEach { p -> Spacer(Modifier.height(6.dp)); PackLine(ctx, p.id) }
         }

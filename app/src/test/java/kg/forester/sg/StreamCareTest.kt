@@ -72,6 +72,8 @@ class StreamCareTest {
         assertFalse(p.framed(rom))
         assertEquals(2000L, p.silent(rom))
         assertEquals("the top step stays", 2000L, p.silent(rom))
+        assertEquals("not saved before the ECU is back (beta28)", "", saved)
+        p.kept(rom)
         assertEquals("$rom=2000", saved)
         // the next drive starts from it
         val again = RestartPause(load = { saved })
@@ -96,6 +98,7 @@ class StreamCareTest {
         // a real one: the ECU came back, the step stays, a later forget has nothing to take
         assertEquals(300L, p.silent(rom))
         p.kept(rom)
+        assertEquals("$rom=300", saved)
         p.forget(rom)
         assertEquals(300L, p.pauseMs(rom))
         assertEquals("$rom=300", saved)

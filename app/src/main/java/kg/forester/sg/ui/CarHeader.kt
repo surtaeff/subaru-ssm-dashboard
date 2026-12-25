@@ -15,7 +15,7 @@ import kg.forester.sg.ssm.EngineInfo
  * settings' text is shown as before.
  */
 @Composable
-fun rememberCarHeader(): Pair<String, String> {
+fun rememberCarHeader(typed: Boolean = true): Pair<String, String> {
     val ctx = LocalContext.current
     val init by Repo.ecuInit.collectAsState()
     val demo by Repo.demoOn.collectAsState()
@@ -32,10 +32,10 @@ fun rememberCarHeader(): Pair<String, String> {
         val link by Repo.link.collectAsState()
         return kg.forester.sg.data.CarKind.header(
             make?.name, vin.ifEmpty { s.lastVin }, link == kg.forester.sg.data.LinkState.CONNECTED,
-            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), s.carTitle, s.carTitleCustom,
+            java.util.Calendar.getInstance().get(java.util.Calendar.YEAR), s.carTitle, typed && s.carTitleCustom,
         )
     }
-    return carHeader(engine, s.carTitle, s.carSub, s.carTitleCustom)
+    return carHeader(engine, s.carTitle, s.carSub, typed && s.carTitleCustom)
 }
 
 /** The 3D car closest to the ECU's car ("JDM Forester XT 2003 AT" → SG5), null when nothing fits. */

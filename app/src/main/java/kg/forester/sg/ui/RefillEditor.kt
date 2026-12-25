@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -102,7 +101,7 @@ fun RefillEditDialog(r: Refill, onClose: () -> Unit, onDone: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         NumField("Цена за ${if (u == "м³") "м³" else "литр"}, ${s.currency}", price) { price = it }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { full = !full }) {
-            Checkbox(full, { full = it }, colors = CheckboxDefaults.colors(checkedColor = C.Purple))
+            Checkbox(full, { full = it }, colors = checkboxColors())
             T(if (gas) "До отсечки (полный баллон)" else "До полного бака", 15.sp)
         }
         // what this full refill said of the coefficient: the driver may take it with a tap

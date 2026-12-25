@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import com.composables.icons.lucide.Wind
 import com.composables.icons.lucide.Box
 import androidx.compose.foundation.verticalScroll
@@ -77,7 +76,7 @@ fun HealthScreen() {
     val car3d = kg.forester.sg.addons.AddonCatalog.CAR3D in addonsOn
     if (!tyres && tab == 2) tab = 0
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Мотор", tab == 0, { tab = 0 }, Lucide.HeartPulse, Modifier.keepInView(tab == 0))
             if (!other) {
                 Chip("Обучение", tab == 4, { tab = 4 }, Lucide.Wind, Modifier.keepInView(tab == 4))
@@ -368,8 +367,10 @@ private fun KnockGrid(map: kg.forester.sg.data.KnockMap, turbo: Boolean, picked:
                         .clickable { onPick(i) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (n > 0) T("$n", 10.sp, C.Text, FontWeight.SemiBold, maxLines = 1)
-                    else if (shift > 0) T("$shift", 10.sp, C.Text.copy(alpha = 0.8f), maxLines = 1)
+                    // as large as the cell lets it: the text floor of a parked screen is taller than the cell, and cut the digit
+                    val least = (LocalCar.current.secondary.value * 0.55f).sp
+                    if (n > 0) FitText("$n", LocalCar.current.secondary, color = C.Text, weight = FontWeight.SemiBold, min = least)
+                    else if (shift > 0) FitText("$shift", LocalCar.current.secondary, color = C.Text.copy(alpha = 0.8f), min = least)
                 }
             }
         }
@@ -423,13 +424,15 @@ private fun KnockOptions(all: Boolean, ctx: android.content.Context) {
 /** Boost now against the target, and the last full-throttle pull. */
 @Composable
 private fun BoostCards(d: kg.forester.sg.service.DiagState, g: kg.forester.sg.service.GuardState) {
-    val e by Repo.live.collectAsState()
-    val gauge = e.gaugeKpa
+    val live = Repo.live.collectAsState()
+    val boost by rememberDigits { live.value.gaugeKpa?.let { "%.2f".format(it / 100f) } ?: "—" }
+    // the error of the boost that stands beside it: the three tiles add up
+    val gauge = boost.replace(',', '.').toFloatOrNull()?.let { it * 100f }
     val target = g.targetBoostKpa
     val err = if (target != null && gauge != null && gauge > 0f) target - gauge else null
     Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatTile(Lucide.Gauge, "Наддув", gauge?.let { "%.2f".format(it / 100f) } ?: "—", "бар сейчас", Modifier.weight(1f))
-        StatTile(Lucide.Target, "Цель ЭБУ", target?.let { "%.2f".format(it / 100f) } ?: "—", if (target == null) "нет в прошивке" else "бар", Modifier.weight(1f))
+        StatTile(Lucide.Gauge, "Наддув", boost, "бар сейчас", Modifier.weight(1f))
+        StatTile(Lucide.Target, "Цель ЭБУ", target?.let { "%.2f".format(it / 100f) } ?: "—", if (target != null) "бар" else if (g.noTarget) "нет в прошивке" else "нет данных", Modifier.weight(1f))
         StatTile(Lucide.Crosshair, "Ошибка", err?.let { "%+.2f".format(it / 100f) } ?: "—", "цель − факт", Modifier.weight(1f),
             if (err != null && (err >= 15f || err <= -20f)) C.Orange else C.Text)
     }
@@ -572,7 +575,8 @@ internal fun KnockDetails() {
         StatTile(Lucide.Waves, "FLKC (обучение)", g.flkc?.let { "%.1f°".format(it) } ?: "—", "выученная", Modifier.weight(1f),
             if (Warn.of("flkc").hits(g.flkc)) C.Orange else C.Text, warn = Warn.of("flkc").hits(g.flkc))
     }
-    if (iam == null) {
+    // no note while the car is not connected: a dash says no more than that
+    if (iam == null && (g.noIam || kg.forester.sg.data.CanEcu.active)) {
         Spacer(Modifier.height(8.dp))
         NoteBox(if (kg.forester.sg.data.CanEcu.active) "Link не передаёт IAM и коррекции детонации: ими управляет сам ЭБУ. " +
             "Уровень детонации из его потока есть на «Датчиках» (Детонация, по цилиндрам в Generic Dash)."
@@ -670,17 +674,17 @@ internal fun WatchedDetails() {
 private fun WatchedList() {
     listOf(
         Triple(Lucide.Flame, "Детонация", "IAM ниже 0,75, −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает"),
-        Triple(Lucide.Droplets, "Смесь", "ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе"),
+        Triple(Lucide.Droplets, "Смесь", "ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция на пределе или качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе"),
         Triple(Lucide.Fan, "Наддув", "перенаддув и крип, отсечка топлива, езда на пружине, недобор цели при соленоиде на пределе, плавающий наддув, точка выхода на наддув уехала вверх, бедная смесь под наддувом, турботаймер"),
         Triple(Lucide.Gauge, "Холостой ход", "плавающие, высокие или низкие обороты, AVCS не возвращается, слабое разрежение"),
-        Triple(Lucide.Thermometer, "Охлаждение", "горячо от 102°, перегрев от 105°, выше 100° на скорости, перегрев только в пробке (вентиляторы), резкий рост за минуту на ровном ходу при работающем вентиляторе (про прокладку только с третьей такой поездки), рост в пробке при включённом вентиляторе (реле первой скорости)"),
+        Triple(Lucide.Thermometer, "Охлаждение", "у Subaru с EJ горячо от 102°, перегрев от 105°, выше 100° на скорости, у других машин пределы выше или свои, по привычной температуре; перегрев только в пробке (вентиляторы), резкий рост за минуту на ровном ходу при работающем вентиляторе (про прокладку только с третьей такой поездки), рост в пробке при включённом вентиляторе (реле первой скорости)"),
         Triple(Lucide.Snowflake, "Холодный мотор", "высокие обороты, полный газ или наддув на непрогретом масле"),
         Triple(Lucide.Repeat, "Термостат", "20 минут езды, а ОЖ ниже 72°"),
         Triple(Lucide.Cog, "АКПП", "ATF от 100°, 110° и 120°, странный датчик, проскальзывание блокировки и пробуксовка на полном газу (и сцепления на МКПП), аварийный режим на третьей"),
         Triple(Lucide.Disc3, "Полный привод", "передние и задние колёса крутятся с разной скоростью: разный износ или давление"),
-        Triple(Lucide.BatteryCharging, "АКБ и генератор", "разряд на стоянке, слабый пуск, не заряжает ниже 12,6 В, перезаряд выше 15 В, магнитола не выключилась. 12,5–13 В на ходу у Subaru 2001–2008 норма"),
+        Triple(Lucide.BatteryCharging, "АКБ и генератор", "разряд на стоянке, слабый пуск, не заряжает (ниже 12,2–12,35 В), перезаряд выше 15 В, магнитола не выключилась. 12,5–13 В на ходу у Subaru 2001–2008 бывает и у исправной, но больше 12 минут подряд без зарядки приложение отметит"),
         Triple(Lucide.Cpu, "Доп датчики", "давление топлива к коллектору (около 3 бар) и его пульсации, масло на 3500 горячим, эффективность интеркулера, горячий впуск на полном газу"),
-        Triple(Lucide.ThermometerSnowflake, "Датчики", "после долгой стоянки ОЖ и воздух показывают по-разному, нереальное атмосферное давление"),
+        Triple(Lucide.ThermometerSnowflake, "Датчики", "после долгой стоянки ОЖ и воздух показывают по-разному, невозможное атмосферное давление"),
         Triple(Lucide.Wrench, "ТО и шины", "сроки по пробегу, времени, моточасам; давление в шинах"),
     ).forEachIndexed { i, (icon, title, sub) ->
         if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border.copy(alpha = 0.6f)))
@@ -726,7 +730,8 @@ private fun StatTile(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = C.Sub, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(6.dp))
-            T(label, 12.sp, C.Sub, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+            // two lines rather than «FLKC (обуч…», and a smaller size rather than a word torn in two
+            FitText(label, LocalCar.current.secondary, Modifier.weight(1f, fill = false), C.Sub, maxLines = 2, min = (LocalCar.current.secondary.value * 0.7f).sp)
             if (warn) { Spacer(Modifier.width(6.dp)); Icon(Lucide.TriangleAlert, "Выше нормы", tint = C.Warn, modifier = Modifier.size(16.dp)) }
         }
         Spacer(Modifier.height(4.dp))
@@ -1043,8 +1048,8 @@ private fun ServiceDialog(item: ServiceItem, onClose: () -> Unit) {
         },
         dismissButton = {
             Row {
-                if (item.custom) TextButton({ Maintenance.remove(item.id); onClose() }) { Text("Удалить") }
-                TextButton(onClose) { Text("Отмена") }
+                if (item.custom) TextButton({ Maintenance.remove(item.id); onClose() }) { Text("Удалить", color = C.Red) }
+                TextButton(onClose) { Text("Отмена", color = C.Text) }
             }
         },
         containerColor = C.Card, titleContentColor = C.Text, textContentColor = C.Text,
@@ -1085,7 +1090,9 @@ private fun TyresTab() {
             NumberField("Предупреждать ниже, бар", min) { min = it; it.toFloatOrNull()?.takeIf { v -> v in 0.5f..4f }?.let { v -> s.tpmsMinBar = v } }
             Spacer(Modifier.height(10.dp))
             T("Датчик 1 — переднее левое, 2 — переднее правое, 3 — заднее левое, 4 — заднее правое. Если перепутали — нажмите " +
-                "на одно колесо, потом на другое: датчики поменяются местами. Предупреждение придёт и при медленной утечке " +
+                "на одно колесо, потом на другое: датчики поменяются местами. За несколько минут езды приложение запомнит датчики " +
+                "вашей машины и не будет слушать соседские. Поставили новый датчик — он займёт своё колесо сам, минут через десять езды. " +
+                "Датчик молчит 20 минут — вместо давления будет прочерк. Предупреждение придёт и при медленной утечке " +
                 "(минус 0,15 бар за 5–10 минут). Неизвестные датчики с «TPMS» в имени пишутся в журнал обмена — пришлите его, добавлю поддержку. " +
                 "Комплекты со своим экраном (на солнечной батарее, в прикуриватель) обычно работают на 433 МГц и говорят только со своим экраном: " +
                 "магнитола их не слышит. Нужны датчики с Bluetooth, те, что работают с приложением на телефоне.", 11.sp, C.Sub)
@@ -1111,8 +1118,8 @@ private fun TyresTab() {
                                 T(Tpms.NAMES[w] ?: w, 12.sp, C.Sub)
                                 T(r?.let { "%.2f".format(it.bar) } ?: "—", 30.sp, if (bad) C.Red else C.Text, FontWeight.Bold)
                                 T("бар", 12.sp, C.Sub)
-                                if (r != null) T("%.0f° · батарея %d%%".format(r.tempC, r.battery) +
-                                    " · ${((System.currentTimeMillis() - r.timeMs) / 60_000)} мин назад", 11.sp, C.Sub)
+                                if (r != null) T((r.tempC?.let { "%.0f°".format(it) } ?: "—") + " · батарея ${r.battery}%" +
+                                    " · ${r.age(kg.forester.sg.data.Mono.ms())} мин назад", 11.sp, C.Sub)
                             }
                         }
                     }
@@ -1150,6 +1157,8 @@ private fun AlertsTab() {
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
             PanelTitle(Lucide.Bell, "Свои тревоги")
             CustomAlarmList()
+            Spacer(Modifier.height(16.dp))
+            AlertOutsideSetting()
             Spacer(Modifier.height(16.dp))
             PanelTitle(Lucide.BellOff, "Какие показывать") { AlertMuteReset() }
             AlertMuteList()

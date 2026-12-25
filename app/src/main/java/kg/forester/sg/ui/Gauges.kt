@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -438,7 +437,7 @@ fun Dial(
     min: Float = 0f, format: String = "%.0f",
     range: () -> Pair<Float, Float>? = { null }, minMark: Boolean = true,
     /** For the design «Линза»: the value's name, its warning line, its gear when it is the speed. Others don't show them. */
-    name: String? = null, warn: WarnRule? = null, gear: (() -> String?)? = null,
+    name: String? = null, warn: WarnRule? = null, gear: (() -> ShownGear?)? = null,
     /** [name] goes on the face of the other dials too («Название внутри прибора»). */
     nameOn: Boolean = false,
 ) {
@@ -454,11 +453,7 @@ fun Dial(
         else if (style.lumen != null && style.image == null) LumenDial(style.lumen, value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, warn, faceName, gear)
         else if (style.lens && style.image == null) LensDial(value, max, step, labelDiv, unit, redFrom, modifier, style, min, format, name, warn, gear)
         else if (style.design != null && style.image == null) DesignDial(style.design, value, max, step, labelDiv, unit, redFrom, modifier, style, min, format, warn)
-        else if (faceName == null) DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, minMark)
-        else Box(modifier) {
-            DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, Modifier.fillMaxSize(), style, min, format, range, minMark)
-            NameOnFace(faceName, style)
-        }
+        else DialBody(value, max, step, labelDiv, unit, scaleNote, redFrom, modifier, style, min, format, range, minMark, faceName)
     }
 }
 
@@ -468,6 +463,8 @@ private fun DialBody(
     redFrom: Float?, modifier: Modifier, style: DialStyle = DialStyles.first(),
     min: Float = 0f, format: String = "%.0f",
     range: () -> Pair<Float, Float>? = { null }, minMark: Boolean = true,
+    /** The value's name, when it goes on the face. */
+    faceName: String? = null,
 ) {
     val reading = remember(value, min, max) { androidx.compose.runtime.derivedStateOf { (value.value ?: min).coerceIn(min, max) } }
     // the smoothed value is read only while drawing: the needle's frames redraw the dial without recomposing it
@@ -503,52 +500,52 @@ private fun DialBody(
                 val hot = redFrom != null && reading.value >= redFrom
                 drawDial(at, min, max, step, labelDiv, redFrom, style, photo, rings(), DialLayer.LIVE, arcBrush, hotBrush, hot)
                 drawLayer(scale)
-                // a read-out sits below the hub, where the needle passes at the bottom of the scale: the needle goes over it
-                if (ro == null) drawDial(at, min, max, step, labelDiv, redFrom, style, photo, layer = DialLayer.NEEDLE)
+                // the reading and a read-out's window stand where the needle doesn't come (ReadingMath.foot)
+                drawDial(at, min, max, step, labelDiv, redFrom, style, photo, layer = DialLayer.NEEDLE)
                 peaks.value()?.let { drawPeakMarks(it, min, max, style, minMark) }
             }
         }
     }
     // and the dial in a layer of its own, so the needle's frames re-record only the dial, not the screen around it
     Box(modifier.graphicsLayer().then(dial), contentAlignment = Alignment.Center) {
-        if (ro != null) {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val d = minOf(maxWidth, maxHeight)
-                Column(
-                    Modifier.align(Alignment.Center).padding(top = d * 0.42f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // sized by the scale's widest number, so the digits keep their size from «99» to «100»
-                    if (!style.hideValue) ReadoutBox(text, ro, d * 0.44f * style.reading.coerceAtMost(1.3f), style.value, ReadingMath.widest(format, min, max))
-                    T(unit, (d.value * 0.075f).coerceIn(8f, 13f).sp, style.unit, maxLines = 1)
-                }
-            }
-            Canvas(Modifier.fillMaxSize()) { drawDial(anim.value.floatValue.coerceIn(min, max), min, max, step, labelDiv, redFrom, style, photo, layer = DialLayer.NEEDLE) }
-        } else {
-            val widest = remember(format, min, max) { ReadingMath.widest(format, min, max) }
-            val em = rememberReadingEm(widest)
-            val place = remember(style, min, max, step, labelDiv, em) { ReadingMath.plain(style, em, ReadingMath.labels(style, min, max, step, labelDiv)) }
-            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                // the scale's radius, as drawDial has it
-                val r = minOf(maxWidth, maxHeight) / 2 * (if (style.outer != null || style.rings.isNotEmpty()) 0.9f else 1f)
-                val mid = maxHeight / 2
-                if (!style.hideValue) {
-                    // a value past the scale's end may be longer than the widest number on it
-                    val size = r * place.size * (if (text.length > widest.length) ReadingMath.em(widest) / ReadingMath.em(text) else 1f)
-                    val line = size * 1.4f
-                    Box(Modifier.offset(y = mid + r * place.y - line / 2).height(line), contentAlignment = Alignment.Center) {
-                        // the needle goes behind the number in the middle of the scale: an edge of the face's colour parts them
-                        val edge = if (style.image == null && ReadingMath.hasHub(style)) style.face.firstOrNull()?.compositeOver(C.palette.bg) else null
-                        ReadingText(text, with(LocalDensity.current) { size.toSp() }, style.value, style.numShadow, edge)
-                    }
-                }
-                Column(Modifier.offset(y = mid + r * ReadingMath.unitTop(style, place, !style.hideValue)), horizontalAlignment = Alignment.CenterHorizontally) {
-                    // on a small picture of a dial the unit goes down with it, or it would be larger than the reading
-                    T(unit, (r.value * 0.2f).coerceIn(6f, 12f).sp, style.unit, maxLines = 1)
-                    if (scaleNote != null) T(scaleNote, (r.value * 0.17f).coerceIn(5f, 10f).sp, style.unit.copy(alpha = 0.6f), maxLines = 1)
-                }
-            }
+        val widest = remember(format, min, max) { ReadingMath.widest(format, min, max) }
+        val em = rememberReadingEm(widest)
+        val place = remember(style, min, max, step, labelDiv, em) {
+            val spots = ReadingMath.labels(style, min, max, step, labelDiv)
+            if (style.readout != null) ReadingMath.window(style, spots) else ReadingMath.clear(style, em, spots)
         }
+        // the reading at the foot of the scale: the unit between it and the hub, the scale's «x1000» or the name over the hub
+        val low = !style.hideValue && ReadingMath.atFoot(style, place)
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            // the scale's radius, as drawDial has it
+            val r = minOf(maxWidth, maxHeight) / 2 * (if (style.outer != null || style.rings.isNotEmpty()) 0.9f else 1f)
+            val mid = maxHeight / 2
+            if (!style.hideValue && ro != null) {
+                val w = r * place.size
+                // sized by the scale's widest number, so the digits keep their size from «99» to «100»
+                Box(Modifier.offset(y = mid + r * place.y - w * (ReadingMath.WINDOW_TALL / 2f))) { ReadoutBox(text, ro, w, style.value, widest) }
+            } else if (!style.hideValue) {
+                // a value past the scale's end may be longer than the widest number on it
+                val size = r * place.size * (if (text.length > widest.length) ReadingMath.em(widest) / ReadingMath.em(text) else 1f)
+                val line = size * 1.4f
+                Box(Modifier.offset(y = mid + r * place.y - line / 2).height(line), contentAlignment = Alignment.Center) {
+                    // where the needle still goes behind the number, an edge of the face's colour parts them
+                    val edge = if (style.image == null && !low && ReadingMath.hasHub(style)) style.face.firstOrNull()?.compositeOver(C.palette.bg) else null
+                    ReadingText(text, with(LocalDensity.current) { size.toSp() }, style.value, style.numShadow, edge)
+                }
+            }
+            val note = scaleNote.takeIf { ro == null }
+            val noteSp = (r.value * 0.17f).coerceIn(5f, 10f).sp
+            val unitTop = ReadingMath.unitTop(style, place, !style.hideValue, if (ro != null) ReadingMath.WINDOW_TALL / 2f else ReadingMath.HALF_DIGIT)
+            Column(Modifier.offset(y = mid + r * unitTop), horizontalAlignment = Alignment.CenterHorizontally) {
+                // on a small picture of a dial the unit goes down with it, or it would be larger than the reading
+                T(unit, (r.value * 0.2f).coerceIn(6f, 12f).sp, style.unit, maxLines = 1)
+                if (note != null && !low) T(note, noteSp, style.unit.copy(alpha = 0.6f), maxLines = 1)
+            }
+            // a name over the hub takes the note's place: the scale's «0 … 8» beside the full number says it
+            if (note != null && low && faceName == null) T(note, noteSp, style.unit.copy(alpha = 0.6f), modifier = Modifier.offset(y = mid - r * 0.33f), maxLines = 1)
+        }
+        if (faceName != null) NameOnFace(faceName, style, up = low)
     }
 }
 
@@ -591,12 +588,11 @@ private fun rememberReadingEm(text: String): Float {
 private fun rememberRingFill(): () -> List<Float?> {
     val e = liveState()
     val ts = tripState()
-    val tank = kg.forester.sg.data.Repo.settings.tankL
     val profile = kg.forester.sg.data.Repo.engineProfile.collectAsState()
     val rpmShare = remember { androidx.compose.runtime.derivedStateOf { ((e.value.rpm ?: 0) / profile.value.rpmTop).coerceIn(0f, 1f) } }
     val rpm = rememberSmooth(rpmShare, 1f) { e.value.rpm != null }
-    return remember(tank) {
-        { listOf(e.value.rpm?.let { rpm.value.floatValue }, ts.value.fuelLeftL?.takeIf { tank > 0 }?.let { (it / tank).toFloat() }) }
+    return remember {
+        { listOf(e.value.rpm?.let { rpm.value.floatValue }, ts.value.fuelShare) }
     }
 }
 
@@ -608,7 +604,7 @@ private fun rememberRingFill(): () -> List<Float?> {
 private fun ReadoutBox(text: String, ro: Readout, width: androidx.compose.ui.unit.Dp, plainColor: Color, widest: String) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(width * 0.08f)
     Box(
-        Modifier.size(width, width * 0.38f).clip(shape).background(ro.bg)
+        Modifier.size(width, width * ReadingMath.WINDOW_TALL).clip(shape).background(ro.bg)
             .border(1.dp, ro.border, shape).padding(horizontal = width * 0.06f),
         contentAlignment = Alignment.CenterEnd,
     ) {
@@ -1103,7 +1099,7 @@ fun StylePicker(
                     T("Цифра в центре", 13.sp, C.Sub)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
                     androidx.compose.material3.Switch(numberShown, onNumber,
-                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                        colors = switchColors())
                 }
             }
             if (options != null) DialOptionRows(options, onOptions)
@@ -1320,11 +1316,11 @@ private fun DialOptionRows(o: DialOptions, onChange: (DialOptions) -> Unit) {
         T("Эффект стекла", 13.sp, C.Sub)
         androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
         androidx.compose.material3.Switch(o.glass, { onChange(o.copy(glass = it)) },
-            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            colors = switchColors())
         androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 12.dp))
         T("Мигать при превышении", 13.sp, C.Sub)
         androidx.compose.foundation.layout.Spacer(Modifier.padding(4.dp))
         androidx.compose.material3.Switch(o.alert, { onChange(o.copy(alert = it)) },
-            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            colors = switchColors())
     }
 }

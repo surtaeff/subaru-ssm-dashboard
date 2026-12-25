@@ -31,10 +31,23 @@ data class Trip(
     val gasL: Double = 0.0,
     val gasKm: Double = 0.0,
     val gasEqL: Double = 0.0,
+    /**
+     * Km of [distanceKm] whose fuel nobody counted: a car that gives nothing to count it by, or the road covered by GPS
+     * while the ECU was silent (see [kg.forester.sg.service.GpsPath]). They are left out of the average, not taken as
+     * driven on nothing.
+     */
+    val noFuelKm: Double = 0.0,
 ) {
     /** Never negative: trips saved before the clock-jump fix can end before they began. */
     val durationS: Long get() = ((endMs - startMs) / 1000).coerceAtLeast(0)
-    val per100: Double? get() = if (distanceKm > 0.5) fuelL / distanceKm * 100 else null
+    /** The km the litres belong to: what the average is counted on. */
+    val fuelKm: Double get() = (distanceKm - noFuelKm).coerceAtLeast(0.0)
+    /** Null without the km for it, and without litres: no car drives half a kilometre on nothing, the fuel wasn't counted. */
+    val per100: Double? get() = if (fuelKm > 0.5 && fuelL > 0) fuelL / fuelKm * 100 else null
+    /** The engine ran and the car hardly moved: a stop, whatever is known of its fuel. */
+    val parked: Boolean get() = distanceKm <= 0.5
+    /** The litres are worth showing: a trip of a car whose fuel can't be counted has none, not 0.0. */
+    val fuelKnown: Boolean get() = fuelL > 0
     val avgSpeed: Double get() = if (durationS > 0) distanceKm / (durationS / 3600.0) else 0.0
     /** Petrol that left the tank: the engine's burn less what ran on gas. */
     val petrolL: Double get() = (fuelL - gasEqL).coerceAtLeast(0.0)
@@ -55,9 +68,16 @@ data class Refill(
     val kBefore: Double = 0.0,
 )
 
-/** 10-second consumption buckets for the charts; as in [Trip], [gasEqL] is the part of [fuelL] burnt as gas, [gasL] that gas. */
-data class Bucket(val timeMs: Long, val fuelL: Double, val km: Double, val gasL: Double = 0.0, val gasEqL: Double = 0.0) {
+/**
+ * 10-second consumption buckets for the charts; as in [Trip], [gasEqL] is the part of [fuelL] burnt as gas, [gasL] that
+ * gas, [noFuelKm] the part of [km] whose fuel wasn't counted.
+ */
+data class Bucket(
+    val timeMs: Long, val fuelL: Double, val km: Double, val gasL: Double = 0.0, val gasEqL: Double = 0.0, val noFuelKm: Double = 0.0,
+) {
     val petrolL: Double get() = (fuelL - gasEqL).coerceAtLeast(0.0)
+    /** The km the litres belong to. */
+    val fuelKm: Double get() = (km - noFuelKm).coerceAtLeast(0.0)
 }
 
 /** [info]: further numbers of the reading as "key=value;key=value" (parked_h, intake_c, crank_rpm, recovery_s, idle_v, rev_v…). */
@@ -83,7 +103,8 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
         if (oldVersion in 2..3) db.execSQL("ALTER TABLE battery ADD COLUMN info TEXT DEFAULT ''")
         // the gas system (ГБО): columns added, nothing taken away; a column already there is left as it is (a backup
         // of version 5 written as 4 for older builds, see BACKUP_AS; a newer database stamped 5, see VERSION)
-        if (oldVersion < 5) V5_COLUMNS.forEach { (table, column) ->
+        // and the km without counted fuel (version 6), the same way
+        if (oldVersion < 6) (V5_COLUMNS + V6_COLUMNS).forEach { (table, column) ->
             if (!hasColumn(db, table, column.substringBefore(' '))) db.execSQL(addColumnSql(table, column))
         }
     }
@@ -109,17 +130,18 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
          * version, and the newer build's own step from it runs again on it once that build is back. Every step of
          * [onUpgrade] must therefore be one that may find its work already done (look before adding, IF NOT EXISTS).
          */
-        const val VERSION = 5
+        const val VERSION = 6
 
         /**
          * A backup's database of version [BACKUP_FROM] with no gas refills is written as version [BACKUP_AS] (see
-         * Backup.write), so 1.0-beta19 and older restore it instead of failing to open it ("can't downgrade"): version
-         * 5 only adds columns at the rows' ends, with defaults, and those builds read the rows by position and write
-         * them by name. Gas refills would read there as petrol ones (in the journal and the calibration): a database
-         * with any keeps 5. This build upgrades a relabelled copy back with nothing to do (the columns are looked for
-         * first). Only from 5: a later version's changes need their own check before it is relabelled.
+         * Backup.write), so 1.0-beta19 and older restore it instead of failing to open it ("can't downgrade"): versions
+         * 5 and 6 only add columns at the rows' ends, with defaults, and those builds read the rows by position and
+         * write them by name. Gas refills would read there as petrol ones (in the journal and the calibration): a
+         * database with any keeps its version (1.0-beta20 and newer open it, see [onDowngrade]). This build upgrades a
+         * relabelled copy back with nothing to do (the columns are looked for first). Only from 6: a later version's
+         * changes need their own check before it is relabelled.
          */
-        const val BACKUP_FROM = 5
+        const val BACKUP_FROM = 6
         const val BACKUP_AS = 4
 
         private val SQLITE_MAGIC = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
@@ -141,10 +163,10 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
             """CREATE TABLE trips(id INTEGER PRIMARY KEY AUTOINCREMENT, start INTEGER, end INTEGER,
                km REAL, fuel REAL, city_km REAL, city_l REAL, hwy_km REAL, hwy_l REAL, mix_km REAL, mix_l REAL,
                idle_s REAL, hard_accel INTEGER, hard_brake INTEGER, max_boost REAL, max_rpm INTEGER, idle_l REAL DEFAULT 0,
-               gas_l REAL DEFAULT 0, gas_km REAL DEFAULT 0, gas_eq_l REAL DEFAULT 0)""",
+               gas_l REAL DEFAULT 0, gas_km REAL DEFAULT 0, gas_eq_l REAL DEFAULT 0, nofuel_km REAL DEFAULT 0)""",
             """CREATE TABLE refills(id INTEGER PRIMARY KEY AUTOINCREMENT, time INTEGER, liters REAL,
                price REAL, full INTEGER, computed REAL, fuel INTEGER DEFAULT 0, k REAL DEFAULT 0)""",
-            "CREATE TABLE buckets(time INTEGER PRIMARY KEY, fuel REAL, km REAL, gas REAL DEFAULT 0, gas_eq REAL DEFAULT 0)",
+            "CREATE TABLE buckets(time INTEGER PRIMARY KEY, fuel REAL, km REAL, gas REAL DEFAULT 0, gas_eq REAL DEFAULT 0, nofuel_km REAL DEFAULT 0)",
         )
 
         /** Version 5: the gas system's columns, appended in the order [CREATE] has them. */
@@ -154,11 +176,14 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
             "buckets" to "gas REAL DEFAULT 0", "buckets" to "gas_eq REAL DEFAULT 0",
         )
 
+        /** Version 6: the km whose fuel wasn't counted (see [Trip.noFuelKm]); 0 on every older row, which so reads as before. */
+        val V6_COLUMNS = listOf("trips" to "nofuel_km REAL DEFAULT 0", "buckets" to "nofuel_km REAL DEFAULT 0")
+
         fun addColumnSql(table: String, column: String) = "ALTER TABLE $table ADD COLUMN $column"
 
         // the queries by name, so the migration test runs them on an upgraded copy of the tables (DbMigrationTest)
         const val TRIP_COLUMNS = "id,start,end,km,fuel,city_km,city_l,hwy_km,hwy_l,mix_km,mix_l,idle_s,hard_accel,hard_brake," +
-            "max_boost,max_rpm,idle_l,gas_l,gas_km,gas_eq_l"
+            "max_boost,max_rpm,idle_l,gas_l,gas_km,gas_eq_l,nofuel_km"
         const val REFILL_COLUMNS = "id,time,liters,price,full,computed,fuel,k"
 
         fun tripsSql(limit: Int) = "SELECT $TRIP_COLUMNS FROM trips ORDER BY start DESC LIMIT $limit"
@@ -171,15 +196,28 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
         const val USED_SINCE_SQL = "SELECT COALESCE(SUM(fuel-gas_eq),0), COALESCE(SUM(gas),0) FROM buckets WHERE time>=?"
 
         fun bucketsSql(stepMs: Long, offMs: Long) =
-            "SELECT ((time+$offMs)/$stepMs)*$stepMs-$offMs AS t, SUM(fuel), SUM(km), SUM(gas), SUM(gas_eq) FROM buckets WHERE time>=? GROUP BY t ORDER BY t"
+            "SELECT ((time+$offMs)/$stepMs)*$stepMs-$offMs AS t, SUM(fuel), SUM(km), SUM(gas), SUM(gas_eq), SUM(nofuel_km) FROM buckets WHERE time>=? GROUP BY t ORDER BY t"
+
+        /** The km and the litres the all-time average is counted on: the trips whose fuel was counted, their km without it left out. */
+        const val FUEL_TOTALS_SQL = "SELECT COALESCE(SUM(MAX(km-nofuel_km,0)),0), COALESCE(SUM(fuel),0) FROM trips WHERE fuel>0"
+
+        /**
+         * A 10 s bucket goes in by adding, in two steps (SQLite 3.22 of Android 9 has no upsert): an empty row if there
+         * is none, then the sums. The same 10 s come twice when the app starts anew within them, when the clock is
+         * moved and when a trip ends; a REPLACE there threw away what the first one held.
+         */
+        val BUCKET_ADD_SQL = listOf(
+            "INSERT OR IGNORE INTO buckets(time,fuel,km,gas,gas_eq,nofuel_km) VALUES(?,0,0,0,0,0)",
+            "UPDATE buckets SET fuel=fuel+?, km=km+?, gas=gas+?, gas_eq=gas_eq+?, nofuel_km=nofuel_km+? WHERE time=?",
+        )
 
         /** The buckets before [before] merged into [step] slots: every column summed, or the gas would be lost on the way. */
         fun compactSql(step: Long, before: Long) = listOf(
             "DROP TABLE IF EXISTS agg",
-            "CREATE TEMP TABLE agg AS SELECT (time/$step)*$step AS t, SUM(fuel) AS f, SUM(km) AS k, SUM(gas) AS g, SUM(gas_eq) AS ge " +
+            "CREATE TEMP TABLE agg AS SELECT (time/$step)*$step AS t, SUM(fuel) AS f, SUM(km) AS k, SUM(gas) AS g, SUM(gas_eq) AS ge, SUM(nofuel_km) AS nf " +
                 "FROM buckets WHERE time<$before GROUP BY t",
             "DELETE FROM buckets WHERE time<$before",
-            "INSERT INTO buckets(time,fuel,km,gas,gas_eq) SELECT t, f, k, g, ge FROM agg",
+            "INSERT INTO buckets(time,fuel,km,gas,gas_eq,nofuel_km) SELECT t, f, k, g, ge, nf FROM agg",
             "DROP TABLE agg",
         )
     }
@@ -227,7 +265,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
             put("mix_km", t.mixKm); put("mix_l", t.mixL); put("idle_s", t.idleS)
             put("hard_accel", t.hardAccel); put("hard_brake", t.hardBrake)
             put("max_boost", t.maxBoostKpa); put("max_rpm", t.maxRpm); put("idle_l", t.idleL)
-            put("gas_l", t.gasL); put("gas_km", t.gasKm); put("gas_eq_l", t.gasEqL)
+            put("gas_l", t.gasL); put("gas_km", t.gasKm); put("gas_eq_l", t.gasEqL); put("nofuel_km", t.noFuelKm)
         }
         return if (t.id == 0L) writableDatabase.insert("trips", null, cv)
         else {
@@ -248,16 +286,21 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
                     hardAccel = c.getInt(12), hardBrake = c.getInt(13), maxBoostKpa = c.getDouble(14),
                     maxRpm = c.getInt(15),
                     idleL = c.getDouble(16),
-                    gasL = c.getDouble(17), gasKm = c.getDouble(18), gasEqL = c.getDouble(19),
+                    gasL = c.getDouble(17), gasKm = c.getDouble(18), gasEqL = c.getDouble(19), noFuelKm = c.getDouble(20),
                 )
             }
             out
         }
 
+    /** Every km driven and every litre burnt: the odometer's figure. The average over them is [fuelTotals]'s. */
     fun totals(): Pair<Double, Double> =
         readableDatabase.rawQuery("SELECT COALESCE(SUM(km),0), COALESCE(SUM(fuel),0) FROM trips", null).use { c ->
             c.moveToFirst(); c.getDouble(0) to c.getDouble(1)
         }
+
+    /** Km and litres of the all-time average: see [FUEL_TOTALS_SQL]. */
+    fun fuelTotals(): Pair<Double, Double> =
+        readableDatabase.rawQuery(FUEL_TOTALS_SQL, null).use { c -> c.moveToFirst(); c.getDouble(0) to c.getDouble(1) }
 
     /**
      * Petrol and gas burnt from [fromMs] on, by the charts' buckets (kept 35 days, by 10 min after two days): what went
@@ -309,9 +352,17 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
         }
     }
 
+    /** Adds [b] to its 10 s, on top of what is there already (see [BUCKET_ADD_SQL]). */
     fun addBucket(b: Bucket) {
-        val cv = ContentValues().apply { put("time", b.timeMs); put("fuel", b.fuelL); put("km", b.km); put("gas", b.gasL); put("gas_eq", b.gasEqL) }
-        writableDatabase.insertWithOnConflict("buckets", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.execSQL(BUCKET_ADD_SQL[0], arrayOf<Any>(b.timeMs))
+            db.execSQL(BUCKET_ADD_SQL[1], arrayOf<Any>(b.fuelL, b.km, b.gasL, b.gasEqL, b.noFuelKm, b.timeMs))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     /** Buckets since [fromMs], aggregated into [stepMs] slots. */
@@ -319,7 +370,7 @@ class Db(ctx: Context) : SQLiteOpenHelper(ctx, "forester.db", null, VERSION) {
     fun buckets(fromMs: Long, stepMs: Long, offMs: Long = 0): List<Bucket> =
         readableDatabase.rawQuery(bucketsSql(stepMs, offMs), arrayOf(fromMs.toString())).use { c ->
             val out = ArrayList<Bucket>()
-            while (c.moveToNext()) out += Bucket(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4))
+            while (c.moveToNext()) out += Bucket(c.getLong(0), c.getDouble(1), c.getDouble(2), c.getDouble(3), c.getDouble(4), c.getDouble(5))
             out
         }
 }

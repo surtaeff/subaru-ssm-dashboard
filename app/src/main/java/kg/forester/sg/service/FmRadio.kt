@@ -92,7 +92,8 @@ object FmRadio {
     /** ⏮ ⏭ (the player, the wheel, the voice): through ours when there are any, else the tuner's presets. */
     fun step(next: Boolean) {
         val radio = radio() ?: return
-        val s = neighbour(radio.state.value.freq, next)
+        // one that only searches (NWD's) can't be sent to an own station
+        val s = if (RadioCap.TUNE in radio.caps) neighbour(radio.state.value.freq, next) else null
         trace("step ${if (next) "next" else "prev"}: ${if (s != null) "own station ${s.freq}" else "the tuner's preset / seek"}")
         if (s != null) tune(s.freq, s.band) else if (RadioCap.PRESET in radio.caps) Fyt.radioPreset(next) else if (RadioCap.SEEK in radio.caps) radio.seek(next)
     }

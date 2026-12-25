@@ -211,8 +211,8 @@ class AnalyzerTest {
         makes.forEach { p ->
             val r = Run()
             repeat(3) {
-                // long enough at 100° and speed for the other cooling warning too
-                coolantRise(r, 92, 100, p, fan = true, holdS = 70)
+                // long enough at 101° and speed for the other cooling warning too
+                coolantRise(r, 92, 101, p, fan = true, holdS = 70)
                 park(r)
             }
             assertEquals(Alerts.Level.WARN, r.level("spike"))
@@ -223,7 +223,7 @@ class AnalyzerTest {
 
     @Test fun hotAtSpeedOnASubaruStillNamesTheGasket() {
         val r = Run()
-        coolantRise(r, 92, 100, turbo20, fan = true, holdS = 70)
+        coolantRise(r, 92, 101, turbo20, fan = true, holdS = 70)
         assertTrue(r.texts("hotSpeed").last().contains("ГБЦ"))
     }
 

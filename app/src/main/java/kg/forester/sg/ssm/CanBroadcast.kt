@@ -36,7 +36,7 @@ object CanBroadcast {
     fun feed(id: Int, data: ByteArray, now: Long = System.currentTimeMillis()) {
         if (id in 0x7E0..0x7EF) return // diagnostics, not broadcast
         // the monitor and the driver's own values off the same bus (a CAN sensor board next to the car's units)
-        CanBus.dispatch(CanFrame(id, false, data), now)
+        CanBus.live(CanFrame(id, false, data), now)
         frames[id] = Frame(data, now)
         lastMs = now
         if (id == 0x362 && now - fuelLoggedMs > 5000) { fuelLoggedMs = now; SsmTrace.log("CAN 362 (Fuel, not decoded yet)", data) }
@@ -44,6 +44,15 @@ object CanBroadcast {
 
     /** Broadcast frames came in the last [ms]. */
     fun fresh(now: Long = System.currentTimeMillis(), ms: Long = 2000) = now - lastMs < ms
+
+    /**
+     * The bus is a Subaru's as this table reads it: three of its ids at least. Another make has one of them by chance,
+     * with something else in it.
+     */
+    fun known(now: Long = System.currentTimeMillis(), ms: Long = 2000): Boolean =
+        IDS.count { id -> frames[id]?.let { now - it.ms <= ms } == true } >= 3
+
+    private val IDS = intArrayOf(0xD1, 0xD4, 0x140, 0x144, 0x148, 0x360)
 
     /** How many different ids are on the bus: to show the driver that listening works at all. */
     val idsSeen: Int get() = frames.size

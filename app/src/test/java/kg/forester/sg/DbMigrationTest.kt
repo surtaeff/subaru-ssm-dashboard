@@ -9,9 +9,9 @@ import java.io.File
 import java.util.Properties
 
 /**
- * The database of 1.0-beta19 (version 4) upgraded to version 5 (the gas system's columns): the trips and refills stay,
- * the tables come out as a new install makes them, and every query of [Db] runs on them. Runs the SQL through the
- * sqlite3 tool (the SDK's platform-tools, or the system's); skipped where there is none.
+ * The database of 1.0-beta19 (version 4) upgraded to version 5 (the gas system's columns) and 6 (the km without counted
+ * fuel): the trips and refills stay, the tables come out as a new install makes them, and every query of [Db] runs on
+ * them; the same from 1.0-beta27's version 5. Runs the SQL through the sqlite3 tool (the SDK's platform-tools, or the system's); skipped where there is none.
  */
 class DbMigrationTest {
     private val sqlite: String? by lazy {
@@ -48,8 +48,10 @@ class DbMigrationTest {
         "CREATE TABLE IF NOT EXISTS volts(time INTEGER PRIMARY KEY, v REAL, running INTEGER)",
     )
 
-    /** What onUpgrade runs from version 4: the gas system's columns. */
-    private val upgrade = Db.V5_COLUMNS.joinToString(";\n") { (t, c) -> Db.addColumnSql(t, c) }
+    /** What onUpgrade runs from version 4: the gas system's columns and the km without fuel. */
+    private val upgrade = (Db.V5_COLUMNS + Db.V6_COLUMNS).joinToString(";\n") { (t, c) -> Db.addColumnSql(t, c) }
+    /** And from version 5 (1.0-beta20 to beta27), whose columns are there already. */
+    private val from5 = Db.V6_COLUMNS.joinToString(";\n") { (t, c) -> Db.addColumnSql(t, c) }
 
     private fun oldWithData(): File {
         val f = temp()
@@ -91,12 +93,58 @@ class DbMigrationTest {
         assertEquals("42.5|3.5|1", run(old, "SELECT SUM(km), SUM(fuel), SUM(gas_l) = 0 FROM trips"))
     }
 
+    /** A database of 1.0-beta27: its trips read after the upgrade as they did before it. */
+    @Test fun aVersionFiveDatabaseGetsTheKmWithoutFuel() {
+        assumeTrue("no sqlite3 tool here", sqlite != null)
+        val db = oldWithData()
+        run(db, Db.V5_COLUMNS.joinToString(";\n") { (t, c) -> Db.addColumnSql(t, c) })
+        run(db, "INSERT INTO trips(start,end,km,fuel,gas_l,gas_km,gas_eq_l) VALUES (3000,4000,10,1.2,0.5,4,0.4)")
+        val before = run(db, "SELECT id,start,end,km,fuel,gas_l,gas_km,gas_eq_l FROM trips ORDER BY id")
+        run(db, from5)
+        assertEquals(before, run(db, "SELECT id,start,end,km,fuel,gas_l,gas_km,gas_eq_l FROM trips ORDER BY id"))
+        assertEquals("0", run(db, "SELECT COUNT(*) FROM trips WHERE nofuel_km<>0"))
+        assertEquals("0", run(db, "SELECT COUNT(*) FROM buckets WHERE nofuel_km<>0"))
+        val fresh = temp()
+        run(fresh, Db.CREATE.joinToString(";\n"))
+        for (t in listOf("trips", "refills", "buckets")) assertEquals(t, schema(fresh, t), schema(db, t))
+        // the trip's 21 columns in the order Db.trips reads them, the new one last
+        assertEquals(21, run(db, Db.tripsSql(1)).split('|').size)
+        assertEquals("0.0", run(db, Db.tripsSql(1)).split('|').last())
+    }
+
+    @Test fun theAllTimeAverageLeavesOutKmWithoutFuel() {
+        assumeTrue("no sqlite3 tool here", sqlite != null)
+        val db = temp()
+        run(db, Db.CREATE.joinToString(";\n"))
+        run(db, "INSERT INTO trips(start,end,km,fuel,nofuel_km) VALUES (1,2,101.3,11,1.3), (3,4,50,0,50), (5,6,30,0,0)")
+        assertEquals(listOf(100.0, 11.0), run(db, Db.FUEL_TOTALS_SQL).split('|').map { it.toDouble() })
+    }
+
+    /** Ten seconds that come twice (an app started anew, a clock set, a trip ended): both parts stay. It was a REPLACE. */
+    @Test fun aBucketAddsToWhatIsThere() {
+        assumeTrue("no sqlite3 tool here", sqlite != null)
+        val db = temp()
+        run(db, Db.CREATE.joinToString(";\n"))
+        fun add(time: Long, vararg v: Double) {
+            val (insert, update) = Db.BUCKET_ADD_SQL
+            run(db, insert.replace("?", "$time"))
+            run(db, (v.map { "$it" } + "$time").fold(update) { q, x -> q.replaceFirst("?", x) })
+        }
+        add(10_000, 0.02, 0.2, 0.0, 0.0, 0.0)
+        add(10_000, 0.01, 0.1, 0.036, 0.005, 0.05)
+        add(20_000, 0.03, 0.3, 0.0, 0.0, 0.0)
+        val rows = run(db, "SELECT time,fuel,km,gas,gas_eq,nofuel_km FROM buckets ORDER BY time").lines().map { r -> r.split('|').map { it.toDouble() } }
+        assertEquals(2, rows.size)
+        listOf(10_000.0, 0.03, 0.3, 0.036, 0.005, 0.05).forEachIndexed { i, x -> assertEquals("column $i", x, rows[0][i], 1e-9) }
+        listOf(20_000.0, 0.03, 0.3, 0.0, 0.0, 0.0).forEachIndexed { i, x -> assertEquals("column $i", x, rows[1][i], 1e-9) }
+    }
+
     @Test fun theUpgradeIsAnAddOnlyAndRunsOnce() {
         assumeTrue("no sqlite3 tool here", sqlite != null)
         val old = oldWithData()
         run(old, upgrade)
         // nothing dropped or renamed: every statement adds a column
-        assertTrue(Db.V5_COLUMNS.all { (t, c) -> Db.addColumnSql(t, c).startsWith("ALTER TABLE $t ADD COLUMN ") && "DEFAULT 0" in c })
+        assertTrue((Db.V5_COLUMNS + Db.V6_COLUMNS).all { (t, c) -> Db.addColumnSql(t, c).startsWith("ALTER TABLE $t ADD COLUMN ") && "DEFAULT 0" in c })
         // the helper skips a column already there (onUpgrade checks PRAGMA table_info first): running it twice would fail
         val again = runCatching { run(old, upgrade) }
         assertTrue("a second ALTER must fail, which is why onUpgrade looks first", again.isFailure)
@@ -108,7 +156,7 @@ class DbMigrationTest {
         run(db, Db.CREATE.joinToString(";\n"))
         run(
             db, """
-            INSERT INTO buckets(time,fuel,km,gas,gas_eq) VALUES (10000,0.02,0.2,0,0), (20000,0.03,0.3,0.036,0.03), (700000,0.05,0.5,0.06,0.05)
+            INSERT INTO buckets(time,fuel,km,gas,gas_eq,nofuel_km) VALUES (10000,0.02,0.2,0,0,0.1), (20000,0.03,0.3,0.036,0.03,0), (700000,0.05,0.5,0.06,0.05,0.2)
             """,
         )
         // petrol = the engine's burn less what ran on gas; gas as burnt
@@ -118,12 +166,12 @@ class DbMigrationTest {
         run(db, Db.compactSql(600_000L, 600_000L).joinToString(";\n"))
         // the two old 10 s buckets became one 10 min bucket, the gas summed with the rest
         assertEquals("0|2", run(db, "SELECT MIN(time), COUNT(*) FROM buckets"))
-        val row = run(db, "SELECT fuel,km,gas,gas_eq FROM buckets WHERE time=0").split('|').map { it.toDouble() }
-        assertEquals(listOf(0.05, 0.5, 0.036, 0.03), row.map { Math.round(it * 1e6) / 1e6 })
-        // the charts' days: one row of time and the four sums
+        val row = run(db, "SELECT fuel,km,gas,gas_eq,nofuel_km FROM buckets WHERE time=0").split('|').map { it.toDouble() }
+        assertEquals(listOf(0.05, 0.5, 0.036, 0.03, 0.1), row.map { Math.round(it * 1e6) / 1e6 })
+        // the charts' days: one row of time and the five sums
         val day = run(db, Db.bucketsSql(86_400_000L, 0).replace("?", "0")).lines()
         assertEquals(1, day.size)
-        assertEquals(5, day[0].split('|').size)
+        assertEquals(6, day[0].split('|').size)
     }
 
     /** A copy of [db] as Backup.write puts it in the zip: its header relabelled when [older]. */
@@ -138,7 +186,7 @@ class DbMigrationTest {
         assumeTrue("no sqlite3 tool here", sqlite != null)
         val db = oldWithData()
         run(db, upgrade)
-        run(db, "PRAGMA user_version=5")
+        run(db, "PRAGMA user_version=6")
         // a trip and a petrol refill of this build, gas columns and all
         run(db, "INSERT INTO trips(start,end,km,fuel,gas_l,gas_km,gas_eq_l) VALUES (3000,4000,10,1.2,0.5,4,0.4)")
         run(db, "INSERT INTO refills(time,liters,price,full,computed,fuel,k) VALUES (3500,30,64,1,40,0,1.05)")
@@ -155,13 +203,13 @@ class DbMigrationTest {
         // back in this build: onUpgrade from 4 finds every column there and adds none (a second ADD would fail)
         val names = run(copy, "SELECT name FROM pragma_table_info('trips') UNION ALL SELECT name FROM pragma_table_info('refills') " +
             "UNION ALL SELECT name FROM pragma_table_info('buckets')").lines().toSet()
-        Db.V5_COLUMNS.forEach { (_, c) -> assertTrue(c, c.substringBefore(' ') in names) }
+        (Db.V5_COLUMNS + Db.V6_COLUMNS).forEach { (_, c) -> assertTrue(c, c.substringBefore(' ') in names) }
         // the data are the same bytes past the header
         assertEquals(run(db, "SELECT COUNT(*) FROM refills"), run(backupCopy(db, older = false), "SELECT COUNT(*) FROM refills"))
-        assertEquals("5", run(backupCopy(db, older = false), "PRAGMA user_version"))
+        assertEquals("6", run(backupCopy(db, older = false), "PRAGMA user_version"))
     }
 
-    @Test fun onlyASqliteHeaderOfVersionFiveIsRelabelled() {
+    @Test fun onlyASqliteHeaderOfTheVersionGivenIsRelabelled() {
         val head = ByteArray(100).also { "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII).copyInto(it) }
         head[63] = 5
         assertTrue(Db.relabel(head, 5, 4))
@@ -174,19 +222,20 @@ class DbMigrationTest {
         val other = head.copyOf().also { it[0] = 'X'.code.toByte(); it[63] = 5 }
         assertTrue(!Db.relabel(other, 5, 4))
         assertTrue(!Db.relabel(ByteArray(50), 5, 4))
-        // the backup relabels from 5 only: a later schema needs its own look before it is offered to older builds
-        assertEquals(5, Db.BACKUP_FROM)
+        // the backup relabels from 6 only (columns added at the rows' ends, as in 5): a later schema needs its own look
+        // before it is offered to older builds
+        assertEquals(6, Db.BACKUP_FROM)
         assertEquals(4, Db.BACKUP_AS)
     }
 
     @Test fun theVersionAndTheUpgradeStepAgree() {
         val src = listOf(File("src/main/java/kg/forester/sg/data/Db.kt"), File("app/src/main/java/kg/forester/sg/data/Db.kt")).first { it.exists() }.readText()
-        assertEquals(5, Db.VERSION)
-        assertTrue(src.contains("if (oldVersion < 5) V5_COLUMNS.forEach"))
+        assertEquals(6, Db.VERSION)
+        assertTrue(src.contains("if (oldVersion < 6) (V5_COLUMNS + V6_COLUMNS).forEach"))
         // a newer database (a backup of a later version restored) opens instead of crashing the app
         assertTrue(src.contains("override fun onDowngrade"))
         // the columns a new install makes are the upgrade's, nothing more
         val created = Db.CREATE.joinToString(" ")
-        Db.V5_COLUMNS.forEach { (_, c) -> assertTrue(c, created.contains(c)) }
+        (Db.V5_COLUMNS + Db.V6_COLUMNS).forEach { (_, c) -> assertTrue(c, created.contains(c)) }
     }
 }

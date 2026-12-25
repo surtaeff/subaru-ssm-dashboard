@@ -167,7 +167,9 @@ class LpgSwitchTest {
         assertEquals(13.0, LpgCalc.measuredPer100(null, past)!!, 1e-9)
         // under 20 km on gas: none measured, the petrol figure times k
         assertNull(LpgCalc.measuredPer100(trip(0, 10.0, 1.3), emptyList()))
-        assertEquals(12.0, LpgCalc.per100(trip(0, 10.0, 1.3), emptyList(), 1.2, 10.0), 1e-9)
+        assertEquals(12.0, LpgCalc.per100(trip(0, 10.0, 1.3), emptyList(), 1.2, 10.0)!!, 1e-9)
+        // and with no petrol figure yet either: nothing to count the range with
+        assertNull(LpgCalc.per100(trip(0, 10.0, 1.3), emptyList(), 1.2, null))
         // the current trip's saved row counted once
         val cur = trip(11, 30.0, 3.0)
         assertEquals(LpgCalc.measuredPer100(cur, past), LpgCalc.measuredPer100(cur, listOf(trip(11, 20.0, 2.0)) + past))

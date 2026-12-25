@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -107,7 +105,7 @@ internal fun ZaycevPanel() {
     var period by remember { mutableStateOf(p.getString("period", "day") ?: "day") }
     var query by remember { mutableStateOf("") }
     PanelBox(Lucide.Rabbit, "Зайцев.нет") {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(Triple("top", "Популярное", Lucide.Flame), Triple("new", "Новинки", Lucide.Sparkles), Triple("search", "Поиск", Lucide.Search))
                 .forEach { (id, name, icon) ->
                     Pill(name, icon, section == id, 40.dp) { section = id; p.edit().putString("section", id).apply() }
@@ -118,7 +116,7 @@ internal fun ZaycevPanel() {
             "new" -> ZyTracks("new", "Новинки", { ZaycevApi.newest(it) })
             "search" -> ZySearch(query) { query = it }
             else -> {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PERIODS.forEach { (v, name) ->
                         Pill(name, null, period == v, 38.dp) { period = v; p.edit().putString("period", v).apply() }
                     }

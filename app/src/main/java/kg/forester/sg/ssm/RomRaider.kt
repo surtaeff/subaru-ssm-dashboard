@@ -74,15 +74,23 @@ data class RrParam(
         }
     }
 
+    /**
+     * [b] is no reading: a standard two-byte value of FFFF, what an ECU answers for one it lists and doesn't fill
+     * (2A12007305, MGHQMW3K: MAF 655.35 g/s and both front O2 sensors 327.7 V in every read). One byte of FF can be real:
+     * the throttle, the load and the fuel pump duty reach it.
+     */
+    fun unread(b: ByteArray): Boolean = kind == Kind.STD && bit < 0 && b.size == 2 && storage != "float" && !storage.startsWith("int") &&
+        b[0] == 0xFF.toByte() && b[1] == 0xFF.toByte()
+
     /** [units] the Russian way for the screen (the CSV keeps RomRaider's). */
     val unitsRu: String get() = UNITS_RU[units.lowercase()] ?: units
 
     /** [text] and the unit as the driver chose them: a speed or a distance from the ECU is said in miles. */
     fun shownText(v: Double?): String =
         text(kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let { k -> v?.let { kg.forester.sg.data.DistanceUnits.shown(k, it.toFloat()).toDouble() } } ?: v,
-            if (kg.forester.sg.data.DistanceUnits.bar && unitsRu == "кПа") 2 else 0)
+            if (kg.forester.sg.data.DistanceUnits.bar && kg.forester.sg.data.DistanceUnits.kindOf(unitsRu) == kg.forester.sg.data.DistanceUnits.Kind.PRESSURE) 2 else 0)
 
-    val shownUnit: String get() = kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unitsRu
+    val shownUnit: String get() = kg.forester.sg.data.DistanceUnits.unitShown(unitsRu)
 
     /** Value text with this parameter's format ("0.00" → 2 decimals). */
     fun text(v: Double?, moreDigits: Int = 0): String {
@@ -158,7 +166,8 @@ class RrExpr private constructor(private val root: Node) {
                             ((s[i] == '-' || s[i] == '+') && (s[i - 1] == 'E' || s[i - 1] == 'e')))) i++
                     Num(s.substring(st, i).toDouble())
                 }
-                c == 'x' || c == 'X' -> { i++; X }
+                // the Cyrillic х looks the same and is on the driver's keyboard
+                c == 'x' || c == 'X' || c == 'х' || c == 'Х' -> { i++; X }
                 c.isLetter() -> {
                     val st = i
                     while (i < s.length && s[i].isLetterOrDigit()) i++
@@ -195,6 +204,8 @@ object RomRaider {
     @Volatile private var all: List<RrParam>? = null
     /** ROM id → extended parameters with that ROM's address. */
     @Volatile private var byRom: Map<String, List<RrParam>> = emptyMap()
+    /** What [wellPlaced] took out of the lists, by ROM. */
+    @Volatile private var misplaced: Map<String, List<RrParam>> = emptyMap()
     /** The CarBerry 4.2 logger channels (assets/carberry42_logger.json), read on first use. */
     @Volatile private var carberry: List<RrParam>? = null
 
@@ -264,11 +275,32 @@ object RomRaider {
                 SsmTrace.log("own definitions ${u.entry.name}: " + (u.error ?: u.rom?.let { "ECUFlash axes for ${it.ecuId}" }
                     ?: u.stats?.let { "added ${it.added}, replaced ${it.replaced}, same ${it.same}" }.orEmpty()))
             }
-            byRom = m.byRom
+            val placed = wellPlaced(m.byRom)
+            byRom = placed.first
+            misplaced = placed.second
             loaded = stamp
             all = m.all
             return m.all
         }
+    }
+
+    /**
+     * [lists] without the floats at an address that doesn't divide by 4, and those apart. An SH ECU can't keep a float
+     * there: 11 of the base's 17,551 do not divide, all of them slips of the definition (E45 of 2F0A366106 is at FF81C3
+     * between FF81BC and FF81CC, eight bytes a step). Four bytes read across two values make a number that looks real.
+     */
+    internal fun wellPlaced(lists: Map<String, List<RrParam>>): Pair<Map<String, List<RrParam>>, Map<String, List<RrParam>>> {
+        fun off(p: RrParam) = p.storage == "float" && p.addr >= 0 && p.addr % 4 != 0
+        val bad = lists.mapValues { (_, l) -> l.filter(::off) }.filterValues { it.isNotEmpty() }
+        return (if (bad.isEmpty()) lists else lists.mapValues { (rom, l) -> if (rom in bad) l.filterNot(::off) else l }) to bad
+    }
+
+    /** For the log: the values of [rom] left out by [wellPlaced], null when there are none. */
+    fun misplacedNote(rom: String): String? {
+        val r = rom.uppercase()
+        val l = (misplaced[r] ?: siblingOf(r)?.let { misplaced[it] }).orEmpty()
+        return if (l.isEmpty()) null else "RomRaider: left out for $rom, a float can't be at such an address: " +
+            l.joinToString { "${it.id} ${it.nameEn} " + "%06X".format(it.addr) }
     }
 
     private fun loadBase(ctx: Context): Pair<List<RrParam>, Map<String, List<RrParam>>>? {
@@ -459,6 +491,7 @@ object RomRaider {
             rawOf[p.id]?.let { return it }
             val ad = p.addresses
             val bytes = ByteArray(ad.size) { k -> byAddr[ad[k]] ?: return null }
+            if (p.unread(bytes)) return null
             return p.raw(bytes).also { rawOf[p.id] = it }
         }
         val out = HashMap<String, Double>()
@@ -474,9 +507,22 @@ object RomRaider {
         return out
     }
 
-    /** Addresses to read for [params], parts of calculated ones included, without repeats. */
-    fun readList(params: List<RrParam>, all: List<RrParam>): IntArray {
+    /**
+     * Of [params] those a read of [addrs] had every byte of and [decode] gave no value for ([got]: the ids it gave): the
+     * load per revolution with the engine stopped, a sensor of FFFF. They have no value now; one not read keeps its last.
+     */
+    fun noValue(params: List<RrParam>, got: Set<String>, addrs: IntArray, all: List<RrParam>): Set<String> {
+        val none = params.filter { it.id !in got }
+        if (none.isEmpty()) return emptySet()
+        val have = addrs.toHashSet()
         val defs = all.associateBy { it.id }
+        return none.filter { p -> readList(listOf(p), defs).let { a -> a.isNotEmpty() && a.all { it in have } } }.mapTo(HashSet()) { it.id }
+    }
+
+    /** Addresses to read for [params], parts of calculated ones included, without repeats. */
+    fun readList(params: List<RrParam>, all: List<RrParam>): IntArray = readList(params, all.associateBy { it.id })
+
+    private fun readList(params: List<RrParam>, defs: Map<String, RrParam>): IntArray {
         val out = LinkedHashSet<Int>()
         fun add(p: RrParam, depth: Int) {
             if (depth > 4) return

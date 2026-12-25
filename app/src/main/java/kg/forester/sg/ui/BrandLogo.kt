@@ -258,6 +258,15 @@ fun StartSplash(appOn: Boolean = true, onPicture: () -> Unit = {}) {
     }
 }
 
+/**
+ * Waits for the service to have started ([up]), at most [capMs]: the start of the car's poll before the app's first
+ * composition. True: it has. The main thread is free meanwhile, that is what the service waits for.
+ */
+internal suspend fun serviceFirst(capMs: Long = SERVICE_WAIT_MS, up: () -> Boolean): Boolean =
+    withTimeoutOrNull(capMs) { while (!up()) delay(16); true } ?: up()
+
+/** The app's screen doesn't wait longer than this for the service: a unit that starts it later shows the app first, as before. */
+internal const val SERVICE_WAIT_MS = 500L
 /** No longer than this for the 3D car's first frame: the app is there behind it, a slow unit needn't wait for the car. */
 private const val OWN_SPLASH_CAR_MS = 2500L
 /** A picture slower than this doesn't hold the app back. */

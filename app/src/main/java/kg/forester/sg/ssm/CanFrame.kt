@@ -99,4 +99,8 @@ object CanBus {
         for (l in listeners) runCatching { l.frame(f, mux, now) }
         return mux
     }
+
+    /** [dispatch] of a frame off the car's bus: not while a log plays ([CanReplay]), or the two would be mixed. */
+    fun live(f: CanFrame, now: Long = System.currentTimeMillis(), link: Boolean = false): Int? =
+        if (CanReplay.active) null else dispatch(f, now, link)
 }

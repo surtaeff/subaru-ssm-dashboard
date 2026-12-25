@@ -85,6 +85,11 @@ class GaugeMathTest {
         assertNotNull(f)
         assertNull(f!!.share)
         assertEquals(0.5f, inds(IndInputs(fuelLeftL = 30.0, tankL = 60.0)).fuel!!.share!!, 1e-4f)
+        // the car's own percent of it: a needle and the percent, no litres
+        val pct = inds(IndInputs(fuelPart = 0.4f)).fuel!!
+        assertEquals(0.4f, pct.share!!, 0f)
+        assertEquals("40%", pct.text)
+        assertNull(inds(IndInputs()).fuel)
     }
 
     @Test fun checkEngineFollowsTheHeadersRule() {

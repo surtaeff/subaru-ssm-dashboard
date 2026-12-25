@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kg.forester.sg.data.LinkState
 import kg.forester.sg.data.Repo
+import kg.forester.sg.service.CodeJournal
 import kg.forester.sg.service.EcuLink
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.SsmClient
@@ -182,14 +183,24 @@ object DtcRepo {
 
     /**
      * Standard OBD-II codes (when the car is read without SSM): stored ones count as current and memorized,
-     * pending ones as current only.
+     * pending ones as current only. Whether the pending ones were read at all is in [obdPendingMissed].
      */
     suspend fun readObd(ctx: Context): List<DtcHit>? {
         val (stored, pending) = withObd { it.readDtcs() } ?: return null
+        obdPendingMissed = pending == null
         val make = make(ctx)
         return stored.map { DtcHit(obdDef(ctx, it, make), current = true, memorized = true) } +
-            (pending - stored.toSet()).map { DtcHit(obdDef(ctx, it, make), current = true, memorized = false) }
+            (pending.orEmpty() - stored.toSet()).map { DtcHit(obdDef(ctx, it, make), current = true, memorized = false) }
     }
+
+    /** The last [readObd] got the stored codes and no answer about the pending ones. */
+    @Volatile var obdPendingMissed = false
+        private set
+
+    /** What a read of [n] codes says when nothing is known of the pending ones: never a clean "no codes". */
+    internal fun partStatus(n: Int): String = if (n == 0) STORED_NONE else "Найдено: $n. Ожидающие коды блок не отдал"
+
+    internal const val STORED_NONE = "Записанных кодов нет. Ожидающие коды блок не отдал"
 
     /** What else OBD-II tells about the codes: readiness, the freeze frame of the first stored code, the unit's ids. */
     data class ObdDiag(
@@ -208,6 +219,23 @@ object DtcRepo {
 
     /** Mode 06: slow on the K-line (a request per test), so only on a tap. */
     suspend fun readObdTests(): List<kg.forester.sg.ssm.ObdPids.TestResult>? = withObd { it.testResults() }
+
+    /** The last read by hand of a unit: «Ошибки» forgets its list when the unit is switched, the report («Отчёт») needs both. */
+    data class LastRead(val ms: Long, val hits: List<DtcHit>, val car: String, val demo: Boolean, val diag: ObdDiag? = null, val partly: Boolean = false)
+
+    @Volatile var lastEngine: LastRead? = null
+        private set
+    @Volatile var lastGearbox: LastRead? = null
+        private set
+
+    /** [partly]: an OBD-II unit gave its stored codes and no answer about the pending ones. */
+    fun note(tcu: Boolean, hits: List<DtcHit>, demo: Boolean, diag: ObdDiag? = null, partly: Boolean = false) {
+        val r = LastRead(System.currentTimeMillis(), hits, kg.forester.sg.service.CodeJournal.car(), demo, diag, partly)
+        if (tcu) lastGearbox = r else lastEngine = r
+    }
+
+    /** Cleared since: what was read says nothing any more. */
+    fun forget(tcu: Boolean) { if (tcu) lastGearbox = null else lastEngine = null }
 
     suspend fun clearObd(): Boolean = withObd { it.clearDtcs() } == true
 
@@ -252,17 +280,23 @@ object DtcRepo {
     }
 
     /**
-     * Only the "current" bytes of [defs], for the check-engine icon: half of what a read by hand asks. Null with no answer.
+     * The codes set now, by the "current" bytes of [defs] only, for the check-engine icon and the journal: half of what a
+     * read by hand asks. Without the bits the unit's [rom] is known to set for nothing ([kg.forester.sg.data.FalseCodes]).
+     * Null with no answer.
+     * [between] two requests: the needles read on (EcuService, while the stream hasn't started yet).
      */
-    suspend fun readCurrent(defs: List<DtcDef>, dest: Int): Int? {
-        if (defs.isEmpty()) return 0
+    suspend fun readCurrent(defs: List<DtcDef>, dest: Int, rom: String?, between: suspend () -> Unit = {}): List<DtcDef>? {
+        if (defs.isEmpty()) return emptyList()
         val addrs = defs.map { it.tmpAddr }.distinct().sorted()
         val values = HashMap<Int, Int>()
         for (chunk in addrs.chunked(30)) {
+            if (values.isNotEmpty()) between()
             val raw = EcuLink.use { it.read(chunk.toIntArray(), dest) } ?: return null
             chunk.forEachIndexed { i, a -> values[a] = raw[i].toInt() and 0xFF }
         }
-        return kg.forester.sg.service.currentCodes(defs.map { it.tmpAddr to it.bit }, values)
+        val set = kg.forester.sg.service.currentCodeKeys(defs.map { it.tmpAddr to it.bit }, values)
+        return defs.distinctBy { it.tmpAddr to it.bit }
+            .filter { (it.tmpAddr to it.bit) in set && !kg.forester.sg.data.FalseCodes.known(rom, dest == SsmClient.TCU, it.tmpAddr, it.bit) }
     }
 
     /**
@@ -274,6 +308,12 @@ object DtcRepo {
     suspend fun clear(dest: Int): Boolean =
         EcuLink.use { it.write(kg.forester.sg.ssm.TcuReset.ADDR, kg.forester.sg.ssm.TcuReset.CLEAR_MEMORY, dest) } == kg.forester.sg.ssm.TcuReset.CLEAR_MEMORY
 }
+
+/**
+ * The code table's columns, for its head and its rows alike: the code, what it means, set right now (OBD-II: stored), kept
+ * in memory (OBD-II: pending). The last two hold «В памяти» and «Записан» on one line on a small screen.
+ */
+internal val DtcColumns = listOf(0.6f, 2.1f, 0.65f, 0.65f)
 
 @Composable
 fun DtcScreen() {
@@ -317,12 +357,17 @@ fun DtcScreen() {
     var diag by remember { mutableStateOf<DtcRepo.ObdDiag?>(null) }
     var tests by remember { mutableStateOf<List<kg.forester.sg.ssm.ObdPids.TestResult>?>(null) }
     var testsStatus by remember { mutableStateOf("") }
+    var journal by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf(false) }
+    if (journal) CodeJournalSheet { journal = false }
+    if (report) DiagReportSheet { report = false }
 
     fun readNow() {
         // the demo (uxfix #24): its own made-up codes, nothing asked of a unit
         if (Repo.demoOn.value) {
             val r = DtcDemo.hits(unitTcu)
             hits = r
+            DtcRepo.note(unitTcu, r, demo = true)
             status = DtcDemo.status(r)
             return
         }
@@ -347,6 +392,8 @@ fun DtcScreen() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { DtcRepo.readSsm1(ctx) }
                 hits = r
+                // a unit with no known code addresses was not read at all
+                if (r != null && m.rom.dc.isNotEmpty()) withContext(Dispatchers.IO) { DtcRepo.note(false, r, demo = false); CodeJournal.readByHand(false, r) }
                 status = when {
                     r == null -> "Не удалось прочитать (нет связи с ЭБУ)"
                     m.rom.dc.isEmpty() -> "Для этого старого ЭБУ (SSM1) адреса кодов ошибок пока неизвестны, показания при этом читаются. " +
@@ -359,23 +406,32 @@ fun DtcScreen() {
             return
         }
         busy = true; status = "Чтение…"
+        val tcu = dest == SsmClient.TCU
         scope.launch {
             // the table may not have come yet when the button is pressed
             val defs = withContext(Dispatchers.IO) { tableOf() }
             val r = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.readObd(ctx) else DtcRepo.read(defs, dest) }
-            hits = r
+            // the other unit picked while this one was read: its codes are not to stand under that name
+            if (unitTcu == tcu) hits = r
             // no second look right after: that was another ECU+TCU read in a row on the same wire (the next
             // regular one comes within 5 min); after clearing codes it still asks
             // readiness, freeze frame and the unit's ids come along on OBD-II
             if (obdMode && r != null) diag = withContext(Dispatchers.IO) { DtcRepo.readObdDiag() }
-            status = when {
-                r == null -> "Не удалось прочитать (нет связи с ЭБУ)"
-                !obdMode && init == null -> if (unitTcu) "Блок АКПП не ответил" else "Нет связи с ЭБУ"
+            if (r != null && (obdMode || defs.isNotEmpty())) withContext(Dispatchers.IO) {
+                // no answer about the pending codes: what the journal has is not gone, it just was not read
+                val partly = obdMode && DtcRepo.obdPendingMissed
+                DtcRepo.note(tcu, r, demo = false, diag = if (obdMode) diag else null, partly = partly)
+                if (!partly) CodeJournal.readByHand(tcu, r)
+            }
+            busy = false
+            if (unitTcu == tcu) status = when {
+                r == null -> if (tcu) "Блок АКПП не ответил на чтение ошибок" else "Не удалось прочитать (нет связи с ЭБУ)"
+                !obdMode && init == null -> if (tcu) "Блок АКПП не ответил" else "Нет связи с ЭБУ"
                 !obdMode && defs.isEmpty() -> "Блок не сообщает, где хранит коды ошибок"
+                obdMode && DtcRepo.obdPendingMissed -> DtcRepo.partStatus(r.size)
                 r.isEmpty() -> "Ошибок нет"
                 else -> "Найдено: ${r.size}"
             }
-            busy = false
         }
     }
 
@@ -460,6 +516,11 @@ fun DtcScreen() {
         }
         Spacer(Modifier.width(12.dp))
         Panel(Modifier.weight(1f).fillMaxHeight()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Chip("Журнал", false, { journal = true }, Lucide.History)
+                Chip("Отчёт", false, { report = true }, Lucide.FileText)
+            }
+            Spacer(Modifier.height(8.dp))
             // no codes (not read yet, or none found): a plain message in the middle instead of a table header over
             // an empty panel
             val none = hits.isNullOrEmpty()
@@ -467,22 +528,28 @@ fun DtcScreen() {
                 DtcEmpty(read = hits != null, busy = busy, status = status, modifier = Modifier.fillMaxSize())
                 return@Panel
             }
-            if (!none) HeaderRow(listOf("Код", "Описание", "Текущая", "В памяти"))
+            // OBD-II says "stored" (mode 03) and "pending" (mode 07), not whether the fault is there right now
+            if (!none) HeaderRow(if (obdMode) listOf("Код", "Описание", "Найден", "Записан") else listOf("Код", "Описание", "Текущая", "В памяти"),
+                DtcColumns)
             LazyColumn {
                 if (none) item { DtcEmpty(read = hits != null, busy = busy, status = status, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)) }
                 items(hits ?: emptyList()) { h ->
+                    // set on this ROM for nothing: shown, for the unit does say it, but not as a fault
+                    val idle = h.current && kg.forester.sg.data.FalseCodes.known(init?.romId ?: CodeJournal.car(), unitTcu, h.def.tmpAddr, h.def.bit)
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        T(h.def.code, 15.sp, C.Orange, FontWeight.Bold, Modifier.weight(0.6f))
-                        Column(Modifier.weight(2.4f)) {
+                        T(h.def.code, 15.sp, if (idle) C.Sub else C.Orange, FontWeight.Bold, Modifier.weight(DtcColumns[0]))
+                        Column(Modifier.weight(DtcColumns[1]).padding(end = 8.dp)) {
                             T(h.def.descRu.ifBlank { h.def.desc }, 14.sp)
                             if (h.def.descRu.isNotBlank() && !kg.forester.sg.data.I18n.english) T(h.def.desc, 11.sp, C.Sub)
+                            if (idle) T("На этой прошивке ЭБУ этот признак ставится и у исправных машин", 13.sp, C.Green)
                             val twoDigit = !h.def.code.startsWith("P") && !h.def.code.startsWith("U") && !h.def.code.startsWith("C") && !h.def.code.startsWith("B")
-                            if (hintsRead) DtcRepo.hint(ctx, h.def.code, unitTcu, twoDigit)?.let { T("Что проверить: $it", 12.sp, C.Violet) }
+                            if (hintsRead && !idle) DtcRepo.hint(ctx, h.def.code, unitTcu, twoDigit)?.let { T("Что проверить: $it", 12.sp, C.Text) }
                             // the transmission unit's codes are Subaru's own: no standard details for them
                             if (!unitTcu && !twoDigit) ObdexDetails(h.def.code)
+                            if (obdMode && !h.memorized) T("Ожидает подтверждения: ЭБУ заметил сбой, но ещё не записал его как ошибку", 12.sp, C.Sub)
                         }
-                        T(if (h.current) "да" else "—", 14.sp, if (h.current) C.Red else C.Sub, modifier = Modifier.weight(0.5f))
-                        T(if (h.memorized) "да" else "—", 14.sp, modifier = Modifier.weight(0.5f))
+                        T(if (h.current) "да" else "—", 14.sp, if (h.current && !idle) C.Red else C.Sub, modifier = Modifier.weight(DtcColumns[2]))
+                        T(if (h.memorized) "да" else "—", 14.sp, modifier = Modifier.weight(DtcColumns[3]))
                     }
                 }
                 if (obdMode) {
@@ -534,7 +601,7 @@ fun DtcScreen() {
                     confirmClear = false
                     // the demo forgets its own codes: nothing is sent to a car (uxfix #24)
                     when (DtcDemo.clearAction(clearInDemo, Repo.demoOn.value)) {
-                        DtcDemo.Clear.DEMO -> { DtcDemo.clear(unitTcu); hits = null; status = DtcDemo.CLEARED; return@TextButton }
+                        DtcDemo.Clear.DEMO -> { DtcDemo.clear(unitTcu); DtcRepo.forget(unitTcu); hits = null; status = DtcDemo.CLEARED; return@TextButton }
                         DtcDemo.Clear.NONE -> { hits = null; status = DtcDemo.ENDED; return@TextButton }
                         DtcDemo.Clear.CAR -> Unit
                     }
@@ -542,15 +609,16 @@ fun DtcScreen() {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.clearObd() else DtcRepo.clear(dest) }
                         if (ok && !obdMode && dest == SsmClient.ECU) kg.forester.sg.service.RulesHost.ecuCleared(ctx)
+                        if (ok) withContext(Dispatchers.IO) { DtcRepo.forget(dest == SsmClient.TCU); CodeJournal.cleared(dest == SsmClient.TCU) }
                         hits = null
                         kg.forester.sg.service.CodeWatch.ask()
                         status = if (ok) "Блок принял команду. Теперь выключите зажигание минимум на 5–10 секунд, включите снова, " +
                             "дождитесь связи и прочитайте ошибки: до этого коды могут ещё показываться." else "Блок не подтвердил сброс"
                         busy = false
                     }
-                }) { Text("Сбросить") }
+                }) { Text("Сбросить", color = C.Red) }
             },
-            dismissButton = { TextButton({ confirmClear = false }) { Text("Отмена") } },
+            dismissButton = { TextButton({ confirmClear = false }) { Text("Отмена", color = C.Text) } },
         )
     }
 }
@@ -570,6 +638,7 @@ private fun DtcEmpty(read: Boolean, busy: Boolean, status: String, modifier: Mod
             when {
                 busy -> "Чтение…"
                 clean -> "Ошибок нет"
+                read && status == DtcRepo.STORED_NONE -> "Прочитано не всё"
                 read -> "Коды не получены"
                 else -> "Коды ещё не прочитаны"
             },

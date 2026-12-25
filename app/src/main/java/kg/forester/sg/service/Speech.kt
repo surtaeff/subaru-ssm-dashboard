@@ -536,6 +536,7 @@ object Speech {
         val am = ctx?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         val bt = btPath()
         if (bt?.playingNow() == true) resumeBt = true
+        bt?.ourSound("phrase")
         turns.begin()
         val legacy = android.media.AudioManager.OnAudioFocusChangeListener { }
         // FYT's tuner and Bluetooth module play through the MCU, not Android's mixer: a duck can't lower them, and
@@ -578,7 +579,10 @@ object Speech {
     private fun btPath() = appCtx?.let { kg.forester.sg.service.audio.AudioPlatforms.current(it).bt as? kg.forester.sg.service.audio.BtVoicePath }
 
     private fun leaveTurn(bt: kg.forester.sg.service.audio.BtVoicePath?) {
-        if (turns.end() && resumeBt && bt != null) main.postDelayed({ resumeBtMusic(bt) }, 1500)
+        if (turns.end() && resumeBt && bt != null) main.postDelayed({
+            // a unit's module is asked over binder and waited for
+            if (bt.offMain) Thread({ resumeBtMusic(bt) }, "bt-resume").apply { isDaemon = true; start() } else resumeBtMusic(bt)
+        }, 1500)
     }
 
     // BT music that played when a phrase began: some phones and units pause it for the voice and never resume

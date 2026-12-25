@@ -856,7 +856,7 @@ object CommandsEn : VoiceGrammar {
 
     /** What a car's values sound like when asked for; numbers are what the driver reads on the screen, in his units. */
     class Facts(
-        val coolantC: Number? = null, val intakeC: Number? = null, val atfC: Number? = null, val oilC: Number? = null, val oilEstimated: Boolean = false,
+        val coolantC: Number? = null, val intakeC: Number? = null, val atfC: Number? = null, val atfAgoMin: Int? = null, val oilC: Number? = null, val oilEstimated: Boolean = false,
         val oilBar: Double? = null, val batteryV: Number? = null, val speedKmh: Double? = null, val rpm: Number? = null, val boostBar: Number? = null,
         val fuelLeftL: Number? = null, val fuelPct: Number? = null, val rangeKm: Double? = null, val per100: Double? = null, val tripKm: Double? = null,
         val volume: Int? = null, val time: String = "",
@@ -874,7 +874,7 @@ object CommandsEn : VoiceGrammar {
         return when (target) {
             "COOLANT" -> "Engine ${count(f.coolantC, "degree")}"
             "INTAKE", "OUTSIDE" -> "Intake air ${count(f.intakeC, "degree")}"
-            "ATF" -> "Transmission ${count(f.atfC, "degree")}"
+            "ATF" -> "Transmission ${count(f.atfC, "degree")}" + (f.atfAgoMin?.takeIf { f.atfC != null }?.let { ", ${count(it, "minute")} ago" } ?: "")
             "OIL" -> f.oilC?.let { "Oil ${if (f.oilEstimated) "about " else ""}${count(it, "degree")}" } ?: "No oil data"
             "OILP" -> f.oilBar?.let { "Oil pressure ${one(it)} bar" } ?: "No oil pressure sensor"
             "BATTERY" -> f.batteryV?.let { "Voltage ${one(it)} volts" } ?: "Voltage no data"

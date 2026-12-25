@@ -121,6 +121,40 @@ class CanProfilesTest {
         assertEquals(0xB.toDouble(), n.decode(bytes(0, 0, 0, 0, 0x12, 0xB3, 0, 0))!!, 1e-9)
     }
 
+    @Test fun belowZeroIsBelowZero() {
+        val ms = RealDashXml.parse(asset("megasquirt_realtime_data_broadcasting_can.xml"))
+        // −4.0 °F, was 3621 °C
+        assertEquals(-20.0, ch(ms, 1522, "Coolant temperature").decode(bytes(0, 0, 0, 0, 0, 0, 0xFF, 0xD8))!!, 0.001)
+        assertTrue(ms.messages.filter { it.id in 1521..1528 }.flatMap { it.signals }.all { it.signed })
+        // the seconds and the injector pulses have no sign
+        assertTrue(ms.messages.first { it.id == 1520 }.signals.none { it.signed })
+        // one picked before the profile had signs
+        val old = ch(ms, 1522, "Coolant temperature").copy(signed = false)
+        assertEquals(-20.0, CanChannel.fromJson(old.toJson()).decode(bytes(0, 0, 0, 0, 0, 0, 0xFF, 0xD8))!!, 0.001)
+        assertFalse(CanChannel.fromJson(old.copy(canId = 1523).toJson()).signed)
+        val h = RealDashXml.parse(asset("haltech_v3_can.xml"))
+        for (id in listOf(0x362, 0x3EB)) assertTrue(h.messages.first { it.id == id }.signals.first { it.byte == 4 }.signed)
+    }
+
+    private fun byFormula(f: String, byte: Int = 0) = CanChannel("C1", "t", 0x400, false, -1, byte, 2, true, false, f, "°C", 0, "egt")
+
+    @Test fun aFormulaThatFailsGivesNothingNotTheRawCount() {
+        val d = bytes(0x03, 0xE8, 0, 0, 0, 0, 0, 0)
+        assertEquals(100.0, byFormula("x*0.1").decode(d)!!, 1e-9)
+        assertEquals(100.0, byFormula("х*0.1").decode(d)!!, 1e-9) // the Cyrillic one
+        assertEquals(1000.0, byFormula("").decode(d)!!, 1e-9)
+        assertEquals(1000.0, byFormula("B0*256+B1").decode(d)!!, 1e-9)
+        for (bad in listOf("y*0.1", "B9", "100/(x-1000)", "x*", "0/(x-1000)")) assertNull(bad, byFormula(bad).decode(d))
+        // and the form says why
+        assertNull(byFormula("(V-32)*5/9").formulaError())
+        assertNull(byFormula("х*0.1").formulaError())
+        assertNotNull(byFormula("y*0.1").formulaError())
+        assertNotNull(byFormula("x*").formulaError())
+        assertNull(byFormula("B7").formulaError(8))
+        assertNotNull(byFormula("B7", byte = 1).formulaError(8))
+        assertNotNull(byFormula("Bus*2").formulaError())
+    }
+
     @Test fun everyProfileResolves() {
         for (p in CanProfiles.all) {
             if (p.template != null) { assertNotNull(p.template.invoke("C1").role); continue }

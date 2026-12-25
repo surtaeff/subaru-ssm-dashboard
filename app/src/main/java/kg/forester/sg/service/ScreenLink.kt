@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.usb.UsbManager
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
+import kg.forester.sg.data.Mono
 import kg.forester.sg.data.ScreenInfo
 import kg.forester.sg.data.UsbScreen
 import kg.forester.sg.ssm.SsmTrace
@@ -79,9 +80,9 @@ object ScreenLink {
         private val ready = ArrayDeque<String>()
 
         fun next(timeoutMs: Int): String? {
-            val end = System.currentTimeMillis() + timeoutMs
+            val end = Mono.ms() + timeoutMs
             while (ready.isEmpty()) {
-                val left = (end - System.currentTimeMillis()).toInt()
+                val left = (end - Mono.ms()).toInt()
                 if (left <= 0) return null
                 val n = port.read(buf, left.coerceIn(10, 200))
                 for (i in 0 until n) {
@@ -110,8 +111,8 @@ object ScreenLink {
             repeat(4) {
                 if (info != null || box) return@repeat
                 port.write("?\n".toByteArray(), 300)
-                val end = System.currentTimeMillis() + 800
-                while (info == null && !box && System.currentTimeMillis() < end) lines.next(200)?.let { l ->
+                val end = Mono.ms() + 800
+                while (info == null && !box && Mono.ms() < end) lines.next(200)?.let { l ->
                     info = ScreenInfo.parse(l)
                     box = l.startsWith("I SENSORBOX")
                 }
@@ -137,8 +138,8 @@ object ScreenLink {
         // at the 500 KB/s a full-speed link can be counted on, plus the board's work on it
         val patience = 2000 + body.size / 200
         port.write((head + "\n").toByteArray() + body, patience)
-        val end = System.currentTimeMillis() + patience
-        while (System.currentTimeMillis() < end) {
+        val end = Mono.ms() + patience
+        while (Mono.ms() < end) {
             val l = lines.next(200) ?: continue
             if (l == "K") return true
             if (l == "E") return false
@@ -165,9 +166,9 @@ object ScreenLink {
         var spare: IntArray? = null
         var drawn = Triple(-1, -1, "")
         var bright = -1
-        var turnedAt = System.currentTimeMillis()
+        var turnedAt = Mono.ms()
         var frames = 0
-        var countedAt = System.currentTimeMillis()
+        var countedAt = Mono.ms()
         var lastSend = 0L
         var upright: android.graphics.Bitmap? = null
         val panel = android.graphics.Bitmap.createBitmap(inf.w, inf.h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -175,7 +176,7 @@ object ScreenLink {
         var useJpeg = true
         fun news(l: String) {
             when (l) {
-                "N" -> { UsbScreen.next(id); turnedAt = System.currentTimeMillis() }
+                "N" -> { UsbScreen.next(id); turnedAt = Mono.ms() }
                 "Y R" -> prev = null
             }
         }
@@ -186,7 +187,7 @@ object ScreenLink {
         }
         try {
             while (dev !in flashing && lease.permitted && currentCoroutineContext().isActive) {
-                val t0 = System.currentTimeMillis()
+                val t0 = Mono.ms()
                 val cfg = UsbScreen.cfgOf(id)
                 useJpeg = cfg.jpeg
                 if (cfg.brightness != bright) { bright = cfg.brightness; port.write("B $bright\n".toByteArray(), 300) }
@@ -210,17 +211,17 @@ object ScreenLink {
                 for (i in px.indices) px[i] = ScreenFrames.rgb565(px[i])
                 sent = false
                 val ok = sender.frame(prev, px)
-                if (sent) lastSend = System.currentTimeMillis()
+                if (sent) lastSend = Mono.ms()
                 spare = prev
                 // a lost answer or a refused picture: start again from black
                 prev = if (ok) px else { port.write("Z\n".toByteArray(), 300); null }
-                if (ok && !sent && System.currentTimeMillis() - lastSend > 2000) { port.write("H\n".toByteArray(), 300); lastSend = System.currentTimeMillis() }
+                if (ok && !sent && Mono.ms() - lastSend > 2000) { port.write("H\n".toByteArray(), 300); lastSend = Mono.ms() }
                 frames++
-                val now = System.currentTimeMillis()
+                val now = Mono.ms()
                 if (now - countedAt >= 2000) { UsbScreen.fps.value = UsbScreen.fps.value + (id to frames * 1000f / (now - countedAt)); frames = 0; countedAt = now }
                 val fps = ScreenFrames.fpsFor(cfg.fps.coerceIn(2, 30), kg.forester.sg.data.DeviceTier.current.value, true)
                 val until = now + (1000L / fps - (now - t0)).coerceAtLeast(5)
-                while (System.currentTimeMillis() < until) lines.next((until - System.currentTimeMillis()).toInt().coerceAtLeast(1))?.let(::news)
+                while (Mono.ms() < until) lines.next((until - Mono.ms()).toInt().coerceAtLeast(1))?.let(::news)
             }
         } finally {
             panel.recycle()
@@ -228,62 +229,93 @@ object ScreenLink {
         }
     }
 
+    /**
+     * A small board. A picture is drawn when the values it is made of have changed, and once a second whatever they did
+     * (a setting, the language and a trip's lowest and highest are not among them): on a cable read four times a second
+     * most of the ten pictures a second were drawn, turned and compared for nothing. Two pictures and two pixel arrays are
+     * kept for the session: a new set a frame was some 400 KB, ten times a second, for the collector.
+     */
     private suspend fun loop(ctx: Context, port: UsbSerialPort, lines: Lines, inf: ScreenInfo, id: String, dev: String, lease: UsbOwnership.Lease) {
         var prev: IntArray? = null
+        var spare: IntArray? = null
         var drawn = Triple(-1, -1, "")
+        var drawnOf: kg.forester.sg.ui.MetricCtx? = null
         var bright = -1
-        var turnedAt = System.currentTimeMillis()
+        var turnedAt = Mono.ms()
         var frames = 0
-        var countedAt = System.currentTimeMillis()
+        var countedAt = Mono.ms()
         var lastSend = 0L
+        val panel = android.graphics.Bitmap.createBitmap(inf.w, inf.h, android.graphics.Bitmap.Config.ARGB_8888)
+        var upright: android.graphics.Bitmap? = null
         fun news(l: String) {
             when (l) {
-                "N" -> { UsbScreen.next(id); turnedAt = System.currentTimeMillis() }
+                "N" -> { UsbScreen.next(id); turnedAt = Mono.ms() }
                 "Y R" -> prev = null
             }
         }
-        while (dev !in flashing && lease.permitted && currentCoroutineContext().isActive) {
-            val t0 = System.currentTimeMillis()
-            val cfg = UsbScreen.cfgOf(id)
-            if (cfg.brightness != bright) { bright = cfg.brightness; port.write("B $bright\n".toByteArray(), 300) }
-            if (cfg.switchS > 0 && t0 - turnedAt > cfg.switchS * 1000L) { UsbScreen.next(id); turnedAt = t0 }
-            val m = ScreenRenderer.ctxNow()
-            val pageIx = ScreenRenderer.pageToShow(cfg, UsbScreen.pageOf(id), m)
-            val page = cfg.pages.getOrNull(pageIx) ?: cfg.pages.first()
+        /** The page as the panel shows it, in its colours; [px] is filled. */
+        fun draw(page: kg.forester.sg.data.ScreenPage, turn: Int, m: kg.forester.sg.ui.MetricCtx, px: IntArray) {
             // the board's own size is the truth; the turn decides which way up the page is drawn
-            val (cw, ch) = if (cfg.rotation % 2 == 1) inf.h to inf.w else inf.w to inf.h
-            val key = Triple(pageIx, cfg.rotation, page.toString())
-            if (key != drawn) { drawn = key; prev = null }
-            val bmp = ScreenRenderer.toPanel(ScreenRenderer.render(ctx, page, cw, ch, inf.round, m), cfg.rotation)
-            val px = IntArray(inf.w * inf.h)
-            bmp.getPixels(px, 0, inf.w, 0, 0, inf.w, inf.h)
-            for (i in px.indices) px[i] = ScreenFrames.rgb565(px[i])
-            val rects = ScreenFrames.dirty(prev, px, inf.w, inf.h)
-            var ok = true
-            for (r in rects) {
-                val packed = ScreenFrames.pack(px, inf.w, r)
-                port.write("P ${r.x} ${r.y} ${r.w} ${r.h} ${packed.size}\n".toByteArray() + packed, 2000)
-                // wait for this picture's answer; the button and redraw requests may come in between
-                var ack: String? = null
-                val end = System.currentTimeMillis() + 2000
-                while (ack == null && System.currentTimeMillis() < end) {
-                    val l = lines.next(200) ?: continue
-                    if (l == "K" || l == "E") ack = l else news(l)
-                }
-                if (ack != "K") { ok = false; break }
+            val (cw, ch) = if (turn % 2 == 1) inf.h to inf.w else inf.w to inf.h
+            if (turn % 4 == 0) ScreenRenderer.render(ctx, page, cw, ch, inf.round, m, into = panel)
+            else {
+                val up = upright?.takeIf { it.width == cw && it.height == ch }
+                    ?: android.graphics.Bitmap.createBitmap(cw, ch, android.graphics.Bitmap.Config.ARGB_8888).also { upright?.recycle(); upright = it }
+                ScreenRenderer.render(ctx, page, cw, ch, inf.round, m, into = up)
+                ScreenRenderer.toPanelInto(up, turn, panel)
             }
-            if (rects.isNotEmpty()) lastSend = System.currentTimeMillis()
-            // a lost answer or a refused picture: start again from black
-            prev = if (ok) px else { port.write("Z\n".toByteArray(), 300); null }
-            // nothing changed for a while: tell the board the app is still here, or it shows NO LINK
-            if (ok && rects.isEmpty() && System.currentTimeMillis() - lastSend > 2000) { port.write("H\n".toByteArray(), 300); lastSend = System.currentTimeMillis() }
-            frames++
-            val now = System.currentTimeMillis()
-            if (now - countedAt >= 2000) { UsbScreen.fps.value = UsbScreen.fps.value + (id to frames * 1000f / (now - countedAt)); frames = 0; countedAt = now }
-            // the board's button between frames
-            val wait = (1000L / cfg.fps.coerceIn(2, 30) - (now - t0)).coerceAtLeast(5)
-            val until = now + wait
-            while (System.currentTimeMillis() < until) lines.next((until - System.currentTimeMillis()).toInt().coerceAtLeast(1))?.let(::news)
+            panel.getPixels(px, 0, inf.w, 0, 0, inf.w, inf.h)
+            for (i in px.indices) px[i] = ScreenFrames.rgb565(px[i])
+        }
+        try {
+            while (dev !in flashing && lease.permitted && currentCoroutineContext().isActive) {
+                val t0 = Mono.ms()
+                val cfg = UsbScreen.cfgOf(id)
+                if (cfg.brightness != bright) { bright = cfg.brightness; port.write("B $bright\n".toByteArray(), 300) }
+                if (cfg.switchS > 0 && t0 - turnedAt > cfg.switchS * 1000L) { UsbScreen.next(id); turnedAt = t0 }
+                val m = ScreenRenderer.ctxNow()
+                val pageIx = ScreenRenderer.pageToShow(cfg, UsbScreen.pageOf(id), m)
+                val page = cfg.pages.getOrNull(pageIx) ?: cfg.pages.first()
+                val key = Triple(pageIx, cfg.rotation, page.toString())
+                if (key != drawn) { drawn = key; prev = null }
+                var ok = true
+                if (prev == null || drawnOf?.sameAs(m, REDRAW_MS) != true) {
+                    val px = spare ?: IntArray(inf.w * inf.h)
+                    draw(page, cfg.rotation, m, px)
+                    drawnOf = m
+                    val rects = ScreenFrames.dirty(prev, px, inf.w, inf.h)
+                    for (r in rects) {
+                        val packed = ScreenFrames.pack(px, inf.w, r)
+                        port.write("P ${r.x} ${r.y} ${r.w} ${r.h} ${packed.size}\n".toByteArray() + packed, 2000)
+                        // wait for this picture's answer; the button and redraw requests may come in between
+                        var ack: String? = null
+                        val end = Mono.ms() + 2000
+                        while (ack == null && Mono.ms() < end) {
+                            val l = lines.next(200) ?: continue
+                            if (l == "K" || l == "E") ack = l else news(l)
+                        }
+                        if (ack != "K") { ok = false; break }
+                    }
+                    if (rects.isNotEmpty()) lastSend = Mono.ms()
+                    spare = prev
+                    // a lost answer or a refused picture: start again from black
+                    prev = if (ok) px else { port.write("Z\n".toByteArray(), 300); null }
+                }
+                // nothing changed for a while: tell the board the app is still here, or it shows NO LINK
+                if (ok && Mono.ms() - lastSend > 2000) { port.write("H\n".toByteArray(), 300); lastSend = Mono.ms() }
+                frames++
+                val now = Mono.ms()
+                if (now - countedAt >= 2000) { UsbScreen.fps.value = UsbScreen.fps.value + (id to frames * 1000f / (now - countedAt)); frames = 0; countedAt = now }
+                // the board's button between frames
+                val until = now + (1000L / cfg.fps.coerceIn(2, 30) - (now - t0)).coerceAtLeast(5)
+                while (Mono.ms() < until) lines.next((until - Mono.ms()).toInt().coerceAtLeast(1))?.let(::news)
+            }
+        } finally {
+            panel.recycle()
+            upright?.recycle()
         }
     }
+
+    /** A picture is drawn anew at least this often: the settings and the trip's lowest and highest are not in its values. */
+    private const val REDRAW_MS = 1000L
 }

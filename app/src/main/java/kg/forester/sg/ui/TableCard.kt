@@ -47,6 +47,8 @@ internal fun TableCard(info: String, m: Modifier, style: String) {
             val small = (head.value * 0.62f).coerceIn(10f, 16f).sp
             val text = (row.value * 0.58f).coerceIn(9f, 30f).sp
             val rows = cfg.ids.map { it to Metrics.of(it, avail) }
+            // the names carry the marks and the units, which change with the values
+            rows.forEach { (_, ind) -> if (ind != null) saidOf(ctx, ind) }
             val names = rememberTableNames(rows.map { (id, ind) -> tableName(id, ind) }, text * 0.8f, maxWidth * (NAME / (NAME + SIDE + NOW + SIDE)))
             Column {
                 Row(Modifier.fillMaxWidth().height(head), verticalAlignment = Alignment.CenterVertically) {
@@ -129,7 +131,7 @@ private fun TableRow(
     Row(m.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         FitText(name, nameSize, Modifier.weight(NAME), C.Text, min = nameSize)
         FitText(range?.let { ind?.text(it.first) } ?: "—", size * 0.85f, Modifier.weight(SIDE), MinMarkColor, min = 8.sp, textAlign = TextAlign.End)
-        FitText(now, size, Modifier.weight(NOW), if (ind?.warn(v.value) == true) C.Warn else C.Ink, FontWeight.Bold, min = 9.sp, textAlign = TextAlign.End)
+        FitText(now, size, Modifier.weight(NOW).dimOld(ind, ctx), if (ind?.warn(v.value) == true) C.Warn else C.Ink, FontWeight.Bold, min = 9.sp, textAlign = TextAlign.End)
         FitText(range?.let { ind?.text(it.second) } ?: "—", size * 0.85f, Modifier.weight(SIDE), MaxMarkColor, min = 8.sp, textAlign = TextAlign.End)
     }
 }

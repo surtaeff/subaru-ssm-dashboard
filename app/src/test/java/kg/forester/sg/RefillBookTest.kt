@@ -106,10 +106,34 @@ class RefillBookTest {
         assertEquals(45.0, r.counters.usedSinceFullL, 0.0)
         // never over the tank
         assertEquals(60.0, add(counters(), 70.0, false, 3_000).counters.atRefillL, 0.0)
-        // an unknown level stays unknown (counted from empty)
-        val unknown = add(TankCounters(-1.0, 5.0, 5.0, false, false, 1.0, 0.0), 20.0, false, 3_000)
-        assertEquals(20.0, unknown.counters.atRefillL, 0.0)
-        assertFalse(unknown.counters.levelKnown)
+    }
+
+    /** It was counted from an empty tank: 20 l put into a half full one read «В баке ≈ 20 л». */
+    @Test fun aPartOfATankLeavesAnUnknownLevelUnknown() {
+        val r = add(TankCounters(-1.0, 5.0, 5.0, false, false, 1.0, 0.0), 20.0, false, 3_000)
+        assertEquals(-1.0, r.counters.atRefillL, 0.0)
+        assertFalse(r.counters.levelKnown)
+        assertEquals(0.0, r.counters.usedSinceRefillL, 0.0)
+        assertEquals("the calibration's count goes on", 5.0, r.counters.usedSinceFullL, 0.0)
+        assertTrue(r.note, r.note.startsWith("Добавлено") && "неизвестно" in r.note && "≈" !in r.note)
+        // a full one after it: known from then on, and so is the next part
+        val full = add(r.counters, 40.0, true, 4_000)
+        assertEquals(60.0, full.counters.atRefillL, 0.0)
+        assertTrue(full.counters.levelKnown)
+        assertEquals(50.0, add(full.counters.copy(usedSinceRefillL = 20.0), 10.0, false, 5_000).counters.atRefillL, 1e-9)
+        // gas the same: its level alone tells, the flag is petrol's
+        val gas = add(TankCounters(-1.0, 5.0, 5.0, false, true, 1.2, 0.0), 20.0, false, 3_000, gas = true)
+        assertEquals(-1.0, gas.counters.atRefillL, 0.0)
+        assertTrue("неизвестно" in gas.note)
+    }
+
+    /** A full refill of a tank nobody gave the size of: what was left and what went in, not the litres of the refill before. */
+    @Test fun aFullRefillOfATankOfUnknownSize() {
+        assertEquals(10.0 + 34.0, add(counters(), 34.0, true, 3_000, usable = 0.0).counters.atRefillL, 1e-9)
+        val unknown = add(TankCounters(-1.0, 5.0, 5.0, false, false, 1.0, 0.0), 34.0, true, 3_000, usable = 0.0).counters
+        assertEquals(-1.0, unknown.atRefillL, 0.0)
+        assertFalse(unknown.levelKnown)
+        assertTrue("it still starts the calibration", unknown.hadFull)
     }
 
     @Test fun aRefillEnteredLaterCountsWhatWasBurntSince() {

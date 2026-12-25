@@ -118,6 +118,16 @@ object Gears {
     }
 
     /**
+     * 4th on a four-speed automatic, null for anything else: the one gear the ratio tells there. A slipping converter
+     * puts every other gear on the line of a lower one, and nothing is above 4th's (see [TcuAge.gear]).
+     */
+    fun fourth(rpm: Int?, kmh: Int?, car: String? = this.car): Int? {
+        if (rpm == null || kmh == null || topSeen > 4 || manualByRom(car) == true) return null
+        if (car?.trim()?.uppercase()?.endsWith("CVT") == true) return null
+        return estimate(rpm, kmh, automatic = true, car = car)?.takeIf { it == 4 }
+    }
+
+    /**
      * The gear of [ratio] by this car's learned ratios, 1st first; null with under two of them or between gears. The
      * highest gear the ratio may belong to: at or a little above that gear's line.
      */
@@ -125,12 +135,5 @@ object Gears {
         if (learned.size < 2) return null
         val i = learned.indexOfLast { (ratio / it) in 0.97..1.25 }
         return if (i >= 0) i + 1 else null
-    }
-
-    /** What a screen shows: the gear, "N" standing or idling, "—" when it can't be told. */
-    fun text(rpm: Int?, kmh: Int?, automatic: Boolean, learned: List<Float> = emptyList(), car: String? = this.car): String {
-        if (rpm == null || kmh == null) return "—"
-        if (kmh < 6 || rpm < 700) return "N"
-        return estimate(rpm, kmh, automatic, learned, car)?.toString() ?: "—"
     }
 }

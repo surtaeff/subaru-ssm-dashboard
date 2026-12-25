@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -319,7 +317,7 @@ private fun ScreenLook(id: String) {
             T("Показывать тревогу", 14.sp)
             SettingHint("Значение вышло за норму (как красное на карточках): экран сам откроет страницу с ним")
         }
-        Switch(cfg.alert, { UsbScreen.put(id, cfg.copy(alert = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+        Switch(cfg.alert, { UsbScreen.put(id, cfg.copy(alert = it)) }, colors = switchColors())
     }
     T("Кадров в секунду", 13.sp, C.Sub)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -337,7 +335,7 @@ private fun ScreenLook(id: String) {
                 T("Сжимать крупные изменения (JPEG)", 14.sp)
                 SettingHint("Смена страницы приходит быстрее, потом уточняется без потерь. Если цвета на экране странные, выключите")
             }
-            Switch(cfg.jpeg, { UsbScreen.put(id, cfg.copy(jpeg = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            Switch(cfg.jpeg, { UsbScreen.put(id, cfg.copy(jpeg = it)) }, colors = switchColors())
         }
     }
 }
@@ -349,7 +347,7 @@ internal fun PagesBar(id: String, sel: Int, st: PageStore = UsbScreen, onSel: (I
     Row(verticalAlignment = Alignment.CenterVertically) {
         T("Страницы", 16.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.width(10.dp))
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.weight(1f).cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             cfg.pages.forEachIndexed { i, p -> Chip("${i + 1}. ${p.layout.title}" + if (i == shown) " ·" else "", i == sel, { onSel(i) }) }
             Chip("+ страница", false, { st.addPage(id, ScreenLayout.TILES4); onSel(st.cfgOf(id).pages.size - 1) }, Lucide.Plus)
         }
@@ -402,7 +400,7 @@ internal fun PageEditor(id: String, page: ScreenPage, st: PageStore = UsbScreen,
     if (!page.layout.own) Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
         (0 until page.layout.slots).forEach { i ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                T("${i + 1}.", 14.sp, C.Sub, modifier = Modifier.width(28.dp))
+                T("${i + 1}.", 14.sp, C.Sub, modifier = Modifier.width(roomFor(28.dp, 14f)))
                 ValuePicker(page.items.getOrNull(i)) { id ->
                     val items = (0 until maxOf(page.layout.slots, page.items.size)).map { j -> if (j == i) id else page.items.getOrNull(j) ?: "" }
                     st.putPage(id, page.copy(items = items.dropLastWhile { it.isEmpty() }))

@@ -53,6 +53,7 @@ fun MyScreen() {
     val avail by Repo.rrAvailable.collectAsState()
     val layout by Repo.myTiles.collectAsState()
     val names = myCards()
+    val distrust by Repo.rrDistrust.collectAsState()
     Column(Modifier.fillMaxSize()) {
         if (layout.isEmpty()) PresetHint(MyEdit, ::myRowWeight, names,
             "Это ваш экран: удерживайте карточку, чтобы настроить его. Или начните с пресета", closable = false)
@@ -68,15 +69,20 @@ fun MyScreen() {
             val v = metricSlot(ctx, t.id to avail) { ind.read(it) }
             // «AVCS: обе стороны»: the other sides under the number, as on the home card (Ego's SG on 1.0-beta16 read the
             // left intake, and «Мой экран» showed only the right one)
-            val sub by remember(t.id) { derivedStateOf {
-                if (t.id != "avcs") null else ctx.value.let { c -> Metrics.avcsSidesText(c.guard.avcsInL, c.e.avcsDeg, c.guard.avcsExL, c.guard.avcsExR, c.guard.avcsOthersMissing) }
+            // a value of this ROM found wrong says why it is a dash
+            val wrong = t.id.removePrefix("rr:") in distrust
+            val sub by remember(t.id, wrong) { derivedStateOf {
+                if (wrong) ROM_WRONG else if (t.id != "avcs") null else ctx.value.let { c -> Metrics.avcsSidesText(c.guard.avcsInL, c.e.avcsDeg, c.guard.avcsExL, c.guard.avcsExR, c.guard.avcsOthersMissing, c.guard.avcsOthersOld) }
             } }
             val look = LocalBoardLook.current
-            ValueCard(CardValue(ind.icon, ind.title, null, ind.min, ind.max, ind.unit, ind.format, info, ind.warnAbove, live = v, warnRule = ind.warnRule), t.style, m) {
+            val mm = m.dimOld(ind, ctx)
+            val said = saidOf(ctx, ind)
+            val title = ind.name + said.mark
+            ValueCard(CardValue(ind.icon, title, null, ind.min, said.max, said.unit, ind.format, info, ind.warnAbove, live = v, warnRule = ind.warnRule, note = sub), t.style, mm) {
                 // the screen's card style («Оформление»), when one is picked
                 if (look.tile != kg.forester.sg.data.TileStyle.CLASSIC)
-                    LookCard(look, t.id, ind.icon, ind.title, v, ind.min, ind.max, ind.unit, ind.format, m, info, ind.warnRule, sub)
-                else MiniGauge(ind.icon, ind.title, v.value, ind.min, ind.max, ind.unit, ind.format, m, sub = sub, info = info, warnRule = ind.warnRule)
+                    LookCard(look, t.id, ind.icon, title, v, ind.min, said.max, said.unit, ind.format, mm, info, ind.warnRule, sub)
+                else MiniGauge(ind.icon, title, v.value, ind.min, said.max, said.unit, ind.format, mm, sub = sub, info = info, warnRule = ind.warnRule)
             }
         }
     }

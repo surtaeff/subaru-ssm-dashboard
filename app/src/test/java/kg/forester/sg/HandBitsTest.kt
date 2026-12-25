@@ -162,7 +162,8 @@ class HandBitsTest {
         assertEquals(1, Regex("""EcuParams\.decode\(""").findAll(svc).count())
         assertTrue(svc.contains("handBits.setup(answer, init, addrs, ecuAvail"))
         assertTrue(svc.contains("val skip = handBits.skipping(unsupported)"))
-        assertEquals(2, Regex("""withoutHandJunk\(Repo\.rrValues\.value""").findAll(svc).count())
+        // both ways a read's values get on the screens leave its junk out (beta28: written by show, and only while linked)
+        assertEquals(2, Regex("""show\(was, withoutHandJunk\(was\.with\(""").findAll(svc).count())
         val guard = File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText()
         // the misfire and MAF-voltage alerts never read a value a hand-set bit let in
         assertNotNull(Regex("""pick\("mf\$\{i \+ 1\}", id\)\?\.takeIf \{ !byHand\(it\) \}""").find(guard))

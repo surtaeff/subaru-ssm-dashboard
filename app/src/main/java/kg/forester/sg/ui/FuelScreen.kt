@@ -3,7 +3,6 @@ package kg.forester.sg.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import com.composables.icons.lucide.*
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -50,10 +48,14 @@ import kg.forester.sg.data.Refill
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.lhNow
 import kg.forester.sg.data.Trip
+import kg.forester.sg.data.TripMeter
 import kg.forester.sg.data.FuelBoard
 import kg.forester.sg.data.TileCfg
 import kg.forester.sg.data.fuelEffective
 import kg.forester.sg.service.EcuService
+import kotlin.math.roundToInt
+import kg.forester.sg.service.TripMeterBook
+import kg.forester.sg.service.TripMeters
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -82,7 +84,7 @@ internal fun <T : Any> rememberQuery(key: Any?, query: () -> T): androidx.compos
 fun FuelScreen() {
     var tab by remember { mutableStateOf(FuelTab.Current) }
     val version by Repo.dataVersion.collectAsState()
-    val totals by rememberQuery(version) { Repo.db.totals() }
+    val totals by rememberQuery(version) { Repo.db.fuelTotals() }
 
     val car = LocalCar.current
     val fuelSaved by Repo.fuelTiles.collectAsState()
@@ -143,6 +145,8 @@ private fun AllTimeAverage(sums: Pair<Double, Double>?, modifier: Modifier, oneL
     val car = LocalCar.current
     val figure = when {
         sums == null -> ""
+        // no counted fuel at all (a car that gives nothing to count it by): a dash, not 0.0
+        sums.second <= 0 -> "—"
         sums.first > 1 -> fmt(kg.forester.sg.data.DistanceUnits.consumption(sums.second / sums.first * 100)) + " " + kg.forester.sg.data.DistanceUnits.consumptionUnitLong
         // no mileage yet: show what was burned instead of a dash
         else -> fmt(sums.second, 1) + " л · пробега пока нет"
@@ -303,6 +307,9 @@ internal fun Figure(value: String, unit: String, color: Color = C.Text, size: Te
     }
 }
 
+/** «≈ 370»: a figure that is counted, not measured; the dash stays a dash. */
+internal fun about(value: String): String = if (value == "—") value else "≈ $value"
+
 /** A line of the tank card: the name and the figure in one line where they fit, the figure under the name where not. */
 @Composable
 internal fun StatLine(
@@ -333,6 +340,7 @@ internal fun StatLine(
 
 private fun allTimeFigure(sums: Pair<Double, Double>?): Pair<String, String> = when {
     sums == null -> "" to ""
+    sums.second <= 0 -> "—" to ""
     sums.first > 1 -> fmt(kg.forester.sg.data.DistanceUnits.consumption(sums.second / sums.first * 100)) to kg.forester.sg.data.DistanceUnits.consumptionUnitLong
     else -> fmt(sums.second, 1) to "л"
 }
@@ -397,14 +405,15 @@ private fun InstCard(ts: kg.forester.sg.data.TripState, modifier: Modifier) {
 private fun TankCard(ts: kg.forester.sg.data.TripState, allTimeHere: Boolean, totals: Pair<Double, Double>?, modifier: Modifier) {
     val car = LocalCar.current
     val trip = ts.trip
-    val tank = Repo.settings.tankL
+    // the bar and the percent only with a known level: an unknown one read as an empty tank, «0%»
+    val share = ts.fuelShare
     val live by liveState()
     Panel(modifier, padding = 12.dp) {
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
             // the figures at the label size where the lines fit so; on a low card (a 7" screen) at the secondary one,
             // and the line of what went since the refill goes first
             val lines = if (allTimeHere) 4 else 3
-            val bar = if (tank > 0) 14.dp else 0.dp
+            val bar = if (share != null) 14.dp else 0.dp
             // a line of the theme's type is up to 1.4 of its size (the «i» beside a secondary one is about that too)
             val labelLine = car.label.asDp() * 1.4f
             val secondaryLine = car.secondary.asDp() * 1.4f
@@ -412,16 +421,23 @@ private fun TankCard(ts: kg.forester.sg.data.TripState, allTimeHere: Boolean, to
             val size = if (line(car.label) * lines + bar + line(car.secondary) <= maxHeight) car.label else car.secondary
             val withNote = line(size) * lines + bar + line(car.secondary) <= maxHeight
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) {
-                StatLine("Осталось", fmt(ts.fuelLeftL, 0), "л", if (ts.fuelFromSensor) "Осталось (датчик)" else "Осталось", "Осталось топлива", size)
-                if (tank > 0) {
-                    val frac = ((ts.fuelLeftL ?: 0.0) / tank).toFloat()
+                // the car's own percent where nobody gave the tank's size: the litres would be a guess
+                val percentOnly = ts.fuelLeftL == null && share != null
+                StatLine("Осталось", if (percentOnly) "${(share!! * 100).roundToInt()}" else if (ts.fuelFromSensor) fmt(ts.fuelLeftL, 0) else about(fmt(ts.fuelLeftL, 0)), if (percentOnly) "%" else "л",
+                    if (ts.fuelFromSensor || percentOnly) "Осталось (датчик)" else "Осталось", "Осталось топлива", size)
+                if (share != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ProgressBar(frac, C.Accent, Modifier.weight(1f), 6.dp)
-                        Spacer(Modifier.width(8.dp))
-                        T("${(frac * 100).toInt()}%", car.secondary, C.Sub, maxLines = 1)
+                        ProgressBar(share, C.Accent, Modifier.weight(1f), 6.dp)
+                        if (!percentOnly) {
+                            Spacer(Modifier.width(8.dp))
+                            T("${(share * 100).toInt()}%", car.secondary, C.Sub, maxLines = 1)
+                        }
                     }
                 }
-                if (withNote) {
+                if (withNote && percentOnly) FirstThatFits {
+                    T("Впишите объём бака: будут литры и запас хода", car.secondary, C.Sub, maxLines = 1)
+                    T("Впишите объём бака", car.secondary, C.Sub, maxLines = 1)
+                } else if (withNote) {
                     val since = "с заправки ${fmt(Repo.settings.usedSinceRefillL)} л"
                     val fresh = live.fuelSensorV?.let { "датчик ${"%.2f".format(it)} В" }
                         ?: live.fuelSensorOhm?.let { "датчик ${"%.0f".format(it)} Ом" }
@@ -436,9 +452,9 @@ private fun TankCard(ts: kg.forester.sg.data.TripState, allTimeHere: Boolean, to
                         T(since, car.secondary, C.Sub, maxLines = 1)
                     }
                 }
-                StatLine("Запас хода", fmt(kg.forester.sg.data.DistanceUnits.distance(ts.rangeKm), 0), kg.forester.sg.data.DistanceUnits.distanceUnit, "Запас хода", "Запас хода", size)
-                if (trip != null && trip.per100 == null && trip.durationS > 30) {
-                    StatLine("На стоянке", fmt(trip.fuelL / (trip.durationS / 3600.0)), "л/ч", "Средний (стоянка)", "Средний (стоянка)", size)
+                StatLine("Запас хода", about(fmt(kg.forester.sg.data.DistanceUnits.distance(ts.rangeKm), 0)), kg.forester.sg.data.DistanceUnits.distanceUnit, "Запас хода", "Запас хода", size)
+                if (trip != null && trip.parked && trip.durationS > 30) {
+                    StatLine("На стоянке", fmt(if (trip.fuelKnown) trip.fuelL / (trip.durationS / 3600.0) else null), "л/ч", "Средний (стоянка)", "Средний (стоянка)", size)
                 } else {
                     StatLine("За поездку", fmt(kg.forester.sg.data.DistanceUnits.consumption(trip?.per100)), kg.forester.sg.data.DistanceUnits.consumptionUnitLong, "Средний (поездка)", "Средний (поездка)", size, kg.forester.sg.data.DistanceUnits.consumptionUnit)
                 }
@@ -472,10 +488,11 @@ private fun chartData(range: Range): Triple<List<Float?>, Float?, Long> {
     var t = (from + off) / range.stepMs * range.stepMs - off
     while (t <= now) {
         val b = byTime[t]
-        values += if (b != null && b.km >= minKm) (b.fuelL / b.km * 100).toFloat().coerceAtMost(30f) else null
+        values += if (b != null && b.fuelKm >= minKm) (b.fuelL / b.fuelKm * 100).toFloat().coerceAtMost(30f) else null
         t += range.stepMs
     }
-    val km = buckets.sumOf { it.km }
+    // the km whose fuel was counted: those by GPS over a silent ECU have no litres (see Trip.noFuelKm)
+    val km = buckets.sumOf { it.fuelKm }
     val l = buckets.sumOf { it.fuelL }
     return Triple(values, if (km > 0.2) (l / km * 100).toFloat() else null, from)
 }
@@ -492,7 +509,7 @@ private fun ChartPanel(version: Long, modifier: Modifier) {
     Panel(modifier, padding = 12.dp) {
         val car = LocalCar.current
         @Composable
-        fun chips() = Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        fun chips() = Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Range.entries.forEach { r ->
                 // the chip keeps its look and its place in the title row; the area that takes the tap is 48 dp tall
                 TapTarget({ range = r }) {
@@ -540,13 +557,10 @@ private fun ChartPanel(version: Long, modifier: Modifier) {
                     // the scale's four lines where they have the room, its ends where they don't (they ran into each other)
                     val marks = if (kg.forester.sg.data.DistanceUnits.miles) listOf("60", "40", "20", "0") else listOf("30", "20", "10", "0")
                     val shown = if (maxHeight >= line * 4.4f) marks else listOf(marks.first(), marks.last())
-                    Row(Modifier.fillMaxSize()) {
-                        Column(Modifier.fillMaxHeight().width(roomFor(26.dp, 11f)), verticalArrangement = Arrangement.SpaceBetween) {
-                            shown.forEach { T(it, 11.sp, C.Sub, maxLines = 1) }
-                        }
+                    AxisPlot(evenMarks(shown), car.secondary, car.secondary.asDp() * 1.4f, Modifier.fillMaxSize()) {
                         AreaChart(
                             data.first.map { v -> v?.let { kg.forester.sg.data.DistanceUnits.consumption(it.toDouble()).toFloat() } }, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f),
-                            data.second?.let { kg.forester.sg.data.DistanceUnits.consumption(it.toDouble()).toFloat() }, Modifier.weight(1f).fillMaxHeight(),
+                            data.second?.let { kg.forester.sg.data.DistanceUnits.consumption(it.toDouble()).toFloat() }, Modifier.fillMaxSize(),
                         )
                     }
                 }
@@ -561,37 +575,137 @@ internal fun tripCost(t: Trip): Double = t.petrolL * Repo.settings.pricePerL + t
 /** A figure of the trip card: [label] or, where it doesn't fit, [short]; [info] has the whole story under the «i». */
 private class TripStat(val icon: ImageVector, val label: String, val short: String?, val value: String, val unit: String, val info: String)
 
+/** A time span as the card writes it: «25 мин», «1:05 ч». */
+private fun spanText(s: Long): Pair<String, String> = if (s < 3600) "${s / 60}" to "мин" else "%d:%02d".format(s / 3600, s / 60 % 60) to "ч"
+
+private fun tripStats(trip: Trip?): List<TripStat> {
+    val (dv, du) = spanText(trip?.durationS ?: 0)
+    val du0 = kg.forester.sg.data.DistanceUnits
+    return listOf(
+        TripStat(Lucide.Clock, "В пути", null, if (trip == null) "—" else dv, du, "В пути"),
+        TripStat(Lucide.Activity, "Пробег", null, fmt(du0.distance(trip?.distanceKm)), du0.distanceUnit, "Пробег"),
+        TripStat(Lucide.Gauge, "Ср. скорость", "Скорость", fmt(du0.speed(trip?.avgSpeed), 0), du0.speedUnit, "Ср. скорость"),
+        if (trip != null && trip.parked && trip.durationS > 30)
+            TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(if (trip.fuelKnown) trip.fuelL / (trip.durationS / 3600.0) else null), "л/ч", "Ср. расход")
+        else TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(du0.consumption(trip?.per100)), du0.consumptionUnit, "Ср. расход"),
+        // with gas in the trip: the petrol that left the tank, and what both fuels cost (the gas card has the gas)
+        if (trip != null && trip.gasL > 0) TripStat(Lucide.Droplet, "Бензин", null, fmt(trip.petrolL), "л", "Бензин за поездку")
+        else TripStat(Lucide.Droplet, "Топливо", null, fmt(trip?.takeIf { it.fuelKnown }?.fuelL), "л", "Топливо"),
+        TripStat(Lucide.Banknote, "Стоимость", "Сумма", fmt(trip?.takeIf { it.fuelKnown }?.let { tripCost(it) }, 0), Repo.settings.currency, "Стоимость"),
+    )
+}
+
+/** The same for a counter (А, Б); its «i» is in the title only. With gas the gas takes the average speed's place. */
+private fun meterStats(m: TripMeter?): List<TripStat> {
+    val s = Repo.settings
+    val u = kg.forester.sg.data.DistanceUnits
+    // a counter runs for thousands of km: a tenth says nothing there and takes the room
+    fun long(v: Double?) = fmt(v, if (v != null && v >= 1000) 0 else 1)
+    val (tv, tu) = spanText(m?.engineS?.toLong() ?: 0)
+    val fuel = m?.takeIf { it.fuelKnown }
+    val gas = (m?.gasL ?: 0.0) > 0
+    return listOfNotNull(
+        TripStat(Lucide.Clock, "В пути", null, if (m == null) "—" else tv, tu, ""),
+        TripStat(Lucide.Activity, "Пробег", null, long(u.distance(m?.km)), u.distanceUnit, ""),
+        if (gas) null else TripStat(Lucide.Gauge, "Ср. скорость", "Скорость", fmt(u.speed(m?.avgSpeed), 0), u.speedUnit, ""),
+        TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(u.consumption(m?.per100)), u.consumptionUnit, ""),
+        TripStat(Lucide.Droplet, if (gas) "Бензин" else "Топливо", null, long(fuel?.petrolL), "л", ""),
+        if (gas) TripStat(Lucide.Cylinder, "Газ", null, long(m?.gasL), if (s.lpgMethane) "м³" else "л", "") else null,
+        TripStat(Lucide.Banknote, "Стоимость", "Сумма", fmt(fuel?.let { it.petrolL * s.pricePerL + it.gasL * s.lpgPrice }, 0), s.currency, ""),
+    )
+}
+
+/** «Поездка», «А», «Б» over the trip card: what it counts. */
+@Composable
+private fun MeterTabs(shown: String, onPick: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        for ((key, name) in METER_TABS) TapTarget({ onPick(key) }) {
+            val on = key == shown
+            Box(
+                Modifier.widthIn(min = 40.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (on) C.activeFill(C.Purple.copy(alpha = 0.28f)) else C.CardHi).padding(horizontal = 10.dp, vertical = 3.dp),
+                contentAlignment = Alignment.Center,
+            ) { T(name, 13.sp, if (on) C.activeText(C.Text) else C.Sub, maxLines = 1) }
+        }
+    }
+}
+
+private const val TRIP_TAB = "trip"
+private val METER_TABS = listOf(TRIP_TAB to "Поездка") + TripMeterBook.Id.entries.map { it.key to it.letter }
+
+/** A counter as it runs, twice a second at most; null while it is being read. */
+@Composable
+private fun rememberMeter(id: TripMeterBook.Id): TripMeter? {
+    val flow = TripMeters.of(id)
+    val m by androidx.compose.runtime.produceState(flow.value, flow) {
+        if (flow.value == null) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TripMeters.load() }
+        flow.collect { value = it; delay(500) }
+    }
+    return m
+}
+
+/** What a reset takes away, for the question before it. */
+private fun meterLoss(m: TripMeter?): String {
+    if (m == null || m.empty) return "Счёт начнётся заново с этого момента."
+    val km = kg.forester.sg.data.DistanceUnits.distanceText(m.km)
+    val gas = "${fmt(m.gasL, 0)} ${if (Repo.settings.lpgMethane) "м³" else "л"}"
+    return when {
+        !m.fuelKnown -> "$km обнулятся."
+        m.gasL > 0 -> "$km, бензин ${fmt(m.petrolL, 0)} л и газ $gas обнулятся."
+        else -> "$km и ${fmt(m.petrolL, 0)} л обнулятся."
+    }
+}
+
 @Composable
 private fun TripInfoPanel(trip: Trip?, modifier: Modifier) {
     val ctx = LocalContext.current
-    val price = Repo.settings.pricePerL
     val car = LocalCar.current
+    var shown by remember { mutableStateOf(Repo.settings.tripMeterShown) }
+    var asking by remember { mutableStateOf(false) }
+    // a preview shows its own moment, not this car's counters
+    val id = if (LocalFrozen.current != null) null else TripMeterBook.Id.entries.firstOrNull { it.key == shown }
+    val meter = if (id == null) null else androidx.compose.runtime.key(id) { rememberMeter(id) }
+    if (id != null && asking) ConfirmDialog("Сбросить счётчик ${id.letter}?", meterLoss(meter), "Сбросить", { TripMeters.reset(id) }, { asking = false })
+    val stats = if (id == null) tripStats(trip) else meterStats(meter)
+    val measure = rememberTextWidth()
+    val short = if (id == null) "О поездке" else "Счётчик ${id.letter}"
+    val since = meter?.sinceMs ?: 0L
+    val title = when {
+        id == null -> "Информация о поездке"
+        since == 0L -> short
+        else -> remember(short, since) { "$short с ${SimpleDateFormat("dd.MM.yyyy", Locale.US).format(Date(since))}" }
+    }
+    val info = if (id == null) "Информация о поездке" else "Счётчики А и Б"
+    val tabsW = remember(measure) { METER_TABS.fold(4.dp * (METER_TABS.size - 1)) { w, (_, name) -> w + maxOf(measure(name, 13.sp, false) + 20.dp, 40.dp) } }
+    val resetW = remember(measure) { measure("Сбросить", 13.sp, false) + 20.dp }
+    val shortW = remember(measure, short) { measure(short, 17.sp, true) }
     Panel(modifier, padding = 12.dp) {
-        FuelTitle(Lucide.Timer, "Информация о поездке", "О поездке") {
-            TapTarget({ EcuService.start(ctx, EcuService.ACTION_RESET_TRIP) }) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(8.dp)).background(C.CardHi).padding(horizontal = 10.dp, vertical = 3.dp)
-                ) { T("Сбросить", 13.sp, C.Sub, maxLines = 1) }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val tabs: @Composable () -> Unit = {
+                MeterTabs(if (id == null) TRIP_TAB else shown) { shown = it; Repo.settings.tripMeterShown = it }
+            }
+            val reset: @Composable (Boolean) -> Unit = { words ->
+                TapTarget({ if (id == null) EcuService.start(ctx, EcuService.ACTION_RESET_TRIP) else { asking = true } }) {
+                    Box(
+                        Modifier.widthIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).background(C.CardHi).padding(horizontal = 10.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { if (words) T("Сбросить", 13.sp, C.Sub, maxLines = 1) else Icon(Lucide.RotateCcw, "Сбросить", tint = C.Sub, modifier = Modifier.size(18.dp)) }
+                }
+            }
+            // the title gives way first on a narrow card: the tabs say what it is
+            if (shortW + tabsW + resetW + 28.dp + 24.dp <= maxWidth) FuelTitle(Lucide.Timer, title, short, info) {
+                tabs()
+                Spacer(Modifier.width(8.dp))
+                reset(true)
+            } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                tabs()
+                Spacer(Modifier.weight(1f))
+                reset(tabsW + resetW + 28.dp + 8.dp <= this@BoxWithConstraints.maxWidth)
+                InfoButton(title, info)
             }
         }
         Spacer(Modifier.height(6.dp))
-        val dur = trip?.durationS ?: 0
-        val (dv, du) = if (dur < 3600) "${dur / 60}" to "мин" else "%d:%02d".format(dur / 3600, dur / 60 % 60) to "ч"
-        val du0 = kg.forester.sg.data.DistanceUnits
-        val stats = listOf(
-            TripStat(Lucide.Clock, "В пути", null, if (trip == null) "—" else dv, du, "В пути"),
-            TripStat(Lucide.Activity, "Пробег", null, fmt(du0.distance(trip?.distanceKm)), du0.distanceUnit, "Пробег"),
-            TripStat(Lucide.Gauge, "Ср. скорость", "Скорость", fmt(du0.speed(trip?.avgSpeed), 0), du0.speedUnit, "Ср. скорость"),
-            if (trip != null && trip.per100 == null && trip.durationS > 30)
-                TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(trip.fuelL / (trip.durationS / 3600.0)), "л/ч", "Ср. расход")
-            else TripStat(Lucide.Fuel, "Ср. расход", "Расход", fmt(du0.consumption(trip?.per100)), du0.consumptionUnit, "Ср. расход"),
-            // with gas in the trip: the petrol that left the tank, and what both fuels cost (the gas card has the gas)
-            if (trip != null && trip.gasL > 0) TripStat(Lucide.Droplet, "Бензин", null, fmt(trip.petrolL), "л", "Бензин за поездку")
-            else TripStat(Lucide.Droplet, "Топливо", null, fmt(trip?.fuelL), "л", "Топливо"),
-            TripStat(Lucide.Banknote, "Стоимость", "Сумма", fmt(trip?.let { tripCost(it) }, 0), Repo.settings.currency, "Стоимость"),
-        )
         // what the names and the figures take across, as this theme writes them: the tiles are laid out by it
-        val measure = rememberTextWidth()
         fun width(text: String, size: TextUnit, bold: Boolean = false) = measure(text, size, bold)
         fun nameW(st: TripStat) = minOf(width(st.label, car.secondary), st.short?.let { width(it, car.secondary) } ?: Dp.Infinity)
         // a figure as long as «88.8» at least, so the tiles don't change their layout as the numbers grow
@@ -691,7 +805,8 @@ private fun ModesPanel(trip: Trip?, modifier: Modifier) {
     // Current trip if it has data, otherwise all trips. Shares are by fuel burned.
     val version by Repo.dataVersion.collectAsState()
     val all = rememberQuery(version) { Repo.db.trips(500) }.value ?: emptyList()
-    val src = if (trip != null && trip.fuelL > 0.2) listOf(trip) else all
+    // a trip whose fuel wasn't counted has no litres to share out, its km would only thin the others' down
+    val src = if (trip != null && trip.fuelL > 0.2) listOf(trip) else all.filter { it.fuelKnown }
     // Trips recorded before the idle mode existed put parked fuel into "city": treat 0-km trips as parked.
     val driven = src.filter { it.cityKm + it.hwyKm + it.mixKm >= 0.05 }
     val parked = src.filter { it.cityKm + it.hwyKm + it.mixKm < 0.05 }
@@ -820,11 +935,14 @@ private fun RecentTripsPanel(version: Long, modifier: Modifier) {
 
 
 /** The CSV logs that overlap [t]: started (with the engine) before its end and written to after its start. */
-private fun tripLogs(ctx: android.content.Context, t: Trip): List<java.io.File> {
+private fun tripLogs(ctx: android.content.Context, t: Trip): List<java.io.File> = logsOver(ctx, t.startMs, t.endMs)
+
+/** The same for any stretch of time; reads the folder. */
+internal fun logsOver(ctx: android.content.Context, fromMs: Long, toMs: Long): List<java.io.File> {
     val fmt = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
     return java.io.File(ctx.getExternalFilesDir(null), "logs").listFiles().orEmpty().filter { f ->
         val start = runCatching { fmt.parse(f.name.removeSuffix(".csv"))?.time }.getOrNull() ?: return@filter false
-        start <= t.endMs && f.lastModified() >= t.startMs + 10_000L
+        start <= toMs && f.lastModified() >= fromMs + 10_000L
     }.sortedBy { it.name }
 }
 
@@ -836,7 +954,7 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
     var viewing by remember { mutableStateOf<java.io.File?>(null) }
     val hm = remember { SimpleDateFormat("HH:mm", Locale.US) }
     val d = t.durationS
-    val parked = t.per100 == null
+    val parked = t.parked
     val cur = Repo.settings.currency
     CarAlertDialog(
         onDismissRequest = onClose,
@@ -872,13 +990,18 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
                     }
                 row(
                     Triple(Lucide.Activity, "Пробег", "${fmt(kg.forester.sg.data.DistanceUnits.distance(t.distanceKm))} ${kg.forester.sg.data.DistanceUnits.distanceUnit}"),
-                    Triple(Lucide.Droplet, "Топливо", "${fmt(t.fuelL, 2)} л"),
-                    Triple(Lucide.Fuel, "Расход", t.per100?.let { "${fmt(kg.forester.sg.data.DistanceUnits.consumption(it))} ${kg.forester.sg.data.DistanceUnits.consumptionUnit}" } ?: if (d > 30) "${fmt(t.fuelL / (d / 3600.0))} л/ч" else "—"),
+                    Triple(Lucide.Droplet, "Топливо", if (t.fuelKnown) "${fmt(t.fuelL, 2)} л" else "—"),
+                    Triple(Lucide.Fuel, "Расход", t.per100?.let { "${fmt(kg.forester.sg.data.DistanceUnits.consumption(it))} ${kg.forester.sg.data.DistanceUnits.consumptionUnit}" } ?: if (parked && t.fuelKnown && d > 30) "${fmt(t.fuelL / (d / 3600.0))} л/ч" else "—"),
                 )
                 row(
                     Triple(Lucide.Gauge, "Средняя скорость", if (parked) "—" else "${fmt(kg.forester.sg.data.DistanceUnits.speed(t.avgSpeed), 0)} ${kg.forester.sg.data.DistanceUnits.speedUnit}"),
-                    Triple(Lucide.Banknote, "Стоимость", "${fmt(tripCost(t), 0)} $cur"),
-                    Triple(Lucide.Clock, "На холостых", "${(t.idleS / 60).toInt()} мин · ${fmt(t.idleL, 2)} л"),
+                    Triple(Lucide.Banknote, "Стоимость", if (t.fuelKnown) "${fmt(tripCost(t), 0)} $cur" else "—"),
+                    Triple(Lucide.Clock, "На холостых", if (t.fuelKnown) "${(t.idleS / 60).toInt()} мин · ${fmt(t.idleL, 2)} л" else "${(t.idleS / 60).toInt()} мин"),
+                )
+                if (!t.fuelKnown && !parked) T("Топливо этой поездки не посчитано: ЭБУ не дал данных для расчёта.", 12.sp, C.Sub)
+                else if (t.noFuelKm >= 0.1) T(
+                    "Из них ${fmt(kg.forester.sg.data.DistanceUnits.distance(t.noFuelKm))} ${kg.forester.sg.data.DistanceUnits.distanceUnit} без расчёта топлива: данных от ЭБУ не было. В средний расход они не входят.",
+                    12.sp, C.Sub,
                 )
                 if (t.gasL > 0) {
                     val gu = if (Repo.settings.lpgMethane) "м³" else "л"
@@ -901,7 +1024,7 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 T(name, 13.sp, modifier = Modifier.width(roomFor(100.dp, 13f)), maxLines = 1)
                                 T("${fmt(kg.forester.sg.data.DistanceUnits.distance(km))} ${kg.forester.sg.data.DistanceUnits.distanceUnit}", 13.sp, C.Sub, modifier = Modifier.width(roomFor(80.dp, 13f)), maxLines = 1)
-                                T(if (km > 0.3) "${fmt(kg.forester.sg.data.DistanceUnits.consumption(l / km * 100))} ${kg.forester.sg.data.DistanceUnits.consumptionUnitLong}" else "${fmt(l, 2)} л", 13.sp, weight = FontWeight.SemiBold)
+                                T(if (!t.fuelKnown) "—" else if (km > 0.3) "${fmt(kg.forester.sg.data.DistanceUnits.consumption(l / km * 100))} ${kg.forester.sg.data.DistanceUnits.consumptionUnitLong}" else "${fmt(l, 2)} л", 13.sp, weight = FontWeight.SemiBold)
                             }
                         }
                 }
@@ -931,7 +1054,7 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
 @Composable
 private fun TripRow(t: Trip, onClick: () -> Unit) {
     val d = t.durationS
-    val parked = t.per100 == null
+    val parked = t.parked
     val car = LocalCar.current
     val units = kg.forester.sg.data.DistanceUnits
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -943,7 +1066,7 @@ private fun TripRow(t: Trip, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                val value = if (parked) fmt(t.fuelL, 2) else fmt(units.consumption(t.per100))
+                val value = if (parked) fmt(t.fuelL.takeIf { t.fuelKnown }, 2) else fmt(units.consumption(t.per100))
                 @Composable
                 fun figure(unit: String) = Row(verticalAlignment = Alignment.Bottom) {
                     T(value, car.label, weight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
@@ -994,6 +1117,10 @@ private fun HistoryTab() {
     val gu = if (Repo.settings.lpgMethane) "м³" else "л"
     Panel(Modifier.fillMaxSize()) {
         PanelTitle(Lucide.FileText, "История за 30 дней")
+        if (read != null && days.isEmpty()) {
+            EmptyNote(Lucide.FileText, "Пока пусто: день появится здесь после первой поездки")
+            return@Panel
+        }
         Spacer(Modifier.height(8.dp))
         HeaderRow(
             listOf("Дата", kg.forester.sg.data.DistanceUnits.label("Пробег, км"), if (gas) "Бензин, л" else "Топливо, л") +
@@ -1004,20 +1131,20 @@ private fun HistoryTab() {
         LazyColumn {
             items(days) { b ->
                 // the engine's whole burn in petrol litres, gas included: the day's consumption reads as without gas
-                val per = if (b.km > 0.5) b.fuelL / b.km * 100 else null
+                val counted = b.fuelL > 0
+                val per = if (counted && b.fuelKm > 0.5) b.fuelL / b.fuelKm * 100 else null
                 DataRow(
                     listOf(
                         SimpleDateFormat("dd.MM.yyyy, EE", Locale("ru")).format(Date(b.timeMs)),
-                        fmt(kg.forester.sg.data.DistanceUnits.distance(b.km)), fmt(if (gas) b.petrolL else b.fuelL),
+                        fmt(kg.forester.sg.data.DistanceUnits.distance(b.km)), fmt((if (gas) b.petrolL else b.fuelL).takeIf { counted }),
                     ) + (if (gas) listOf(fmt(b.gasL)) else emptyList()) + listOf(
                         fmt(kg.forester.sg.data.DistanceUnits.consumption(per)),
-                        fmt(b.petrolL * Repo.settings.pricePerL + b.gasL * Repo.settings.lpgPrice, 0),
+                        fmt((b.petrolL * Repo.settings.pricePerL + b.gasL * Repo.settings.lpgPrice).takeIf { counted }, 0),
                     ),
                     gap = 8.dp,
                 )
             }
         }
-        if (read != null && days.isEmpty()) T("Данных пока нет", 14.sp, C.Sub)
     }
 }
 
@@ -1025,7 +1152,8 @@ private fun HistoryTab() {
 private fun RefillsTab() {
     val version by Repo.dataVersion.collectAsState()
     val lpgOn by Repo.lpgOn.collectAsState()
-    val refills = rememberQuery(version) { Repo.db.refills() }.value ?: emptyList()
+    val readRefills = rememberQuery(version) { Repo.db.refills() }.value
+    val refills = readRefills ?: emptyList()
     val s = Repo.settings
     var gasPick by remember { mutableStateOf(false) }
     val gas = gasPick && lpgOn
@@ -1059,7 +1187,7 @@ private fun RefillsTab() {
                 NumField("Цена за ${if (u == "м³") "м³" else "литр"}, ${s.currency} (необязательно)", price) { price = it }
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { full = !full }) {
-                    Checkbox(full, { full = it }, colors = CheckboxDefaults.colors(checkedColor = C.Purple))
+                    Checkbox(full, { full = it }, colors = checkboxColors())
                     T(if (gas) "До отсечки (полный баллон, для калибровки)" else "Залил до полного (для точной калибровки)", 14.sp)
                 }
                 Spacer(Modifier.height(6.dp))
@@ -1092,6 +1220,10 @@ private fun RefillsTab() {
         Spacer(Modifier.width(12.dp))
         Panel(Modifier.weight(1f).fillMaxHeight()) {
             PanelTitle(Lucide.FileText, "Заправки")
+            if (readRefills != null && refills.isEmpty()) {
+                EmptyNote(Lucide.Fuel, "Заправок ещё нет. Добавьте первую слева: она появится здесь, а две до полного бака уточнят расход")
+                return@Panel
+            }
             Spacer(Modifier.height(8.dp))
             // the fuel's column while the gas system is on or the journal has gas in it
             val fuelCol = lpgOn || refills.any { it.gas }
@@ -1177,9 +1309,14 @@ private fun StyleTab() {
 @Composable
 private fun TripsTab() {
     val version by Repo.dataVersion.collectAsState()
-    val trips = rememberQuery(version) { Repo.db.trips(300) }.value ?: emptyList()
+    val readTrips = rememberQuery(version) { Repo.db.trips(300) }.value
+    val trips = readTrips ?: emptyList()
     Panel(Modifier.fillMaxSize()) {
         PanelTitle(Lucide.Route, "Все поездки")
+        if (readTrips != null && trips.isEmpty()) {
+            EmptyNote(Lucide.Route, "Поездок ещё нет. Первая появится здесь, как только вы поедете")
+            return@Panel
+        }
         Spacer(Modifier.height(8.dp))
         // the start («Сегодня, 08:15») is the longest; the time and the consumption are short
         val lpgOn by Repo.lpgOn.collectAsState()
@@ -1199,7 +1336,7 @@ private fun TripsTab() {
                 val tot = (t.cityKm + t.hwyKm + t.mixKm).coerceAtLeast(0.001)
                 DataRow(
                     listOf(dayLabel(t.startMs), "%d:%02d".format(d / 3600, d / 60 % 60), fmt(kg.forester.sg.data.DistanceUnits.distance(t.distanceKm))) +
-                        (if (gas) listOf(fmt(t.petrolL), fmt(t.gasL)) else listOf(fmt(t.fuelL))) +
+                        (if (gas) listOf(fmt(t.petrolL.takeIf { t.fuelKnown }), fmt(t.gasL)) else listOf(fmt(t.fuelL.takeIf { t.fuelKnown }))) +
                         listOf(
                             fmt(kg.forester.sg.data.DistanceUnits.consumption(t.per100)), fmt(kg.forester.sg.data.DistanceUnits.speed(t.avgSpeed), 0),
                             "${(t.cityKm / tot * 100).toInt()}% / ${(t.hwyKm / tot * 100).toInt()}%",

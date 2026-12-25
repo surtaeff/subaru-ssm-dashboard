@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,8 +42,11 @@ import kotlin.math.pow
  * the buttons, the clock in a frame. The light themes keep their plain ground and get the lines alone.
  */
 
-/** The strip [height] tall at the top of the screen, from edge to edge, under everything of the header and the menu's logo. */
-internal fun Modifier.headerPanel(height: Dp, shown: Boolean): Modifier {
+/**
+ * The strip [height] tall at the top of the screen, from edge to edge, under everything of the header and the menu's logo:
+ * its light is where the logo is, on the right with the menu there.
+ */
+internal fun Modifier.headerPanel(height: Dp, shown: Boolean, logoRight: Boolean = false): Modifier {
     if (!shown) return this
     val dark = C.palette.hair == Color.White
     val bg = C.palette.bg
@@ -53,7 +58,8 @@ internal fun Modifier.headerPanel(height: Dp, shown: Boolean): Modifier {
         val line = 1.5.dp.toPx()
         val blue = if (dark) PanelBlue else accent
         val foot = Brush.horizontalGradient(0f to blue, 0.22f to blue.copy(alpha = 0.45f), 0.45f to accent.copy(alpha = 0.55f), 0.7f to hair.copy(alpha = 0.20f), 1f to hair.copy(alpha = 0.12f), endX = w)
-        if (!dark) return@drawWithCache onDrawBehind { drawRect(foot, Offset(0f, h - line), Size(w, line)) }
+        fun DrawScope.atLogo(draw: DrawScope.() -> Unit) = if (logoRight) scale(-1f, 1f, Offset(w / 2, 0f), draw) else draw()
+        if (!dark) return@drawWithCache onDrawBehind { atLogo { drawRect(foot, Offset(0f, h - line), Size(w, line)) } }
         val fill = Brush.verticalGradient(listOf(Color(0xFF03060C), Color(0xFF070B14), Color(0xFF020308)), 0f, h)
         // the light at the logo, and its spill under the strip
         val r = h * 2.6f
@@ -66,13 +72,15 @@ internal fun Modifier.headerPanel(height: Dp, shown: Boolean): Modifier {
         val peak = if (C.flat) null else Peak.image
         onDrawBehind {
             drawRect(fill, size = Size(w, h))
-            drawRect(glow, size = Size(r, h))
+            atLogo { drawRect(glow, size = Size(r, h)) }
             if (peak != null) {
                 withTransform({ clipRect(0f, 0f, w, h); scale(1.5f, 1f, Offset(peakX, h * 0.30f)) }) { drawCircle(sky, h * 1.1f, Offset(peakX, h * 0.30f)) }
                 drawImage(peak, IntOffset.Zero, IntSize(peak.width, peak.height), IntOffset((peakX - peakW / 2).toInt(), (h * 0.12f).toInt()), IntSize(peakW.toInt(), (h * 0.88f).toInt()), alpha = 0.75f)
             }
-            withTransform({ clipRect(0f, h, w * 0.3f, h + spillH); scale(1f, spillH / (w * 0.30f), Offset(0f, h)) }) { drawCircle(spill, w * 0.30f, Offset(0f, h)) }
-            drawRect(foot, Offset(0f, h - line), Size(w, line))
+            atLogo {
+                withTransform({ clipRect(0f, h, w * 0.3f, h + spillH); scale(1f, spillH / (w * 0.30f), Offset(0f, h)) }) { drawCircle(spill, w * 0.30f, Offset(0f, h)) }
+                drawRect(foot, Offset(0f, h - line), Size(w, line))
+            }
         }
     }
 }

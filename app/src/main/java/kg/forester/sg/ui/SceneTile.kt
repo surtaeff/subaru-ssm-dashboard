@@ -148,14 +148,17 @@ private fun SpeedDigits(live: State<kg.forester.sg.ssm.EcuSnapshot>, h: Dp) {
 private fun GearPill(live: State<kg.forester.sg.ssm.EcuSnapshot>, h: Dp) {
     val tcu by Repo.tcu.collectAsState()
     val estimated = rememberLensGear()
-    val label = SceneMath.gearLabel(tcu?.range, tcu?.gear, if (tcu == null) estimated() else null) ?: return
+    val gear = estimated()
+    val label = SceneMath.gearLabel(tcu?.range, tcu?.gear?.let { gear?.text?.toIntOrNull() }, if (tcu == null) gear?.text else null) ?: return
+    // the letter alone says nothing of the gear
+    val old = gear?.old == true && label.any { it.isDigit() } && (tcu?.range == "D" || tcu?.range == "M")
     val d = LocalDensity.current
     Spacer(Modifier.height((h * 0.035f).coerceAtLeast(4.dp)))
     Box(
         Modifier.clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f))
             .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
             .padding(horizontal = (h * 0.045f).coerceIn(8.dp, 14.dp), vertical = (h * 0.015f).coerceIn(2.dp, 6.dp)),
-    ) { T(label, with(d) { (h * 0.08f).coerceIn(14.dp, 26.dp).toSp() }, Color.White, FontWeight.Bold, maxLines = 1) }
+    ) { T(label, with(d) { (h * 0.08f).coerceIn(14.dp, 26.dp).toSp() }, Color.White.aged(old), FontWeight.Bold, maxLines = 1) }
 }
 
 /** A cold engine (blue snowflake) and the check engine light (amber): the two worth a glance on the move. */

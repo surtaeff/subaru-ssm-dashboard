@@ -1,7 +1,6 @@
 package kg.forester.sg.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +71,11 @@ internal fun LearningTab() {
         }
         if (i == null || obd || EcuLink.client == null) {
             status = "Нужна связь с ЭБУ по SSM: включите зажигание и подключите кабель"
+            return
+        }
+        // the table and the IAM lie at the same base's addresses (service.RomTrust)
+        if ("E31" in Repo.rrDistrust.value || "E1" in Repo.rrDistrust.value) {
+            status = "Адреса из базы не подходят этой прошивке: её расширенные параметры не сходятся со штатными датчиками. Таблицы не читаю, значения были бы неверными"
             return
         }
         busy = true
@@ -186,7 +190,7 @@ private fun Grid(
     cellWidth: Dp,
 ) {
     val first = 92.dp
-    Column(Modifier.horizontalScroll(rememberScrollState())) {
+    Column(Modifier.cueRow()) {
         Row {
             T(corner, 11.sp, C.Sub, modifier = Modifier.width(first), maxLines = 2)
             cols.forEach { T(it, 12.sp, C.Sub, FontWeight.Medium, Modifier.width(cellWidth), textAlign = TextAlign.Center) }

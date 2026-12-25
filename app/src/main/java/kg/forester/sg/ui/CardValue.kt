@@ -36,6 +36,8 @@ data class CardValue(
     val live: androidx.compose.runtime.State<Float?>? = null,
     /** All the lines the value warns by; [redFrom] is only the top one, drawn on the dial. */
     val warnRule: WarnRule = WarnRule(above = redFrom),
+    /** A line of words with the value («впуск Л 30° П 29°»), as under the plain card's number. */
+    val note: String? = null,
 )
 
 /** Round scale bounds and a major step giving 5–8 numbered ticks. */
@@ -75,6 +77,8 @@ fun NeedleCard(m: CardValue, style: DialStyle, modifier: Modifier) {
             // the corner a round face leaves free
             if (inside) InfoButton(m.title, m.info, Modifier.align(Alignment.TopEnd))
         }
+        // both sides of the AVCS were left out of a dial, and the card looked like one side only (4QGQ9K3N, 2026-12-25)
+        m.note?.let { FitText(it, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
 }
 

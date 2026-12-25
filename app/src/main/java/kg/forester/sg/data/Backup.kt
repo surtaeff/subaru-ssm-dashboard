@@ -33,7 +33,7 @@ object Backup {
     internal val PREFS = listOf("settings", "shortcuts", "custom_gauges", "plate", "voice", kg.forester.sg.addons.AddonStore.FILE)
 
     /** The settings a restore leaves out (see [withoutPrefs]): the fuel level last shown, which the sender gives fresh. */
-    internal val RESTORE_DROP = setOf("fuelShownL")
+    internal val RESTORE_DROP = setOf("fuelShownL", "fuelShownTankL")
 
     /** A SharedPreferences file's XML [xml] without the entries named [keys] (one self-closed element a line, as Android writes them). */
     internal fun withoutPrefs(xml: String, keys: Set<String>): String =

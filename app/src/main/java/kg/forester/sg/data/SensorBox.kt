@@ -225,7 +225,10 @@ object BoxRoles {
     /** What the app does with a role, for the line under the chooser. */
     fun meaning(r: String) = when (r) {
         "oil" -> "Заменит расчётную температуру масла везде: прогрев, турботаймер, 3D мотор, карточка масла"
-        "oilP" -> "Предупредит голосом, если давление ниже заводской нормы для этих оборотов, и сразу, если оно упало почти до нуля"
+        // the factory limits are the EJ's
+        "oilP" -> if (CarKind.other.value) "Предупредит голосом, если давление упало почти до нуля или стало намного ниже обычного для вашей машины на этих оборотах. " +
+            "Обычное приложение запомнит само за несколько поездок на прогретом масле"
+            else "Предупредит голосом, если давление ниже заводской нормы для этих оборотов, и сразу, если оно упало почти до нуля"
         "afr" -> "Будет в логах и на плитках рядом с AFR от ЭБУ. Если у ЭБУ своего ШДК нет, заменит его везде: плитка AFR, расход, предупреждения о смеси"
         "egt" -> "Предупредит, если выхлоп горячее порога. Термопар можно до четырёх, по одной на цилиндр: тревога по самой горячей"
         "fuelP" -> "Посчитает перепад относительно давления в коллекторе (сколько держит регулятор) и предупредит, если под наддувом он проваливается"
@@ -461,7 +464,7 @@ data class BoxInfo(val board: String, val id: String, val rate: Int, val inputs:
                    val can: String = "")
 
 /** The firmware version shipped in the app (FW_VERSION in hardware/sensorbox/sensorbox.ino; a unit test keeps them equal). */
-const val BOX_FIRMWARE = 7
+const val BOX_FIRMWARE = 8
 
 object SensorBox {
     /** The configured inputs (saved), the board the driver said they have. */
@@ -668,6 +671,10 @@ object SensorBox {
             ?: kg.forester.sg.ssm.Multitronics.role(role)?.let { it to kg.forester.sg.ssm.Multitronics.roleUnit(role) }
     }
 
+    /** What gives [role], as a text to tell one sensor from another: its preset and formula, or the CAN channel's. */
+    fun roleSource(role: String): String = slots.value.firstOrNull { it.role == role }?.let { "${it.preset} ${it.a} ${it.b} ${it.unit}" }
+        ?: CanChannels.list().firstOrNull { it.role == role }?.let { "${it.idText()} ${it.formula} ${it.units}" } ?: ""
+
     /** Some input or CAN channel is set to [role] (it may have no value right now). */
     fun hasRole(role: String): Boolean =
         ((enabled.value || Repo.demoOn.value) && slots.value.any { it.role == role }) || CanChannels.list().any { it.role == role }
@@ -687,6 +694,17 @@ object SensorBox {
         BoxCan.onStatus(f.can, f.timeMs)
     }
 
+    /**
+     * How long without a frame before the readings go, ms: 2 s, and never under five frames (the box may be set to one a
+     * second). They stood for 5 s, until the device was let go: a pressure from before the cable came off, shown as live.
+     */
+    fun quietMs(rate: Int): Long = maxOf(2_000L, 5_000L / rate.coerceAtLeast(1))
+
+    /** The box sends nothing now: every input says so instead of its last value. */
+    fun silence() {
+        readings.value = slots.value.associate { it.input to BoxReading(null, "плата молчит", "") }
+    }
+
     /** [s]'s value in frame [f]. */
     fun read(s: BoxSlot, f: BoxFrame): BoxReading {
         val p = s.p
@@ -699,10 +717,21 @@ object SensorBox {
             }
             BoxKind.FREQ -> {
                 val hz = f.hz ?: return BoxReading(null, "нет входа", "")
-                if (hz < 1f) BoxReading(null, "нет сигнала", "0 Гц") else BoxReading(s.a + s.b * hz, null, "${num(hz, 1)} Гц")
+                val v = s.a + s.b * hz
+                when {
+                    hz < 1f -> BoxReading(null, "нет сигнала", "0 Гц")
+                    // the ethanol sensor's own range is 50…150 Hz; what it sends beyond it (GM's: 170–190) is its fault
+                    // code, and read as fuel it was 130 % of ethanol
+                    p.id == "flex" -> if (hz in FLEX_HZ) BoxReading(v.coerceIn(0f, 100f), null, "${num(hz, 1)} Гц")
+                        else BoxReading(null, "ошибка датчика", "${num(hz, 1)} Гц", FLEX_HINT)
+                    else -> BoxReading(v, null, "${num(hz, 1)} Гц")
+                }
             }
             else -> {
-                val raw = f.raw[s.input] ?: return BoxReading(null, "нет такого входа", "")
+                // named by the box and not in the frame (firmware 8+): the ADS1115 behind it doesn't answer. Before, its
+                // failed read came as 0 V, and one good read out of two as half the voltage
+                val raw = f.raw[s.input] ?: return if (s.input in info.value?.inputs.orEmpty()) BoxReading(null, "модуль АЦП не отвечает", "", ADC_HINT)
+                    else BoxReading(null, "нет такого входа", "")
                 val x = raw / 1023f
                 // the box's own 5 V figure with the driver's trim (B-05); a figure it couldn't measure is taken as 5.00
                 val vcc = if (f.vccMv in 4000..5600) f.vccMv / 1000f * vccTrimNow() else 5f
@@ -711,6 +740,8 @@ object SensorBox {
                 when (p.kind) {
                     BoxKind.PRESSURE -> when {
                         x < 0.05f -> BoxReading(null, "обрыв: нет сигнала", rawText)
+                        // zero is a tenth of the supply (0.5 V): well under it is no zero, and «0 бар» looked like a reading
+                        x < 0.07f -> BoxReading(null, "сигнал ниже нуля датчика", rawText, LOW_HINT)
                         x > 0.97f -> BoxReading(null, "замыкание на 5 В", rawText)
                         else -> BoxReading(pressure(x, s.pMax), null, rawText)
                     }
@@ -766,6 +797,12 @@ object SensorBox {
         val g = 1f / ohm - 1f / DIVIDER_OHM
         return if (g > 0f) 1f / g else ohm
     }
+
+    /** What the ethanol sensor sends for 0…100 %, with 5 Hz to spare on both sides. */
+    private val FLEX_HZ = 45f..155f
+    private const val FLEX_HINT = "Датчик шлёт 50–150 Гц. Другая частота это его сигнал ошибки (вода или грязь в топливе) или помехи на проводе"
+    private const val ADC_HINT = "Плата видела модуль ADS1115 при включении, а сейчас он молчит. Проверьте его питание, массу и провода SDA и SCL"
+    private const val LOW_HINT = "У исправного датчика при нуле давления 0,5 В. Проверьте его питание 5 В и массу"
 
     const val VOLT_OUT = "контроллер не готов или ошибка"
     const val VOLT_OUT_HINT = "Напряжение вне рабочего окна контроллера: он прогревается, сообщает ошибку или провод сигнала отошёл. Значение не используется"

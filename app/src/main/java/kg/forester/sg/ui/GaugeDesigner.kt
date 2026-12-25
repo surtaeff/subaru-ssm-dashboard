@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -164,7 +161,7 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
                 val parts = shown.parts()
                 val base = dialStyle(g.base)
                 Label("Основа")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DialStyles.forEach { st ->
                         val on = st.id == g.base
                         Column(
@@ -208,7 +205,7 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
                     T("Свечение", 13.sp, C.Sub)
                     Spacer(Modifier.width(6.dp))
                     Switch(g.glow ?: (shown.glow != null), { g = g.copy(glow = it) },
-                        colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                        colors = switchColors())
                 }
                 if (DialPart.NEEDLE in parts) {
                     Label("Стрелка")
@@ -271,7 +268,7 @@ fun GaugeDesigner(start: CustomGauge, onSaved: (CustomGauge) -> Unit, onClose: (
 /** Chips in a line that scrolls when the half of the sheet is too narrow for them. */
 @Composable
 private fun ChipRow(content: @Composable () -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+    Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
 }
 
 @Composable
@@ -284,7 +281,7 @@ private fun Label(text: String) {
 /** Colour swatches with "as in the base" (null) first. */
 @Composable
 private fun Swatches(current: Long?, onPick: (Long?) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier.size(30.dp).clip(CircleShape).background(C.CardHi)
                 .border(if (current == null) 2.dp else 1.dp, if (current == null) C.Purple else C.Border, CircleShape)

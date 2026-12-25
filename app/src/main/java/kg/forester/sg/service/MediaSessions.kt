@@ -107,6 +107,10 @@ object MediaSessions {
     /** BluetoothProfile.A2DP_SINK, which the SDK hides. */
     private const val A2DP_SINK = 11
 
+    /** Whether [a2dpConnected] can tell at all: Android 12+ tells only an app with the Bluetooth permission. */
+    fun a2dpKnown(ctx: Context): Boolean = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+        ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
     /** A phone is connected to Android's stack for its sound to come here; false when it can't be asked. */
     fun a2dpConnected(ctx: Context): Boolean {
         // Android 12+ asks for the runtime permission; some firmware throws even with it

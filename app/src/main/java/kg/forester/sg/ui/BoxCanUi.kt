@@ -168,7 +168,7 @@ internal fun BoxCanPage(board: BoxBoard) {
     )
     picks.forEach { (what, cur, put) ->
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-            T(what, 14.sp, C.Sub, modifier = Modifier.width(32.dp).align(Alignment.CenterVertically))
+            T(what, 14.sp, C.Sub, modifier = Modifier.width(roomFor(32.dp, 14f)).align(Alignment.CenterVertically))
             board.outPins.forEach { p ->
                 val who = owners[p] ?: picks.firstOrNull { it.first != what && it.second == p }?.let { "CAN ${it.first}" }
                 Chip(p + (who?.let { " · $it" } ?: ""), cur == p, { if (who == null) set(put(p)) }, modifier = Modifier.alpha(if (who != null && cur != p) 0.4f else 1f))

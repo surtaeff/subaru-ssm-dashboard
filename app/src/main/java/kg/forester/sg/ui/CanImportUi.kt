@@ -1,7 +1,6 @@
 package kg.forester.sg.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Upload
 import kg.forester.sg.data.CanChannel
@@ -231,10 +229,7 @@ private fun EntryRow(e: CanEntry, on: Boolean, toggle: () -> Unit) {
             .clickable(enabled = ok, onClick = toggle).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(if (on) C.Purple else C.Card).border(1.dp, if (on) C.Purple else C.Border, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) { if (on) Icon(Lucide.Check, null, tint = C.Text, modifier = Modifier.size(16.dp)) }
+        TickBox(on)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             T(e.name + if (e.name != e.sig.name) "  (${e.sig.name})" else "", 14.sp, if (ok) C.Text else C.Sub, maxLines = 1)

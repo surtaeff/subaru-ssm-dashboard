@@ -49,7 +49,7 @@
     <frame id="0x362" endianess="big">
       <value targetId="119" offset="0" length="2" conversion="V*0.1"></value> <!-- duty cycle 1 -->
       <value targetId="120" offset="2" length="2" conversion="V*0.1"></value> <!-- duty cycle 2 -->
-      <value targetId="38" offset="4" length="2" conversion="V*0.1"></value> <!-- spark advance -->
+      <value targetId="38" offset="4" length="2" signed="true" conversion="V*0.1"></value> <!-- spark advance -->
     </frame>
 
     <frame id="0x363" endianess="big">
@@ -100,7 +100,7 @@
       <value name="Haltech: Engine Limiting Active" units="bit" offset="1" startbit="0" bitcount="1"></value>
       <value name="Haltech: Launch Control Ign Retard" offset="2" length="2" conversion="V*0.1"></value>
       <value name="Haltech: Launch Control Fuel Enrich" offset="4" length="2" conversion="V*0.1"></value>
-      <value name="Haltech: Longitudinal G" offset="6" length="2" conversion="V*0.1"></value>
+      <value name="Haltech: Longitudinal G" offset="6" length="2" signed="true" conversion="V*0.1"></value>
     </frame>
 
     <frame id="0x36F" endianess="big">
@@ -110,8 +110,8 @@
 
     <frame id="0x370" endianess="big">
       <value targetId="81" units="kmh" offset="0" length="2" conversion="V*0.1"></value> <!-- VSS 1 -->
-      <value targetId="492" offset="4" length="2" conversion="V*0.1"></value> <!-- intake cam pos 1 -->
-      <value targetId="494" offset="6" length="2" conversion="V*0.1"></value> <!-- intake cam pos 2 -->
+      <value targetId="492" offset="4" length="2" signed="true" conversion="V*0.1"></value> <!-- intake cam pos 1 -->
+      <value targetId="494" offset="6" length="2" signed="true" conversion="V*0.1"></value> <!-- intake cam pos 2 -->
     </frame>
 
     <frame id="0x371" endianess="big">
@@ -194,8 +194,8 @@
     </frame>
 
     <frame id="0x3EB" endianess="big">
-      <value targetId="38" offset="4" length="2" conversion="V*0.1"></value> <!-- spark advance -->
-      <value name="Haltech: Ignition Angle Bank 2" offset="6" length="2" conversion="V*0.1"></value>
+      <value targetId="38" offset="4" length="2" signed="true" conversion="V*0.1"></value> <!-- spark advance -->
+      <value name="Haltech: Ignition Angle Bank 2" offset="6" length="2" signed="true" conversion="V*0.1"></value>
     </frame>
 
     <frame id="0x469" endianess="big">

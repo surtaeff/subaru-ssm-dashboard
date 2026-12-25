@@ -135,6 +135,12 @@ internal fun needsLaunchers(s: PlatformSignals) = detectOrder.none { firmSign(it
 /** Topway's class is android.tw.…, its apps are com.tw.… (com.tw.radio, com.tw.bt, com.tw.service). */
 internal val FAMILY_PREFIXES = listOf("com.syu.", "android.microntek.", "com.microntek.", "com.nwd.", "com.ts.", "android.tw.", "com.tw.", "com.spd.", "com.hcn.")
 
+/**
+ * For the log only, never a sign of a family: also the service behind the phone's music on NWD units (com.bt.bc03, [NwdBt]).
+ * Without it a sent log couldn't say whether the unit has it.
+ */
+internal val LOG_PREFIXES = FAMILY_PREFIXES + "com.bt."
+
 /** For the log, which drivers send: the signs and the head-unit families' own packages, never the apps they installed. */
 internal fun PlatformSignals.forLog(): String = listOfNotNull(
     packages.sorted().joinToString(",").ifEmpty { null }?.let { "packages=$it" },

@@ -2,6 +2,7 @@ package kg.forester.sg.service
 
 import kg.forester.sg.data.GpsFix
 import kg.forester.sg.data.Repo
+import kg.forester.sg.data.lhNow
 import kg.forester.sg.ssm.EcuSnapshot
 import java.io.File
 
@@ -25,7 +26,7 @@ object PerfLog {
             // other columns: what is in the buffer no longer fits the header
             columns = cols; keys = cols.map { it.key }; rows.clear()
         }
-        val row = LogRow(e, gps, Repo.trip.value.instLh, Repo.tcu.value, Repo.guard.value)
+        val row = LogRow(e, gps, Repo.trip.value.lhNow, Repo.tcu.value, Repo.guard.value)
         rows.addLast(Row(now, columns.joinToString(",") { it.get(row) }))
         // a lap of a big track takes a few minutes; 20 minutes or 20 000 samples is plenty
         while (rows.isNotEmpty() && (rows.size > 20_000 || now - rows.first().ms > 20 * 60_000L)) rows.removeFirst()

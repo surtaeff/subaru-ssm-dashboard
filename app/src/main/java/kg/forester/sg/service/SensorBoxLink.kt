@@ -301,6 +301,9 @@ object SensorBoxLink {
             var canSent: kg.forester.sg.data.BoxCanCfg? = null
             var lastData = System.currentTimeMillis()
             var askedAt = 0L
+            // the last «D» line: the readings are only as old as it is
+            var frameAt = kg.forester.sg.data.Mono.ms()
+            var quiet = false
             while (true) {
                 if (paused || !lease.permitted || !currentCoroutineContext().isActive) return known
                 if (known) while (true) { val l = outbox.poll() ?: break; port.write("$l\n".toByteArray(Charsets.ISO_8859_1), 300) }
@@ -315,6 +318,12 @@ object SensorBoxLink {
                 if (now - askedAt > 3000 && now - lastData > 1500) {
                     port.write("?\r\n".toByteArray(), 300)
                     askedAt = now
+                }
+                if (known && !quiet && kg.forester.sg.data.Mono.ms() - frameAt > SensorBox.quietMs(SensorBox.info.value?.rate ?: 20)) {
+                    quiet = true
+                    SsmTrace.log("SensorBox: no readings, the values are taken off")
+                    SensorBox.silence()
+                    SensorBox.status.value = "Плата молчит"
                 }
                 // not the box (or it went quiet): let the device go
                 if (now - lastData > if (known) 5000 else 3500) {
@@ -334,14 +343,19 @@ object SensorBoxLink {
                                 continue
                             }
                             SensorBox.parseInfo(s, "USB $id")?.let {
-                                if (!known) { SsmTrace.log("SensorBox: $s"); outbox.clear(); session++; remember(d.device) }
+                                if (!known) { SsmTrace.log("SensorBox: $s"); outbox.clear(); session++; remember(d.device); frameAt = kg.forester.sg.data.Mono.ms() }
                                 known = true
                                 lastBoxDevice = d.device.deviceName
                                 lastData = System.currentTimeMillis()
                                 SensorBox.info.value = it
-                                SensorBox.status.value = ""
+                                if (!quiet) SensorBox.status.value = ""
                             }
-                            if (known) SensorBox.parseFrame(s)?.let { f -> lastData = System.currentTimeMillis(); SensorBox.apply(f) }
+                            if (known) SensorBox.parseFrame(s)?.let { f ->
+                                lastData = System.currentTimeMillis()
+                                frameAt = kg.forester.sg.data.Mono.ms()
+                                if (quiet) { quiet = false; SensorBox.status.value = "" }
+                                SensorBox.apply(f)
+                            }
                             if (known && s == "Y R") DisplayEngine.redraw()
                         }
                     } else if (line.length < 400) line.append(c)

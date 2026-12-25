@@ -440,7 +440,7 @@ private fun LookTitle(
     Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = spec.icon, modifier = Modifier.size(minOf(height * 0.8f, 22.dp)))
         Spacer(Modifier.width(6.dp))
-        FitText(title, LocalCar.current.label, Modifier.weight(1f), spec.label)
+        FitText(title, nameSize(), Modifier.weight(1f), spec.label)
         if (badge) { Spacer(Modifier.width(4.dp)); WarmPill(height) }
         if (warn) Icon(Lucide.TriangleAlert, "Выше нормы", tint = warnColor, modifier = Modifier.size(minOf(height * 0.8f, 22.dp)))
         InfoButton(title, info, tint = spec.sub.copy(alpha = 0.8f))

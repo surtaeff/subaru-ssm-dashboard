@@ -68,6 +68,7 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
     val live = Repo.live.collectAsState()
     val engine by Repo.engineProfile.collectAsState()
     val tcu = Repo.tcu.collectAsState()
+    WantsTcu(Repo.gearShown)
     val trip = Repo.trip.collectAsState()
     val link by Repo.link.collectAsState()
     val shortcuts by Shortcuts.list.collectAsState()
@@ -107,8 +108,7 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                     ) { Icon(Lucide.Menu, "Меню", tint = C.Text, modifier = Modifier.size(24.dp)) }
                     Spacer(Modifier.width(10.dp))
                 }
-                val noLink = rememberNoLink()
-                val linkNote = kg.forester.sg.data.noLinkText(noLink, rememberLinkRecovering())
+                val linkNote = rememberLinkNote()
                 FitText(linkNote ?: rememberCarHeader().first, car.label, Modifier.weight(1f), if (linkNote != null) C.Orange else C.Text, weight = FontWeight.Bold)
                 DemoPill(short = true)
                 if (rememberCheckEngineShown()) CheckEngineIcon()
@@ -122,7 +122,8 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
             }
 
             // hero: speed + rpm + gear
-            Panel(Modifier.fillMaxWidth().height(heroH), padding = 12.dp) {
+            val dim = Modifier.dimStale()
+            Panel(Modifier.fillMaxWidth().height(heroH).then(dim), padding = 12.dp) {
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         val speed by rememberDigits { orDash(kg.forester.sg.data.SpeedShown.kmh(live.value)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }) }
@@ -144,17 +145,21 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                             Modifier.fillMaxWidth(), 7.dp,
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        val selector by remember { derivedStateOf(structuralEqualityPolicy()) { tcu.value?.range to tcu.value?.gear } }
-                        AnimatedContent(selector, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "g") { (r, g) ->
+                    // a manual gearbox or another make has no such unit: «— АКПП» there said that one doesn't answer
+                    val automatic = compactShowsAtf(Repo.settings.gearbox, kg.forester.sg.data.CarKind.other.collectAsState().value)
+                    if (automatic) Spacer(Modifier.width(12.dp))
+                    if (automatic) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val selector by remember { derivedStateOf(structuralEqualityPolicy()) {
+                            Triple(tcu.value?.range, kg.forester.sg.service.TcuAge.gearShown(tcu.value, live.value), kg.forester.sg.service.TcuAge.gearOld(tcu.value, live.value))
+                        } }
+                        AnimatedContent(selector, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "g") { (r, g, old) ->
                             val txt = when (r) {
                                 // no valid position (two range bits at once): the gear the unit holds
                                 null -> g?.toString() ?: "—"
                                 "D", "3", "2", "1", "M" -> if (g != null) "$r$g" else r
                                 else -> r
                             }
-                            T(txt, if (txt.length > 2) car.label else car.value, C.Violet, FontWeight.Bold, maxLines = 1)
+                            T(txt, if (txt.length > 2) car.label else car.value, C.Violet.aged(old && txt.any { it.isDigit() } && txt != r), FontWeight.Bold, maxLines = 1)
                         }
                         T("АКПП", car.secondary, C.Sub, maxLines = 1)
                     }
@@ -185,7 +190,7 @@ fun CompactScreen(chrome: CompactChrome, onMenu: () -> Unit) {
                 ).take(if (cols == 3) 9 else 8)
             }
             metrics.chunked(cols).take(rowsShown).forEach { row ->
-                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f).then(dim), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { MetricCard(it, Modifier.weight(1f).fillMaxHeight()) }
                     repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }

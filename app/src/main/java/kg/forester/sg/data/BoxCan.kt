@@ -179,7 +179,7 @@ object BoxCanBus {
     private fun direct(f: CanFrame, now: Long) {
         // the Subaru broadcast table keeps what a standard frame carries, and hands it to the hub itself
         if (!f.ext && f.id !in 0x7E0..0x7EF) CanBroadcast.feed(f.id, f.data, now)
-        else CanBus.dispatch(f, now)
+        else CanBus.live(f, now)
     }
 
     /** The box's frames as a CAN session's source, in place of a CANable. */

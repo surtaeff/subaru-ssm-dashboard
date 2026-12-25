@@ -4,6 +4,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.Window
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,9 +19,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -100,6 +104,12 @@ fun Modifier.scrollCue(state: LazyListState, fade: Color? = null): Modifier = dr
 }
 
 /**
+ * Whether [ListWithHead] pins its head: with plenty of room, and never at the [small] screens' larger text: there the
+ * head alone was as tall as the panel (800×480, 7": not one parameter to be seen or scrolled to).
+ */
+internal fun headStays(room: androidx.compose.ui.unit.Dp, roomyAt: androidx.compose.ui.unit.Dp, small: Boolean): Boolean = !small && room >= roomyAt
+
+/**
  * A panel's list with what stands above it: [head] stays in place only when the panel has plenty of room ([roomyAt]); on
  * a low screen it goes up with the list. Pinned there, it took the whole panel and the list had no height left.
  */
@@ -114,7 +124,7 @@ fun androidx.compose.foundation.layout.ColumnScope.ListWithHead(
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val roomy = maxHeight >= roomyAt
+        val roomy = headStays(maxHeight, roomyAt, LocalCar.current.small)
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
             if (roomy) head()
             androidx.compose.foundation.lazy.LazyColumn(modifier.fillMaxWidth().weight(1f).scrollCue(state, fade), state = state, verticalArrangement = verticalArrangement) {
@@ -132,7 +142,8 @@ fun androidx.compose.foundation.layout.ColumnScope.ListWithHead(
 @Composable
 fun ScrollWhenLow(minHeight: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxHeight >= minHeight) content()
+        // a few dp short is no reason to scroll: the panels give that much, and a screen that moves by a hair looks broken
+        if (maxHeight >= minHeight * 0.95f) content()
         else androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().cueScroll(null)) {
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(minHeight)) { content() }
         }
@@ -143,6 +154,23 @@ fun ScrollWhenLow(minHeight: androidx.compose.ui.unit.Dp, content: @Composable (
 @Composable
 fun Modifier.cueScroll(fade: Color? = C.Sheet, state: ScrollState = rememberScrollState()): Modifier =
     scrollCue(state, fade).verticalScroll(state)
+
+/**
+ * horizontalScroll with its cue, for a row of chips or buttons: where more is cut off, the row fades out at that edge. (Cut
+ * straight through a button, it looked broken, not longer.) The row itself fades, so any ground under it will do.
+ */
+@Composable
+fun Modifier.cueRow(state: ScrollState = rememberScrollState()): Modifier =
+    graphicsLayer { compositingStrategy = if (state.maxValue in 1 until Int.MAX_VALUE) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+        .drawWithContent {
+            drawContent()
+            if (state.maxValue !in 1 until Int.MAX_VALUE) return@drawWithContent
+            val w = minOf(36.dp.toPx(), size.width / 6)
+            if (state.value > 0) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), size = Size(w, size.height), blendMode = BlendMode.DstIn)
+            if (state.value < state.maxValue) drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width),
+                Offset(size.width - w, 0f), Size(w, size.height), blendMode = BlendMode.DstIn)
+        }
+        .horizontalScroll(state)
 
 /**
  * Compose's scrollers take a drag from a finger or a pen, not from a pointer that says it is a mouse (a real mouse, and

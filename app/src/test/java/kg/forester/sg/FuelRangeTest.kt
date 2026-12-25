@@ -4,6 +4,8 @@ import kg.forester.sg.data.Trip
 import kg.forester.sg.service.FuelCalc
 import kg.forester.sg.ssm.EcuSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,25 +19,49 @@ class FuelRangeTest {
     @Test fun rangeHoldsInAJam() {
         var cur = trip(0, 12.0, 3.0) // a slow trip so far: 25 l/100
         var left = 7.5
-        val before = left / FuelCalc.rangePer100(cur, past) * 100
+        val before = left / FuelCalc.rangePer100(cur, past)!! * 100
         val idle = FuelCalc.litersPerHour(EcuSnapshot(rpm = 750, mafGs = 3.2f), 1.0) * 10 / 60.0
         cur = cur.copy(distanceKm = cur.distanceKm + 0.5, fuelL = cur.fuelL + idle)
         left -= idle
-        val after = left / FuelCalc.rangePer100(cur, past) * 100
+        val after = left / FuelCalc.rangePer100(cur, past)!! * 100
         assertEquals(65.0, before, 3.0)
         assertTrue("range $before → $after", before - after in 0.5..4.0)
     }
 
     @Test fun rangeAverageWindow() {
         // 12 + 8 × 40 km covers the 300 km: the two oldest trips stay out
-        assertEquals((3.0 + 8 * 4.4) / 332 * 100, FuelCalc.rangePer100(trip(0, 12.0, 3.0), past), 1e-9)
+        assertEquals((3.0 + 8 * 4.4) / 332 * 100, FuelCalc.rangePer100(trip(0, 12.0, 3.0), past)!!, 1e-9)
         // the current trip's saved row is an older copy of it: counted once
         val saved = listOf(trip(11, 10.0, 2.5)) + past
-        assertEquals(FuelCalc.rangePer100(trip(11, 12.0, 3.0), past), FuelCalc.rangePer100(trip(11, 12.0, 3.0), saved), 1e-9)
-        // too little driven yet: the usual figure; a junk old trip doesn't run away
-        assertEquals(10.0, FuelCalc.rangePer100(trip(0, 5.0, 1.0), emptyList()), 0.0)
-        assertEquals(30.0, FuelCalc.rangePer100(null, listOf(trip(1, 50.0, 125.0))), 0.0)
-        assertEquals(4.0, FuelCalc.rangePer100(null, listOf(trip(1, 50.0, 0.5))), 0.0)
+        assertEquals(FuelCalc.rangePer100(trip(11, 12.0, 3.0), past)!!, FuelCalc.rangePer100(trip(11, 12.0, 3.0), saved)!!, 1e-9)
+        // a junk old trip doesn't run away
+        assertEquals(30.0, FuelCalc.rangePer100(null, listOf(trip(1, 50.0, 125.0)))!!, 0.0)
+        assertEquals(4.0, FuelCalc.rangePer100(null, listOf(trip(1, 50.0, 0.5)))!!, 0.0)
+    }
+
+    /** It was 10 l/100 for every car: a range made up of a figure nobody measured. */
+    @Test fun noRangeBeforeTwentyKmOfHistory() {
+        assertNull(FuelCalc.rangePer100(null, emptyList()))
+        assertNull(FuelCalc.rangePer100(trip(0, 5.0, 1.0), emptyList()))
+        assertNull(FuelCalc.rangePer100(trip(0, 5.0, 1.0), listOf(trip(1, 15.0, 2.0))))
+        assertEquals(3.2 / 21 * 100, FuelCalc.rangePer100(trip(0, 6.0, 1.2), listOf(trip(1, 15.0, 2.0)))!!, 1e-9)
+    }
+
+    /** Km without counted fuel (a silent ECU, a car that gives nothing to count by) are not km driven on nothing. */
+    @Test fun kmWithoutFuelStayOutOfTheAverage() {
+        val t = Trip(startMs = 0, endMs = 0, distanceKm = 11.3, fuelL = 1.1, noFuelKm = 1.3)
+        assertEquals(11.0, t.per100!!, 1e-9)
+        val nothing = Trip(startMs = 0, endMs = 0, distanceKm = 40.0, fuelL = 0.0, noFuelKm = 40.0)
+        assertNull(nothing.per100)
+        assertFalse(nothing.fuelKnown); assertFalse(nothing.parked)
+        // an older row of such a car has no mark of it, only the zero litres
+        assertNull(trip(1, 40.0, 0.0).per100)
+        // the range's average passes them by and goes on to the older trips
+        assertEquals(11.0, FuelCalc.rangePer100(null, listOf(nothing, trip(2, 300.0, 0.0)) + past)!!, 1e-9)
+        assertEquals(11.0, FuelCalc.rangePer100(Trip(startMs = 0, endMs = 0, distanceKm = 35.0, fuelL = 2.2, noFuelKm = 15.0), past)!!, 1e-9)
+        assertNull(FuelCalc.rangePer100(null, listOf(nothing)))
+        // a stop with the engine running is one whatever is known of its fuel
+        assertTrue(Trip(startMs = 0, endMs = 600_000, distanceKm = 0.2, fuelL = 0.2).parked)
     }
 
     /** Ten minutes at idle: the same litres at the plain 4 samples a second and the fast poll's ~12, uneven ones too. */
@@ -91,5 +117,22 @@ class FuelRangeTest {
         // full throttle with no boost (a naturally aspirated car, or a light foot on a turbo) stays stoichiometric too
         val na = EcuSnapshot(rpm = 5500, mafGs = 60f, throttlePct = 100f, boostKpa = -5f, mapKpa = 95f, atmKpa = 100f)
         assertEquals(60.0 / 14.7 * 3600 / 745, FuelCalc.litersPerHour(na, 1.0), 1e-6)
+    }
+
+    /** «372 км» promised a kilometre of what is good to a tenth; down, so it never promises more than there is. */
+    @Test fun theRangeIsShownInTens() {
+        assertEquals(370.0, FuelCalc.rangeStep(379.9), 0.0)
+        assertEquals(20.0, FuelCalc.rangeStep(20.0), 0.0)
+        assertEquals(19.0, FuelCalc.rangeStep(19.6), 0.0)
+        assertEquals(0.0, FuelCalc.rangeStep(0.0), 0.0)
+        assertEquals("≈ 370", kg.forester.sg.ui.about("370"))
+        assertEquals("—", kg.forester.sg.ui.about("—"))
+    }
+
+    @Test fun theAltitudeByTheBarometerIsInFifties() {
+        assertEquals(0f, kg.forester.sg.ui.altitudeByPressure(101.325f), 0f)
+        // Bishkek, about 800 m: 92 kPa
+        assertEquals(800f, kg.forester.sg.ui.altitudeByPressure(92f), 0f)
+        assertEquals(0f, kg.forester.sg.ui.altitudeByPressure(95f) % 50f, 0f)
     }
 }

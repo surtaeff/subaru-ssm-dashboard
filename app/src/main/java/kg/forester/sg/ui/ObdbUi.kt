@@ -15,7 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,7 +72,7 @@ fun ObdbPanel() {
                 T("Заводские параметры (запросы 21/22) для вашей модели из открытой базы OBDb: скачиваются по кнопке, " +
                     "работают на машинах с CAN", 11.sp, C.Sub)
             }
-            Switch(on, { on = it; s.obdbOn = it; Obdb.changed.value++ }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            Switch(on, { on = it; s.obdbOn = it; Obdb.changed.value++ }, colors = switchColors())
         }
         if (!on) return@Column
         if (EcuLink.obd?.link?.isCan == false) T("Сейчас связь не по CAN (K-Line): параметры OBDb не опрашиваются", 11.sp, C.Orange)

@@ -107,7 +107,7 @@ class TunerAndModsTest {
     @Test fun leanTextShowsTheTargetAndWhatToCheck() {
         val t = leanBoostText(13.3f, 11.2f)
         assertTrue(t, t.contains("13") && t.contains("ЭБУ просит 11"))
-        assertTrue(t.contains("давление топлива") && t.contains("3 бар") && t.contains("ДМРВ") && t.contains("форсунки") && t.contains("лог"))
+        assertTrue(t.contains("давление топлива") && t.contains("датчик расхода воздуха") && t.contains("форсунки") && t.contains("10,5–12"))
         assertFalse(leanBoostText(13.3f, null).contains("ЭБУ просит"))
         // a wrong address is no target
         assertFalse(leanBoostText(13.3f, 2f).contains("ЭБУ просит"))

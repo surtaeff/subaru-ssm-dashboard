@@ -264,6 +264,16 @@ class I18nCoverageTest {
         assertEquals(bad.joinToString("\n"), 0, bad.size)
     }
 
+    /** Up to 1.0-beta27 a line of two sentences with a third joined on came out half in Russian: six warnings of 42. */
+    @Test
+    fun aLineWithAnotherSentenceJoinedOnIsEnglish() {
+        val next = "Сброс случается, когда снимают клемму аккумулятора или стирают ошибки"
+        val heads = entries.map { it.first }.filter { it.endsWith(". ") || it.endsWith("! ") || it.endsWith("? ") }
+        assertTrue("${heads.size}", heads.size > 30)
+        val bad = heads.map { it.replace("#", "0.50").replace("{}", "12") + next }.filter { cyrillic(tr(it)) }
+        assertEquals(bad.joinToString("\n") { tr(it) }, 0, bad.size)
+    }
+
     @Test
     fun englishIsNotRussian() {
         // only what the owner kept on purpose may stay Cyrillic: voice phrases, station names, the language's own name

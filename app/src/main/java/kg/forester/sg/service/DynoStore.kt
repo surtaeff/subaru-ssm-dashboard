@@ -29,7 +29,12 @@ data class DynoRun(val startMs: Long, val massKg: Float, val speedK: Float, val 
     /** The pull's peak MAF, g/s, when it was read during the pull (see [DynoCalc.mafPeak]); null = not read. */
     val mafPeakGs: Float? = null,
     /** «Доработки машины» at the pull ([kg.forester.sg.data.CarMods.encode]); null = from before they were kept. */
-    val mods: String? = null)
+    val mods: String? = null,
+    /** The mass the driver had the run counted again with; null = [massKg], what was set at the pull and is never overwritten. */
+    val recountKg: Float? = null) {
+    /** The mass its curve is counted with. */
+    val countKg: Float get() = recountKg ?: massKg
+}
 
 /** A round step for [n] divisions of [range]: 1, 2, 2.5, 5 or 10 × 10^n. */
 fun niceStep(range: Float, n: Int): Float {
@@ -458,7 +463,8 @@ class DynoPoll {
         /**
          * A merged frame reaches neither the rules (a sustained rule would count an old value as held, a pull's peak and
          * spool point would be made of them) nor the learned scales. The knock events take it only with the FBKC read in
-         * that very frame ([knockFresh]).
+         * that very frame ([knockFresh]). The trip's marks and the driver's own alarms take from it what it read itself
+         * ([freshIds]): up to 1.0-beta27 a pull's top rpm and boost were not in them for up to 6 s, nor an alarm on them said.
          */
         fun route(merged: Boolean, knockFresh: Boolean) = Route(!merged, !merged, !merged || knockFresh)
 
@@ -476,6 +482,25 @@ class DynoPoll {
             val more = extras.filter { it !in base }.distinct()
             return (if (base.size + more.size <= maxReadAddrs) base + more else base).toIntArray()
         }
+
+        /**
+         * The card ids of what a short frame read itself ([short] as decoded, before [merge]): the rest of the merged
+         * snapshot is of the last full read. [knock], [direct]: the RomRaider ids of the ROM's own FBKC and pressure if
+         * they came in this frame; [ownMap]: this ROM has such a pressure, and it is shown in place of the MAP byte.
+         */
+        fun freshIds(short: EcuSnapshot, knock: String?, direct: String?, ownMap: Boolean): Set<String> = buildSet {
+            if (short.rpm != null) add("rpm")
+            if (short.speedKmh != null) add("speed")
+            if (short.throttlePct != null) add("throttle")
+            if (short.pedalPct != null) add("pedal")
+            if (direct != null || (!ownMap && short.mapKpa != null)) { add("map"); add("boost"); add("gaugeKpa") }
+            if (knock != null) { add("knock"); add("fbkc"); add("rr:$knock") }
+            if (direct != null) add("rr:$direct")
+        }
+
+        /** Is card [id] of now in a merged frame that read [fresh]: one of these, or not the ECU's at all (GPS, SensorBox, CAN). */
+        fun isFresh(id: String, fresh: Set<String>) =
+            id in fresh || id == "gps" || id.startsWith("box_") || id.startsWith("box:") || id.startsWith("can_")
 
         /** The short frame [short] over the last full snapshot [full]. */
         fun merge(full: EcuSnapshot, short: EcuSnapshot): EcuSnapshot = full.copy(
@@ -535,7 +560,7 @@ object DynoStore {
     fun view(r: DynoRun): View = views.getOrPut(r.startMs) {
         val f = read(r)
         if (f == null) View(emptyList(), null, 0f)
-        else View(DynoCalc.curve(f.samples, r.massKg, r.speedK, f.slopePct, DynoCalc.airDensity(r.baroKpa, r.iatC)), f.slopePct, DynoCalc.hz(f.samples))
+        else View(DynoCalc.curve(f.samples, r.countKg, r.speedK, f.slopePct, DynoCalc.airDensity(r.baroKpa, r.iatC)), f.slopePct, DynoCalc.hz(f.samples))
     }
 
     @Synchronized
@@ -551,6 +576,20 @@ object DynoStore {
         val demo = isDemo(r)
         store(demo, list(demo).map { if (it.startMs == r.startMs) it.copy(label = label) else it })
     }
+
+    /**
+     * Counts the runs started at [starts] with a mass of [kg], or with the one each was driven with for null. Only the
+     * figure to count with changes: the samples and the recorded mass stay, so it can be taken back at any time.
+     */
+    @Synchronized
+    fun recount(demo: Boolean, starts: Set<Long>, kg: Float?) {
+        starts.forEach { views.remove(it) }
+        store(demo, recounted(list(demo), starts, kg))
+    }
+
+    /** [recount] on a list, free of the files. The mass of the pull itself is no recount. */
+    fun recounted(runs: List<DynoRun>, starts: Set<Long>, kg: Float?): List<DynoRun> =
+        runs.map { r -> if (r.startMs in starts) r.copy(recountKg = kg?.takeIf { it > 0f && it != r.massKg }) else r }
 
     /** Three made-up pulls, so the demo shows the comparison before its own first one. */
     @Synchronized
@@ -633,7 +672,7 @@ object DynoStore {
             arr.put(JSONObject().put("t", r.startMs).put("m", r.massKg.toDouble()).put("k", r.speedK.toDouble()).put("g", r.gear)
                 .put("rk", r.rpmPerKmh.toDouble()).put("lb", r.label).put("iat", r.iatC).put("baro", r.baroKpa?.toDouble())
                 .put("ect", r.coolantC).put("iam", r.iam?.toDouble()).put("av", r.algoVersion).put("maf", r.mafPeakGs?.toDouble())
-                .put("mods", r.mods))
+                .put("mods", r.mods).put("mc", r.recountKg?.toDouble()))
         }
         return arr.toString()
     }
@@ -645,7 +684,7 @@ object DynoStore {
             fun int(k: String) = if (o.has(k) && !o.isNull(k)) o.getInt(k) else null
             fun fl(k: String) = if (o.has(k) && !o.isNull(k)) o.getDouble(k).toFloat() else null
             DynoRun(o.getLong("t"), fl("m") ?: 0f, fl("k") ?: 1f, int("g"), fl("rk") ?: 0f, if (o.isNull("lb")) null else o.getString("lb"),
-                int("iat"), fl("baro"), int("ect"), fl("iam"), o.optInt("av", 1), fl("maf"), if (o.isNull("mods")) null else o.optString("mods"))
+                int("iat"), fl("baro"), int("ect"), fl("iam"), o.optInt("av", 1), fl("maf"), if (o.isNull("mods")) null else o.optString("mods"), fl("mc")?.takeIf { it > 0f })
         }.associateBy { it.startMs }
     }.getOrDefault(emptyMap())
 

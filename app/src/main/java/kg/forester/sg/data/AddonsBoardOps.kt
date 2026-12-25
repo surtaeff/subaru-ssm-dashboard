@@ -17,6 +17,14 @@ object BoardOps {
         return out
     }
 
+    /** [a] and [b] change places, each keeps its width: a card of the rows dragged onto another. */
+    fun swap(l: List<TileCfg>, a: String, b: String): List<TileCfg> {
+        val i = l.indexOfFirst { it.id == a }
+        val j = l.indexOfFirst { it.id == b }
+        if (i < 0 || j < 0 || i == j) return l
+        return l.toMutableList().also { it[i] = l[j]; it[j] = l[i] }
+    }
+
     fun resize(l: List<TileCfg>, id: String, delta: Int, maxSpan: Int) =
         l.map { if (it.id == id) it.copy(span = (it.span + delta).coerceIn(1, maxSpan)) else it }
 

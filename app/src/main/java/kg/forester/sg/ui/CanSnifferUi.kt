@@ -177,7 +177,7 @@ private fun SnifferRow(r: CanMonitor.Row, now: Long, onClick: () -> Unit) {
                 }
             }
         }
-        T(if (r.hz >= 10f) "%.0f Гц".format(r.hz) else "%.1f Гц".format(r.hz), 12.sp, C.Sub, modifier = Modifier.width(64.dp))
+        T(if (r.hz >= 10f) "%.0f Гц".format(r.hz) else "%.1f Гц".format(r.hz), 12.sp, C.Sub, modifier = Modifier.width(roomFor(64.dp, 12f)))
         T("${r.count}", 12.sp, C.Sub, modifier = Modifier.width(64.dp), maxLines = 1)
     }
 }
@@ -293,12 +293,12 @@ fun CanBitsDialog(key: Long, marks: Set<Int>, onClose: () -> Unit, onChannel: (C
             if (marks.isNotEmpty()) ". В рамке: что изменилось от кнопки" else "", 12.sp, C.Sub)
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(76.dp))
+            Spacer(Modifier.width(roomFor(76.dp, 13f)))
             (7 downTo 0).forEach { T("$it", 12.sp, C.Sub, modifier = Modifier.width(44.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
         }
         r.data.forEachIndexed { i, byte ->
             Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                T("байт $i", 13.sp, C.Sub, modifier = Modifier.width(76.dp))
+                T("байт $i", 13.sp, C.Sub, modifier = Modifier.width(roomFor(76.dp, 13f)))
                 for (bit in 7 downTo 0) {
                     val n = i * 8 + bit
                     val v = (byte.toInt() shr bit) and 1

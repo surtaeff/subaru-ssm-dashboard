@@ -232,7 +232,9 @@ class LogUploadTest {
         assertTrue(ui.contains("LogUpload.manual.collectAsState()"))
         assertFalse("no send in the screen's own scope", ui.contains("LogUpload.sendNow"))
         val svc = text("service/EcuService.kt")
-        assertEquals(2, Regex("LogUpload.retryKept\\(this").findAll(svc).count())
+        // at the start of the service, then every few minutes and when a network comes up (KeptRetry), no longer once an hour
+        assertEquals(1, Regex("LogUpload.retryKept\\(this").findAll(svc).count())
+        assertTrue(svc.contains("scope.launch { LogUpload.keepRetrying(this@EcuService) }"))
         assertTrue(LogUpload.failedText("нет связи").contains("сохранён"))
     }
 

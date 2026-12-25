@@ -127,8 +127,9 @@ class ObdDiagTest {
             "0100" to listOf(b(0x41, 0x00, 0x18, 0x3B, 0x80, 0x11)), // 04 05 0B 0C 0D 0F 10 11 20 … and 1C 20
             "0120" to listOf(b(0x41, 0x20, 0x00, 0x00, 0x20, 0x01)), // 33 40
             "0140" to listOf(b(0x41, 0x40, 0x00, 0x00, 0x00, 0x10)), // 5C
-            "010C0D10110B05" to listOf(b(0x41, 0x0C, 0x0B, 0xB8, 0x0D, 0x3C, 0x10, 0x01, 0xF4, 0x11, 0x33, 0x0B, 0x21, 0x05, 0x7B)),
-            "015C" to listOf(b(0x41, 0x5C, 0x82)),
+            // the fast ones and the ticked 5C, then the slow ones together
+            "010C0D10110B5C" to listOf(b(0x41, 0x0C, 0x0B, 0xB8, 0x0D, 0x3C, 0x10, 0x01, 0xF4, 0x11, 0x33, 0x0B, 0x21, 0x5C, 0x82)),
+            "01050F3304" to listOf(b(0x41, 0x05, 0x7B, 0x0F, 0x46, 0x33, 0x63, 0x04, 0x33)),
         ))
         val obd = Obd2(o)
         assertTrue(obd.init())
@@ -140,7 +141,10 @@ class ObdDiagTest {
         assertEquals(60, s.speedKmh)
         assertEquals(5.0f, s.mafGs!!, 0.01f)
         assertEquals(90.0, obd.extraValues()["OBD_5C"]!!, 0.01)
-        assertTrue("the oil temperature asked on its own", o.asked.any { it.contains("5C") })
+        assertEquals(83, s.coolantC)
+        assertEquals(30, s.intakeC)
+        assertEquals(99f, s.atmKpa!!, 0f)
+        assertTrue("the oil temperature asked", o.asked.any { it.contains("5C") })
     }
 
     @Test fun troubleCodes() {
@@ -151,6 +155,21 @@ class ObdDiagTest {
         val (stored, pending) = Obd2(o).readDtcs()!!
         assertEquals(listOf("P0171", "P0300", "U0100"), stored)
         assertEquals(listOf("B1123"), pending)
+    }
+
+    @Test fun theCountByteIsNoCodeWhereTheBusIsNotKnown() {
+        // ATDPN gave nothing, so the link says «not CAN»; the answer is a CAN one: 43, two codes, P0171 and P0300
+        val o = FakeObd(false, mapOf("03" to listOf(b(0x43, 0x02, 0x01, 0x71, 0x03, 0x00)), "07" to listOf(b(0x47, 0x00))))
+        assertEquals(listOf("P0171", "P0300"), Obd2(o).readDtcs()!!.first)
+    }
+
+    /** A unit that keeps silent about mode 07 is no unit without pending codes: «Ошибок нет» would be a guess. */
+    @Test fun pendingCodesNotReadAreNotNone() {
+        val o = FakeObd(false, mapOf("03" to listOf(b(0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))))
+        val (stored, pending) = Obd2(o).readDtcs()!!
+        assertEquals(emptyList<String>(), stored)
+        assertNull(pending)
+        for (n in 0..2) assertFalse(kg.forester.sg.ui.DtcRepo.partStatus(n).endsWith("ошибок нет", ignoreCase = true))
     }
 
     // ---- OBDb
@@ -208,6 +227,46 @@ class ObdDiagTest {
         link.unitAnswer = b(0x62, 0x99, 0x99, 0x00)
         p.poll(link, 30_000)
         assertEquals(90.0, p.values()["OBDB_T_OIL"]!!, 1e-9)
+    }
+
+    @Test fun obdbSilentCommandLosesItsValuesAndIsAskedNowAndThen() {
+        val p = Obdb.Poller(Obdb.parse(set, null))
+        val link = FakeObd(true, emptyMap())
+        link.unitAnswer = b(0x62, 0x12, 0x34, 0x82, 0xD0, 0x30, 0xF6)
+        p.watched = setOf("OBDB_T_OIL")
+        p.poll(link, 10_000)
+        assertEquals(90.0, p.values()["OBDB_T_OIL"]!!, 1e-9)
+        link.unitAnswer = null
+        p.poll(link, 12_000); p.poll(link, 14_000)
+        assertEquals(90.0, p.values()["OBDB_T_OIL"]!!, 1e-9) // two misses: a dropped frame
+        p.poll(link, 16_000)
+        assertTrue(p.values().isEmpty()) // it stood there till the end of the drive before
+        val n = link.toUnit.size
+        p.poll(link, 18_000); p.poll(link, 40_000)
+        assertEquals(n, link.toUnit.size)
+        // and it comes back by itself
+        link.unitAnswer = b(0x62, 0x12, 0x34, 0x83, 0xD0, 0x30, 0xF6)
+        p.poll(link, 16_000 + Obdb.Poller.RETRY_MS)
+        assertEquals(91.0, p.values()["OBDB_T_OIL"]!!, 1e-9)
+        // the clock set back an hour: not an hour of nothing
+        link.unitAnswer = b(0x62, 0x12, 0x34, 0x84, 0xD0, 0x30, 0xF6)
+        p.poll(link, 1_000)
+        assertEquals(92.0, p.values()["OBDB_T_OIL"]!!, 1e-9)
+    }
+
+    @Test fun obdbTwoOfOnePollGoToOneUnit() {
+        val two = """{ "commands": [
+          { "hdr": "7E0", "cmd": {"22": "0001"}, "freq": 1, "signals": [ {"id": "A", "name": "A", "fmt": {"len": 8, "max": 255, "unit": "scalar"}} ]},
+          { "hdr": "7E1", "cmd": {"22": "0002"}, "freq": 1, "signals": [ {"id": "B", "name": "B", "fmt": {"len": 8, "max": 255, "unit": "scalar"}} ]},
+          { "hdr": "7E0", "cmd": {"22": "0003"}, "freq": 1, "signals": [ {"id": "C", "name": "C", "fmt": {"len": 8, "max": 255, "unit": "scalar"}} ]}
+        ]}"""
+        val p = Obdb.Poller(Obdb.parse(two, null))
+        p.watched = setOf("OBDB_A", "OBDB_B", "OBDB_C")
+        val link = FakeObd(true, emptyMap())
+        p.poll(link, 10_000)
+        assertEquals(listOf("7E0>7E8 220001", "7E0>7E8 220003"), link.toUnit)
+        p.poll(link, 10_200)
+        assertEquals("7E1>7E9 220002", link.toUnit.last()) // and the other unit's isn't forgotten
     }
 
     @Test fun obdbMakesAndYears() {

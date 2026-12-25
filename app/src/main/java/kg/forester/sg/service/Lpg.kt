@@ -203,10 +203,10 @@ object LpgCalc {
     /**
      * Gas per 100 km of driving on gas, for the gas range: [current] and the trips before it ([past], newest first)
      * until [RANGE_KM] on gas are covered. Before 20 km on gas, the petrol figure ([petrolPer100], the engine's)
-     * times [k]. Kept within sane bounds like the petrol one.
+     * times [k]; null when that isn't known yet either. Kept within sane bounds like the petrol one.
      */
-    fun per100(current: Trip?, past: List<Trip>, k: Double, petrolPer100: Double): Double =
-        measuredPer100(current, past) ?: petrolPer100 * k
+    fun per100(current: Trip?, past: List<Trip>, k: Double, petrolPer100: Double?): Double? =
+        measuredPer100(current, past) ?: petrolPer100?.let { it * k }
 
     /** As [per100], what was measured on gas only: null before 20 km of it. */
     fun measuredPer100(current: Trip?, past: List<Trip>): Double? {

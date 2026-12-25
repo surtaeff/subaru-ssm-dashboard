@@ -252,6 +252,8 @@ class CommandsEnTest {
         assertEquals("Engine 91 degrees", say("COOLANT"))
         assertEquals("Intake air 1 degree", say("INTAKE"))
         assertEquals("Transmission 80 degrees", say("ATF"))
+        assertEquals("Transmission 80 degrees, 3 minutes ago", CommandsEn.valueAnswer("ATF", CommandsEn.Facts(atfC = 80, atfAgoMin = 3)))
+        assertEquals("Transmission no data", CommandsEn.valueAnswer("ATF", CommandsEn.Facts(atfAgoMin = 3)))
         assertEquals("Oil about 100 degrees", say("OIL"))
         assertEquals("Oil pressure 3.3 bar", SpeechText.prepareEnglish(CommandsEn.valueAnswer("OILP", CommandsEn.Facts(oilBar = 3.3))))
         assertEquals("Voltage 13.8 volts", say("BATTERY"))

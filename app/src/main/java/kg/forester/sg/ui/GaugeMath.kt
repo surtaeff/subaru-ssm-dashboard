@@ -22,13 +22,16 @@ enum class ClassicWindow { NONE, VALUE, OTHER }
 data class DesignParts(val indicators: Boolean, val window: Boolean, val side: Boolean, val allLabels: Boolean)
 
 /** One built-in indicator: text as shown, over its warning line or not, how full (for a bar), null when it has none. */
-data class GaugeInd(val text: String, val warn: Boolean = false, val share: Float? = null)
+data class GaugeInd(val text: String, val warn: Boolean = false, val share: Float? = null, /** The last one read, drawn dimmed. */ val old: Boolean = false)
 
 /** What the indicators read, each null while the app doesn't really know it. */
 data class IndInputs(
-    val fuelLeftL: Double? = null, val tankL: Double = 0.0, val rangeKm: Double? = null,
+    val fuelLeftL: Double? = null, val tankL: Double = 0.0,
+    /** The part of the tank by the car's own percent, where the litres aren't known (another make's tank not entered). */
+    val fuelPart: Float? = null,
+    val rangeKm: Double? = null,
     val volts: Float? = null, val coolantC: Int? = null,
-    val gear: String? = null, val selector: String? = null,
+    val gear: String? = null, val gearOld: Boolean = false, val selector: String? = null,
     val tripKm: Double? = null, val odoKm: Double? = null,
     val codes: CheckEngine? = null, val connected: Boolean = false, val clock: String? = null,
     /** The distance unit as shown, by [DistanceUnits]; [rangeKm], [tripKm], [odoKm] stay in km and are converted for the text. */
@@ -139,12 +142,12 @@ object GaugeMath {
      * [fuel] by the range left, the volts and the coolant by theirs.
      */
     fun indicators(i: IndInputs, batteryRule: WarnRule, coolantRule: WarnRule, rangeRule: WarnRule): GaugeInds {
-        val fuelText = i.fuelLeftL?.let { "%.0f %s".format(it, i.litre) } ?: i.rangeKm?.let { "%.0f %s".format(DistanceUnits.distance(it), i.km) }
+        val fuelText = i.fuelLeftL?.let { "%.0f %s".format(it, i.litre) } ?: i.fuelPart?.let { "%.0f%%".format(it * 100) } ?: i.rangeKm?.let { "%.0f %s".format(DistanceUnits.distance(it), i.km) }
         return GaugeInds(
-            fuel = fuelText?.let { GaugeInd(it, rangeRule.hits(i.rangeKm?.toFloat()), fuelShare(i.fuelLeftL, i.tankL)) },
+            fuel = fuelText?.let { GaugeInd(it, rangeRule.hits(i.rangeKm?.toFloat()), fuelShare(i.fuelLeftL, i.tankL) ?: i.fuelPart) },
             battery = i.volts?.let { GaugeInd("%.1f %s".format(it, i.volt), batteryRule.hits(it), share(it, 10f, 15f)) },
             coolant = i.coolantC?.let { GaugeInd("$it°", coolantRule.hits(it.toFloat()), coolantShare(it)) },
-            gear = i.gear?.let { GaugeInd(it) },
+            gear = i.gear?.let { GaugeInd(it, old = i.gearOld) },
             selector = i.selector?.let { GaugeInd(it) },
             trip = i.tripKm?.let { GaugeInd("%.1f %s".format(DistanceUnits.distance(it), i.km)) },
             odo = i.odoKm?.let { GaugeInd("%.0f".format(DistanceUnits.distance(it))) },

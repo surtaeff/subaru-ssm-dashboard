@@ -172,7 +172,7 @@ fun DriveScreen() {
                 "maf" -> Small(Lucide.Wind, "MAF", live.pick { it.mafGs }, 0f, mafTop, "г/с", "%.1f")
                 "throttleMotor" -> Small(Lucide.Cog, "Привод др.", live.pick { it.throttleMotorPct }, -100f, 100f, "%", "%.0f")
                 "wgdc" -> Small(Lucide.Wind, "Wastegate", live.pick { it.wastegatePct }, 0f, 100f, "%", "%.0f")
-                "pressure" -> Tile(Lucide.Gauge, "Абс. давление", live.pick { e -> "${kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa) ?: "—"} / ${kg.forester.sg.data.DistanceUnits.pressureText(e.atmKpa) ?: "—"}" }, kg.forester.sg.data.DistanceUnits.pressureUnit, m, info)
+                "pressure" -> Tile(Lucide.Gauge, "Абс. давление", live.pick { e -> "${kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa) ?: "—"} / ${kg.forester.sg.data.DistanceUnits.pressureText(e.baroKpa) ?: "—"}" }, kg.forester.sg.data.DistanceUnits.pressureUnit, m, info)
                 else -> ExtraCard(t.id, info, m, t.style)
             }
         }
@@ -203,7 +203,8 @@ fun MiniGauge(icon: androidx.compose.ui.graphics.vector.ImageVector, title: Stri
             if (sub != null && showSub) FitText(sub, car.secondary, Modifier.fillMaxWidth(), C.Sub)
             else if (roomy && !big) Spacer(Modifier.height(lineH))
             Spacer(Modifier.height(if (tight) 4.dp else 6.dp))
-            ProgressBar(value?.let { (it - min) / (max - min) } ?: 0f, C.Accent, Modifier.fillMaxWidth(), if (tight) 5.dp else 7.dp, known = value != null)
+            val from = kg.forester.sg.data.TileScale.origin(min, max)
+            ProgressBar(value?.let { (it - min) / (max - min) } ?: from, C.Accent, Modifier.fillMaxWidth(), if (tight) 5.dp else 7.dp, known = value != null, from = from)
             if (roomy) {
                 Spacer(Modifier.height(3.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -226,7 +227,7 @@ fun CardTitle(
     Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = C.Violet.copy(alpha = 0.85f), modifier = Modifier.size(minOf(height * 0.8f, 24.dp)))
         Spacer(Modifier.width(6.dp))
-        FitText(title, LocalCar.current.label, Modifier.weight(1f), C.Sub)
+        FitText(title, nameSize(), Modifier.weight(1f), C.Sub)
         if (warn) Icon(
             com.composables.icons.lucide.Lucide.TriangleAlert, "Выше нормы", tint = C.Warn, modifier = Modifier.size(minOf(height * 0.8f, 24.dp)),
         )
@@ -275,6 +276,12 @@ fun FitValue(
     }
 }
 
+/**
+ * The live timing pull in words. «нет» is a reading of 0 and nothing else: with no link, or an ECU without the parameter,
+ * it stood there in green up to 1.0-beta27, a clean bill of health from a car that said nothing.
+ */
+internal fun knockText(deg: Float?): String = if (deg == null) "—" else if (deg == 0f) "нет" else "%.1f°".format(deg)
+
 /** Timing pulls this trip; pulses red while the ECU is pulling timing, tap for the list. */
 @Composable
 private fun KnockCard(stats: KnockStats, knockDeg: Float?, modifier: Modifier) {
@@ -287,21 +294,17 @@ private fun KnockCard(stats: KnockStats, knockDeg: Float?, modifier: Modifier) {
     ) else null
     val car = LocalCar.current
     Panel(modifier.fillMaxHeight().clip(Rounded).clickable { open = true }, padding = 12.dp, warn = active) {
-        Row(Modifier.fillMaxWidth().height(car.label.lineDp()), verticalAlignment = Alignment.CenterVertically) {
-            FitText("Детонация", car.label, Modifier.weight(1f), C.Sub)
-            if (active) Icon(Lucide.TriangleAlert, "Откат зажигания", tint = C.Orange, modifier = Modifier.size(24.dp))
-            InfoButton("Детонация", "drive.knock")
-        }
+        CardTitle(Lucide.AudioWaveform, "Детонация", "drive.knock", warn = active)
         FitValue(
-            knockDeg?.takeIf { it != 0f }?.let { "%.1f°".format(it) } ?: "нет", "", car.value.value,
+            knockText(knockDeg), "", car.value.value,
             Modifier.weight(1f).fillMaxWidth().graphicsLayer {
                 alpha = pulse?.value ?: 1f
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             },
-            if (active) C.Red else C.Green, widest = "-8.8°", everyMs = 0L,
+            if (active) C.Red else if (knockDeg == null) C.Sub else C.Green, widest = "-8.8°", everyMs = 0L,
         )
         FitText(
-            (stats.maxPullDeg?.let { "Откатов: ${stats.count} · %.1f°".format(it) } ?: "Откатов не было") +
+            (stats.maxPullDeg?.let { "Откатов: ${stats.count} · %.1f°".format(it) } ?: if (knockDeg == null) "нет данных" else "Откатов не было") +
                 if (stats.bumpCount > 0) " · на кочках: ${stats.bumpCount}" else "",
             car.secondary, Modifier.fillMaxWidth(), C.Sub,
         )
@@ -328,8 +331,8 @@ private fun KnockDialog(stats: KnockStats, onClose: () -> Unit) {
                 LazyColumn(Modifier.heightIn(max = 300.dp)) {
                     items(stats.events.asReversed()) { ev ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            T(time.format(Date(ev.startMs)), 13.sp, C.Sub, modifier = Modifier.width(70.dp))
-                            T("%.1f°".format(ev.maxPullDeg), 15.sp, if (ev.maxPullDeg <= -3f) C.Red else C.Orange, FontWeight.Bold, Modifier.width(60.dp))
+                            T(time.format(Date(ev.startMs)), 13.sp, C.Sub, modifier = Modifier.width(roomFor(70.dp, 13f)))
+                            T("%.1f°".format(ev.maxPullDeg), 15.sp, if (ev.maxPullDeg <= -3f) C.Red else C.Orange, FontWeight.Bold, Modifier.width(roomFor(60.dp, 15f)))
                             T(
                                 listOfNotNull(
                                     ev.rpm?.let { "$it об/мин" },

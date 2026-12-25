@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -103,7 +102,7 @@ fun VoiceSettings() {
                     SettingTitle("Голосовой помощник")
                     T("Офлайн, слушает своё имя. Модель ~45 МБ скачается один раз", 11.sp, C.Sub)
                 }
-                Switch(on, { on = it; Voice.setEnabled(ctx, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                Switch(on, { on = it; Voice.setEnabled(ctx, it) }, colors = switchColors())
             }
             Spacer(Modifier.height(10.dp))
             OutlinedTextField(
@@ -138,14 +137,14 @@ fun VoiceSettings() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Чувствительный режим микрофона", 13.sp, modifier = Modifier.weight(1f))
                 Switch(sens, { sens = it; Voice.setSensitive(ctx, it); if (on) Voice.restart(ctx) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    colors = switchColors())
             }
             var gate by remember { mutableStateOf(Voice.gateOn(ctx)) }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Экономить процессор при прослушивании", 13.sp, modifier = Modifier.weight(1f))
                 Switch(gate, { gate = it; Voice.setGate(ctx, it); if (on) Voice.restart(ctx) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    colors = switchColors())
             }
             SettingHint("Тишина не идёт в распознавание. Если помощник перестал слышать имя, выключите.")
             Spacer(Modifier.height(10.dp))
@@ -399,7 +398,7 @@ fun SpeechVoicePicker() {
         Speech.Engine.SUPERTONIC -> {
             listOf("Женский" to "st-f", "Мужской" to "st-m").forEach { (label, prefix) ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    T(label, 13.sp, C.Sub, modifier = Modifier.width(76.dp))
+                    T(label, 13.sp, C.Sub, modifier = Modifier.width(roomFor(76.dp, 13f)))
                     (1..5).forEach { n -> Chip("$n", picked == "$prefix$n", { pick("$prefix$n") }) }
                 }
             }

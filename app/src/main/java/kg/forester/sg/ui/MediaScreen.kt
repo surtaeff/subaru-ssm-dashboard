@@ -26,7 +26,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -93,6 +92,8 @@ import kg.forester.sg.service.PlayerState
 import kg.forester.sg.service.audio.AudioPlatform
 import kg.forester.sg.service.audio.AudioPlatforms
 import kg.forester.sg.service.audio.BtBackend
+import kg.forester.sg.service.audio.BtNote
+import kg.forester.sg.service.audio.BtTrack
 import kg.forester.sg.service.audio.Transport
 import kg.forester.sg.service.audio.ownSources
 import kg.forester.sg.service.playerState
@@ -832,7 +833,7 @@ private fun FilesPanel() {
         // Back goes up a folder before it leaves the screen
         androidx.activity.compose.BackHandler(enabled = !atRoot) { dir = dir?.parentFile }
         val head: @Composable ColumnScope.() -> Unit = {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             roots.forEach { r ->
                 Pill(r.name, when (r.kind) { LocalMusic.Kind.USB -> Lucide.Usb; LocalMusic.Kind.SD -> Lucide.MemoryStick; else -> Lucide.HardDrive },
                     !special && root == r, 40.dp) { dir = r.dir }
@@ -895,19 +896,29 @@ private fun FilesPanel() {
 
 // --- Bluetooth ----------------------------------------------------------------------------------------
 
+/**
+ * The title and the line under it. A unit that tells of its phone ([BtTrack.phone]) gets the plain truth: no phone, or a phone
+ * that is silent; one whose Bluetooth can't be steered says so and where the button leads.
+ */
+internal fun btTexts(t: BtTrack): Pair<String, String> = when {
+    t.note == BtNote.CALL -> t.title.ifBlank { "Музыка с телефона" } to "Идёт звонок, музыка подождёт"
+    t.note == BtNote.OTHER_SOURCE -> t.title.ifBlank { "Музыка с телефона" } to "У магнитолы сейчас другой источник звука"
+    t.noControl -> "Bluetooth магнитолы" to "Отсюда телефон не виден, ▶ откроет её плеер"
+    t.phone == false -> "Телефон не подключён" to "Подключите его в Bluetooth магнитолы"
+    t.phone == true && t.title.isBlank() -> "Музыка с телефона" to (if (t.playing) "Телефон ещё не передал название трека" else "Телефон подключён, музыка не играет")
+    else -> (if (t.silentUnit && !t.session) t.title.ifBlank { "Музыка с телефона" } else t.title.ifBlank { if (t.session) "Нет трека" else "Включите музыку" }) to
+        t.artist.ifBlank { if (t.silentUnit && t.title.isBlank()) "магнитола не передаёт название трека, кнопки работают" else "" }
+}
+
 @Composable
 private fun BluetoothHero(bt: BtBackend) {
     val t by bt.track.collectAsState()
-    val title = when {
-        t.silentUnit && !t.session -> t.title.ifBlank { "Музыка с телефона" }
-        else -> t.title.ifBlank { if (t.session) "Нет трека" else "Включите музыку" }
-    }
-    val artist = t.artist.ifBlank { if (t.silentUnit && t.title.isBlank()) "магнитола не передаёт название трека, кнопки работают" else "" }
+    val (title, artist) = btTexts(t)
     val playing = t.playing
     val pos = t.posMs
     val dur = t.totalMs
     val track = t.title
-    val cover = rememberCover(t.art, artist, track)
+    val cover = rememberCover(t.art, t.artist, track)
     fun prev() = bt.send(Transport.PREV)
     fun next() = bt.send(Transport.NEXT)
     Hero(

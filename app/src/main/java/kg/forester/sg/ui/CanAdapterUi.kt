@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -94,7 +93,7 @@ fun CanAdapterPanel() {
         var rd by remember { mutableStateOf(cfg.realdashConfig) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             T("RealDash: передавать адаптеру скорость и режим (кадр 67)", 13.sp, modifier = Modifier.weight(1f))
-            Switch(rd, { rd = it; cfg.realdashConfig = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            Switch(rd, { rd = it; cfg.realdashConfig = it }, colors = switchColors())
         }
     }
     Spacer(Modifier.height(10.dp))
@@ -244,7 +243,7 @@ fun CanTxDialog(onClose: () -> Unit) {
                 SettingHint("Выключено по умолчанию. Всё, что проходит через шлюз, записывается в журнал ниже")
             }
             Switch(cfg.txEnabled, { on -> if (on) confirm = true else cfg.txEnabled = false },
-                colors = SwitchDefaults.colors(checkedTrackColor = C.Red))
+                colors = switchColors(C.Red))
         }
         if (confirm) ConfirmDialog("Разрешить передачу в CAN?", "Только для стенда или своей шины датчиков. Симуляция останется включённой, " +
             "пока вы её не выключите.", "Разрешить", { cfg.txEnabled = true }, { confirm = false })
@@ -253,7 +252,7 @@ fun CanTxDialog(onClose: () -> Unit) {
                 T("Симуляция", 15.sp)
                 SettingHint("Кадр проходит все проверки и пишется в журнал, но в шину не уходит")
             }
-            Switch(cfg.txSimulate, { cfg.txSimulate = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            Switch(cfg.txSimulate, { cfg.txSimulate = it }, colors = switchColors())
         }
         Spacer(Modifier.height(8.dp))
         var ids by remember { mutableStateOf(cfg.txAllowed) }
@@ -280,7 +279,7 @@ fun CanTxDialog(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
                 Text(fmt.format(java.util.Date(e.timeMs)), Modifier.width(100.dp), color = C.Sub, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
                 Text(e.frame.toString(), Modifier.weight(1f), color = C.Text, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                T(e.verdict.text, 12.sp, if (e.verdict.ok) C.Green else C.Orange, modifier = Modifier.width(220.dp))
+                T(e.verdict.text, 12.sp, if (e.verdict.ok) C.Green else C.Orange, modifier = Modifier.width(roomFor(220.dp, 12f)))
             }
         }
     }

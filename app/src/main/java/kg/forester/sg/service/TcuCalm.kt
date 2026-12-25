@@ -54,8 +54,36 @@ class TcuCalm {
             last == null || (unusual(last, live) && sinceMs >= UNUSUAL_GAP_MS) ||
             sinceMs >= if ((live.speedKmh ?: 0) > 0) GAP_MOVING_MS else GAP_MS
 
-    /** The transmission has been read. */
-    fun read() { eventMs = -1L }
+    /** The oil's last two readings, with their times, and its lamp. */
+    private var atf: Pair<Long, Int>? = null
+    private var atfBefore: Pair<Long, Int>? = null
+    private var lamp = false
+    private var lampNew = false
+
+    /** The transmission has been asked at [now] and gave [got]; null: no answer. */
+    fun read(now: Long = 0L, got: TcuSnapshot? = null) {
+        eventMs = -1L
+        if (got == null) return
+        lampNew = got.atfLamp == true && !lamp
+        lamp = got.atfLamp == true
+        val c = got.atfC ?: return
+        atfBefore = atf
+        atf = now to c
+    }
+
+    /** How soon the oil wants the next look whatever the stream loses by it; null: no sooner than usual ([StreamCare.atfGapMs]). */
+    fun atfGapMs(): Long? {
+        val last = atf ?: return null
+        val before = atfBefore
+        return StreamCare.atfGapMs(last.second, before?.second, if (before != null) last.first - before.first else 0L, lampNew)
+    }
+
+    /** The oil rose by a degree a minute and more between the last two readings, or there is only one to go by. */
+    fun climbing(): Boolean {
+        val last = atf ?: return true
+        val before = atfBefore ?: return true
+        return (last.second - before.second) * 60_000L >= last.first - before.first
+    }
 
     companion object {
         /** The transmission's values that change by the second; the gear follows the shifts, the ATF is slow. */
@@ -81,3 +109,6 @@ class TcuCalm {
                 ((t.lockUpPct ?: 0f) >= 90f && t.turbineRpm != null && e.rpm != null && e.rpm - t.turbineRpm > 40 + (e.speedKmh ?: 0) / 2)
     }
 }
+
+/** How many whole minutes ago a reading was taken, by the wall clock; null while it is fresh or a moved clock makes no sense of it. */
+internal fun readAgoMin(readMs: Long, wall: Long): Int? = ((wall - readMs) / 60_000L).takeIf { readMs > 0 && it in 1L..720L }?.toInt()

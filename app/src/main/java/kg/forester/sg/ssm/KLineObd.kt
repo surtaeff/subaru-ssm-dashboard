@@ -113,11 +113,17 @@ class KLineObd private constructor(private val p: KLinePort, val protocol: Proto
         val sid = (req[0] + 0x40).toByte()
         val ok = frames.filter { it.second.isNotEmpty() && it.second[0] == sid }
         if (ok.isEmpty()) return null
-        if (main < 0) main = ok.firstOrNull { it.first == 0x10 }?.first ?: ok.first().first
+        // the engine at its own address wins over whoever answered first (a gearbox awake before it)
+        if (main != ENGINE) main = ok.firstOrNull { it.first == ENGINE }?.first ?: if (main < 0) ok.first().first else main
         // trouble codes (03, 07) and their clearing (04): every unit's; anything else: the engine's
         val mode = req[0].toInt() and 0xFF
-        val mine = if (mode == 0x03 || mode == 0x07 || mode == 0x04) ok else ok.filter { it.first == main }.ifEmpty { ok }
-        mine.map { it.second }
+        val mine = when (mode) {
+            0x03, 0x07, 0x04 -> ok
+            // a gauge's value only from the unit it is of: with the engine silent the gearbox's speed or load stood for it
+            0x01 -> ok.filter { it.first == main }
+            else -> ok.filter { it.first == main }.ifEmpty { ok }
+        }
+        mine.map { it.second }.ifEmpty { null }
     }
 
     /** One request and every answer to it: (unit address, data from the response code on). Null when nobody answered. */
@@ -130,7 +136,6 @@ class KLineObd private constructor(private val p: KLinePort, val protocol: Proto
         SsmTrace.log("K TX", frame)
         send(frame)
         val got = receive()
-        lastMs = p.now()
         if (got.isEmpty()) { SsmTrace.log("K timeout"); return null }
         SsmTrace.log("K RX", got)
         val frames = if (kwp) parseKwp(got) else parse9141(got)
@@ -138,7 +143,6 @@ class KLineObd private constructor(private val p: KLinePort, val protocol: Proto
         if (frames.any { it.second.size >= 3 && it.second[0] == 0x7F.toByte() && it.second[2] == 0x78.toByte() } &&
             frames.none { it.second.isNotEmpty() && it.second[0] == (req[0] + 0x40).toByte() }) {
             val late = receive(firstMs = 5000)
-            lastMs = p.now()
             if (late.isNotEmpty()) return (if (kwp) parseKwp(late) else parse9141(late)).ifEmpty { null }
         }
         return frames.ifEmpty { null }
@@ -161,12 +165,15 @@ class KLineObd private constructor(private val p: KLinePort, val protocol: Proto
     /**
      * Everything the units send until the line stays quiet: the first byte within [firstMs] (P2max 50 ms plus USB
      * delays), then answers keep coming while the next byte follows within [GAP_MS] (P2max between two units' answers).
+     * [lastMs] is the last byte's time: that wait is part of P3 already, the next request waited out both one after another.
      */
     private fun receive(firstMs: Long = FIRST_MS): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         var c = p.read(firstMs)
+        lastMs = p.now()
         while (c >= 0) {
             out.write(c)
+            lastMs = p.now()
             c = p.read(GAP_MS)
         }
         return out.toByteArray()
@@ -180,6 +187,8 @@ class KLineObd private constructor(private val p: KLinePort, val protocol: Proto
 
     companion object {
         const val ADDR = 0x33
+        /** The engine unit's own address (SAE J1979). */
+        private const val ENGINE = 0x10
         const val TESTER = 0xF1
         private const val P3_MIN_MS = 60L
         private const val P4_MS = 5L

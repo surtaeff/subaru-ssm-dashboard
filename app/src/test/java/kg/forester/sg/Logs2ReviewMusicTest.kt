@@ -27,7 +27,7 @@ class Logs2ReviewMusicTest {
     @Test fun thePlayingPathLooksBeforeItRemembers() {
         val src = File("src/main/java/kg/forester/sg/service/MusicOnStart.kt").readText()
         val body = src.substringAfter("fun start(ctx: Context, scope: CoroutineScope, why: String)").substringBefore("private fun playingNow")
-        val playing = body.substringAfter("SsmTrace.log(\"music on start: playing\")").substringBefore("return@launch")
+        val playing = body.substringAfter("SsmTrace.log(\"music on start: playing: ").substringBefore("return@launch")
         assertTrue(playing, playing.contains("netWatchAfterPlay(noNet, onlineSource, netSeen)"))
         assertTrue(playing, playing.indexOf("networkValidated(app)") in 0 until playing.indexOf("remember()"))
     }

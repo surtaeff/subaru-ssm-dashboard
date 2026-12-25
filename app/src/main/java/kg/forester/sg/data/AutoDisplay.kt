@@ -59,10 +59,10 @@ object AutoDisplay : PageStore {
     }
 
     /** The line under the page when the values are not live; empty while they are. */
-    fun note(serviceUp: Boolean, demo: Boolean, link: LinkState): String = when {
+    fun note(serviceUp: Boolean, demo: Boolean, link: LinkState, stale: Boolean = false): String = when {
         demo -> "Демо-режим"
         !serviceUp -> "Откройте CarPulse на телефоне"
-        link == LinkState.CONNECTED -> ""
+        link == LinkState.CONNECTED -> if (stale) "Нет новых данных" else ""
         link == LinkState.CONNECTING -> "Подключаюсь к машине…"
         link == LinkState.NO_CABLE -> "Адаптер не найден"
         link == LinkState.NO_PERMISSION -> "Нет доступа к адаптеру: посмотрите на телефон"

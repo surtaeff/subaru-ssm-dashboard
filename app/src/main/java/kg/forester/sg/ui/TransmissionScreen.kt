@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import kg.forester.sg.data.Repo
 import kg.forester.sg.data.TcuBoard
 import kg.forester.sg.data.TileCfg
+import kg.forester.sg.service.TcuAge
 import kg.forester.sg.ssm.LockState
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -64,16 +65,24 @@ internal fun tcuRowWeight(t: TileCfg) = when {
     else -> 0.55f
 }
 
-/** The TCU answers less often than the ECU: two minutes on the width, and the line runs further behind its readings. */
+/**
+ * The TCU answers less often than the ECU: two minutes on the width, and the line runs further behind its
+ * readings. The stream lets it answer every 3 s or so (EcuService.fastTcuGapMs): no hole before 4 s, whatever the pace.
+ */
 @Composable
 private fun tcuChart(vararg lines: ChartLine<kg.forester.sg.ssm.TcuSnapshot>) =
-    rememberChart(Repo.tcuHistory, *lines, capacity = 600, windowMs = 120_000L, lagMs = 1500L, breakMs = 6000L)
+    rememberChart(Repo.tcuHistory, *lines, windowMs = 120_000L, lagMs = 1500L, minBreakMs = 4000L)
 
 @Composable
 fun TransmissionScreen() {
     WantsTcu()
-    val t by tcuState()
+    val tcu = tcuState()
+    val t by tcu
     val live = liveState()
+    // what changes by the second, only while its read is of now; the gear as far as it can be said (see TcuAge)
+    val fast by androidx.compose.runtime.remember(live, tcu) { androidx.compose.runtime.derivedStateOf { TcuAge.fast(tcu.value, live.value) } }
+    val gear by androidx.compose.runtime.remember(live, tcu) { androidx.compose.runtime.derivedStateOf { TcuAge.gearShown(tcu.value, live.value) } }
+    val gearOld by androidx.compose.runtime.remember(live, tcu) { androidx.compose.runtime.derivedStateOf { TcuAge.gearOld(tcu.value, live.value) } }
     val status by Repo.tcuStatus.collectAsState()
     // «Сброс адаптаций» only where «Ошибки» has the «АКПП» side
     val resetOffered = DtcRequest.offered(Repo.obdMode.collectAsState().value, kg.forester.sg.data.CarKind.other.collectAsState().value,
@@ -81,11 +90,25 @@ fun TransmissionScreen() {
 
     // read in the one card that shows it: the ECU's several readings a second don't compose the whole screen again
     val rpm by androidx.compose.runtime.remember(live) { androidx.compose.runtime.derivedStateOf { live.value.rpm ?: 0 } }
-    val slip = t?.slipPct
-    val lock = t?.lock ?: LockState.UNKNOWN
+    val slip = fast?.slipPct
+    val lock = fast?.lock ?: LockState.UNKNOWN
     val locked = lock == LockState.LOCKED || lock == LockState.SLIPPING
 
-    BoardScreen(TcuEdit, TcuCards, ::tcuRowWeight, leading = { PresetsChip(TcuEdit, ::tcuRowWeight, TcuCards) }) { cfg, m ->
+    // the tiles' own short names, for the size a row's names share
+    val small = LocalCar.current.small
+    val onCards = androidx.compose.runtime.remember(small) {
+        TcuCards.mapValues { (id, card) ->
+            when (id) {
+                "range" -> "Селектор"
+                "awd" -> if (small) "Муфта" else "Муфта привода"
+                "lockup" -> if (small) "Блокировка" else card.first
+                "line" -> if (small) "Давление" else card.first
+                "wheels" -> if (small) "Колёса п/з" else card.first
+                else -> card.first
+            } to card.second
+        }
+    }
+    BoardScreen(TcuEdit, TcuCards, ::tcuRowWeight, leading = { PresetsChip(TcuEdit, ::tcuRowWeight, TcuCards) }, onCards = onCards) { cfg, m ->
         val info = "tcu.${cfg.id}"
         @Composable
         fun Small(icon: ImageVector, title: String, v: Float?, unit: String) =
@@ -112,14 +135,14 @@ fun TransmissionScreen() {
                             Column {
                                 T("передача", 12.sp, C.Sub)
                                 AnimatedContent(
-                                    targetState = t?.gear,
+                                    targetState = gear,
                                     transitionSpec = {
                                         val up = (targetState ?: 0) > (initialState ?: 0)
                                         (slideInVertically { if (up) it else -it } + fadeIn()) togetherWith
                                             (slideOutVertically { if (up) -it else it } + fadeOut())
                                     },
                                     label = "gear",
-                                ) { g -> T(g?.toString() ?: "—", 40.sp, weight = FontWeight.Bold) }
+                                ) { g -> T(g?.toString() ?: "—", 40.sp, C.Text.aged(gearOld), FontWeight.Bold) }
                             }
                         }
                     }
@@ -162,14 +185,14 @@ fun TransmissionScreen() {
                 // and the status line under it were cut off
                 Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.SpaceEvenly) {
                     // engine and turbine in one row: three rows did not fit a short tile at the parked text size
-                    ConvRow(Lucide.Fan, "Двигатель / турбина", "${if (rpm > 0) "$rpm" else "—"} / ${t?.turbineRpm?.toString() ?: "—"}", "об/мин")
+                    ConvRow(Lucide.Fan, "Двигатель / турбина", "${if (rpm > 0) "$rpm" else "—"} / ${fast?.turbineRpm?.toString() ?: "—"}", "об/мин")
                     ConvRow(Lucide.Percent, "Проскальзывание", fmtF(slip, 0), "%", if (lock == LockState.SLIPPING) C.Orange else C.Text)
                 }
             }
-            "lockup" -> Small(Lucide.Lock, if (LocalCar.current.small) "Блокировка" else "Блокировка (Lock-up)", t?.lockUpPct, "%")
-            "line" -> Small(Lucide.ArrowDownUp, if (LocalCar.current.small) "Давление" else "Давление в линии", t?.linePressurePct, "%")
-            "awd" -> AwdTile(t?.transferPct, t?.frontWheelKmh, t?.rearWheelKmh, t?.fwdFuse == true, m)
-            "wheels" -> Tile(Lucide.CarFront, if (LocalCar.current.small) "Колёса п/з" else "Колёса перед / зад", "${t?.frontWheelKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) } ?: "—"} / ${t?.rearWheelKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) } ?: "—"}", kg.forester.sg.data.DistanceUnits.speedUnit, m, info)
+            "lockup" -> Small(Lucide.Lock, if (LocalCar.current.small) "Блокировка" else "Блокировка (Lock-up)", fast?.lockUpPct, "%")
+            "line" -> Small(Lucide.ArrowDownUp, if (LocalCar.current.small) "Давление" else "Давление в линии", fast?.linePressurePct, "%")
+            "awd" -> AwdTile(fast?.transferPct, fast?.frontWheelKmh, fast?.rearWheelKmh, t?.fwdFuse == true, m)
+            "wheels" -> Tile(Lucide.CarFront, if (LocalCar.current.small) "Колёса п/з" else "Колёса перед / зад", "${fast?.frontWheelKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) } ?: "—"} / ${fast?.rearWheelKmh?.let { kg.forester.sg.data.DistanceUnits.speed(it) } ?: "—"}", kg.forester.sg.data.DistanceUnits.speedUnit, m, info)
             "chartAtf" -> ChartCard(
                 "Температура ATF, °C",
                 tcuChart(ChartLine("ATF", C.Orange) { it.atfC?.toFloat() }),
@@ -282,7 +305,7 @@ private fun AwdTile(duty: Float?, front: Int?, rear: Int?, fwd: Boolean, modifie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Lucide.Waypoints, null, tint = C.Sub, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                FitText(if (LocalCar.current.small) "Муфта" else "Муфта привода", LocalCar.current.secondary, color = C.Sub)
+                FitText(if (LocalCar.current.small) "Муфта" else "Муфта привода", tileNameSize(), color = C.Sub)
             }
             Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Bottom) {
                 FitValue(fmtF(duty, 0), "%", 20f, Modifier.weight(1f).fillMaxHeight(), widest = "100")
@@ -301,7 +324,7 @@ private fun AwdTile(duty: Float?, front: Int?, rear: Int?, fwd: Boolean, modifie
         Icon(Lucide.Waypoints, null, tint = C.Sub, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            FitText(if (LocalCar.current.small) "Муфта" else "Муфта привода", LocalCar.current.secondary, color = C.Sub)
+            FitText(if (LocalCar.current.small) "Муфта" else "Муфта привода", tileNameSize(), color = C.Sub)
             Row(verticalAlignment = Alignment.Bottom) {
                 T(fmtF(duty, 0), 20.sp, weight = FontWeight.Bold, maxLines = 1)
                 Spacer(Modifier.width(4.dp))

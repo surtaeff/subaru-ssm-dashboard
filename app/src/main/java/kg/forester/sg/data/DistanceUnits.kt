@@ -16,7 +16,8 @@ import kotlin.math.roundToInt
  * with its `kind`. [miles] is snapshot state: a composable, a derived state or a canvas reading it follows a change at
  * once, without a restart.
  *
- * The unit names are Russian, as all the app's texts, and the dictionary has their English: mph, mi, mpg.
+ * The unit names are Russian, as all the app's texts, and the dictionary has their English: mph, mi, mpg. The gallon is
+ * the US one, 3.785 l; the settings say so.
  */
 object DistanceUnits {
     enum class Kind { SPEED, DISTANCE, CONSUMPTION, PRESSURE }
@@ -135,8 +136,16 @@ object DistanceUnits {
         "км/ч" -> Kind.SPEED
         "км" -> Kind.DISTANCE
         "л/100", "л/100 км", "л/100км" -> Kind.CONSUMPTION
-        "кПа" -> Kind.PRESSURE
+        // the ROM's own pressures say what they are measured from (E51 «кПа абс.», E113 «кПа отн.»): in bar with the rest
+        "кПа", "кПа абс.", "кПа отн.", "кПа отн. уровня моря" -> Kind.PRESSURE
         else -> null
+    }
+
+    /** [units] of a parameter as shown: the driver's unit, and what a pressure is measured from stays («бар абс.»). */
+    fun unitShown(units: String): String = when (val k = kindOf(units)) {
+        null -> units
+        Kind.PRESSURE -> units.replaceFirst("кПа", pressureUnit)
+        else -> unit(k)
     }
 
     /** A value of a catalogue with a range kept by its id (the trip's min and max). */

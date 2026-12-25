@@ -16,7 +16,8 @@ import java.io.File
 
 /**
  * The misfire counters in the slow round (integration of wip/sensors with the poll loop): every plain round had them,
- * 4 bytes an address on the K-line, 13–16 % more time a round on a 2005+ ECU. Now about once a second.
+ * 4 bytes an address on the K-line, 13–16 % more time a round on a 2005+ ECU. Now about once a second where a request
+ * asks for the whole list (CAN); the K-line's and the ELM327's go in turns since beta28 (SlowPollTest).
  */
 class SlowRoundTest {
     /** A K-line base list (MSK992LU's, Legacy BP), a ticked value (0x199) and the four counters of a four. */
@@ -99,10 +100,10 @@ class SlowRoundTest {
         val svc = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         val plain = svc.substringAfter("ecuWatch.refresh()\n                // the misfire counters").substringBefore("dynoPoll.noteFull(snap, now)")
         assertTrue("the plain round's slow ones", "slowRound.later(ecuWatch.onlyOf(guard.slowRoles())" in plain)
-        // not on a cable of one address per request: SlowPoll asks them in turn there already
-        assertTrue(Regex("""val later = if \(slow\) emptySet\(\) else slowRound\.later""").containsMatchIn(plain))
+        // not where the requests go in turns (the K-line, a cable of one address per request): SlowPoll has their pace
+        assertTrue(Regex("""val later = if \(turns\) emptySet\(\) else slowRound\.later""").containsMatchIn(plain))
         assertTrue("left out of the joined request", "it !in addrs && it !in later" in plain)
-        assertTrue("left out of the read apart", "ecuWatch.pollAlongside(client, read, raw, later)" in plain)
+        assertTrue("left out of the read apart", "ecuWatch.pollAlongside(client, read, raw, later, round.asked, round.got)" in plain)
         assertTrue("a read with them counts", "slowRound.answered()" in plain)
         // the guard reads them every sample from Repo.rrValues, which keeps the last value in between
         val guard = File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText()

@@ -96,6 +96,7 @@ private fun BottomValues() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (slots.isEmpty()) FitText("Нижняя панель пуста: нажмите и удерживайте, чтобы выбрать показатели", car.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
+        val dim = Modifier.dimStale()
         slots.forEach { s ->
             val m = Metrics.of(s.id, avail)
             if (m == null) {
@@ -103,7 +104,7 @@ private fun BottomValues() {
                 BottomItem(Lucide.ListChecks, s.id.removePrefix("rr:"), Dash, null, null, Modifier.weight(0.7f))
                 return@forEach
             }
-            BottomSlotItem(s, m, ctx, Modifier.weight(if (s.bar) 1f else 0.7f))
+            BottomSlotItem(s, m, ctx, Modifier.weight(if (s.bar) 1f else 0.7f).then(dim))
         }
     }
     if (editing) BarEditor("Нижняя панель", BottomBarCfg.MAX, true, Repo.bottomBar, BottomBarCfg.DEFAULT, { Repo.settings.bottomBar = it }) { editing = false }
@@ -138,10 +139,11 @@ fun TopValues(modifier: Modifier, limit: Int? = null) {
     ) {
         // readable (about 4.9:1 on the header) but quieter than the values it stands in for (C.Border was ~1.3:1)
         if (slots.isEmpty()) FitText("удерживайте, чтобы вывести показатели", LocalCar.current.secondary, Modifier.weight(1f), C.Sub.copy(alpha = 0.85f), maxLines = 2)
+        val dim = Modifier.dimStale()
         shown.forEach { s ->
             val m = Metrics.of(s.id, avail)
             if (m == null) BottomItem(Lucide.ListChecks, s.id.removePrefix("rr:"), Dash, null, null, Modifier.weight(1f, fill = false))
-            else BottomSlotItem(s.copy(bar = false), m, ctx, Modifier.weight(1f, fill = false))
+            else BottomSlotItem(s.copy(bar = false), m, ctx, Modifier.weight(1f, fill = false).then(dim))
         }
     }
     }
@@ -165,17 +167,21 @@ private val Dash = androidx.compose.runtime.mutableStateOf("—")
 /** One value of a bar on its own: a reading recomposes this value when its text or its warning changes, not the bar and the header. */
 @Composable
 private fun BottomSlotItem(s: BottomSlot, m: Indicator, ctx: androidx.compose.runtime.State<MetricCtx>, modifier: Modifier) {
+    WantsTcu(m.id, "")
     val v = metricSlot(ctx, m.id) { m.read(it) }
+    // the mark in the name changes with the values
+    saidOf(ctx, m)
     val warn by remember(m.id) { androidx.compose.runtime.derivedStateOf { m.warn(v.value) } }
     val text = rememberDigits {
         val now = v.value
         m.text(now) + if (m.unit.isEmpty() || now == null) "" else if (m.unit.startsWith("°")) m.unit else " ${m.unit}"
     }
+    // a trim or a pull grows from its zero to either side
+    val from = if (m.id == "range") 0f else kg.forester.sg.data.TileScale.origin(m.min, m.max)
     val frac = if (!s.bar) null else metricSlot(ctx, m.id + ":bar") { c ->
-        if (m.id == "range") {
-            val tank = Repo.settings.tankL
-            if (tank > 0) ((c.trip.fuelLeftL ?: 0.0) / tank).toFloat() else null
-        } else m.read(c)?.let { ((it - m.min) / (m.max - m.min)).coerceIn(0f, 1f) } ?: 0f
+        // the tank's bar only while its level is known: an empty bar says «no fuel»
+        if (m.id == "range") c.trip.fuelShare
+        else m.read(c)?.let { ((it - m.min) / (m.max - m.min)).coerceIn(0f, 1f) } ?: from
     }
     val brush = when {
         warn -> Brush.horizontalGradient(listOf(C.Warn, C.Red))
@@ -183,13 +189,13 @@ private fun BottomSlotItem(s: BottomSlot, m: Indicator, ctx: androidx.compose.ru
         m.id == "battery" -> Brush.horizontalGradient(listOf(C.Green, C.Green))
         else -> Brush.horizontalGradient(listOf(C.Blue, C.Violet))
     }
-    BottomItem(m.icon, m.short, text, frac, brush, modifier, warn)
+    BottomItem(m.icon, m.short, text, frac, brush, modifier.dimOld(m, ctx), warn, from)
 }
 
 @Composable
 private fun BottomItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: androidx.compose.runtime.State<String>,
-    frac: androidx.compose.runtime.State<Float?>?, brush: Brush?, modifier: Modifier, warn: Boolean = false,
+    frac: androidx.compose.runtime.State<Float?>?, brush: Brush?, modifier: Modifier, warn: Boolean = false, from: Float = 0f,
 ) {
     val car = LocalCar.current
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -206,8 +212,8 @@ private fun BottomItem(
         }
         if (frac != null && brush != null && bar) {
             Spacer(Modifier.width(10.dp))
-            val share = remember(frac) { androidx.compose.runtime.derivedStateOf { frac.value ?: 0f } }
-            ProgressBar(share, brush, Modifier.width(car.tap), 6.dp) { frac.value != null }
+            val share = remember(frac) { androidx.compose.runtime.derivedStateOf { frac.value ?: from } }
+            ProgressBar(share, brush, Modifier.width(car.tap), 6.dp, from) { frac.value != null }
         }
     }
 }

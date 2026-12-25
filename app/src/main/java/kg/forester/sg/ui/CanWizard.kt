@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -548,7 +547,7 @@ private fun SpeedStep(scenario: Scenario?) {
                 else "Для своей шины выключено: датчику нужен кто-то, кто подтверждает кадры", 12.sp, C.Sub)
         }
         Switch(listen, { if (scenario != Scenario.CAR) { listen = it; s.canListenOnly = it } },
-            enabled = scenario != Scenario.CAR, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            enabled = scenario != Scenario.CAR, colors = switchColors())
     }
     Spacer(Modifier.height(10.dp))
     when (val p = probe) {
@@ -599,7 +598,7 @@ private fun ProbeTable(results: List<CanBaudProbe.Result>) {
     Column(Modifier.padding(vertical = 6.dp)) {
         results.forEach { r ->
             Row(Modifier.padding(vertical = 1.dp)) {
-                T(CanBitrates.label(r.kbit), 13.sp, if (r.valid) C.Green else C.Text, modifier = Modifier.width(110.dp))
+                T(CanBitrates.label(r.kbit), 13.sp, if (r.valid) C.Green else C.Text, modifier = Modifier.width(roomFor(110.dp, 13f)))
                 T(when {
                     !r.supported -> "адаптер не умеет эту скорость"
                     r.frames == 0 && r.errors == 0 -> "тишина"

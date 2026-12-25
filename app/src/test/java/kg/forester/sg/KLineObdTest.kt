@@ -36,6 +36,8 @@ private class FakeKLine(
     private var lastPulse = 0L
     var proto = "" // "", "kwp", "9141"
     val requests = ArrayList<ByteArray>()
+    /** When each of them was all in, ms. */
+    val at = ArrayList<Long>()
     private var waitKb2 = -1
     private var firstAt = 0L
 
@@ -108,10 +110,11 @@ private class FakeKLine(
         sent.reset()
         val data = s.copyOfRange(3, s.size - 1)
         requests += data
-        var at = t + 30
+        at += t
+        var from = t + 30
         for ((src, d) in answer(data)) {
             if (src == 0x18 && !tcu) continue
-            at = reply(src, d, at) + 30
+            from = reply(src, d, from) + 30
         }
     }
 
@@ -239,6 +242,40 @@ class KLineObdTest {
     @Test fun nothingOnTheLine() {
         val line = FakeKLine(fast = false)
         assertNull(KLineObd.open(line))
+    }
+
+    @Test fun theQuietAfterAnAnswerIsWaitedOutOnce() {
+        val line = FakeKLine()
+        val link = KLineObd.fastInit(line)!!
+        try {
+            repeat(3) { link.request(b(0x01, 0x0C)) }
+            // the answer's last byte 37 ms after the request, 70 ms of quiet to be sure it is the last one (more than
+            // P3min's 55), 25 ms for the request's own bytes; another 60 ms were waited after that
+            for (i in 1..2) assertTrue("${line.at[i] - line.at[i - 1]} ms", line.at[i] - line.at[i - 1] in 115..145)
+        } finally { link.close() }
+    }
+
+    @Test fun theGearboxNeverStandsInForTheEngine() {
+        var awake = false
+        val line = FakeKLine(tcu = true) { req ->
+            val r = req.map { it.toInt() and 0xFF }
+            when {
+                r == listOf(0x01, 0x00) -> listOfNotNull((0x10 to b(0x41, 0x00, 0xBE, 0x1F, 0xB8, 0x10)).takeIf { awake }, 0x18 to b(0x41, 0x00, 0x80, 0x08, 0x00, 0x00))
+                r == listOf(0x01, 0x0C) -> listOf(0x10 to b(0x41, 0x0C, 0x1A, 0xF8))
+                r == listOf(0x01, 0x0D) -> listOf(0x18 to b(0x41, 0x0D, 0x00))
+                else -> emptyList()
+            }
+        }
+        val link = KLineObd.fastInit(line)!!
+        try {
+            // the gearbox answered first: the engine's own address wins as soon as it is heard
+            assertEquals(1, link.request(b(0x01, 0x00))!!.size)
+            awake = true
+            assertArrayEquals(b(0x41, 0x00, 0xBE, 0x1F, 0xB8, 0x10), link.request(b(0x01, 0x00))!!.single())
+            assertArrayEquals(b(0x41, 0x0C, 0x1A, 0xF8), link.request(b(0x01, 0x0C))!!.single())
+            // its silence is no value, not the gearbox's zero
+            assertNull(link.request(b(0x01, 0x0D)))
+        } finally { link.close() }
     }
 
     @Test fun keepAliveWhenIdle() {

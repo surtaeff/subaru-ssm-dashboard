@@ -549,6 +549,21 @@ object LocalMusic {
 
     fun pause() { exo?.pause() }
 
+    /**
+     * Paused, the place remembered, and the audio focus given back: a plain pause keeps it, and NWD's system may end an app
+     * that holds it while the radio takes the speakers (service/audio/SourceSwitch). The next play asks for it again.
+     * On the main thread.
+     */
+    fun letGoOfFocus() {
+        val p = exo ?: return
+        save()
+        p.pause()
+        val a = p.audioAttributes
+        // not handling the focus gives up the one held; handling it again asks for nothing while paused
+        p.setAudioAttributes(a, false)
+        p.setAudioAttributes(a, true)
+    }
+
     /** The player when it has been made, without making it. */
     fun playerOrNull(): ExoPlayer? = exo
 

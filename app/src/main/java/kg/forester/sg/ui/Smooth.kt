@@ -33,9 +33,13 @@ fun interface Stepper {
  * A needle on uneven readings. The ECU's values come 2 to 12 times a second and unevenly, the screen wants one per
  * frame: [value] runs after the last reading on an exact critically damped step, so it never rings, looks the same at
  * 30, 50 or 60 Hz and goes on from where it is when the next reading comes (no kink). Its reaction time follows the
- * readings' interval; a change of more than 30 % of [span] between two readings (revs on a gear change, a pedal stamped
- * on) still travels, on the shortest reaction time. Only what is no motion at all goes at once ([snap]): a first reading
- * after none, a new scale, the return from the background.
+ * readings' interval; a sudden change (see [suddenly]: revs on a gear change, a pedal pressed after a steady cruise) still
+ * travels, on the shortest reaction time, there in about a quarter of a second. Only what is no motion at all goes at once
+ * ([snap]): a first reading after none, a new scale, the return from the background.
+ *
+ * It is told of a reading only when the value has changed. A steady value taught it a slow source, and the change after it
+ * took a second to show even with 15 readings a second (up to 1.0-beta27): a long time between two changes is now a steady
+ * value, until it repeats.
  *
  * Only for what is drawn: alerts, warning colours and logs take the raw reading, this one lags behind it on purpose.
  * [tau] given: a fixed reaction time, for a value that is itself a transition (nothing follows the readings then).
@@ -50,6 +54,12 @@ class Smooth(initial: Float, var span: Float = Float.POSITIVE_INFINITY, tau: Flo
     private var target = initial
     private var lastNs = 0L
     private var fast = false
+    /** How fast it closes in now, 1/s: by the reaction time, faster where that would carry it past the reading ([aim]). */
+    private var rate = 1f / (tau ?: 0.12f)
+    /** Long times between two changes in a row. */
+    private var longGaps = 0
+    /** How much the readings usually change by. */
+    private var usualStep = 0f
     private var wasKnown = true
     private var lastShown = initial
 
@@ -76,13 +86,43 @@ class Smooth(initial: Float, var span: Float = Float.POSITIVE_INFINITY, tau: Flo
     /** A new reading [t], taken at [nowNs]. Moves nothing by itself: the next frames go on towards it. */
     fun sample(t: Float, nowNs: Long) {
         if (t.isNaN()) return
-        if (!fixedTau && lastNs != 0L) {
-            val gap = ((nowNs - lastNs) / 1e9f).coerceIn(0.05f, 0.6f)
-            tau = (tau + (gap * 0.45f - tau) * 0.2f).coerceIn(0.06f, 0.25f)
-        }
+        val steady = !fixedTau && lastNs != 0L && learnPace((nowNs - lastNs) / 1e9f)
+        val change = abs(t - target)
+        // fast until it is there: a next reading a little further on doesn't slow it down half way
+        fast = suddenly(change, steady) || (fast && abs(x - t) > span * 0.02f)
+        if (!span.isInfinite()) usualStep += (change - usualStep) * 0.4f
         lastNs = nowNs
-        fast = abs(t - target) > span * 0.3f
         target = t
+        aim()
+    }
+
+    /** The reaction time follows the interval between the readings. True when the value stood still for longer than that. */
+    private fun learnPace(gap: Float): Boolean {
+        val long = gap > tau / PACE * 2f
+        longGaps = if (long) longGaps + 1 else 0
+        // three in a row are the pace of the source itself
+        if (!long || longGaps >= 3) tau = (tau + (gap.coerceIn(0.05f, 0.6f) * PACE - tau) * 0.2f).coerceIn(FAST_TAU, 0.25f)
+        return long
+    }
+
+    /** A big change, or one that nothing led up to: after a steady value, or far beyond the usual step (no ramp, a jump). */
+    private fun suddenly(change: Float, steady: Boolean): Boolean =
+        change > span * 0.3f || (!fixedTau && lastNs != 0L && change > span * 0.03f && (steady || change > usualStep * 4f))
+
+    /**
+     * The rate for the way to [target] from here, at the speed it has. A critically damped step passes its aim only if it
+     * comes in faster than the rate times the distance: then the rate is what just stops it there. On the way back from an
+     * aim already passed it keeps the rate it came with, so it never goes past the highest reading either. (A jump of 4000
+     * rpm followed by a reading 10 higher used to overshoot by 330.)
+     */
+    private fun aim() {
+        val base = 1f / if (fast) FAST_TAU else tau
+        val e = x - target
+        rate = when {
+            v == 0f -> base
+            e * v < 0f && abs(e) >= eps -> maxOf(base, abs(v / e))
+            else -> maxOf(base, minOf(rate, 1f / FAST_TAU))
+        }
     }
 
     /** A reading from a value that may be missing, then [t] is what stands for it: the first real one after none goes at once. */
@@ -99,12 +139,13 @@ class Smooth(initial: Float, var span: Float = Float.POSITIVE_INFINITY, tau: Flo
         target = t
         v = 0f
         fast = false
+        rate = 1f / tau
         lastShown = t
         value.floatValue = t
     }
 
     override fun step(dt: Float): Boolean {
-        val w = 1f / if (fast) FAST_TAU else tau
+        val w = rate
         val e = x - target
         val k = (v + w * e) * dt
         val d = exp(-w * dt)
@@ -114,6 +155,7 @@ class Smooth(initial: Float, var span: Float = Float.POSITIVE_INFINITY, tau: Flo
             x = target
             v = 0f
             fast = false
+            rate = 1f / tau
         }
         val rest = atRest()
         if (rest || ((shownHz == null || SmoothDriver.ticks(shownHz.invoke())) && abs(x - lastShown) >= quantum)) {
@@ -124,8 +166,10 @@ class Smooth(initial: Float, var span: Float = Float.POSITIVE_INFINITY, tau: Flo
     }
 
     private companion object {
-        /** Seconds, for a big change between two readings: there in about a quarter of a second. */
+        /** Seconds, for a sudden change: there in about a quarter of a second. */
         const val FAST_TAU = 0.06f
+        /** The reaction time as a part of the readings' interval. */
+        const val PACE = 0.45f
     }
 }
 
@@ -386,8 +430,12 @@ class ChartClock {
 /**
  * The last readings of one line of a chart: times in ms and values, [Float.NaN] for no reading, in fixed arrays filled
  * round and round. Nothing is allocated for a new reading. For one thread (the screen's).
+ *
+ * [bucketMs] given: of the readings within each step of so many ms only the lowest, the highest and, while the step is the
+ * newest one, the last are kept. A minute of the stream's 15 a second is three readings a pixel of a small chart: a knock
+ * of one frame stays (up to 1.0-beta27 two readings of three were left out), and a step is never more than two points to paint.
  */
-class ChartRing(val capacity: Int) {
+class ChartRing(val capacity: Int, private val bucketMs: Long = 0L) {
     companion object {
         /** A silence this long between two readings breaks the line. */
         const val BREAK_MS = 2500L
@@ -409,7 +457,41 @@ class ChartRing(val capacity: Int) {
     /** The newest reading, [Float.NaN] if none. */
     val last: Float get() = if (size == 0) Float.NaN else valueAt(size - 1)
 
+    /** How many of the newest points belong to the newest step, three at most. */
+    private var inBucket = 0
+    private var bucket = Long.MIN_VALUE
+
     fun add(t: Long, v: Float) {
+        // a value that is gone: the two ends of the gap are enough, a point for each reading pushed the line's own out
+        if (v.isNaN() && size >= 2 && last.isNaN() && valueAt(size - 2).isNaN()) { times[(head - 1 + capacity) % capacity] = t; return }
+        if (bucketMs > 0L) {
+            // beside a gap a new step: the readings on its two sides are not compared
+            val b = if (v.isNaN()) Long.MIN_VALUE else t / bucketMs
+            if (inBucket == 3) dropMiddle()
+            if (b != bucket || v.isNaN()) { bucket = b; inBucket = 0 }
+            inBucket++
+        }
+        put(t, v)
+    }
+
+    /** Of the newest three points the one between the other two in height goes: the lowest and the highest of the step stay. */
+    private fun dropMiddle() {
+        val a = valueAt(size - 3)
+        val b = valueAt(size - 2)
+        val c = valueAt(size - 1)
+        val i = if (b in minOf(a, c)..maxOf(a, c)) 1 else if (c in minOf(a, b)..maxOf(a, b)) 2 else 0
+        for (k in i until 2) {
+            val to = (head - 3 + k + capacity) % capacity
+            val from = (head - 2 + k + capacity) % capacity
+            times[to] = times[from]
+            values[to] = values[from]
+        }
+        head = (head - 1 + capacity) % capacity
+        size--
+        inBucket = 2
+    }
+
+    private fun put(t: Long, v: Float) {
         val before = last
         if (size == 0 || !(before == v || (before.isNaN() && v.isNaN()))) lastChangeMs = t
         times[head] = t
@@ -422,6 +504,8 @@ class ChartRing(val capacity: Int) {
         head = 0
         size = 0
         lastChangeMs = -1L
+        inBucket = 0
+        bucket = Long.MIN_VALUE
     }
 
     /** [i] from the oldest. */
@@ -429,10 +513,13 @@ class ChartRing(val capacity: Int) {
 
     fun valueAt(i: Int): Float = values[(head - size + i + capacity) % capacity]
 
-    /** The line's height at [tMs], straight between two readings; the newest past the end, nothing beside a gap or across a break. */
+    /**
+     * The line's height at [tMs], straight between two readings; the newest past the end, but for no longer than a break:
+     * the dot at the line's end is a reading of now. Nothing beside a gap or across a break.
+     */
     fun at(tMs: Long, breakMs: Long = BREAK_MS): Float {
         if (size == 0) return Float.NaN
-        if (tMs >= newestMs) return last
+        if (tMs >= newestMs) return if (tMs - newestMs > breakMs) Float.NaN else last
         if (tMs < timeAt(0)) return Float.NaN
         var i = size - 1
         while (timeAt(i - 1) > tMs) i--

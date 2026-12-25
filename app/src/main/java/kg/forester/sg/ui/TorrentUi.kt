@@ -25,7 +25,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -484,7 +483,7 @@ private fun TorrentSettingsDialog(onEnabledChange: (Boolean) -> Unit, onClose: (
                 Switch(
                     checked = enabled,
                     onCheckedChange = { enabled = it; onEnabledChange(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = C.Purple, checkedThumbColor = Color.White),
+                    colors = switchColors(),
                 )
             }
             Column {

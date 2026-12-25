@@ -23,6 +23,7 @@
  *                R <1..50>  frames per second, kept in EEPROM
  *                S 0|1      stop / start the stream (it starts by itself after the first «?»)
  *   box → host   D t=<ms> vcc=<mV> A0=<0..1023.0> ... TC0=<°C>|TC0=!<fault> [TC1..TC3] F0=<Hz> Q=<outputs> fs=<0|1>
+ *                (A4..A7 left out while the ADS1115 doesn't answer, firmware 8+; before, 0)
  *                (fault 1 open, 2 shorted to ground, 4 shorted to supply: the module's own; then CJ<n>=<°C>, the
  *                module's own temperature, proves it answers. Firmware 7+: 8 SO always high (nothing answers on that CS:
  *                no module, no power, SO or CS on another pin), 16 SO always low (no power or no common ground, a 3.3 V
@@ -82,7 +83,7 @@
 #endif
 
 // The firmware's own version, sent as "fw=" in the I line: the app offers an update when the box runs an older one.
-#define FW_VERSION 7
+#define FW_VERSION 8
 #define STR_(x) #x
 #define STR(x) STR_(x)
 
@@ -319,20 +320,23 @@ long readVccMv() {
   return (mv < 3500 || mv > 6000) ? 5000 : mv;
 }
 
-// ADS1115: one single-shot conversion of AINx against ground at ±4.096 V, 860 a second; millivolts at the pin
+// ADS1115: one single-shot conversion of AINx against ground at ±4.096 V, 860 a second; millivolts at the pin, NAN when
+// the module didn't answer (firmware 8+; it was 0, and with the other read of the pair good, half the voltage)
 float adsMv(uint8_t ch) {
   uint16_t cfg = 0x8000 | ((4 + ch) << 12) | (1 << 9) | (1 << 8) | (7 << 5) | 3;
   Wire.beginTransmission(adsAddr); Wire.write(1); Wire.write(cfg >> 8); Wire.write(cfg & 0xFF);
-  if (Wire.endTransmission() != 0) return 0;
+  if (Wire.endTransmission() != 0) return NAN;
   delayMicroseconds(1300);
+  bool done = false;
   for (uint8_t i = 0; i < 10; i++) {  // the OS bit comes back when the conversion is done
     Wire.requestFrom(adsAddr, (uint8_t)2);
-    if (Wire.available() == 2 && (Wire.read() & 0x80)) { Wire.read(); break; }
+    if (Wire.available() == 2 && (Wire.read() & 0x80)) { Wire.read(); done = true; break; }
     delayMicroseconds(200);
   }
+  if (!done) return NAN;  // what is in the register is another input's
   Wire.beginTransmission(adsAddr); Wire.write(0); Wire.endTransmission();
   Wire.requestFrom(adsAddr, (uint8_t)2);
-  if (Wire.available() != 2) return 0;
+  if (Wire.available() != 2) return NAN;
   int16_t raw = (Wire.read() << 8) | Wire.read();
   return raw * 0.125f;
 }
@@ -347,11 +351,14 @@ uint8_t nCh() { return NAIN + (adsAddr ? 4 : 0); }
 const char *chName(uint8_t i) { return AIN_NAME[i]; }
 bool chSkip(uint8_t i) { return false; }
 
-// a reading as an Arduino gives it: 0..1023 of the 5 V rail ([vcc] mV), the divider taken out
+// a reading as an Arduino gives it: 0..1023 of the 5 V rail ([vcc] mV), the divider taken out; NAN when there is none
 float chRead(uint8_t i, long vcc) {
   float mv;
-  if (i >= NAIN) mv = (adsMv(i - NAIN) + adsMv(i - NAIN)) / 2;
-  else {
+  if (i >= NAIN) {
+    float a = adsMv(i - NAIN), b = adsMv(i - NAIN);
+    mv = isnan(a) ? b : isnan(b) ? a : (a + b) / 2;
+    if (isnan(mv)) return NAN;
+  } else {
     uint8_t pin = AIN[i];
     uint32_t s = 0;
     for (uint8_t k = 0; k < 16; k++) s += analogReadMilliVolts(pin);
@@ -1302,7 +1309,7 @@ void loop() {
   Serial.print(F(" vcc="));
   Serial.print(vcc);
   for (uint8_t i = 0; i < nCh() && i < 8; i++) {
-    if (chSkip(i)) continue;
+    if (chSkip(i) || isnan(val[i])) continue;  // an input without a reading is left out of the line (firmware 8+)
     Serial.print(' ');
     Serial.print(chName(i));
     Serial.print('=');

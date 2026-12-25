@@ -58,7 +58,9 @@ private fun crankVerdict(v: Float?) = when {
 
 private fun chargeVerdict(v: Float?) = when {
     v == null -> Verdict("через 30 с работы", C.Sub)
-    v < 13.2f -> Verdict("недозаряд: проверьте", C.Red)
+    v < 12.5f -> Verdict("недозаряд: проверьте", C.Red)
+    // a sound 2001–2008 Subaru turns charging off at a low load: 12.5–13 V says nothing until the lights are on
+    v < 13.2f -> Verdict("мало: проверьте с фарами", C.Orange)
     v <= 14.8f -> Verdict("генератор в норме", C.Green)
     else -> Verdict("перезаряд: проверьте", C.Red)
 }
@@ -76,7 +78,9 @@ fun BatteryScreen() {
     LaunchedEffect(Unit) { while (true) { delay(60_000); tick++ } }
     val volts = rememberQuery(Triple(week, version, tick)) {
         val now = System.currentTimeMillis()
-        if (week) Repo.db.volts(now - 7 * 86_400_000L, 3600_000L) else Repo.db.volts(now - 86_400_000L, 600_000L)
+        val from = now - if (week) 7 * 86_400_000L else 86_400_000L
+        val step = if (week) 3600_000L else 600_000L
+        voltPieces(Repo.db.volts(from, step), from, now, step)
     }.value ?: emptyList()
     val events = rememberQuery(version) { Repo.db.batteryEvents(60) }.value ?: emptyList()
     val time = remember { SimpleDateFormat("dd.MM HH:mm", Locale.US) }
@@ -103,8 +107,9 @@ fun BatteryScreen() {
                     Icon(when { soc == null -> Lucide.Battery; soc >= 80 -> Lucide.BatteryFull; soc >= 50 -> Lucide.BatteryMedium; else -> Lucide.BatteryLow },
                         null, tint = C.Sub, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    T("заряд в покое: ", 12.sp, C.Sub)
-                    T(soc?.let { "$it %" } ?: "—", 12.sp, weight = FontWeight.SemiBold)
+                    // the number first: squeezed at the end of a narrow card, it was cut to «..»
+                    T("заряд в покое: ", 12.sp, C.Sub, modifier = Modifier.weight(1f, fill = false), maxLines = 2)
+                    T(soc?.let { "≈ ${BatteryMonitor.socAbout(it)} %" } ?: "—", 12.sp, weight = FontWeight.SemiBold, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
             }
@@ -155,7 +160,13 @@ fun BatteryScreen() {
                 Spacer(Modifier.height(6.dp))
                 if (volts.isEmpty()) Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     T("За этот период записей нет", 13.sp, C.Sub)
-                } else VoltChart(Modifier.weight(1f).fillMaxWidth()) { LiveChart(listOf(Series("В", volts.map { p -> p.second.toFloat() }, C.Blue)), 9f, 15f, it) }
+                } else {
+                    VoltChart(Modifier.weight(1f).fillMaxWidth()) { VoltHistory(volts, 9f, 15f, it) }
+                    Row(Modifier.fillMaxWidth().padding(start = voltAxis() + AxisGap), horizontalArrangement = Arrangement.SpaceBetween) {
+                        T(if (week) "7 дн. назад" else "24 ч назад", 10.sp, C.Sub)
+                        T("сейчас", 10.sp, C.Sub)
+                    }
+                }
             }
         }
         Panel(Modifier.weight(0.75f).fillMaxWidth(), padding = 12.dp) {
@@ -164,7 +175,7 @@ fun BatteryScreen() {
                 Spacer(Modifier.width(10.dp))
                 T("Журнал", 15.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.width(10.dp))
-                T("покой, пуски и заряд · также в logs/battery.csv", 12.sp, C.Sub, modifier = Modifier.weight(1f))
+                T("покой, пуски и заряд", 12.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 2)
                 if (csvTick >= 0 && csv.isFile) {
                     Chip("Открыть", false, { viewing = true }, Lucide.ChartLine)
                     Spacer(Modifier.width(6.dp))
@@ -187,7 +198,7 @@ fun BatteryScreen() {
                         else -> Triple(Lucide.Battery, ev.type, Verdict("", C.Text))
                     }
                     val extra = when (ev.type) {
-                        "resting" -> listOfNotNull(ev.num("parked_h")?.let { parkedText(it.toFloat()) }, ev.num("soc_pct")?.let { "%.0f %%".format(it) })
+                        "resting" -> listOfNotNull(ev.num("parked_h")?.let { parkedText(it.toFloat()) }, ev.num("soc_pct")?.let { "≈ ${BatteryMonitor.socAbout(it.toInt())} %" })
                         "crank" -> listOfNotNull("%.1f с".format(ev.extra / 1000),
                             ev.num("recovery_s")?.let { if (it < 0) "не восстановилось" else "13.2 В за %.0f с".format(it) },
                             ev.num("intake_c")?.let { "%.0f°".format(it) })
@@ -199,8 +210,8 @@ fun BatteryScreen() {
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(icon, null, tint = verdict.color, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        T(name, 13.sp, modifier = Modifier.width(56.dp))
-                        T("%.2f В".format(ev.value), 14.sp, verdict.color, FontWeight.SemiBold, Modifier.width(72.dp))
+                        T(name, 13.sp, modifier = Modifier.width(roomFor(56.dp, 13f)))
+                        T("%.2f В".format(ev.value), 14.sp, verdict.color, FontWeight.SemiBold, Modifier.width(roomFor(72.dp, 14f)))
                         T(extra, 12.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
                         T(time.format(Date(ev.timeMs)), 12.sp, C.Sub)
                     }
@@ -234,7 +245,8 @@ private fun CardHead(icon: androidx.compose.ui.graphics.vector.ImageVector, titl
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             T(title, 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-            T(sub, 11.sp, C.Sub, maxLines = 1)
+            // «напряжение …» on a 7" screen: two lines rather than half a name
+            T(sub, 11.sp, C.Sub, maxLines = 2)
         }
         InfoButton(title, info)
     }
@@ -248,6 +260,8 @@ private fun ValueLine(v: Float?, color: Color) {
     }
 }
 
+private val VOLT_EDGES = listOf(10f to "10", 12f to "12", 13.2f to "13.2", 14.8f to "14.8")
+
 /** 10…15 V with the zones coloured (flat / resting / charging / too high) and a marker at the voltage. */
 @Composable
 private fun VoltScale(v: Float?) {
@@ -255,26 +269,26 @@ private fun VoltScale(v: Float?) {
         13.2f to 14.8f to C.Green, 14.8f to 15f to C.Red)
     val label = C.Sub
     val marker = rememberSmooth((v ?: 10f).coerceIn(10f, 15f), 5f, known = { v != null })
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+    val textSp = LocalCar.current.secondary
+    val textRoom = textSp.lineDp()
+    val textPx = with(androidx.compose.ui.platform.LocalDensity.current) { textSp.toPx() }
+    val ink = remember(textPx) { AxisInk(textPx) }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(14.dp + textRoom)) {
         val h = 6.dp.toPx()
         val mid = 7.dp.toPx()
         val top = mid - h / 2
         val pad = 6.dp.toPx() // room for the marker and the labels at the ends
         val w = size.width - pad * 2
+        // under half a pixel of the marker's way nothing is drawn anew: without it this screen drew 53 frames a second
+        marker.quantum = 5f * 0.5f / w.coerceAtLeast(1f)
         fun x(u: Float) = pad + (u - 10f) / 5f * w
         zones.forEach { (r, col) ->
             drawRect(col.copy(alpha = col.alpha * 0.75f), androidx.compose.ui.geometry.Offset(x(r.first), top),
                 androidx.compose.ui.geometry.Size(x(r.second) - x(r.first) - 2f, h))
         }
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = label.toArgb(); textSize = 10.sp.toPx(); textAlign = android.graphics.Paint.Align.CENTER
-        }
-        for (u in listOf(10f, 12f, 12.4f, 13.2f, 14.8f)) {
-            val t = if (u % 1f == 0f) "%.0f".format(u) else "%.1f".format(u)
-            paint.textAlign = when (u) { 10f -> android.graphics.Paint.Align.LEFT; 15f -> android.graphics.Paint.Align.RIGHT; else -> android.graphics.Paint.Align.CENTER }
-            val tx = when (u) { 10f -> x(u) - pad; 15f -> x(u) + pad; 12.4f -> x(u) + 8.dp.toPx(); 12f -> x(u) - 6.dp.toPx(); 14.8f -> x(u) - 4.dp.toPx(); else -> x(u) }
-            drawContext.canvas.nativeCanvas.drawText(kg.forester.sg.data.tr(t), tx, size.height - 2.dp.toPx(), paint)
-        }
+        // each number under its own edge of a zone; one with no room beside the last is left out, not shifted off its edge
+        val lefts = spacedLabels(VOLT_EDGES.map { x(it.first) }, VOLT_EDGES.map { ink.width(it.second) }, size.width, 4.dp.toPx())
+        lefts.forEachIndexed { i, left -> if (left != null) ink.draw(this, VOLT_EDGES[i].second, left, size.height - textRoom.toPx() / 2, label) }
         if (v != null) {
             val mx = x(marker.value.floatValue.coerceIn(10f, 15f))
             drawCircle(C.Ink, 6.dp.toPx(), androidx.compose.ui.geometry.Offset(mx, mid))
@@ -283,16 +297,57 @@ private fun VoltScale(v: Float?) {
     }
 }
 
-/** A voltage chart 9…15 V with the scale on the left. */
+/**
+ * The voltage history as the pieces of a line: how far along the axis from [fromMs] to [toMs] (0-1) and the volts, a new
+ * piece after two empty steps or more. Up to 1.0-beta27 the points stood one beside the other whatever lay between
+ * them: a night with the engine off took as much of «24 часа» as ten minutes of driving.
+ */
+internal fun voltPieces(points: List<Pair<Long, Double>>, fromMs: Long, toMs: Long, stepMs: Long): List<List<Pair<Float, Float>>> {
+    val out = ArrayList<ArrayList<Pair<Float, Float>>>()
+    var before = 0L
+    for ((t, v) in points) {
+        if (out.isEmpty() || t - before > stepMs * 2) out += ArrayList<Pair<Float, Float>>()
+        // the middle of the step the average is of
+        out.last() += ((t + stepMs / 2 - fromMs).toFloat() / (toMs - fromMs)).coerceIn(0f, 1f) to v.toFloat()
+        before = t
+    }
+    return out
+}
+
+/** [pieces] of [voltPieces] on a grid; a faint dashed line where the app was off and nobody measured. */
 @Composable
-private fun VoltChart(modifier: Modifier, chart: @Composable (Modifier) -> Unit) {
-    Row(modifier) {
-        Column(Modifier.width(30.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-            T("15", 10.sp, C.Sub); T("12", 10.sp, C.Sub); T("9", 10.sp, C.Sub)
+private fun VoltHistory(pieces: List<List<Pair<Float, Float>>>, min: Float, max: Float, modifier: Modifier) {
+    val grid = C.Border
+    val col = C.Blue
+    androidx.compose.foundation.Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        fun at(p: Pair<Float, Float>) = androidx.compose.ui.geometry.Offset(p.first * w, h - ((p.second - min) / (max - min)).coerceIn(0f, 1f) * h)
+        for (i in 0..4) drawLine(grid, androidx.compose.ui.geometry.Offset(0f, h * i / 4), androidx.compose.ui.geometry.Offset(w, h * i / 4), 1f)
+        val dashes = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4f, 8f))
+        pieces.zipWithNext { a, b -> drawLine(col.copy(alpha = 0.35f), at(a.last()), at(b.first()), 2f, pathEffect = dashes) }
+        for (p in pieces) {
+            // a short drive is a step or two of a whole day: a dot is seen, a line that long is not
+            if (p.size == 1) { drawCircle(col, 4f, at(p[0])); continue }
+            val line = androidx.compose.ui.graphics.Path()
+            p.forEachIndexed { i, x -> at(x).let { if (i == 0) line.moveTo(it.x, it.y) else line.lineTo(it.x, it.y) } }
+            val area = androidx.compose.ui.graphics.Path().apply { addPath(line); lineTo(at(p.last()).x, h); lineTo(at(p[0]).x, h); close() }
+            drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(col.copy(alpha = 0.35f), Color.Transparent)))
+            drawPath(line, col, style = androidx.compose.ui.graphics.drawscope.Stroke(3f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
-        chart(Modifier.weight(1f).fillMaxHeight())
     }
 }
+
+private val VOLT_MARKS = evenMarks(listOf("15", "12", "9"))
+
+/** How wide the numbers beside a voltage chart are: two digits. */
+@Composable
+private fun voltAxis() = LocalCar.current.secondary.asDp() * 1.4f
+
+/** A voltage chart 9…15 V with the scale on the left. */
+@Composable
+private fun VoltChart(modifier: Modifier, chart: @Composable (Modifier) -> Unit) =
+    AxisPlot(VOLT_MARKS, LocalCar.current.secondary, voltAxis(), modifier) { chart(Modifier.fillMaxSize()) }
 
 @Composable
 private fun VoltCard(
@@ -312,7 +367,8 @@ private fun VoltCard(
             Icon(when (verdict.color) { C.Green -> Lucide.CircleCheck; C.Sub -> Lucide.Clock; else -> Lucide.TriangleAlert },
                 null, tint = verdict.color, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(5.dp))
-            T(verdict.text, 12.sp, verdict.color, FontWeight.Medium, maxLines = 2)
+            // where the card leaves one line, a smaller line rather than «включите зажиг…»
+            FitText(verdict.text, LocalCar.current.secondary, color = verdict.color, weight = FontWeight.Medium, maxLines = 2, min = (LocalCar.current.secondary.value * 0.7f).sp)
         }
         Spacer(Modifier.height(2.dp))
         if (extra != null) MiniLine(extra.first, extra.second)

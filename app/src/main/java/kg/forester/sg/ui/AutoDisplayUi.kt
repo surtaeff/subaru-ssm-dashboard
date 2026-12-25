@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,7 +63,7 @@ fun AutoDisplaySettings() {
                     T("Показывать тревогу", 14.sp)
                     SettingHint("Значение вышло за норму (как красное на карточках): экран сам откроет страницу с ним")
                 }
-                Switch(cfg.alert, { AutoDisplay.put(id, cfg.copy(alert = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                Switch(cfg.alert, { AutoDisplay.put(id, cfg.copy(alert = it)) }, colors = switchColors())
             }
             T("Кадров в секунду", 13.sp, C.Sub)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

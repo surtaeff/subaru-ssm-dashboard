@@ -35,7 +35,9 @@ class SettingsMapTest {
     }
 
     @Test fun everySettingReachableBeforeStaysReachable() {
-        val written = Regex("\\b(?:s|settings|Repo\\.settings)\\.(\\w+)\\s*=[^=]").findAll(reachable).map { it.groupValues[1] }.toSet()
+        val written = Regex("\\b(?:s|settings|Repo\\.settings)\\.(\\w+)\\s*=[^=]").findAll(reachable).map { it.groupValues[1] }.toSet() +
+            // the two of «Сейчас в баке» are written together (Settings.levelEntered)
+            if ("s.levelEntered(" in reachable) setOf("fuelAtRefillL", "usedSinceRefillL") else emptySet()
         val missing = BEFORE_KEYS - written
         assertEquals("settings no longer reachable", emptySet<String>(), missing)
     }
@@ -75,7 +77,8 @@ class SettingsMapTest {
     @Test fun theTabsAreOneScrollingLine() {
         val src = File(ui, "LogSettingsScreens.kt").readText()
         val screen = src.substring(src.indexOf("fun SettingsScreen"), src.indexOf("class SettingsTab"))
-        assertTrue(screen.contains("horizontalScroll(tabsScroll)"))
+        // cueRow is horizontalScroll with the edges fading where more is cut off (ScrollCue.kt)
+        assertTrue(screen.contains("cueRow(tabsScroll)"))
         assertFalse("two lines of tabs took a 7\" panel's height", screen.contains("FlowRow"))
     }
 

@@ -1,22 +1,22 @@
 {
- "ino_sha256": "1833fb80e1d699279401c0afe9b312d998d1f2e15c8479155fc28fa1f65cf018",
+ "ino_sha256": "ba44a3678c66bc405a2f0f70874c4c39892f2041b04a3240ffb6ee4304d9f085",
  "core": "arduino:avr@1.8.6",
  "files": {
   "nano": {
-   "sha256": "5a01539e9bf521ee450ba86d7f71b8db71ea383d942536ba2da4e8f37cf2836e",
-   "bytes": 19240
+   "sha256": "dec56be025d843ea7d78360b51fbb790eb3bf3329ef9d40ce530164d8f6a3b6a",
+   "bytes": 19260
   },
   "uno": {
-   "sha256": "7b8e7d5c4010eea7f6611309ecdf24ade0054158c34fe23ea3f57bba9c7cb3e4",
-   "bytes": 19240
+   "sha256": "8d62589e1df7bb9ea397e6e6bb052dde265b1af54dadfa554bc9545245b8a27e",
+   "bytes": 19260
   },
   "32u4": {
-   "sha256": "ca00a055e20c66e24b4b37da0c87d122c6913699ddd5473ef8fd3d8f185b3e7a",
-   "bytes": 21726
+   "sha256": "10d8409b4e9dc965cc6e61016aeb89c6ed28dc0e5a31264c585258fefbf10eb2",
+   "bytes": 21746
   },
   "mega": {
-   "sha256": "8f98c2f8a1ea7753ee4f16b4caf4052990afcae610091394429016ff6d3fa1da",
-   "bytes": 20942
+   "sha256": "2231b62ff9eb041b348ac65e51b7198b9b6350dda5024f69e93f9fddf3f68534",
+   "bytes": 20962
   }
  }
 }

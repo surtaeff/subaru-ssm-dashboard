@@ -45,7 +45,19 @@ data class BtTrack(
     val totalMs: Long = 0,
     val session: Boolean = false,
     val silentUnit: Boolean = false,
+    /** The unit says whether a phone is connected; null: it doesn't tell. */
+    val phone: Boolean? = null,
+    /** The unit's Bluetooth can't be steered from here: the buttons do nothing, play opens the unit's own player. */
+    val noControl: Boolean = false,
+    /** Why the button just pressed did nothing; gone after a few seconds. */
+    val note: BtNote? = null,
 )
+
+/** A press the unit is not to be troubled with now. */
+enum class BtNote { CALL, OTHER_SOURCE }
+
+/** The phone as the unit's own module tells it: [playing] is the phone's music heard, not any sound of the unit. */
+data class BtPhone(val connected: Boolean, val playing: Boolean)
 
 interface BtBackend {
     /** [byUser]: the driver picked it now; false: the mode was restored, the sound is routed and nothing else asked. */
@@ -55,6 +67,10 @@ interface BtBackend {
     fun send(c: Transport)
     /** The play button, with what the player shows at that moment. */
     fun press(playing: Boolean) = send(if (playing) Transport.PAUSE else Transport.PLAY)
+    /** «Включать музыку при запуске»: the phone's music asked for with nobody at the button. True when something was sent. */
+    suspend fun start(): Boolean { enter(byUser = true); send(Transport.PLAY); return true }
+    /** The phone by the unit's own word; null where only Android's sound can tell. */
+    suspend fun phoneNow(): BtPhone? = null
 }
 
 /** The tuner's abilities; empty: no tuner of ours, the screen shows internet radio. */
@@ -69,6 +85,8 @@ interface RadioBackend {
     val state: StateFlow<RadioState>
     /** The tuner is the unit's source now; true for one that has no source of its own to tell. */
     val active: StateFlow<Boolean> get() = alwaysActive
+    /** The tuner has the speakers right now, asked and not remembered; null: it can't tell (a unit of its own is asked otherwise). */
+    val playsNow: Boolean? get() = null
     /** What the last [on] called and what came back, for the log when it ends in nothing ([StockRadio]); blank: nothing to tell. */
     val lastTry: String get() = ""
     suspend fun on()
@@ -79,6 +97,9 @@ interface RadioBackend {
     fun seek(up: Boolean)
     fun band(b: Int)
 }
+
+/** There is a tuner to show and to step through: it tunes, or at least searches (NWD's). */
+val RadioBackend.drives: Boolean get() = RadioCap.TUNE in caps || RadioCap.SEEK in caps
 
 interface VolumeBackend {
     /** The unit's own volume as it reports it; null when there is none (Android's stream) or not told yet. */
@@ -116,6 +137,10 @@ interface BtVoicePath {
     val noPauseForVoice: Boolean
     fun playingNow(): Boolean
     fun resume()
+    /** [playingNow] asks the unit and waits for it: only off the main thread. */
+    val offMain: Boolean get() = false
+    /** A phrase or a click of ours sounds now: where that may stop the phone's music, the log learns whether it did. */
+    fun ourSound(what: String) {}
 }
 
 object AudioPlatforms {
@@ -150,6 +175,16 @@ object AudioPlatforms {
 
     fun current(ctx: Context): AudioPlatform = state(ctx).value
 
+    /** The unit as told so far, without asking anything of it; null: nobody has needed it in this run. */
+    fun known(): AudioPlatform? = flow?.value
+
+    /** The app stops: services of the unit's firmware that are still bound are let go. Nothing on the unit changes. */
+    @Synchronized
+    fun letGo() = built.values.forEach { p ->
+        runCatching { (p.bt as? NwdBt)?.stop() }
+        runCatching { (p.radio as? NwdRadio)?.stop() }
+    }
+
     private fun build(app: Context, id: String): AudioPlatform = built.getOrPut(id) {
         val android = GenericVolume(app)
         when {
@@ -157,7 +192,7 @@ object AudioPlatforms {
             id == FYT && Fyt.present(app) -> AudioPlatform(id, FytBt(app), FytRadio(app), FytVolume())
             id == MICRONTEK -> AudioPlatform(id, MicrontekBt(app), GenericRadio, android)
             // experimental, never run on hardware; nothing here touches the device, that waits for the driver's pick
-            id == NWD -> AudioPlatform(id, GenericBt(app), guarded(id) { NwdRadio(app) }, android)
+            id == NWD -> guarded(id) { NwdRadio(app) }.let { AudioPlatform(id, NwdBt(app, it), it, android) }
             id == TS -> AudioPlatform(id, GenericBt(app), guarded(id) { TsRadio(app) }, android)
             id == TOPWAY -> guarded(id) { TopwayRadio(app) }.let { AudioPlatform(id, TopwayBt(app, it), it, android) }
             else -> AudioPlatform(id, GenericBt(app), GenericRadio, android)

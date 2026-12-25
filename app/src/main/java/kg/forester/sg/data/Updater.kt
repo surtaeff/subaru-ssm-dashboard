@@ -585,9 +585,11 @@ object Updater {
         // a session already waiting for the person: its confirmation again, not a second copy
         confirm?.let { (id, i) ->
             val alive = runCatching { ctx.packageManager.packageInstaller.getSessionInfo(id) != null }.getOrDefault(false)
-            if (alive) { showConfirm(ctx, i); return true to WAITING }
+            if (alive) { kg.forester.sg.service.EcuLink.holdStream(true); showConfirm(ctx, i); return true to WAITING }
             confirm = null
         }
+        // the installer ends this process with no warning: the ECU must not be left streaming to nobody
+        kg.forester.sg.service.EcuLink.holdStream(true)
         return runCatching { session(ctx, apk); true to WAITING }.getOrElse { t ->
             // the units whose installer service doesn't take sessions still open an APK file
             SsmTrace.log("update: session failed, the file goes to the installer: $t", keep = true)
@@ -691,6 +693,8 @@ object Updater {
         }
         confirm = null
         confirmDue = false
+        // refused or failed: this process goes on, and so does the stream
+        kg.forester.sg.service.EcuLink.holdStream(false)
         // a broken file is not offered again
         if (status == PackageInstaller.STATUS_FAILURE_INVALID) _state.value.apk?.delete()
         _state.update { s -> s.copy(failed = status != PackageInstaller.STATUS_SUCCESS, status = installText(status, message),

@@ -80,6 +80,7 @@ import kg.forester.sg.service.NowPlaying
 import kg.forester.sg.service.Place
 import kg.forester.sg.service.Routing
 import kg.forester.sg.service.RulesHost
+import kg.forester.sg.service.TcuAge
 import kotlinx.coroutines.delay
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -156,24 +157,25 @@ fun GearSelectorCard(info: String, m: Modifier) {
     val live = liveState()
     val other by CarKind.other.collectAsState()
     val t = tcu
-    val automatic = Repo.settings.gearbox == "at"
+    val automatic = kg.forester.sg.service.Gears.automatic(Repo.settings.gearbox)
     // read where it changes only: the revs move many times a second, the gear seldom
     val estimated = live.slot(Triple(t == null, automatic, other)) { e ->
         if (t != null) null else LensMath.gear(null, e.rpm, e.speedKmh, automatic, RulesHost.diag.value.gears, other)
     }.value
+    val gear = live.slot(t) { e -> ShownGear(TcuAge.gearShown(t, e)?.toString().orEmpty(), TcuAge.gearOld(t, e)) }.value
     val connected = live.pick { it.rpm != null }
     Panel(m, padding = 10.dp) {
         Box(Modifier.fillMaxSize()) {
-            if (t != null) SelectorColumn(t.range, GearSlots.gearShown(t.range, t.gear))
+            if (t != null) SelectorColumn(t.range, GearSlots.gearShown(t.range, gear.text.toIntOrNull()), gear.old)
             else EstimatedGear(estimated, connected, automatic && !other)
             InfoButton("Селектор и передача", info, Modifier.align(Alignment.TopEnd))
         }
     }
 }
 
-/** The lever's positions in a column (or a row on a wide, low card), the current one on an accent pill. */
+/** The lever's positions in a column (or a row on a wide, low card), the current one on an accent pill; [old]: the gear is the last one read. */
 @Composable
-private fun SelectorColumn(range: String?, gear: Int?) {
+private fun SelectorColumn(range: String?, gear: Int?, old: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val vertical = maxHeight >= maxWidth * 0.9f
         val caption = gear != null || range == "P/N" || range == null
@@ -205,7 +207,7 @@ private fun SelectorColumn(range: String?, gear: Int?) {
                     range == "P/N" -> "P или N: блок АКПП их не различает"
                     else -> "положение не определено"
                 },
-                LocalCar.current.secondary, Modifier.fillMaxWidth().height(capH), C.Sub, textAlign = TextAlign.Center,
+                LocalCar.current.secondary, Modifier.fillMaxWidth().height(capH), C.Sub.aged(old && gear != null), textAlign = TextAlign.Center,
             )
         }
     }

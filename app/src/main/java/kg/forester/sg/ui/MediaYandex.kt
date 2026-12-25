@@ -12,7 +12,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,7 +147,7 @@ internal fun YandexPanel() {
         val name = auth.account?.name.orEmpty().let { if (it.length > 16) it.take(15) + "…" else it }
         Pill(I18n.raw(name), Lucide.UserRound, height = 38.dp) { account = true }
     }) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(Triple("wave", "Волна", Lucide.Waves), Triple("likes", "Мне нравится", Lucide.Heart),
                 Triple("lists", "Плейлисты", Lucide.ListMusic), Triple("search", "Поиск", Lucide.Search)).forEach { (id, name, icon) ->
                 Pill(name, icon, section == id && level == null, 40.dp) {
@@ -209,13 +208,13 @@ private fun ColumnScope.WaveCard() {
         Spacer(Modifier.height(14.dp))
         T("Настроение", 13.sp, C.Sub)
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MOODS.forEach { (v, name) -> Pill(name, if (v.isEmpty()) null else Lucide.Sparkles, mood == v, 38.dp) { setting("mood", v) } }
         }
         Spacer(Modifier.height(12.dp))
         T("Характер", 13.sp, C.Sub)
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             DIVERSITY.forEach { (v, name) -> Pill(name, if (v.isEmpty()) null else Lucide.Disc3, div == v, 38.dp) { setting("diversity", v) } }
         }
         if (waveOn) {

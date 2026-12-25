@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -229,7 +228,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                             "машин примерно 2010–2018 года; на K-линии (SG и раньше) CAN нет. На некоторых машинах кадры " +
                             "с OBD-разъёма не видны: их отсекает блок кузова")
                     }
-                    Switch(listen, { listen = it; s.canListen = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    Switch(listen, { listen = it; s.canListen = it }, colors = switchColors())
                 }
                 if (listen) {
                     var monitor by remember { mutableStateOf(false) }
@@ -247,7 +246,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                         SettingTitle("На линии другой прибор (Blitz и т.п.)")
                         SettingHint("Приложение ничего не шлёт на K-линию и показывает только то, что спрашивает этот прибор")
                     }
-                    Switch(shared, { shared = it; s.lineShared = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    Switch(shared, { shared = it; s.lineShared = it }, colors = switchColors())
                 }
             }
             // a USB KKL cable on a car that has answered SSM2: no checks of other protocols (service.GentleConnect)
@@ -261,7 +260,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                             "и не перебирает уровни DTR/RTS кабеля. С некоторыми кабелями KKL (VAG 409.1) такие проверки включали " +
                             "диагностический режим ABS и DCCD и зажигали Check Engine. Переставляете кабель на другую машину — выключите")
                     }
-                    Switch(gentle, { gentle = it; s.gentleConnect = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                    Switch(gentle, { gentle = it; s.gentleConnect = it }, colors = switchColors())
                 }
                 Spacer(Modifier.height(10.dp))
                 var levels by remember { mutableStateOf(s.kklLevels) }
@@ -319,7 +318,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                     SettingTitle("Демо-данные")
                     SettingHint("Показывает придуманную поездку без машины, чтобы посмотреть экраны. Поездки и расход не записываются.")
                 }
-                Switch(demo, { demo = it; s.demo = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                Switch(demo, { demo = it; s.demo = it }, colors = switchColors())
             }
             Spacer(Modifier.height(8.dp))
             SettingHint("Адаптер и шина применяются при следующем подключении (переподключите кабель или подождите).")
@@ -403,12 +402,12 @@ internal fun ExchangeLogSettings() {
     var saved by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            SettingTitle("Журнал обмена (для тестов)")
+            SettingTitle("Писать журнал в файл")
             SettingHint("Последние минуты обмена с адаптером приложение помнит всегда: если что-то не работает, нажмите " +
-                "«Отправить журнал» (Telegram, почта…) или сохраните его в Загрузки. Переключатель дополнительно " +
+                "«Отправить журнал», и он уйдёт разработчику. Переключатель дополнительно " +
                 "пишет всё в файл ${SsmTrace.path ?: "logs/ssm_trace.txt"}.")
         }
-        Switch(trace, { trace = it; s.traceEnabled = it }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+        Switch(trace, { trace = it; s.traceEnabled = it }, colors = switchColors())
     }
     Spacer(Modifier.height(8.dp))
     // the same scrubbed text as the upload, with the device id in the header: made off the main thread (a full scrub
@@ -438,8 +437,10 @@ internal fun ExchangeLogSettings() {
             }
         }
     }
+    LogSendButton()
+    Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { ActionButton("Отправить журнал", true) { manualReport(share = true) } }
+        Box(Modifier.weight(1f)) { ActionButton("Поделиться…", true) { manualReport(share = true) } }
         Box(Modifier.weight(1f)) { ActionButton("Сохранить в Загрузки", true) { manualReport(share = false) } }
     }
     if (saved.isNotEmpty()) { Spacer(Modifier.height(4.dp)); T(saved, 11.sp, C.Sub) }

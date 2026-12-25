@@ -433,7 +433,7 @@ fun Tile(icon: ImageVector, label: String, value: String, unit: String, modifier
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, null, tint = C.Sub, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    FitText(label, car.secondary, Modifier.weight(1f), C.Sub)
+                    FitText(label, tileNameSize(), Modifier.weight(1f), C.Sub)
                 }
                 FitValue(shown, unit, car.label.value, Modifier.fillMaxWidth().weight(1f), widest = "88.8", everyMs = 0L)
             }
@@ -447,7 +447,7 @@ fun Tile(icon: ImageVector, label: String, value: String, unit: String, modifier
             Icon(icon, null, tint = C.Sub, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                FitText(label, car.secondary, Modifier.fillMaxWidth(), C.Sub)
+                FitText(label, tileNameSize(), Modifier.fillMaxWidth(), C.Sub)
                 FitValue(shown, unit, car.label.value, Modifier.fillMaxWidth().weight(1f), widest = "88.8", everyMs = 0L)
             }
         }
@@ -456,12 +456,33 @@ fun Tile(icon: ImageVector, label: String, value: String, unit: String, modifier
 }
 
 @Composable
-fun ProgressBar(fraction: Float, brush: Brush, modifier: Modifier = Modifier, height: Dp = 8.dp, known: Boolean = true) =
-    ProgressBar(androidx.compose.runtime.rememberUpdatedState(fraction), brush, modifier, height) { known }
+fun ProgressBar(fraction: Float, brush: Brush, modifier: Modifier = Modifier, height: Dp = 8.dp, known: Boolean = true, from: Float = 0f) =
+    ProgressBar(androidx.compose.runtime.rememberUpdatedState(fraction), brush, modifier, height, from) { known }
+
+/**
+ * The lit part of a bar [h] tall whose value is at [frac] of its scale, grown from [from] (TileScale.origin). A scale with
+ * its zero inside has it marked, and nothing is lit while the value stands on it.
+ */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.valueBar(brush: Brush, frac: Float, from: Float, top: Float, h: Float) {
+    val w = size.width
+    kg.forester.sg.data.TileScale.litPart(frac, from)?.let { (a, b) ->
+        // at least a stub, so a value just off its start still shows; it stays on the value's side of the zero
+        val len = ((b - a) * w).coerceAtLeast(h * 0.5f)
+        val x = (if (frac < from) b * w - len else a * w).coerceIn(0f, (w - len).coerceAtLeast(0f))
+        drawRoundRect(brush, Offset(x, top), Size(len, h), androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2))
+    }
+    if (from > 0f && from < 1f) {
+        val mark = 1.5.dp.toPx()
+        drawRect(C.Sub, Offset(from * w - mark / 2, top - 1.dp.toPx()), Size(mark, h + 2.dp.toPx()))
+    }
+}
 
 /** The same on a State, for a caller that does not recompose with each reading. */
 @Composable
-fun ProgressBar(fraction: androidx.compose.runtime.State<Float>, brush: Brush, modifier: Modifier = Modifier, height: Dp = 8.dp, known: () -> Boolean = { true }) {
+fun ProgressBar(fraction: androidx.compose.runtime.State<Float>, brush: Brush, modifier: Modifier = Modifier, height: Dp = 8.dp,
+    /** Where it grows from, as a part of the scale: zero, on a scale that has it inside (TileScale.origin). */
+    from: Float = 0f, known: () -> Boolean = { true },
+) {
     val reading = remember(fraction) { androidx.compose.runtime.derivedStateOf { fraction.value.coerceIn(0f, 1f) } }
     val anim = rememberSmooth(reading, 1f, known = known)
     // the width is read only while drawing: the bar's frames redraw the bar, without recomposing or re-measuring it
@@ -473,7 +494,8 @@ fun ProgressBar(fraction: androidx.compose.runtime.State<Float>, brush: Brush, m
                 anim.quantum = 0.5f / size.width.coerceAtLeast(1f)
                 val rad = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
                 drawRoundRect(C.Border, cornerRadius = rad)
-                drawRoundRect(brush, size = Size(size.width * anim.value.floatValue.coerceIn(0.001f, 1f), size.height), cornerRadius = rad)
+                if (from <= 0f) drawRoundRect(brush, size = Size(size.width * anim.value.floatValue.coerceIn(0.001f, 1f), size.height), cornerRadius = rad)
+                else valueBar(brush, anim.value.floatValue, from, 0f, size.height)
             }
     )
 }
@@ -588,68 +610,7 @@ fun fmt(v: Double?, digits: Int = 1, dash: String = "—"): String =
 fun fmtF(v: Float?, digits: Int = 1): String = fmt(v?.toDouble(), digits)
 
 
-data class Series(val name: String, val values: List<Float?>, val color: Color)
-
-/** Rolling multi-line chart for live data; [min]..[max] is the Y range. */
-@Composable
-fun LiveChart(series: List<Series>, min: Float, max: Float, modifier: Modifier = Modifier, zeroLine: Boolean = false) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        for (i in 0..4) {
-            val y = h * i / 4
-            drawLine(C.Border, Offset(0f, y), Offset(w, y), 1f)
-        }
-        fun yOf(v: Float) = h - ((v - min) / (max - min)).coerceIn(0f, 1f) * h
-        if (zeroLine && min < 0 && max > 0) {
-            drawLine(C.Sub, Offset(0f, yOf(0f)), Offset(w, yOf(0f)), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
-        }
-        series.forEachIndexed { idx, s ->
-            val n = s.values.size
-            if (n < 2) return@forEachIndexed
-            val step = w / (n - 1)
-            val path = Path()
-            var started = false
-            s.values.forEachIndexed { i, v ->
-                if (v == null) { started = false; return@forEachIndexed }
-                val x = i * step
-                val y = yOf(v)
-                if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
-            }
-            if (idx == 0) {
-                val fill = Path().apply { addPath(path); lineTo(w, h); lineTo(0f, h); close() }
-                drawPath(fill, Brush.verticalGradient(listOf(s.color.copy(alpha = 0.35f), Color.Transparent)))
-            }
-            drawPath(path, s.color, style = Stroke(3f, cap = StrokeCap.Round))
-            s.values.lastOrNull()?.let { drawCircle(s.color, 5f, Offset(w, yOf(it))) }
-        }
-    }
-}
-
-@Composable
-fun Legend(series: List<Series>, format: String = "%.1f") {
-    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        series.forEach { s ->
-            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(s.color))
-                Spacer(Modifier.width(6.dp))
-                FitText("${s.name} ${s.values.lastOrNull()?.let { format.format(it) } ?: "—"}", LocalCar.current.secondary, color = C.Sub)
-            }
-        }
-    }
-}
-
 /** Panel with a title row, legend and a live chart filling the rest. */
-@Composable
-fun ChartCard(title: String, series: List<Series>, min: Float, max: Float, modifier: Modifier, format: String = "%.1f", zeroLine: Boolean = false, info: String = title,
-    icon: ImageVector? = null, tint: Color = C.Violet) {
-    ChartPanel(title, min, max, modifier, format, info, icon, tint, { Legend(series, format) }) {
-        LiveChart(series, min, max, Modifier.fillMaxSize(), zeroLine)
-        if (series.all { sr -> sr.values.all { it == null } }) T("Нет данных", LocalCar.current.secondary, C.Sub, modifier = Modifier.align(Alignment.Center))
-    }
-}
-
-/** The same with the running lines of [lines]. */
 @Composable
 fun ChartCard(title: String, lines: ChartLines, min: Float, max: Float, modifier: Modifier, format: String = "%.1f", zeroLine: Boolean = false, info: String = title,
     icon: ImageVector? = null, tint: Color = C.Violet) {
@@ -679,19 +640,14 @@ private fun ChartPanel(
             legend()
             InfoButton(title, info)
         }
-        Spacer(Modifier.height(6.dp))
-        androidx.compose.foundation.layout.Row(Modifier.weight(1f)) {
-            val line = car.secondary.lineDp()
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(car.secondary.asDp() * 2.1f).fillMaxHeight()) {
-                // the middle mark only where three fit
-                val middle = maxHeight >= line * 3f
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                    FitText(format.format(max), car.secondary, Modifier.fillMaxWidth(), C.Sub)
-                    if (middle) FitText(format.format((max + min) / 2), car.secondary, Modifier.fillMaxWidth(), C.Sub)
-                    FitText(format.format(min), car.secondary, Modifier.fillMaxWidth(), C.Sub)
-                }
+        Spacer(Modifier.height(2.dp))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // the middle mark only where three fit
+            val middle = maxHeight >= car.secondary.lineDp() * 3f
+            val marks = remember(min, max, format, middle) {
+                evenMarks(listOfNotNull(format.format(max), if (middle) format.format((max + min) / 2) else null, format.format(min)))
             }
-            Box(Modifier.weight(1f).fillMaxHeight(), content = chart)
+            AxisPlot(marks, car.secondary, car.secondary.asDp() * 2.1f, Modifier.fillMaxSize(), chart)
         }
     }
 }
@@ -705,13 +661,29 @@ class ChartLine<T>(val name: String, val color: Color, val read: (T) -> Float?)
  * new one redraws the lines once, between readings the picture only slides, on the frames' clock, a pixel at a time. It runs behind the
  * readings by [lagMs], so the line's end is off the right edge when the next reading arrives and it never shows a hole
  * there. Asleep (no frames) with no new readings, or when the whole window is one flat line.
+ *
+ * A silence longer than three usual intervals of this log ([kg.forester.sg.data.UsualGap]), and than [minBreakMs], is a hole
+ * in the line: nobody knows what was there. Until 1.0-beta27 a fixed 2.5 s: a straight line across up to 30 lost readings
+ * of the stream, and no line at all on a cable that answers every 3 s.
  */
 class ChartLines internal constructor(
-    val defs: List<Line>, val windowMs: Long, val lagMs: Long, val breakMs: Long = ChartRing.BREAK_MS,
+    val defs: List<Line>, val windowMs: Long, val lagMs: Long, private val minBreakMs: Long = MIN_BREAK_MS,
 ) : Stepper {
-    class Line(val name: String, val color: Color, capacity: Int) {
-        val ring = ChartRing(capacity)
+    class Line(val name: String, val color: Color, capacity: Int, bucketMs: Long = 0L) {
+        val ring = ChartRing(capacity, bucketMs)
     }
+
+    companion object {
+        const val MIN_BREAK_MS = 1000L
+        /** A step of a line's thinning (see [ChartRing]): a pixel or two of a chart a minute wide. */
+        const val BUCKET_MS = 200L
+    }
+
+    private val usual = kg.forester.sg.data.UsualGap()
+
+    /** A silence this long is a hole now. The holes already in the line are marked there and don't move with the pace. */
+    var breakMs = minBreakMs
+        private set
 
     /** A new reading came, read by the legend. */
     val samples = androidx.compose.runtime.mutableIntStateOf(0)
@@ -752,12 +724,18 @@ class ChartLines internal constructor(
             clears = log.clears
             defs.forEach { it.ring.clear() }
             newest = -1L
+            usual.reset()
+            breakMs = minBreakMs
             hasData.value = false
             samples.intValue++
             ChartPainter.ask(this)
         }
         val before = newest
         log.since(newest) { t, s ->
+            // by the pace known before this reading: the first of a slower link is judged with the next ones
+            if (newest != -1L && t - newest > breakMs) defs.forEach { it.ring.add(newest + 1, Float.NaN) }
+            usual.tick(t)
+            breakMs = (usual.ms() * 3).coerceIn(minBreakMs, windowMs.coerceAtLeast(minBreakMs))
             defs.forEachIndexed { i, l -> l.ring.add(t, read[i](s) ?: Float.NaN) }
             newest = t
         }
@@ -787,7 +765,8 @@ class ChartLines internal constructor(
         val look = kg.forester.sg.data.DeviceTier.look
         if (SmoothDriver.ticks(look.chartHz)) pixel.intValue = (System.nanoTime() % 1_000_000_000_000L / 1e9 * pxPerS).toInt()
         if (pace.due(clockMs(), look.chartPaintMs)) ChartPainter.ask(this)
-        running = elapsed - lastSample < lagMs / 1000.0 + 1.0 && !flat()
+        // on until a silence is a hole on the screen, too: the dot at the end of the line goes with it
+        running = elapsed - lastSample < (lagMs + breakMs) / 1000.0 + 0.1 && !flat()
         if (!running && pace.flush(clockMs())) ChartPainter.ask(this)
         return running
     }
@@ -813,22 +792,24 @@ internal object ChartPainter : Stepper {
 /** The running lines over [log], one per entry of [lines]; every reading since the chart opened and what the log had. */
 @Composable
 fun <T : Any> rememberChart(
-    log: kg.forester.sg.data.SampleLog<T>, vararg lines: ChartLine<T>, capacity: Int = 300, windowMs: Long = 60_000L, lagMs: Long = 600L,
-    breakMs: Long = ChartRing.BREAK_MS,
+    log: kg.forester.sg.data.SampleLog<T>, vararg lines: ChartLine<T>, windowMs: Long = 60_000L, lagMs: Long = 600L,
+    minBreakMs: Long = ChartLines.MIN_BREAK_MS,
 ): ChartLines {
     // a preview charts the minute before its moment
     val log = LocalFrozen.current?.logFor(log) ?: log
     val read = remember(log) { lines.map { it.read } }
     // by the colours too: a new theme paints the lines anew. What the log has is taken at once, so the first frame has it
     val chart = remember(log, lines.map { it.color }) {
-        ChartLines(lines.map { ChartLines.Line(it.name, it.color, capacity) }, windowMs, lagMs, breakMs).also { it.take(log, read) }
+        // at most two readings a step and one more in the newest, and a few for the marks of the holes
+        val capacity = (windowMs / ChartLines.BUCKET_MS).toInt() * 2 + 40
+        ChartLines(lines.map { ChartLines.Line(it.name, it.color, capacity, ChartLines.BUCKET_MS) }, windowMs, lagMs, minBreakMs).also { it.take(log, read) }
     }
     androidx.compose.runtime.LaunchedEffect(chart) { log.version.collect { chart.take(log, read) } }
     androidx.compose.runtime.DisposableEffect(chart) { onDispose { SmoothDriver.drop(chart); ChartPainter.drop(chart) } }
     return chart
 }
 
-/** [LiveChart] on running lines: the grid stays, the lines are drawn into a layer once per reading and slide in it. */
+/** The chart of [lines]: the grid stays, the lines are drawn into a layer once per reading and slide in it. */
 @Composable
 fun LiveChart(lines: ChartLines, min: Float, max: Float, modifier: Modifier = Modifier, zeroLine: Boolean = false) {
     val grid = C.Border
@@ -872,7 +853,8 @@ fun LiveChart(lines: ChartLines, min: Float, max: Float, modifier: Modifier = Mo
                     picture.asAndroidBitmap().eraseColor(0)
                     painter.draw(this, layoutDirection, onPicture, Size(room.width.toFloat(), room.height.toFloat())) {
                         lines.defs.forEachIndexed { idx, l ->
-                            val n = l.ring.project(xy, runs, edge, lines.windowMs, w, lines.breakMs) { yOf(it) }
+                            // the holes are marked in the ring, each by the pace of its time
+                            val n = l.ring.project(xy, runs, edge, lines.windowMs, w, Long.MAX_VALUE) { yOf(it) }
                             if (idx == 0) {
                                 fill.rewind()
                                 for (r in 0 until n) {
@@ -891,8 +873,9 @@ fun LiveChart(lines: ChartLines, min: Float, max: Float, modifier: Modifier = Mo
                             for (r in 0 until n) {
                                 val from = runs[r * 2]
                                 val count = runs[r * 2 + 1]
-                                if (count < 2) continue
                                 line.moveTo(xy[from * 2], xy[from * 2 + 1])
+                                // a reading alone between two holes: a dot
+                                if (count < 2) line.lineTo(xy[from * 2] + 0.5f, xy[from * 2 + 1])
                                 for (i in from + 1 until from + count) line.lineTo(xy[i * 2], xy[i * 2 + 1])
                             }
                             drawPath(line, l.color, style = lineStroke)
@@ -937,7 +920,7 @@ fun CardHeader(icon: ImageVector, title: String, tint: Color, info: String = tit
             contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp)) }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            FitText(title, LocalCar.current.label, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold)
+            FitText(title, nameSize(), Modifier.fillMaxWidth(), weight = FontWeight.SemiBold)
             if (sub != null) FitText(sub, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub)
         }
         InfoButton(title, info)
@@ -1328,16 +1311,43 @@ fun SwitchRow(title: String, sub: String, on: Boolean, status: String? = null, s
 }
 
 /**
- * A switch's colours: on = the accent's fill under a white thumb; in the calm themes off = a raised track with a frame of
- * the captions' colour (≥ 3:1 against the panel), not the material grey.
+ * A switch's colours, one set for the whole app: [on] (the accent's fill) under a white thumb; off = a raised track with a
+ * frame of the captions' colour (≥ 3:1 against the panel), not the material grey.
  */
 @Composable
-fun switchColors(): androidx.compose.material3.SwitchColors =
-    if (!C.palette.calm) androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = C.Purple)
-    else androidx.compose.material3.SwitchDefaults.colors(
-        checkedTrackColor = C.palette.accentFor(C.chosen).fill, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
+fun switchColors(on: Color = if (C.palette.calm) C.palette.accentFor(C.chosen).fill else C.Purple): androidx.compose.material3.SwitchColors =
+    androidx.compose.material3.SwitchDefaults.colors(
+        checkedTrackColor = on, checkedThumbColor = Color.White, checkedBorderColor = Color.Transparent,
         uncheckedTrackColor = C.CardHi, uncheckedThumbColor = C.Sub, uncheckedBorderColor = C.Sub,
     )
+
+/** A tick box in the same colours. */
+@Composable
+fun checkboxColors(): androidx.compose.material3.CheckboxColors =
+    androidx.compose.material3.CheckboxDefaults.colors(checkedColor = C.theme.fill, checkmarkColor = Color.White, uncheckedColor = C.Sub)
+
+/** The middle of a list or a table with nothing in it yet: what will be here, and when. */
+@Composable
+fun ColumnScope.EmptyNote(icon: ImageVector, text: String) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, tint = C.Sub, modifier = Modifier.size(36.dp))
+        Spacer(Modifier.height(10.dp))
+        T(text, 15.sp, C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(max = 420.dp))
+    }
+}
+
+/** The kit's own tick in a list's row: the row takes the tap. Empty, its frame is seen on every theme, light ones too. */
+@Composable
+fun TickBox(on: Boolean) {
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier.size(22.dp).clip(shape).background(if (on) C.theme.fill else C.CardHi)
+            .then(if (on) Modifier else Modifier.border(1.5.dp, C.Sub, shape)),
+        contentAlignment = Alignment.Center,
+    ) { if (on) Icon(Lucide.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
+}
 
 /** A question before something that can't be taken back: [danger] paints the answer red. */
 @Composable

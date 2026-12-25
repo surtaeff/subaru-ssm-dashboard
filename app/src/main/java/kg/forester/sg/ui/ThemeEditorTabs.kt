@@ -3,7 +3,6 @@ package kg.forester.sg.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -91,7 +89,7 @@ internal fun ColoursTab(draft: ThemeSpec, palette: Palette, fixes: List<Contrast
     var more by remember { mutableStateOf(false) }
     T("Начать с готовой", 18.sp, C.Text, FontWeight.SemiBold)
     Spacer(Modifier.height(10.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Palette.all.forEach { p ->
             val on = draft.base == p.id
             Column(

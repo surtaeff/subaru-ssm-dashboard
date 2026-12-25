@@ -54,7 +54,10 @@ data class DynoPoint(val rpm: Int, val hp: Float, val nm: Float)
 data class GeoPt(val lat: Double, val lon: Double)
 
 /** One lap: its time, when it ended, its log as for [PerfRun]. */
-data class Lap(val sec: Float, val timeMs: Long, val log: String? = null, val demo: Boolean = false)
+/** [fine]: the fixes came often enough for hundredths ([LapLine.fine]); laps from before beta28 were timed to a fix and are not. */
+data class Lap(val sec: Float, val timeMs: Long, val log: String? = null, val demo: Boolean = false, val fine: Boolean = false) {
+    val text get() = LapLine.text(sec, fine)
+}
 
 data class LapState(
     val lineSet: Boolean = false,
@@ -63,8 +66,12 @@ data class LapState(
     val laps: List<Lap> = emptyList(),
     /** The lap being driven, from the line on. */
     val track: List<GeoPt> = emptyList(),
+    /** The receiver is quick enough for hundredths now. */
+    val fine: Boolean = false,
 ) {
-    val best get() = laps.minOfOrNull { it.sec }
+    val best get() = bestLap?.sec
+    val bestLap get() = laps.minByOrNull { it.sec }
+    val currentText get() = LapLine.text(currentSec, fine)
 }
 
 data class PerfState(
@@ -124,9 +131,9 @@ object Perf {
     private val dyno = DynoTracker()
     private var dynoDemo: Boolean? = null
     private var lapStart = 0L
-    private var lapAway = false
-    private var lapClosest = Double.MAX_VALUE
-    private var lapClosestMs = 0L
+    private val lapLine = LapLine()
+    /** Every fix since the last sample: the screens' own get two a second whatever the receiver gives. */
+    private val lapFixes = ArrayDeque<GpsFix>()
     private var brakeHighMs = 0L
     private var brakeStopMs = 0L
     private var brakeFromMs = 0L
@@ -176,7 +183,7 @@ object Perf {
         // when the speed went through [level] between the last sample and this one (in Long: a Float of epoch ms is ±1 min off)
         fun cross(level: Float): Long = now - (((v - level) / (v - lastV)).coerceIn(0f, 1f) * dt * 1000f).toLong()
         val gas = e.pedalPct ?: e.throttlePct
-        val floored = gas != null && gas >= (if (e.pedalPct != null) PerfCalc.WOT_PEDAL else PerfCalc.WOT_THROTTLE)
+        val floored = PerfCalc.fullGas(e.pedalPct, e.throttlePct)
 
         // standing start
         if (v < 0.5f) {
@@ -366,7 +373,9 @@ object Perf {
         val s = Repo.settings
         val k = s.speedK.toFloat()
         val tab = Repo.dynoTab.value
-        val auto = s.gearbox != "mt"
+        val auto = Gears.automatic(s.gearbox)
+        // the ratios this car's own gears were learned at; the tables are Subaru gearboxes, no other make's
+        val learned = RulesHost.diag.value.gears
         // from before the pull: the transmission isn't asked during one
         val tcuGear = Repo.tcu.value?.takeIf { now - it.timeMs < 30_000L }?.gear
         val mods = s.carMods
@@ -380,7 +389,7 @@ object Perf {
             if (tab) {
                 val mid = samples[samples.size / 2]
                 // no label of the driver's: the mods are the series, so a pull after a new downpipe compares with its own kind
-                val run = DynoRun(samples.first().tMs, mass, k, Gears.estimate(mid.rpm, (mid.kmh * k).toInt(), auto) ?: tcuGear.takeIf { part === parts.first() },
+                val run = DynoRun(samples.first().tMs, mass, k, Gears.estimate(mid.rpm, (mid.kmh * k).toInt(), auto, learned, table = !kg.forester.sg.data.CarKind.other.value) ?: tcuGear.takeIf { part === parts.first() },
                     DynoCalc.rpmPerKmh(samples, k), s.perfLabel.trim().ifEmpty { mods.tag().ifEmpty { null } }, e.intakeC, e.atmKpa, e.coolantC, Repo.guard.value.iam, DynoCalc.ALGO,
                     DynoCalc.mafPeak(samples), mods.encode())
                 runCatching { DynoStore.save(run, samples, slope, part.demo) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("dyno: $it") }
@@ -430,36 +439,58 @@ object Perf {
         Repo.perf.value = Repo.perf.value.copy(dynoRuns = DynoStore.list(Repo.settings.demo))
     }
 
+    /** Counts pulls again with another mass; null: with the one each was driven with. See [DynoStore.recount]. */
+    @Synchronized
+    fun recountDyno(runs: Collection<DynoRun>, kg: Float?) {
+        val demo = Repo.settings.demo
+        DynoStore.recount(demo, runs.map { it.startMs }.toSet(), kg)
+        Repo.perf.value = Repo.perf.value.copy(dynoRuns = DynoStore.list(demo))
+    }
+
     // --- lap timer
 
     /** A new start/finish line is a new track: the laps of the old one go, with their logs. */
+    @Synchronized
     fun setLapLine(gps: GpsFix?) {
         val lat = gps?.lat ?: return
         val lon = gps.lon ?: return
         Repo.perf.value.lap.laps.forEach { dropLog(it.log, it.demo) }
         Repo.settings.lapLine = "$lat,$lon"
         Repo.settings.perfLaps = "[]"
-        lapStart = 0L; lapAway = false
+        lapStart = 0L; lapLine.reset()
         Repo.perf.value = Repo.perf.value.copy(lap = LapState(lineSet = true))
     }
 
+    @Synchronized
     fun clearLaps() {
         Repo.perf.value.lap.laps.forEach { dropLog(it.log, it.demo) }
         Repo.settings.lapLine = ""
         Repo.settings.perfLaps = "[]"
-        lapStart = 0L
+        lapStart = 0L; lapLine.reset()
         Repo.perf.value = Repo.perf.value.copy(lap = LapState())
     }
 
+    /** A fix straight from the receiver, for the laps; they are counted with the next sample. */
+    fun fix(f: GpsFix) = synchronized(lapFixes) {
+        lapFixes.addLast(f)
+        while (lapFixes.size > 100) lapFixes.removeFirst()
+    }
+
     private fun laps(gps: GpsFix?, now: Long) {
+        val fixes = synchronized(lapFixes) { lapFixes.toList().also { lapFixes.clear() } }
         val line = Repo.settings.lapLine.split(',').mapNotNull { it.toDoubleOrNull() }
         if (line.size != 2 || gps?.lat == null || gps.lon == null) return
-        val d = Motion.metres(line[0], line[1], gps.lat, gps.lon)
-        val lap = Repo.perf.value.lap
-        if (d > 60) {
-            // away from the line: the next approach is a pass
-            if (lapClosestMs != 0L && lapClosest < 25) {
-                val passMs = lapClosestMs
+        // the screens' fix after them: it is one of them already, or the demo's
+        for (f in fixes.plusElement(gps)) {
+            val passed = lapLine.feed(f, line[0], line[1])
+            // the clock was set in the middle of a lap: its length is not known
+            if (lapLine.clockSet && lapStart != 0L) {
+                lapStart = 0L
+                Repo.perf.value = Repo.perf.value.let { it.copy(lap = it.lap.copy(running = false, currentSec = 0f)) }
+            }
+            if (passed != null) {
+                val passMs: Long = passed
+                val lap = Repo.perf.value.lap
                 var laps = lap.laps
                 if (lapStart != 0L) {
                     val sec = (passMs - lapStart) / 1000f
@@ -467,11 +498,11 @@ object Perf {
                     val demo = Repo.settings.demo
                     val log = PerfLog.save(dir(demo), "Круг ${laps.size + 1}", lapStart, passMs)
                     // a long day at the track: the oldest laps go, with their logs
-                    val all = laps + Lap(sec, passMs, log, demo)
+                    val all = laps + Lap(sec, passMs, log, demo, lapLine.fine)
                     all.dropLast(100).forEach { dropLog(it.log, it.demo) }
                     laps = all.takeLast(100)
                     saveLaps(laps)
-                    if (!demo) Alerts.raise("lap", "Круг %d:%05.2f".format((sec / 60).toInt(), sec % 60) +
+                    if (!demo) Alerts.raise("lap", "Круг ${laps.last().text}" +
                         if (best != null && sec < best) ", лучший!" else "", Alerts.Level.INFO, 0L)
                 }
                 lapStart = passMs
@@ -487,15 +518,11 @@ object Perf {
                 }
                 Repo.perf.value = Repo.perf.value.copy(lap = lap.copy(laps = laps, running = true, track = withPoint(prev.subList(from, prev.size), gps)))
             }
-            lapAway = true
-            lapClosest = Double.MAX_VALUE; lapClosestMs = 0L
-        } else if (lapAway && d < lapClosest) {
-            lapClosest = d; lapClosestMs = gps.timeMs
         }
         // the path since the last pass (or, before the first one, since the line was set: the way to it)
         val l = Repo.perf.value.lap
         Repo.perf.value = Repo.perf.value.copy(lap = l.copy(
-            currentSec = if (lapStart != 0L) (now - lapStart) / 1000f else l.currentSec, lineSet = true, track = withPoint(l.track, gps),
+            currentSec = if (lapStart != 0L) (now - lapStart) / 1000f else l.currentSec, lineSet = true, track = withPoint(l.track, gps), fine = lapLine.fine,
         ))
     }
 
@@ -536,13 +563,13 @@ object Perf {
 
     private fun saveLaps(laps: List<Lap>) {
         val arr = JSONArray()
-        laps.filter { !it.demo }.forEach { arr.put(JSONObject().put("s", it.sec.toDouble()).put("t", it.timeMs).put("log", it.log)) }
+        laps.filter { !it.demo }.forEach { arr.put(JSONObject().put("s", it.sec.toDouble()).put("t", it.timeMs).put("log", it.log).put("f", it.fine)) }
         Repo.settings.perfLaps = arr.toString()
     }
 
     private fun loadLaps(): List<Lap> = runCatching {
         val arr = JSONArray(Repo.settings.perfLaps)
-        List(arr.length()) { i -> arr.getJSONObject(i).let { Lap(it.getDouble("s").toFloat(), it.getLong("t"), it.optString("log").ifEmpty { null }) } }
+        List(arr.length()) { i -> arr.getJSONObject(i).let { Lap(it.getDouble("s").toFloat(), it.getLong("t"), it.optString("log").ifEmpty { null }, fine = it.optBoolean("f")) } }
     }.getOrDefault(emptyList())
 
     @Synchronized

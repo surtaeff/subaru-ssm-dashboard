@@ -307,7 +307,11 @@ private class FitTextPolicy(
             return if (by >= 1.03f) maxSp else (maxSp * by * 0.97f).coerceIn(minOf(minSp, maxSp), maxSp)
         }
         var lo = minOf(minSp, maxSp)
-        var hi = maxSp
+        // the longest word whole on its line, as far as the least size lets it: «Ошибк-а» is no two lines of text
+        val word = text.split(' ', '\n').maxByOrNull { it.length } ?: text
+        val by = w.toFloat() / measurer.measure(word, style(maxSp), maxLines = 1, softWrap = false).size.width.coerceAtLeast(1)
+        var hi = if (by >= 1.03f) maxSp else (maxSp * by * 0.97f).coerceIn(lo, maxSp)
+        if (hi == lo) return lo
         repeat(4) {
             val mid = (lo + hi) / 2
             val r = measurer.measure(text, style(mid), maxLines = maxLines, constraints = Constraints(maxWidth = w))

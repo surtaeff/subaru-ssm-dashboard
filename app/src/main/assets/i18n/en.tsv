@@ -1,6 +1,6 @@
 // ui/InfoTexts.kt
 Живые данные ЭБУ: последние 240 опросов — около минуты при KKL-кабеле, с Bluetooth-адаптером окно в несколько раз длиннее. Справа — текущее значение, разрыв линии — нет данных.	Live ECU data: the last 240 polls, about a minute on a KKL cable, several times longer with a Bluetooth adapter. Right: the current value; a gap in the line: no data.
-Данные блока АКПП: последние 120 опросов. Блок опрашивается каждый третий цикл, поэтому окно примерно втрое длиннее, чем у графиков двигателя.	Transmission unit data: the last 120 polls. The unit is polled every third cycle, so the window is about three times longer than on the engine charts.
+Данные блока АКПП за последние 2 минуты. Блок опрашивается реже двигателя: на этом экране обычно раз в 1–3 с, на некоторых ЭБУ ещё реже. Разрыв линии — нет данных.	Transmission unit data for the last 2 minutes. The unit is polled less often than the engine: usually every 1–3 s on this screen, on some ECUs less often still. A break in the line means no data.
 Стоковый турбо EJ20: пик порядка 0,7–0,9 бар (ориентировочно).	Stock EJ20 turbo: peak about 0.7–0.9 bar (approximate).
 Шкала 0…7000, на стрелочном виде красная зона с 6000.	Scale 0…7000, on the needle view the red zone starts at 6000.
 Шкала 0…7000 об/мин.	Scale 0…7000 rpm.
@@ -21,8 +21,8 @@
 ЭБУ по SSM, байт − 50, градусы. Шкала −10…50°.	ECU over SSM, byte − 50, degrees. Scale −10…50°.
 На холостом около 0, на средних оборотах под нагрузкой — десятки градусов (ориентировочно). У атмосферного EJ25 на SH системы AVCS нет — будет «—» или бессмысленное число.	About 0 at idle, tens of degrees at mid rpm under load (approximate). The NA EJ25 on the SH has no AVCS: shows “—” or a meaningless number.
 Сколько километров можно проехать на оставшемся топливе.	How many kilometres you can drive on the remaining fuel.
-Остаток топлива / средний расход × 100. Средний расход — за последние ~300 км поездок вместе с текущей (пока проехано меньше 20 км — 10 л/100 км), поэтому в пробке запас хода убывает только на сожжённое топливо. Остаток — по заправкам или по датчику уровня, если ЭБУ его отдаёт.	Fuel left / average consumption × 100. Average: the last ~300 km of trips including this one (10 l/100 km until 20 km are driven), so in a jam the range drops only by the fuel burned. Fuel left comes from refills or the level sensor, if the ECU reports it.
-«—», пока остаток неизвестен: введите «Сейчас в баке» в настройках или отметьте заправку до полного. Это оценка — держите запас 50–80 км.	“—” until the fuel left is known: enter “In the tank now” in the settings or mark a full refill. This is an estimate: keep 50–80 km in reserve.
+Остаток топлива / средний расход × 100. Средний расход — за последние ~300 км поездок вместе с текущей, поэтому в пробке запас хода убывает только на сожжённое топливо. Остаток — по заправкам или по датчику уровня, если ЭБУ его отдаёт.	Fuel left / average consumption × 100. Average: the last ~300 km of trips including this one, so in a jam the range drops only by the fuel burned. Fuel left comes from refills or the level sensor, if the ECU reports it.
+«—» — если проехано меньше 20 км: расход этой машины ещё не измерен. Или если неизвестен остаток: введите «Сейчас в баке» в настройках или отметьте заправку до полного. Это оценка — держите запас 50–80 км.	“—”: under 20 km driven, this car's consumption is not measured yet. Or the fuel left is not known: enter “In the tank now” in the settings or mark a full refill. This is an estimate: keep 50–80 km in reserve.
 Оценка плавности езды от 0 до 100 и показатели текущей поездки (если она длится больше минуты) или последней сохранённой.	Driving smoothness score from 0 to 100, and figures of the current trip (if over a minute long) or the last saved one.
 Оценка = 100 − (резкие разгоны + торможения) в пересчёте на час × 4 − доля холостого хода в % × 0,3, в пределах 0…100. Поездка короче 30 минут считается как 30-минутная, чтобы одно резкое торможение не обваливало оценку.	Score = 100 − (hard accelerations + brakings) per hour × 4 − idle share in % × 0.3, within 0…100. A trip shorter than 30 minutes counts as 30 minutes, so that one hard braking doesn't sink the score.
 100 — ни одного резкого события и мало холостого хода. Каждое событие в час снимает 4 балла, каждый процент холостого — 0,3 балла.	100: no hard events and little idling. Each event per hour takes off 4 points, each percent of idling 0.3.
@@ -40,7 +40,7 @@
 В движении на 5–15 °C выше уличной (ориентировочно). В пробке и после стоянки с горячим мотором заметно выше — это нормально. Горячий воздух снижает мощность, а на турбомоторе повышает риск детонации.	On the move 5–15 °C above outside (approximate). In a jam and after parking with a hot engine noticeably higher, which is normal. Hot air lowers power and raises the knock risk on a turbo engine.
 Напряжение бортовой сети, как его видит ЭБУ.	Vehicle voltage as the ECU sees it.
 ЭБУ двигателя по SSM, шаг измерения 0,08 В. Шкала 10…15 В, оранжевым — ниже 12,0 В. Подробный разбор аккумулятора и генератора — на экране «АКБ».	Engine ECU over SSM, 0.08 V steps. Scale 10…15 V, orange below 12.0 V. A detailed look at the battery and alternator is on the “Battery” screen.
-Мотор работает: 13,5–14,7 В. Заглушен, зажигание включено: 12,4–12,7 В у заряженного аккумулятора (ориентировочно). Ниже 13,2 В на работающем моторе — недозаряд, выше 14,8 В — перезаряд.	Engine running: 13.5–14.7 V. Engine off, ignition on: 12.4–12.7 V with a charged battery (approximate). Below 13.2 V with the engine running: undercharge; above 14.8 V: overcharge.
+Мотор работает: 13,5–14,7 В. Заглушен, зажигание включено: 12,4–12,7 В у заряженного аккумулятора (ориентировочно). Ниже 12,5 В на работающем моторе — недозаряд, выше 14,8 В — перезаряд. У Subaru 2001–2008 при малой нагрузке 12,5–13 В бывает и у исправного генератора: с фарами и печкой должно подняться.	Engine running: 13.5–14.7 V. Engine off, ignition on: 12.4–12.7 V with a charged battery (approximate). Below 12.5 V with the engine running: undercharge; above 14.8 V: overcharge. A 2001–2008 Subaru can show 12.5–13 V at low load with a sound alternator: with the lights and the heater on it should rise.
 Соотношение воздуха и топлива в смеси по широкополосному датчику кислорода (A/F).	Air/fuel ratio of the mixture from the wideband oxygen sensor (A/F).
 ЭБУ по SSM отдаёт лямбду (байт / 128), приложение умножает её на 14,7. Шкала 10…20. Если ЭБУ не сообщил о наличии A/F-датчика, показывается «—». Если ЭБУ всю поездку отдаёт ровно 14,7 и на сбросе газа, и в пол, датчика у него нет: показывается «нет ШДК» (широкополосный на SensorBox тогда встаёт вместо него).	The ECU reports lambda over SSM (byte / 128), the app multiplies it by 14.7. Scale 10…20. If the ECU reports no A/F sensor, “—” shows. If the ECU gives exactly 14.7 the whole trip, on overrun and at full throttle alike, it has no sensor: “no wideband” shows (a wideband on the SensorBox then takes its place).
 Холостой и ровное движение — около 14,7, небольшие колебания нормальны. Полный газ: турбо примерно 10,5–12, атмосферный 12,5–13. При сбросе газа уходит в «бедно» — это отсечка топлива (ориентировочно). Штатный датчик богаче примерно 11,1–11,3 не показывает: на наддуве цифра в этом месте значит «не беднее», настоящая смесь может быть богаче. Для настройки нужен ШДК.	Idle and steady driving: about 14.7, small swings are normal. Full throttle: turbo about 10.5–12, NA 12.5–13. On lift-off it goes “lean”: fuel cut (approximate). The stock sensor doesn't read richer than about 11.1–11.3: under boost the figure there means “not leaner”, the real mixture may be richer. Tuning needs a wideband.
@@ -54,7 +54,7 @@
 ЭБУ по SSM, (байт − 128) / 2, градусы. Шкала −10…50°, без порогов. Откат по детонации уже входит в этот угол.	ECU over SSM, (byte − 128) / 2, degrees. Scale −10…50°, no thresholds. Knock retard is already included in this angle.
 Прогретый холостой ход — 10–15° (по таблице Subaru Select Monitor), лёгкая нагрузка 25–40°, под наддувом на турбо заметно меньше (ориентировочно). Провалы угла под нагрузкой смотрите вместе с коррекцией детонации.	Warm idle: 10–15° (per the Subaru Select Monitor table), light load 25–40°, noticeably less under boost on a turbo (approximate). Look at timing dips under load together with the knock correction.
 Текущий откат угла зажигания по датчику детонации. 0 — откатов нет, минус — ЭБУ убирает угол.	Current ignition retard by the knock sensor. 0: no retard, minus: the ECU is pulling timing.
-ЭБУ по SSM, (байт − 128) / 2, шаг 0,5°. Шкала −10…+2°, оранжевым — ниже −2°. Подсчёт откатов за поездку — на экране «Динамика».	ECU over SSM, (byte − 128) / 2, 0.5° steps. Scale −10…+2°, orange below −2°. The retard count for a trip is on the “Dynamics” screen.
+FBKC вместе с выученным откатом FLKC, если FBKC есть в базе для этой прошивки. Иначе байт P23, (байт − 128) / 2: это сумма поправок по детонации, и откат она может не показать. Шкала −10…+2°, оранжевым — ниже −2°. Подсчёт откатов за поездку — на экране «Динамика».	FBKC together with the learned FLKC retard, if the database has FBKC for this firmware. Otherwise byte P23, (byte − 128) / 2: that is the sum of the knock corrections, and it may not show retard. Scale −10…+2°, orange below −2°. The retard count for a trip is on the “Dynamics” screen.
 Норма — 0. Редкие откаты на 0,5–2° под нагрузкой допустимы (плохой бензин, жара). Частые, глубже 3° или на прогретом моторе при ровной езде — повод разбираться: топливо, свечи, перегрев.	Normal: 0. Rare retards of 0.5–2° under load are acceptable (bad fuel, heat). Frequent ones, deeper than 3°, or on a warm engine at steady driving need looking into: fuel, plugs, overheating.
 Длительность открытия форсунки за один впрыск, миллисекунды.	Injector opening time per injection, milliseconds.
 ЭБУ по SSM, байт × 0,256 мс. Шкала 0…20 мс. Меньше 0,2 мс при оборотах выше 1100 приложение считает отсечкой топлива (расход 0).	ECU over SSM, byte × 0.256 ms. Scale 0…20 ms. Below 0.2 ms above 1100 rpm the app counts it as fuel cut (consumption 0).
@@ -72,10 +72,10 @@ GPS магнитолы или телефона, раз в секунду, м/с 
 Датчик давления во впуске, значение из ЭБУ по SSM, кПа. Шкала 20…220 кПа. Наддув = это давление минус атмосферное.	Intake pressure sensor, value from the ECU over SSM, kPa. Scale 20…220 kPa. Boost = this pressure minus atmospheric.
 Холостой ход — около 30–40 кПа (ориентировочно). Мотор заглушен, зажигание включено — равно атмосферному (~100 кПа). Выше атмосферного бывает только у турбомотора под наддувом.	Idle: about 30–40 kPa (approximate). Engine off, ignition on: equal to atmospheric (~100 kPa). Above atmospheric only on a turbo engine under boost.
 Атмосферное давление по датчику ЭБУ.	Atmospheric pressure from the ECU sensor.
-ЭБУ по SSM, кПа. Шкала 70…105 кПа. Нужно для расчёта наддува и разрежения.	ECU over SSM, kPa. Scale 70…105 kPa. Needed to calculate boost and vacuum.
+ЭБУ по SSM, кПа. Шкала 70…105 кПа. Нужно для расчёта наддува и разрежения. «—» — ЭБУ не даёт его или даёт невозможное (меньше 60 или больше 110 кПа): наддув тогда считается от давления во впуске на заглушенном моторе, по высоте GPS или от 101 кПа.	ECU over SSM, kPa. Scale 70…105 kPa. Needed to calculate boost and vacuum. “—”: the ECU doesn't give it or gives an impossible value (under 60 or over 110 kPa); boost is then counted from the intake pressure with the engine stopped, from the GPS altitude or from 101 kPa.
 Около 101 кПа на уровне моря, падает примерно на 1 кПа на каждые 80–90 м высоты. Колебания на 1–3 кПа — погода.	About 101 kPa at sea level, falls by about 1 kPa every 80–90 m of altitude. Swings of 1–3 kPa are the weather.
 Скважность управления генератором — насколько ЭБУ нагружает генератор.	Alternator control duty: how hard the ECU loads the alternator.
-ЭБУ по SSM, %. Шкала 0…100 %. Есть не на всех ЭБУ, иначе «—».	ECU over SSM, %. Scale 0…100 %. Not on all ECUs, otherwise “—”.
+ЭБУ по SSM, %. Шкала 0…100 %. ЭБУ проверенных машин заявляют этот параметр, но всегда отвечают нулём. Пока не пришло другое значение, показывается «—».	ECU over SSM, %. Scale 0…100 %. The ECUs of the cars checked list this parameter but always answer zero. Until another value comes, “—” is shown.
 Растёт с фарами, обогревом и вентилятором. Исправность заряда удобнее оценивать по напряжению на экране «АКБ».	Rises with headlights, heating and the fan. Charging health is easier to judge by the voltage on the “Battery” screen.
 Температура масла (ATF) в автоматической коробке передач.	Oil (ATF) temperature in the automatic transmission.
 Блок АКПП по SSM: на новых блоках байт − 50, на старых — по таблице пересчёта. Шкала 0…130 °C, оранжевым — выше 110 °C.	Transmission unit over SSM: byte − 50 on new units, a conversion table on old ones. Scale 0…130 °C, orange above 110 °C.
@@ -93,7 +93,7 @@ MAP минус атмосферное давление, оба из ЭБУ по 
 ЭБУ по SSM (двухбайтное число / #), об/мин. {}	ECU over SSM (two-byte number / #), rpm. {}
 Прогретый холостой — около 650–800 об/мин (ориентировочно), на холодном моторе выше. Плавающий холостой — подсос воздуха или грязный дроссель.	Warm idle: about 650–800 rpm (approximate), higher on a cold engine. A hunting idle: air leak or dirty throttle.
 Детонация сейчас и откаты зажигания за поездку: сколько их было и самый глубокий. Нажмите на карточку — откроется список.	Knock now and ignition retards during the trip: how many and the deepest. Tap the card for the list.
-Откат из FBKC (E39 / E10), если он есть в прошивке; иначе байт P23, а это поправка УОЗ по детонации (сумма базового угла, FBKC и FLKC), не откат: на прошивке без FBKC он может не показать откат. Красное пульсирующее число — ЭБУ прямо сейчас убирает угол (любое значение ниже 0). В счётчик идут откаты от −1° и глубже; откат длится, пока коррекция не вернётся к 0. Запоминаются обороты, нагрузка, дроссель, скорость. Новая поездка обнуляет счётчик.	Retard from FBKC (E39 / E10) if the firmware has it; otherwise byte P23, and that is the knock timing correction (sum of the base angle, FBKC and FLKC), not retard: on a firmware without FBKC it may not show retard. A pulsing red number: the ECU is pulling timing right now (any value below 0). The counter takes retards from −1° and deeper; one lasts until the correction returns to 0. Rpm, load, throttle and speed are recorded. A new trip resets the counter.
+Откат — это FBKC вместе с выученным FLKC, если FBKC есть в базе для этой прошивки; иначе байт P23, а это поправка УОЗ по детонации (сумма базового угла, FBKC и FLKC), не откат: на прошивке без FBKC он может не показать откат. Красное пульсирующее число — ЭБУ прямо сейчас убирает угол (любое значение ниже 0). В счётчик идут откаты от −1° и глубже; откат длится, пока коррекция не вернётся к 0. Запоминаются обороты, нагрузка, дроссель, скорость. Новая поездка обнуляет счётчик.	Retard is FBKC together with the learned FLKC, if the database has FBKC for this firmware; otherwise byte P23, and that is the knock timing correction (sum of the base angle, FBKC and FLKC), not retard: on a firmware without FBKC it may not show retard. A pulsing red number: the ECU is pulling timing right now (any value below 0). The counter takes retards from −1° and deeper; one lasts until the correction returns to 0. Rpm, load, throttle and speed are recorded. A new trip resets the counter.
 Редкие откаты на 1–2° под нагрузкой — обычная работа ЭБУ (плохой бензин, жара, кочки). Стоит разобраться, если откаты глубже 3° (в списке красные), частые или идут на прогретом моторе при ровной езде.	Rare 1–2° retards under load are normal ECU work (bad fuel, heat, bumps). Look into it if they are deeper than 3° (red in the list), frequent or happen on a warm engine at steady driving.
 График педали газа (фиолетовая) и дросселя (синяя), %.	Chart of the accelerator pedal (purple) and throttle (blue), %.
 {} Шкала #…# %.	{} Scale #…# %.
@@ -125,25 +125,25 @@ MAP минус атмосферное давление, оба из ЭБУ по 
 Оба значения из ЭБУ по SSM. Разница между ними — наддув (плюс) или разрежение (минус).	Both values from the ECU over SSM. The difference is boost (plus) or vacuum (minus).
 Холостой ход — MAP около 30–40 кПа (ориентировочно); атмосферное ~101 кПа на уровне моря и на ~1 кПа меньше на каждые 80–90 м высоты. Мотор заглушен — оба числа почти равны.	Idle: MAP about 30–40 kPa (approximate); atmospheric ~101 kPa at sea level and ~1 kPa less every 80–90 m of altitude. Engine off: both numbers almost equal.
 Положение селектора АКПП (P/N, R, D, 3, 2, 1, M — ручной режим SportShift) и текущая передача.	Transmission selector position (P/N, R, D, 3, 2, 1, M: SportShift manual mode) and current gear.
-Блок АКПП по SSM: селектор — по битам байта положения, передача — номер из блока + 1. Передача показывается в D, 3, 2, 1 и M. M — рычаг в ручном коридоре SportShift: по выключателю ручного режима, если блок его поддерживает, иначе когда передача выше положения рычага. Блок опрашивается каждый третий цикл, поэтому реагирует с небольшой задержкой.	Transmission unit over SSM: selector by the bits of the position byte, gear is the number from the unit + 1. Gear shows in D, 3, 2, 1 and M. M: the lever in the SportShift manual gate, by the manual mode switch when the unit has one, otherwise when the gear is above the lever position. The unit is polled every third cycle, so it responds with a small delay.
+Блок АКПП по SSM: селектор — по битам байта положения, передача — номер из блока + 1. Передача показывается в D, 3, 2, 1 и M. M — рычаг в ручном коридоре SportShift: по выключателю ручного режима, если блок его поддерживает, иначе когда передача выше положения рычага. Блок опрашивается реже двигателя, поэтому показания отстают: на этом экране обычно на 1–3 с, на некоторых ЭБУ больше. Бледная передача — последняя прочитанная: после неё уже могло быть переключение.	Transmission unit over SSM: selector by the bits of the position byte, gear is the number from the unit + 1. Gear shows in D, 3, 2, 1 and M. M: the lever in the SportShift manual gate, by the manual mode switch when the unit has one, otherwise when the gear is above the lever position. The unit is polled less often than the engine, so the readings lag: usually by 1–3 s on this screen, more on some ECUs. A pale gear is the last one read: a shift since then is possible.
 P и N блок не различает — показывается «P/N». Расшифровка селектора проверена не на всех блоках: если положение неверное, ориентируйтесь на номер передачи.	The unit doesn't tell P from N: shows “P/N”. Selector decoding is not verified on all units: if the position is wrong, go by the gear number.
 Температура масла (ATF) в автоматической коробке с оценкой: холодная, норма, горячая, перегрев.	Oil (ATF) temperature in the automatic transmission with a rating: cold, normal, hot, overheated.
 Блок АКПП по SSM (новые блоки — байт − 50, старые — по таблице). Ниже 40 °C — «холодная, не нагружайте», 40–100 — «норма», 101–115 — «горячая», выше 115 — «перегрев!». Шкала 0…130 °C; на стрелочном виде красная зона с 110.	Transmission unit over SSM (new units byte − 50, old by table). Below 40 °C “cold, don't load”, 40–100 “normal”, 101–115 “hot”, above 115 “overheated!”. Scale 0…130 °C; on the needle view the red zone starts at 110.
 В обычной езде 60–90 °C (ориентировочно). Подъёмы, прицеп, пробки и буксовка греют масло. Часто выше 110 °C — ATF быстро стареет: проверьте уровень, состояние масла и радиатор.	Normal driving: 60–90 °C (approximate). Climbs, a trailer, jams and wheelspin heat the oil. Often above 110 °C ATF ages fast: check the level, oil condition and cooler.
 Гидротрансформатор: состояние блокировки, обороты двигателя и турбины, проскальзывание.	Torque converter: lock-up state, engine and turbine rpm, slip.
-Обороты двигателя — из ЭБУ, турбины — из блока АКПП (шаг 32 об/мин). Проскальзывание = (обороты двигателя − турбины) / обороты двигателя × 100 %, при оборотах выше 800. Состояние: «разблокирован» — команда блокировки меньше 10 %; «блокируется» — команда растёт или уже высокая, но муфта ещё проскальзывает; «заблокирован» — команда больше 60 % и проскальзывание меньше ~3 %; «не держит» — команда больше 60 %, а проскальзывание больше 10 % дольше 3 секунд (выше 1200 об/мин).	Engine rpm from the ECU, turbine from the transmission unit (32 rpm steps). Slip = (engine rpm − turbine) / engine rpm × 100 %, above 800 rpm. State: “unlocked”: lock-up command below 10 %; “locking”: command rising or already high but the clutch still slips; “locked”: command above 60 % and slip below ~3 %; “not holding”: command above 60 % and slip above 10 % for over 3 seconds (above 1200 rpm).
+Обороты двигателя — из ЭБУ, турбины — из блока АКПП (шаг 32 об/мин). Проскальзывание = (обороты двигателя − турбины) / обороты двигателя × 100 %, при оборотах выше 800. Состояние: «разблокирован» — команда блокировки меньше 10 %; «блокируется» — команда растёт или уже высокая, но муфта ещё проскальзывает; «заблокирован» — команда больше 60 % и проскальзывание меньше ~3 %; «не держит» — команда больше 60 %, а проскальзывание больше 10 % дольше 3 секунд (выше 1200 об/мин). Чтение старше нескольких секунд не показывается: прочерк.	Engine rpm from the ECU, turbine from the transmission unit (32 rpm steps). Slip = (engine rpm − turbine) / engine rpm × 100 %, above 800 rpm. State: “unlocked”: lock-up command below 10 %; “locking”: command rising or already high but the clutch still slips; “locked”: command above 60 % and slip below ~3 %; “not holding”: command above 60 % and slip above 10 % for over 3 seconds (above 1200 rpm). A reading more than a few seconds old is not shown: a dash.
 В блокировке проскальзывание близко к 0; ±1–3 % — погрешность шага оборотов турбины. Без блокировки на разгоне большое проскальзывание нормально. «Не держит» — износ муфты блокировки или старое ATF: проверьте уровень и состояние масла и ошибки АКПП.	Locked up, slip is close to 0; ±1–3 % is the error of the turbine rpm step. Without lock-up a large slip under acceleration is normal. “Not holding”: worn lock-up clutch or old ATF: check the oil level and condition and transmission codes.
 Скважность соленоида блокировки гидротрансформатора, %: насколько блок АКПП командует блокировку.	Torque converter lock-up solenoid duty, %: how much lock-up the transmission unit commands.
-Блок АКПП по SSM, байт / 2. Что происходит на самом деле, видно по проскальзыванию на карточке «Гидротрансформатор».	Transmission unit over SSM, byte / 2. What really happens shows as slip on the “Torque converter” card.
+Блок АКПП по SSM, байт / 2. Что происходит на самом деле, видно по проскальзыванию на карточке «Гидротрансформатор». Чтение старше нескольких секунд не показывается: прочерк.	Transmission unit over SSM, byte / 2. What really happens shows as slip on the “Torque converter” card. A reading more than a few seconds old is not shown: a dash.
 0 — блокировки нет (стоянка, разгон, низкая скорость); около 90–100 % — полная блокировка в круизе (ориентировочно).	0: no lock-up (standing, accelerating, low speed); about 90–100 %: full lock-up when cruising (approximate).
 Скважность соленоида давления в линии АКПП, %. Это управляющий сигнал, а не давление в барах.	Transmission line pressure solenoid duty, %. This is a control signal, not pressure in bar.
 Блок АКПП по SSM, байт / 2. Шкала 0…100 %.	Transmission unit over SSM, byte / 2. Scale 0…100 %.
 Меняется с нагрузкой и на переключениях. Общепринятой нормы нет — сравнивайте со своими же записями в похожих условиях.	Changes with load and on gear changes. There is no accepted norm: compare with your own recordings in similar conditions.
 Скважность муфты полного привода и примерное распределение момента перед:зад.	AWD clutch duty and the approximate front:rear torque split.
-Блок АКПП по SSM, байт / 2. Распределения в протоколе нет, это оценка (β): MP-T — доля зада = 50 % × скважность (0 % → 100:0, 100 % → 50:50); VTD — 55 − 5 × скважность (45:55 → 50:50). Схема — в настройках. «Передние буксуют»: задние быстрее 5 км/ч, передние быстрее задних на 3+ км/ч. «FWD»: в держатель FWD под капотом вставлен предохранитель — блок АКПП отключает задний мост, на приборке горит лампа FWD. Это не ошибка и кода в памяти не будет.	Transmission unit over SSM, byte / 2. The protocol has no split, this is an estimate (β): MP-T: rear share = 50 % × duty (0 % → 100:0, 100 % → 50:50); VTD: 55 − 5 × duty (45:55 → 50:50). The layout is in the settings. “Fronts slipping”: rears faster than 5 km/h, fronts faster than rears by 3+ km/h. “FWD”: a fuse is in the FWD holder under the bonnet, the transmission unit disconnects the rear axle and the FWD lamp is on. This is no fault and no code is stored.
+Блок АКПП по SSM, байт / 2. Распределения в протоколе нет, это оценка (β): MP-T — доля зада = 50 % × скважность (0 % → 100:0, 100 % → 50:50); VTD — 55 − 5 × скважность (45:55 → 50:50). Схема — в настройках. «Передние буксуют»: задние быстрее 5 км/ч, передние быстрее задних на 3+ км/ч. «FWD»: в держатель FWD под капотом вставлен предохранитель — блок АКПП отключает задний мост, на приборке горит лампа FWD. Это не ошибка и кода в памяти не будет. Чтение старше нескольких секунд не показывается: прочерк.	Transmission unit over SSM, byte / 2. The protocol has no split, this is an estimate (β): MP-T: rear share = 50 % × duty (0 % → 100:0, 100 % → 50:50); VTD: 55 − 5 × duty (45:55 → 50:50). The layout is in the settings. “Fronts slipping”: rears faster than 5 km/h, fronts faster than rears by 3+ km/h. “FWD”: a fuse is in the FWD holder under the bonnet, the transmission unit disconnects the rear axle and the FWD lamp is on. This is no fault and no code is stored. A reading more than a few seconds old is not shown: a dash.
 MP-T: в ровном круизе скважность небольшая, растёт на разгоне и при пробуксовке (ориентировочно). Частое «передние буксуют» на сухом — проверьте одинаковость шин.	MP-T: small duty in steady cruising, rising under acceleration and wheelspin (approximate). Frequent “fronts slipping” on dry road: check that the tyres match.
 Скорость передних и задних колёс по датчикам блока АКПП, км/ч.	Front and rear wheel speed from the transmission unit's sensors, km/h.
-Блок АКПП по SSM, км/ч. Обновляется каждый третий цикл опроса.	Transmission unit over SSM, km/h. Updated every third poll cycle.
+Блок АКПП по SSM, км/ч. Обновляется реже данных двигателя: на этом экране обычно раз в 1–3 с.	Transmission unit over SSM, km/h. Updated less often than the engine's data: usually every 1–3 s on this screen.
 При ровной езде по прямой обе скорости почти равны. Постоянная разница — разный износ или размер шин, это вредно для муфты полного привода. Передние заметно быстрее — пробуксовка.	Driving straight at a steady speed both are almost equal. A constant difference: different wear or tyre size, which harms the AWD clutch. Fronts noticeably faster: wheelspin.
 График температуры масла (ATF) в коробке.	Transmission oil (ATF) temperature chart.
 {} Шкала #…# °C.	{} Scale #…# °C.
@@ -165,10 +165,11 @@ MP-T: в ровном круизе скважность небольшая, ра
 Считает приложение по воздуху (MAF), коррекциям A/F и AFR из ЭБУ, с коэффициентом по заправкам. л/100 = л/ч / скорость × 100, скорость — по ЭБУ с поправкой GPS. Полное кольцо = 20 л/100 км. Сглажено ~1,5 с.	Calculated by the app from air (MAF), A/F corrections and AFR from the ECU, with the refill coefficient. l/100 = l/h / speed × 100, speed by the ECU with GPS correction. Full ring = 20 l/100 km. Smoothed ~1.5 s.
 {} Прогретый холостой — #–# л/ч. При сбросе газа на передаче — # (отсечка).	{} Warm idle: #–# l/h. On lift-off in gear: # (fuel cut).
 Запас хода	Range
+Запас хода ≈	Range ≈
 Осталось топлива	Fuel left
 Сколько литров осталось в баке, процент бака и сколько израсходовано с последней заправки.	How many litres are left in the tank, percent of tank, and how much was used since the last refill.
-Если ЭБУ отдаёт датчик уровня и приложение его обучило — по датчику (заголовок «Осталось (датчик)»). Иначе: литры после заправки минус посчитанный с неё расход. Уровень задают заправки или «Сейчас в баке» в настройках. Процент = остаток / объём бака.	If the ECU reports a level sensor and the app has trained it: by the sensor (title “Left (sensor)”). Otherwise: litres after the refill minus consumption counted since. The level is set by refills or “In the tank now” in the settings. Percent = left / tank volume.
-«—», пока уровень ни разу не задан. Точность зависит от коэффициента расхода — отмечайте заправки «до полного». У SG датчик уровня через ЭБУ не читается, только счёт по заправкам.	“—” until the level has been set once. Accuracy depends on the consumption coefficient: mark refills “to full”. An SG's level sensor can't be read through the ECU, only counted by refills.
+Если ЭБУ отдаёт датчик уровня и приложение его обучило — по датчику (заголовок «Осталось (датчик)»). Иначе: литры после заправки минус посчитанный с неё расход. Уровень задают заправка до полного или «Сейчас в баке» в настройках. Процент = остаток / объём бака. Не Subaru: пока объём бака не вписан в настройках, уровень показан в процентах, если машина их даёт.	If the ECU reports a level sensor and the app has trained it: by the sensor (title “Left (sensor)”). Otherwise: litres after the refill minus consumption counted since. The level is set by a full refill or “In the tank now” in the settings. Percent = left / tank volume. Not a Subaru: until the tank volume is entered in the settings, the level is shown in percent, if the car reports it.
+«—», пока уровень неизвестен: неполная заправка его не задаёт. Точность зависит от коэффициента расхода — отмечайте заправки «до полного». У SG датчик уровня через ЭБУ не читается, только счёт по заправкам.	“—” while the level is not known: a partial refill doesn't set it. Accuracy depends on the consumption coefficient: mark refills “to full”. An SG's level sensor can't be read through the ECU, only counted by refills.
 Средний (поездка)	Average (trip)
 Средний расход за текущую поездку, л/100 км.	Average consumption for the current trip, l/100 km.
 Топливо поездки / пробег × 100, когда пробег больше 0,5 км. Если пробег меньше, а поездка длится больше 30 с, вместо этой плитки показывается «Средний (стоянка)» в л/ч.	Trip fuel / distance × 100, when the distance is over 0.5 km. With less distance and a trip over 30 s, this tile shows “Average (standing)” in l/h.
@@ -183,13 +184,13 @@ MP-T: в ровном круизе скважность небольшая, ра
 Информация о поездке	Trip information
 Сводка по текущей поездке: время, пробег, средние скорость и расход, топливо и стоимость. «Сбросить» начинает новую поездку.	Summary of the current trip: time, distance, average speed and consumption, fuel and cost. “Reset” starts a new trip.
 Поездка начинается, когда заводится мотор, и заканчивается через 2 минуты после его остановки. Пробег — по скорости ЭБУ с поправкой GPS, топливо — по мгновенному расходу. Сохраняется раз в 30 с. «Сбросить» сохраняет поездку (если пробег больше 50 м) и обнуляет счётчик откатов.	A trip begins when the engine starts and ends 2 minutes after it stops. Distance: ECU speed with GPS correction; fuel: by instant consumption. Saved every 30 s. “Reset” saves the trip (if over 50 m) and clears the retard count.
-После перезапуска приложения начинается новая поездка, старая остаётся в истории.	After an app restart a new trip begins, the old one stays in history.
+Если приложение перезапустилось в пути, поездка продолжается: машина та же, прошло меньше 2 минут и между ними не было заправки. Иначе начинается новая, старая остаётся в истории.	If the app restarted on the way, the trip goes on: the same car, less than 2 minutes passed and no refill in between. Otherwise a new one begins, the old one stays in history.
 В пути	Time
 Время с начала текущей поездки, часы:минуты.	Time since the start of the current trip, hours:minutes.
-От запуска двигателя до последнего опроса. Стоянки с работающим мотором входят. Поездка закрывается через 2 минуты после остановки двигателя.	From engine start to the last poll. Standing with the engine running is included. The trip closes 2 minutes after the engine stops.
+От запуска двигателя до его остановки. Стоянки с работающим мотором входят. Поездка закрывается через 2 минуты после остановки двигателя, эти минуты в неё не входят.	From engine start to engine stop. Standing with the engine running is included. The trip closes 2 minutes after the engine stops; those minutes are not part of it.
 Пробег	Distance
 Сколько километров проехано за текущую поездку.	How many kilometres were driven on the current trip.
-Приложение складывает скорость × время на каждом опросе. Скорость — по ЭБУ, умноженная на поправку спидометра, которую приложение само уточняет по GPS (от 40 км/ч, ровная езда). Без скорости ЭБУ используется GPS.	The app adds speed × time at each poll. Speed is by the ECU multiplied by the speedometer correction the app itself refines by GPS (from 40 km/h, steady driving). Without ECU speed, GPS is used.
+Приложение складывает скорость × время на каждом опросе. Скорость — по ЭБУ, умноженная на поправку спидометра, которую приложение само уточняет по GPS (от 40 км/ч, ровная езда). Без скорости ЭБУ используется GPS. Если ЭБУ молчал до 40 с, путь берётся по скорости до и после, дольше — только по GPS.	The app adds speed × time at each poll. Speed is by the ECU multiplied by the speedometer correction the app itself refines by GPS (from 40 km/h, steady driving). Without ECU speed, GPS is used. If the ECU was silent for up to 40 s, the distance goes by the speed before and after; longer than that, by GPS only.
 Может на несколько процентов отличаться от одометра: штатный спидометр обычно немного завышает.	May differ from the odometer by a few percent: a stock speedometer usually reads slightly high.
 Ср. скорость	Avg speed
 Ср.	Avg
@@ -198,8 +199,9 @@ MP-T: в ровном круизе скважность небольшая, ра
 Город — обычно 15–30 км/ч, трасса — 60–90 км/ч (ориентировочно).	City usually 15–30 km/h, highway 60–90 km/h (approximate).
 Ср. расход	Avg consumption
 Средний расход за текущую поездку: л/100 км, а пока машина почти не ехала — л/ч.	Average consumption for the current trip: l/100 km, and l/h while the car has hardly moved.
-Топливо поездки / пробег × 100, когда пробег больше 0,5 км. Если пробег меньше, а поездка длится больше 30 с — топливо / время, л/ч. Топливо считает приложение по данным ЭБУ с коэффициентом по заправкам.	Trip fuel / distance × 100, when the distance is over 0.5 km. With less distance and a trip over 30 s: fuel / time, l/h. The app calculates fuel from ECU data with the refill coefficient.
+Топливо поездки / пробег × 100, когда пробег больше 0,5 км. Если пробег меньше, а поездка длится больше 30 с — топливо / время, л/ч. Топливо считает приложение по данным ЭБУ с коэффициентом по заправкам. Километры, на которых ЭБУ молчал и топливо не посчитано, в средний не входят.	Trip fuel / distance × 100, when the distance is over 0.5 km. With less distance and a trip over 30 s: fuel / time, l/h. The app calculates fuel from ECU data with the refill coefficient. Kilometres where the ECU was silent and the fuel was not counted are left out of the average.
 {} На холостом — около #–# л/ч.	{} At idle: about #–# l/h.
+{} На холостом — около #–# л/ч. «—» — ЭБУ не даёт данных, чтобы посчитать топливо.	{} At idle: about #–# l/h. “—”: the ECU gives no data to count the fuel by.
 Топливо	Fuel
 Сколько литров израсходовано за текущую поездку.	How many litres were used on the current trip.
 Сумма мгновенного расхода за время поездки, включая прогрев и стоянки. Мгновенный расход — по MAF, коррекциям и AFR из ЭБУ, с коэффициентом по заправкам.	Sum of instant consumption over the trip, including warm-up and standing. Instant consumption: by MAF, corrections and AFR from the ECU, with the refill coefficient.
@@ -221,7 +223,7 @@ MP-T: в ровном круизе скважность небольшая, ра
 Стоимость считается по текущей цене из настроек, а не по цене того дня.	Cost is at the current price from the settings, not the price on that day.
 Новая заправка	New refill
 Запись заправки: литры, цена и отметка «до полного». По полным заправкам приложение уточняет коэффициент расхода.	A refill record: litres, price and a “to full” mark. By full refills the app refines the consumption coefficient.
-Неполная: в баке = было − израсходовано + залито (не больше объёма бака). Полная: в баке = объём бака. Между двумя полными: если расчёт от 20 л и залито от 15 л, коэффициент умножается на залито / расчёт (за раз от ×0,8 до ×1,25, всего в пределах 0,7…1,4).	Partial: in the tank = was − used + added (at most the tank volume). Full: in the tank = tank volume. Between two full ones: if the calculation is 20 l or more and 15 l or more were added, the coefficient is multiplied by added / calculated (at a time ×0.8 to ×1.25, in total within 0.7…1.4).
+Неполная: в баке = было − израсходовано + залито (не больше объёма бака). Если сколько было, неизвестно, остаётся «—». Полная: в баке = объём бака. Между двумя полными: если расчёт от 20 л и залито от 15 л, коэффициент умножается на залито / расчёт (за раз от ×0,8 до ×1,25, всего в пределах 0,3…3,0).	Partial: in the tank = was − used + added (at most the tank volume). If it is not known how much there was, “—” stays. Full: in the tank = tank volume. Between two full ones: if the calculation is 20 l or more and 15 l or more were added, the coefficient is multiplied by added / calculated (at a time ×0.8 to ×1.25, in total within 0.3…3.0).
 Для точной калибровки заправляйтесь до отсечки пистолета, лучше на одной колонке. Коэффициент около 1,0 ± 0,1 — обычное дело (ориентировочно).	For accurate calibration fill until the nozzle clicks off, preferably at one pump. A coefficient about 1.0 ± 0.1 is common (approximate).
 Заправки	Refills
 Журнал заправок: дата, литры, цена, сумма, полный бак и сколько насчитало приложение.	Refill log: date, litres, price, total, full tank and what the app calculated.
@@ -265,7 +267,7 @@ MP-T: в ровном круизе скважность небольшая, ра
 Ниже 9,6 В на тёплом моторе — аккумулятор слабый или плохой контакт клемм; зимой просадка глубже. ЭБУ опрашивается не очень часто, настоящий минимум может быть чуть ниже (ориентировочно).	Below 9.6 V on a warm engine: weak battery or a poor terminal contact; in winter the drop is deeper. The ECU isn't polled very often, the true minimum may be a little lower (approximate).
 Заряд от генератора	Alternator charging
 Среднее напряжение при работающем двигателе, минимум, максимум и загрузка генератора.	Average voltage with the engine running, minimum, maximum and alternator load.
-Через 30 с после пуска усредняются до 600 последних измерений. Мин/макс — за всё время с запуска приложения. Ниже 13,2 В — «недозаряд», 13,2–14,8 В — «норма», выше 14,8 В — «перезаряд».	30 s after the start up to 600 last readings are averaged. Min/max over the whole time since the app started. Below 13.2 V “undercharge”, 13.2–14.8 V “normal”, above 14.8 V “overcharge”.
+Через 30 с после пуска усредняются до 600 последних измерений. Мин/макс — за всё время с запуска приложения. Ниже 12,5 В — «недозаряд», 12,5–13,2 В — «мало», 13,2–14,8 В — «норма», выше 14,8 В — «перезаряд».	30 s after the start up to 600 last readings are averaged. Min/max over the whole time since the app started. Below 12.5 V “undercharge”, 12.5–13.2 V “low”, 13.2–14.8 V “normal”, above 14.8 V “overcharge”.
 Обычно 13,8–14,5 В (ориентировочно); холодный аккумулятор зимой заряжается выше. Недозаряд — ремень, генератор, клеммы; перезаряд — регулятор напряжения.	Usually 13.8–14.5 V (approximate); a cold battery charges higher in winter. Undercharge: belt, alternator, terminals; overcharge: voltage regulator.
 Напряжение, последняя минута	Voltage, last minute
 Живой график напряжения бортсети.	Live chart of the vehicle voltage.
@@ -340,7 +342,7 @@ IAM и детонация	IAM and knock
 Каждое предупреждение включается и выключается в Настройки → «Функции».	Each warning is turned on and off in Settings → “Features”.
 Замер разгона	Acceleration measure
 Время разгона, как у GPS-измерителя: с места (0–60, 0–100… км/ч, 60 футов, 201 и 402 м со скоростью на финише) и на ходу (60–100, 80–120, 100–150, 100–200 или свои отрезки — кнопка «Отрезки»). Старые замеры пересчитываются на новые отрезки. И торможение 100–0: время и тормозной путь, замер сам, если затормозить со ста до полной остановки быстрее чем за 5,7 с.	Acceleration time, as with a GPS meter: from standstill (0–60, 0–100… km/h, 60 ft, 201 and 402 m with trap speed) and rolling (60–100, 80–120, 100–150, 100–200 or your own segments: “Segments” button). Old runs are recalculated for new segments. And braking 100–0: time and stopping distance, measured by itself if you brake from 100 to a full stop in under 5.7 s.
-0–60, 0–100 с места — от первого движения, как у Dragy. Под замером то же время с roll-out 1 фут (как меряют 0–60 миль американские журналы), оно на 0,2–0,4 с меньше. 60 футов, 201 и 402 м — как на драг-трассе и у Dragy: от фута после старта до отметки плюс фут, скорость на финише — средняя на последних 20 м (66 футов). Финиш между замерами считается по ускорению, а не по скорости. Торможение — от момента, когда скорость упала ниже 100 км/ч, до 0,8 км/ч; путь — интеграл скорости. На ходу замер начинается, когда газ в полу, и идёт до сброса газа (короткий сброс на переключении механики не в счёт). Скорость — GPS, если приёмник даёт 4 замера в секунду и чаще; иначе скорость ЭБУ (до 12 раз в секунду при быстром опросе), подогнанная под GPS этого же замера. Моменты пересечения порогов интерполируются по времени замеров. С GPS от 10 Гц или при быстром опросе ЭБУ точность около ±0,1 с; с GPS 4–5 Гц или обычным опросом ЭБУ (около 4 раз в секунду) около ±0,3 с: на 100–200 км/ч момент пересечения теряется между замерами. Откуда была скорость у замера на графике и какая вышла точность, написано под кнопкой «Отрезки». Каждый замер хранит свою запись скорости, оборотов, наддува и газа.	0–60, 0–100 from standstill: from the first movement, as on a Dragy. Under the run, the same time with a 1 ft roll-out (as US magazines measure 0–60 mph), 0.2–0.4 s less. 60 ft, 201 and 402 m as at a drag strip and on a Dragy: from a foot after the start to the mark plus a foot; trap speed is the average over the last 20 m (66 ft). A finish between samples is calculated by acceleration, not speed. Braking: from when the speed fell below 100 km/h to 0.8 km/h; distance is the integral of speed. Rolling: the run begins when the throttle is floored and goes until lift-off (a short lift on a manual shift doesn't count). Speed: GPS if the receiver gives 4 samples a second or more; otherwise ECU speed (up to 12 a second with fast polling), fitted to GPS of the same run. Threshold crossings are interpolated in time. With GPS from 10 Hz or fast ECU polling, accuracy is about ±0.1 s; with 4–5 Hz GPS or normal ECU polling (about 4 a second) about ±0.3 s: at 100–200 km/h the crossing is lost between samples. Where the charted run's speed came from and its accuracy are written under the “Segments” button. Each run keeps its own record of speed, rpm, boost and throttle.
+0–60, 0–100 с места — от первого движения, как у Dragy. Под замером то же время с roll-out 1 фут (как меряют 0–60 миль американские журналы), оно на 0,2–0,4 с меньше. 60 футов, 201 и 402 м — как на драг-трассе и у Dragy: от фута после старта до отметки плюс фут, скорость на финише — средняя на последних 20 м (66 футов). Финиш между замерами считается по ускорению, а не по скорости. Торможение — от момента, когда скорость упала ниже 100 км/ч, до 0,8 км/ч; путь — интеграл скорости. На ходу замер начинается, когда газ в полу, и идёт до сброса газа (короткий сброс на переключении механики не в счёт). Скорость — GPS, если приёмник даёт 4 замера в секунду и чаще; иначе скорость ЭБУ (до 12 раз в секунду при быстром опросе), подогнанная под GPS этого же замера. Моменты пересечения порогов интерполируются по времени замеров. С GPS от 10 Гц или при быстром опросе ЭБУ точность около ±0,1 с; с GPS 4–5 Гц или обычным опросом ЭБУ (около 4 раз в секунду) около ±0,3 с: на 100–200 км/ч момент пересечения теряется между замерами. Пока скорость ЭБУ не сверена с GPS, около ±0,4 с. Откуда была скорость у замера на графике и какая вышла точность, написано под кнопкой «Отрезки». Каждый замер хранит свою запись скорости, оборотов, наддува и газа.	0–60, 0–100 from standstill: from the first movement, as on a Dragy. Under the run, the same time with a 1 ft roll-out (as US magazines measure 0–60 mph), 0.2–0.4 s less. 60 ft, 201 and 402 m as at a drag strip and on a Dragy: from a foot after the start to the mark plus a foot; trap speed is the average over the last 20 m (66 ft). A finish between samples is calculated by acceleration, not speed. Braking: from when the speed fell below 100 km/h to 0.8 km/h; distance is the integral of speed. Rolling: the run begins when the throttle is floored and goes until lift-off (a short lift on a manual shift doesn't count). Speed: GPS if the receiver gives 4 samples a second or more; otherwise ECU speed (up to 12 a second with fast polling), fitted to GPS of the same run. Threshold crossings are interpolated in time. With GPS from 10 Hz or fast ECU polling, accuracy is about ±0.1 s; with 4–5 Hz GPS or normal ECU polling (about 4 a second) about ±0.3 s: at 100–200 km/h the crossing is lost between samples. While the ECU speed has not been checked against GPS, about ±0.4 s. Where the charted run's speed came from and its accuracy are written under the “Segments” button. Each run keeps its own record of speed, rpm, boost and throttle.
 Замер помечается ⚠ и не идёт в рекорды и сравнение, если газ был не в полу (меньше 95 % педали), дроссель прикрыт при педали в полу (аварийный режим), время шло на месте, были пропуски данных, уклон больше 1 % или, при замере по GPS, слабый сигнал спутников (как у Dragy: меньше 8 спутников или сигнал четырёх лучших ниже 40 дБ·Гц). Тормозной путь 100–0 на исправных тормозах и летней резине — 38–45 м, на зимней — 45–55 м. Forester SG5 EJ20 турбо с АКПП — около 7–8 с до сотни, атмо EJ25 — 10–11 с (ориентировочно).	A run is marked ⚠ and left out of records and comparison if the throttle wasn't floored (under 95 % pedal), the throttle was closed with the pedal down (limp mode), the time ran at standstill, data had gaps, the grade was above 1 % or, on a GPS run, the satellite signal was weak (as on a Dragy: under 8 satellites or the best four below 40 dB·Hz). Stopping distance 100–0 on healthy brakes and summer tyres: 38–45 m, winter tyres: 45–55 m. Forester SG5 EJ20 turbo with an automatic: about 7–8 s to 100, NA EJ25: 10–11 s (approximate).
 Ускорение	Acceleration
 Ускорение замера в g по времени (или по скорости), под ним скорость. Оранжевые полосы — переключения передач с их длительностью.	Run acceleration in g over time (or speed), speed below it. Orange bars are gear changes with their duration.
@@ -364,7 +366,7 @@ t-критерий Уэлча, 95 %: погрешность — наскольк
 Мерьте на одной и той же передаче, ровной дороге, в безветрие, сравнивайте свои замеры между собой. Плато момента: самый длинный участок от 97 % пика. Спад мощности: первые обороты выше пика, где она ниже 97 % пика.	Measure in the same gear, on a level road, without wind, compare your own runs with each other. Torque plateau: the longest stretch from 97 % of peak. Power fall-off: the first rpm above the peak where it is below 97 % of peak.
 Секундомер кругов	Lap timer
 Время кругов по GPS: поставьте точку старта/финиша и катайтесь.	Lap times by GPS: set a start/finish point and drive.
-Круг засчитывается в момент наибольшего приближения к точке (ближе 25 м) после того, как машина отъехала дальше 60 м. GPS магнитолы обновляется раз в секунду: точность около ±0,5 с.	A lap counts at the moment of closest approach to the point (nearer than 25 m) after the car went farther than 60 m. The head unit's GPS updates once a second: accuracy about ±0.5 s.
+Круг засчитывается в момент наибольшего приближения к точке (ближе 25 м) после того, как машина отъехала дальше 60 м. Этот момент считается и между двумя отметками GPS, поэтому время обычно верно до ±0,1 с, иногда до ±0,3 с. Сотые показаны, только если GPS даёт 5 отметок в секунду и чаще.	A lap counts at the moment of closest approach to the point (nearer than 25 m) after the car went farther than 60 m. That moment is counted between two GPS fixes too, so the time is usually right to ±0.1 s, sometimes to ±0.3 s. Hundredths are shown only when GPS gives 5 fixes a second or more.
 IAM по поездкам	IAM by trip
 IAM в начале каждой поездки с датой и последней заправкой перед ней.	IAM at the start of each trip with the date and the last refill before it.
 Записывается одно значение на поездку, если оно изменилось (или раз в неделю).	One value per trip is recorded if it changed (or once a week).
@@ -383,8 +385,8 @@ IAM в начале каждой поездки с датой и последн�
 Расчётное наполнение цилиндров (VE): какую часть своего объёма двигатель заполняет воздухом, %.	Calculated cylinder filling (VE): what part of its volume the engine fills with air, %.
 Расход воздуха MAF, обороты, температура впуска и абсолютное давление, объём мотора по прошивке. Показывается от 800 об/мин и при давлении от 20 кПа.	MAF air flow, rpm, intake temperature and absolute pressure, engine size by firmware. Shows from 800 rpm and pressure from 20 kPa.
 На турбо температура впуска измеряется до интеркулера, поэтому значение относительное: сравнивайте свои заезды между собой, а не с цифрами из чужих таблиц.	On a turbo the intake temperature is measured before the intercooler, so the value is relative: compare your runs with each other, not with figures from others' tables.
-Скорость по датчику ЭБУ, км/ч.	Speed from the ECU sensor, km/h.
-ЭБУ по SSM, км/ч без поправки. Поправку спидометра по GPS приложение учитывает в пробеге и расходе.	ECU over SSM, km/h without correction. The app takes the GPS speedometer correction into account for distance and consumption.
+Скорость машины.	The car's speed.
+Источник выбирается в настройках, «Скорость на приборах»: из ЭБУ как есть, ЭБУ с поправкой или по GPS. В пробеге и расходе поправка учитывается всегда.	The source is chosen in the settings, “Speed on the gauges”: from the ECU as is, the ECU with a correction, or GPS. Distance and consumption always take the correction into account.
 Средний расход текущей поездки, л/100 км.	Average consumption of the current trip, l/100 km.
 Топливо за поездку / пройденные километры × 100. Показывается после первого километра.	Trip fuel / kilometres driven × 100. Shows after the first kilometre.
 Сколько топлива ушло за текущую поездку, литры.	How much fuel the current trip has used, litres.
@@ -395,12 +397,12 @@ IAM в начале каждой поездки с датой и последн�
 Из базы RomRaider по ROM ID (расширенный параметр). Если для прошивки адреса нет, показывается «—».	From the RomRaider base by ROM ID (extended parameter). If the firmware has no address, “—” shows.
 Факт должен догонять цель за доли секунды. Факт заметно ниже цели — утечка наддува или вестгейт.	Actual should catch the target within fractions of a second. Actual well below target: a boost leak or the wastegate.
 Текущая передача АКПП.	Current transmission gear.
-Блок АКПП по SSM.	Transmission unit over SSM.
+Блок АКПП по SSM. На ходу его читают раз в 5–45 с, чтобы не прерывать данные двигателя. Передача считается прежней, пока обороты на км/ч не изменились; четвёртая видна и по одному этому отношению. Если уже могло быть переключение, последняя прочитанная передача показана бледно.	Transmission unit over SSM. On the move it is read once in 5–45 s, so as not to interrupt the engine's data. The gear counts as the same while the revs per km/h have not changed; fourth is also known by that ratio alone. When a shift is possible since, the last gear read is drawn pale.
 Как Subaru показывает неисправности сама, без сканера, и что значит мигание ламп.	How a Subaru shows faults by itself, without a scanner, and what lamp flashing means.
 АКПП (4EAT): лампа AT OIL TEMP горит постоянно — перегрев ATF; мигает после пуска 16 раз (4 серии по 4 вспышки) — блок записал неисправность, она видна со следующего включения зажигания. Коды АКПП миганием (Forester SG, по мануалу): прогреть, проехать быстрее 20 км/ч, остановиться, нажать тормоз, селектор в «1», зажигание выкл/вкл и селектор 2→1→2→3→D: длинная вспышка = 10, короткая = 1; частое мигание 2 Гц — неисправностей нет. Двигатель: зелёные разъёмы тест-режима под рулём, если их соединить, «чек» показывает коды вспышками (D-check) — не оставляйте их соединёнными. ABS на SG/GD по этой линии не читается: коды выдаёт сам блок миганием лампы ABS при замкнутом выводе диагностики.	Automatic (4EAT): AT OIL TEMP lamp on steadily: ATF overheated; flashes 16 times after start (4 series of 4 flashes): the unit recorded a fault, visible from the next ignition on. Transmission codes by flashing (Forester SG, per the manual): warm up, drive faster than 20 km/h, stop, press the brake, selector in “1”, ignition off/on and selector 2→1→2→3→D: long flash = 10, short = 1; fast 2 Hz flashing: no faults. Engine: the green test-mode connectors under the steering wheel, when joined, make the check-engine lamp flash codes (D-check): don't leave them joined. ABS on SG/GD can't be read over this line: the unit itself gives codes by flashing the ABS lamp with the diagnostic pin shorted.
 Сброс кодов АКПП без сканера: отключить разъём блока АКПП (B56) минимум на 2 минуты. Источники: сервисный мануал Forester SG (АКПП, ABS), брошюра Subaru 4EAT.	Clearing transmission codes without a scanner: disconnect the transmission unit's connector (B56) for at least 2 minutes. Sources: Forester SG service manual (transmission, ABS), Subaru 4EAT brochure.
 Высота над уровнем моря, метры.	Altitude above sea level, metres.
-По GPS; без сигнала — оценка по атмосферному давлению из ЭБУ.	By GPS; without a signal, an estimate from ECU atmospheric pressure.
+По GPS. Пока его нет — примерно, по атмосферному давлению из ЭБУ: с точностью до 50 м, и погода меняет эту цифру ещё на десятки метров. Тогда у названия стоит «≈».	By GPS. While there is none, roughly, by the ECU's atmospheric pressure: to within 50 m, and the weather moves the figure by tens of metres more. The name then has “≈”.
 // ui/SensorBoxUi.kt
 Плата	Board
 Прошивка	Firmware
@@ -640,6 +642,7 @@ ESP32-S3 прошивается через свой USB: если на плат�
 Точки тарировки стёрты	Calibration points erased
 Если знаете, сколько сейчас в баке (например, только что залили до полного), поставьте точку сами	If you know how much is in the tank now (for example, just filled up), set a point yourself
 В баке	In the tank
+В баке ≈	In the tank ≈
 # л	# l
 Полный ({} л)	Full ({} l)
 Запомнить: # В = # л	Remember: # V = # l
@@ -992,11 +995,12 @@ FLKC (обучение)	FLKC (learning)
 Цветной экран	Colour screen
 Настройки	Settings
 Объём бака, л (0 — не учитывать)	Tank volume, l (0: don't count)
+Объём бака этой машины неизвестен. Впишите его: остаток будет в литрах, появится запас хода. До этого уровень показан в процентах, если машина их даёт	This car's tank volume is not known. Enter it: the level will be in litres and the range will appear. Until then the level is in percent, if the car reports it
 Цена топлива за литр	Fuel price per litre
 Валюта	Currency
 Коэффициент расхода (калибровка)	Consumption coefficient (calibration)
 Форсунки, cc/мин (для расхода без MAF; впишите свои)	Injectors, cc/min (for consumption without MAF; enter yours)
-Форсунки, cc/мин (пусто — штатные 380 у турбо, 260 у атмо)	Injectors, cc/min (empty: stock 380 turbo, 260 NA)
+Форсунки, cc/мин (пусто — штатные 380 у турбо, 360 у атмо)	Injectors, cc/min (empty: stock 380 turbo, 360 NA)
 Время открытия форсунок, мс (пусто — 0,6 при 14 В)	Injector opening time, ms (empty: 0.6 at 14 V)
 Сейчас в баке, л (если знаете точно)	In the tank now, l (if you know exactly)
 Сохранить	Save
@@ -1078,7 +1082,7 @@ FLKC (обучение)	FLKC (learning)
 Подсос воздуха, богатая или бедная смесь, датчик состава смеси не работает, форсунки на пределе	Air leak, rich or lean mixture, mixture sensor not working, injectors at the limit
 Плавающие, высокие или низкие обороты прогретого мотора, AVCS не возвращается, слабое разрежение	Hunting, high or low rpm on a warm engine, AVCS not returning, weak vacuum
 Охлаждение	Cooling
-Горячо от 102°, перегрев от 105°, горячо на скорости, не включаются вентиляторы, резкий рост ОЖ, термостат	Hot from 102°, overheating from 105°, hot at speed, fans not starting, sharp coolant rise, thermostat
+У Subaru с EJ горячо от 102°, перегрев от 105° (у других машин выше), горячо на скорости, не включаются вентиляторы, резкий рост ОЖ, термостат	On a Subaru EJ hot from 102°, overheating from 105° (higher on other cars), hot at speed, fans not starting, sharp coolant rise, thermostat
 АКПП: ATF и гидротрансформатор	Transmission: ATF and torque converter
 Перегрев ATF, странный датчик, проскальзывание блокировки, аварийный режим на третьей	ATF overheating, odd sensor, lock-up slip, limp mode in third
 Полный привод и шины	AWD and tyres
@@ -1086,7 +1090,7 @@ FLKC (обучение)	FLKC (learning)
 Аккумулятор	Battery
 Разряжен на стоянке (ниже 12,2 В), слабый пуск (ниже 9,6 В), долго не восстанавливается после пуска	Discharged when parked (below 12.2 V), weak start (below 9.6 V), slow recovery after a start
 Генератор	Alternator
-Не заряжает (ниже 12,6 В, или с пуска ни разу не было 13,6 В) или перезаряд (выше 15 В). 12,5–13 В на ходу у Subaru 2001–2008 норма: умная зарядка	Not charging (below 12.6 V, or never 13.6 V since the start) or overcharging (above 15 V). 12.5–13 V on the move is normal on a 2001–2008 Subaru: smart charging
+Не заряжает (ниже 12,2–12,35 В, или с пуска ни разу не было 13,6 В) или перезаряд (выше 15 В). 12,5–13 В на ходу у Subaru 2001–2008 бывает от умной зарядки; если зарядки нет 12 минут езды, приложение скажет проверить генератор	Not charging (below 12.2–12.35 V, or never 13.6 V since the start) or overcharging (above 15 V). 12.5–13 V on the move can be smart charging on a 2001–2008 Subaru; with no charging for 12 minutes of driving the app says to check the alternator
 Напоминания о ТО	Service reminders
 Раз в день при поездке, если подошёл срок по пробегу или дате	Once a day on a trip, if an item is due by distance or date
 Голосовые предупреждения	Voice warnings
@@ -1126,7 +1130,7 @@ G-метр и крен	G-meter and roll
 убрать все	clear all
 все	all
 Быстрый опрос (K-Line)	Fast polling (K-Line)
-ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. Если ЭБУ так не умеет, приложение само вернётся к обычному опросу	The ECU sends data by itself without requests, like fast poll in RomRaider: 3 times more often. If the ECU can't, the app returns to normal polling by itself
+ЭБУ сам шлёт все параметры подряд, 7–15 раз в секунду. Выключен: обороты, газ и наддув обновляются около 5 раз в секунду, остальное по очереди. Если после подключения загораются лампы ABS или DCCD, выключите его и перезапустите двигатель	The ECU sends all parameters by itself, 7–15 times a second. Off: rpm, throttle and boost update about 5 times a second, the rest in turn. If the ABS or DCCD lamps light after connecting, turn it off and restart the engine
 Опрос АКПП	Transmission polling
 Каждый N-й опрос двигателя (при быстром опросе: раз в N × 0,25 с). Реже — быстрее обновляются данные ЭБУ (K-Line медленная).	Each N-th engine poll (with fast polling: once in N × 0.25 s). Rarer: ECU data updates faster (K-Line is slow).
 каждый 3-й	every 3rd
@@ -1160,6 +1164,7 @@ AFR ШДК	Wideband AFR
 Топливо за поездку	Trip fuel
 За поездку	This trip
 Топливо в баке	Fuel in tank
+Топливо в баке ≈	Fuel in tank ≈
 км	km
 Зажигание	Ignition
 Откат по детонации	Knock retard
@@ -1180,6 +1185,7 @@ AFR ШДК	Wideband AFR
 Муфта полного привода	AWD clutch
 Скорость GPS	GPS speed
 Высота	Altitude
+Высота ≈	Altitude ≈
 м	m
 Перепад давления топлива	Fuel pressure differential
 Перепад топл.	Fuel diff.
@@ -1208,6 +1214,8 @@ AFR ШДК	Wideband AFR
 ЭБУ не отдаёт MAF: расход по форсункам, уточнится по заправкам	ECU gives no MAF: consumption by injectors, refines with refills
 ЭБУ не отдаёт ни MAF, ни время впрыска: расход не считается	ECU gives neither MAF nor injection time: consumption isn't calculated
 Осталось (датчик)	Left (sensor)
+Впишите объём бака: будут литры и запас хода	Enter the tank volume to get litres and range
+Впишите объём бака	Enter the tank volume
 с заправки {} л	since refill {} l
 датчик {} В	sensor {} V
 датчик {} Ом	sensor {} Ω
@@ -1229,6 +1237,8 @@ AFR ШДК	Wideband AFR
 {} л · {} л/ч	{} l · {} l/h
 Пока нет поездок	No trips yet
 Стоянка с мотором	Standing with engine on
+Топливо этой поездки не посчитано: ЭБУ не дал данных для расчёта.	This trip's fuel was not counted: the ECU gave no data for it.
+Из них {} без расчёта топлива: данных от ЭБУ не было. В средний расход они не входят.	Of these, {} have no fuel count: there was no data from the ECU. They are left out of the average.
 Поездка	Trip
 {} мин	{} min
 # ч # мин	# h # min
@@ -1250,7 +1260,6 @@ AFR ШДК	Wideband AFR
 Дата	Date
 Пробег, км	Distance, km
 Топливо, л	Fuel, l
-Данных пока нет	No data yet
 Сколько залил, литров	Litres added
 Цена за литр, {} (необязательно)	Price per litre, {} (optional)
 Залил до полного (для точной калибровки)	Filled to full (for accurate calibration)
@@ -1272,6 +1281,8 @@ AFR ШДК	Wideband AFR
 Полный бак отмечен. Для калибровки мало проехали (нужно от 20 л), коэффициент не менялся.	Full tank marked. Too little driven to calibrate (20 l or more needed), the coefficient didn't change.
 Полный бак отмечен. Калибровка будет после следующего полного бака.	Full tank marked. Calibration comes after the next full tank.
 Добавлено {} л. В баке ≈ {} л	Added {} l. In the tank ≈ {} l
+Добавлено {}. Сколько теперь в баке, неизвестно: залейте до полного или впишите «Сейчас в баке» в «Настройки → Машина и адаптер → Топливо»	Added {}. How much is in the tank now is not known: fill up or enter “In the tank now” in “Settings → Car and adapter → Fuel”
+Добавлено {}. Сколько теперь в баллоне, неизвестно: заправьте до отсечки или впишите остаток в «Настройки → Машина и адаптер → ГБО (газ)»	Added {}. How much is in the gas tank now is not known: fill to the cut-off or enter the level in “Settings → Car and adapter → LPG (gas)”
 Нет данных	No data
 раз	times
 % времени	% of time
@@ -1301,7 +1312,7 @@ AFR ШДК	Wideband AFR
 Метка	Tag
 Скорость — GPS, если он даёт # замера в секунду и чаще, иначе ЭБУ с поправкой по GPS; моменты пересечения интерполируются по времени замеров. {}	Speed: GPS if it gives # samples a second or more, otherwise ECU with GPS correction; crossings are interpolated in time. {}
 Замер на графике: {}.	Run on the chart: {}.
-С GPS от 10 Гц или быстрым опросом ЭБУ точность около ±0,1 с, иначе около ±0,3 с.	With GPS from 10 Hz or fast ECU polling accuracy is about ±0.1 s, otherwise about ±0.3 s.
+С GPS от 10 Гц или быстрым опросом ЭБУ точность около ±0,1 с, иначе около ±0,3 с. Пока скорость ЭБУ не сверена с GPS, около ±0,4 с.	With GPS from 10 Hz or fast ECU polling accuracy is about ±0.1 s, otherwise about ±0.3 s. While the ECU speed has not been checked against GPS, about ±0.4 s.
 Траектория	Path
 график	chart
 карта	map
@@ -1335,6 +1346,8 @@ AFR ШДК	Wideband AFR
 , Н·м	, Nm
 пунктир: {}   	dashed: {}   
 # замеров в секунду	# samples a second
+масса # кг	weight # kg
+пересчитан: масса # кг вместо #	recounted: weight # kg instead of #
 уклон # % учтён	grade # % included
 уклон меньше 3 % или не измерен, дорога считается ровной	grade under 3 % or not measured, the road counts as level
 # кПа	# kPa
@@ -1342,6 +1355,13 @@ AFR ШДК	Wideband AFR
 Заезды	Runs
 Заездов ещё нет. Хранятся последние 100, у каждого свой файл замеров	No runs yet. The last 100 are kept, each with its own sample file
 Масса машины с водителем, кг	Car weight with driver, kg
+Действует на новые заезды. Сделанные считаются с массой, с которой ехали	Used for new runs. The runs already made are counted with the weight they were driven with
+Пересчитать заезды	Recount runs
+Мощность и момент выбранных заездов посчитаются заново с этой массой. Записанные замеры не меняются, вернуть прежнюю массу можно в любой момент.	The power and torque of the chosen runs will be counted again with this weight. The recorded samples don't change, and the former weight can be restored at any time.
+Выбрать все	Select all
+Снять выбор	Clear selection
+Вернуть массу заезда	Restore the run's weight
+Пересчитать: {}	Recount: {}
 Мощность = (масса × ускорение + сопротивление воздуха + качения + уклон) × скорость. Ускорение по оборотам, скорость ЭБУ задаёт только передаточное число заезда; уклон по высоте GPS, если он от 3 %. Это оценка: на точность влияют ветер, масса и шины, поэтому сравнивайте свои заезды между собой на одной передаче, в похожих условиях. Пока открыт этот экран и газ в полу, ЭБУ опрашивается чаще, а предупреждения проверяются реже: остальные значения приходят только раз в несколько секунд. В заезд идут только разгоны при открытом экране. Через ELM327 замеры идут слишком редко для диностенда.	Power = (mass × acceleration + air drag + rolling + grade) × speed. Acceleration is by rpm, ECU speed only sets the run's gear ratio; grade by GPS altitude if it is 3 % or more. This is an estimate: wind, mass and tyres affect accuracy, so compare your own runs with each other in one gear, in similar conditions. While this screen is open and the throttle floored, the ECU is polled more often and warnings are checked less often: other values come only once in a few seconds. Only accelerations with the screen open go into a run. Through an ELM327 samples are too rare for a dyno.
 Встаньте на линии старта/финиша и нажмите кнопку. Круг засчитывается, когда машина проезжает в 25 м от этой точки после отъезда дальше 60 м.	Stand on the start/finish line and press the button. A lap counts when the car passes within 25 m of this point after going farther than 60 m.
 // ui/PerfScreen.kt ui/LogViewer.kt ui/CarSetup.kt ui/ExtraCards.kt ui/DtcScreen.kt ui/ClusterNav.kt ui/DriveScreen.kt ui/BatteryScreen.kt
@@ -1394,6 +1414,7 @@ AFR ШДК	Wideband AFR
 Не удалось удалить	Couldn't delete
 нет доступа	no access
 разрешите доступ к памяти и нажмите ещё раз	allow storage access and press again
+Не удалось сохранить: разрешите доступ к памяти и нажмите ещё раз	Couldn't save: allow storage access and press again
 Сохранено: Загрузки/CarPulse/{}	Saved: Downloads/CarPulse/{}
 {} · {} строк · {}	{} · {} rows · {}
 не удалось прочитать: {}	couldn't read: {}
@@ -1411,7 +1432,6 @@ AFR ШДК	Wideband AFR
 Выберите параметры слева.	Choose parameters on the left.
 Все #	All #
 ещё ниже	more below
-мин {} · ср {} · макс {}	min {} · avg {} · max {}
 Авто	Auto
 KKL-кабель	KKL cable
 Приложение само найдёт адаптер: USB (KKL, OpenPort 1.3/2.0, ELM327), Wi-Fi ELM327, к сети которого подключена магнитола, или сопряжённый Bluetooth-адаптер. Если ЭБУ не отвечает по протоколу Subaru (SSM), ELM327 и OpenPort 2.0 переходят на стандартный OBD-II: основные параметры и ошибки.	The app finds the adapter itself: USB (KKL, OpenPort 1.3/2.0, ELM327), a Wi-Fi ELM327 whose network the head unit is on, or a paired Bluetooth adapter. If the ECU doesn't answer the Subaru protocol (SSM), ELM327 and OpenPort 2.0 switch to standard OBD-II: main parameters and codes.
@@ -1463,8 +1483,8 @@ KKL-кабель работает только по K-Line.	A KKL cable works ov
 Блоки сами рассылают по CAN обороты, скорость, температуры, передачу и круиз. Приложение берёт их без запросов: работает, даже когда диагностику занял ноутбук. Расшифровка по открытой базе comma.ai для машин примерно 2010–2018 года; на K-линии (SG и раньше) CAN нет. На некоторых машинах кадры с OBD-разъёма не видны: их отсекает блок кузова	Units broadcast rpm, speed, temperatures, gear and cruise on CAN by themselves. The app takes them without requests: works even when a laptop is using diagnostics. Decoding by the open comma.ai base for cars about 2010–2018; K-line cars (SG and older) have no CAN. On some cars frames aren't visible from the OBD connector: the body unit cuts them off
 Что идёт по CAN	What is on CAN
 Параметров опрашивается	Parameters polled
-Журнал обмена (для тестов)	Exchange log (for tests)
-Последние минуты обмена с адаптером приложение помнит всегда: если что-то не работает, нажмите «Отправить журнал» (Telegram, почта…) или сохраните его в Загрузки. Переключатель дополнительно пишет всё в файл {}.	The app always remembers the last minutes of exchange with the adapter: if something doesn't work, press “Send log” (Telegram, mail…) or save it to Downloads. The switch also writes everything to the file {}.
+Писать журнал в файл	Write the log to a file
+Последние минуты обмена с адаптером приложение помнит всегда: если что-то не работает, нажмите «Отправить журнал», и он уйдёт разработчику. Переключатель дополнительно пишет всё в файл {}.	The app always remembers the last minutes of the exchange with the adapter: if something does not work, press “Send log” and it goes to the developer. The switch also writes everything to the file {}.
 Готовлю журнал…	Preparing the log…
 Отправить не вышло, сохранено: 	Couldn't send, saved: 
 Не удалось	Failed
@@ -1560,10 +1580,17 @@ AFR под наддувом	AFR under boost
 Чтение…	Reading…
 Не удалось прочитать (нет связи с ЭБУ)	Couldn't read (no link with the ECU)
 Блок АКПП не ответил	Transmission unit didn't answer
+Блок АКПП не ответил на чтение ошибок	The transmission unit did not answer the code read
 Нет связи с ЭБУ	No link with the ECU
 Блок не сообщает, где хранит коды ошибок	The unit doesn't say where it keeps codes
 Ошибок нет	No codes
 Найдено: {}	Found: {}
+минуту	minute
+минуты	minutes
+минут	minutes
+, {} назад	, {} ago
+Найдено: {}. Ожидающие коды блок не отдал	Found: {}. The unit did not give the pending codes
+Записанных кодов нет. Ожидающие коды блок не отдал	No stored codes. The unit did not give the pending codes
 Без сканера	No scanner
 Коды без сканера	Codes without a scanner
 есть	present
@@ -1582,6 +1609,9 @@ AFR под наддувом	AFR under boost
 Описание	Description
 Текущая	Current
 В памяти	Stored
+Найден	Seen
+Записан	Stored
+Ожидает подтверждения: ЭБУ заметил сбой, но ещё не записал его как ошибку	Pending: the ECU noticed a fault but has not stored it as a code yet
 Что проверить: {}	What to check: {}
 Результаты бортовых тестов (режим 06)	On-board test results (mode 06)
 Прочитать	Read
@@ -1596,6 +1626,7 @@ AFR под наддувом	AFR under boost
 Блок не подтвердил сброс	The unit didn't confirm clearing
 ошибок нет	no codes
 Коды не получены	Codes not received
+Прочитано не всё	Not everything was read
 Коды ещё не прочитаны	Codes not read yet
 Спрашиваем блок, это несколько секунд	Asking the unit, this takes a few seconds
 Блок не хранит ни одного кода ошибки	The unit stores no codes
@@ -1718,6 +1749,7 @@ MAF, г/с	MAF, g/s
 слабый: проверьте	weak: check it
 через 30 с работы	after 30 s running
 недозаряд: проверьте	undercharging: check
+мало: проверьте с фарами	low: check with the lights on
 генератор в норме	alternator is fine
 перезаряд: проверьте	overcharging: check
 напряжение сети	vehicle voltage
@@ -1737,7 +1769,7 @@ MAF, г/с	MAF, g/s
 24 часа	24 hours
 За этот период записей нет	No records for this period
 Журнал	Log
-покой, пуски и заряд · также в logs/battery.csv	rest, starts and charging · also in logs/battery.csv
+покой, пуски и заряд	rest, starts and charging
 // ui/BatteryScreen.kt ui/PerfTabs.kt ui/CanUi.kt ui/VoiceUi.kt ui/MediaScreen.kt ui/GaugePresets.kt ui/UsbScreenUi.kt ui/HomeEditor.kt ui/DisplaysUi.kt ui/TransmissionScreen.kt
 Открыть	Open
 Пока пусто: запись появится после включения зажигания или запуска.	Empty so far: a record appears after ignition on or a start.
@@ -1775,6 +1807,7 @@ MAF, г/с	MAF, g/s
 до, км/ч	to, km/h
 без метки	no tag
 С поправкой на погоду	Weather-corrected
+Без температуры или давления, в сериях не учтено: {}	Without temperature or pressure, left out of the series: {}
 SAE J1349 по IAT и давлению, без учёта влажности; у турбо давление приблизительно	SAE J1349 by IAT and pressure, without humidity; on a turbo the pressure is approximate
 Учитывать замеры с пометками	Count runs with marks
 сейчас не учтено: {}	not counted now: {}
@@ -1789,7 +1822,6 @@ SAE J1349 по IAT и давлению, без учёта влажности; у
 медленнее	slower
 Разница # с — в пределах погрешности (±# с): разницы не видно, или нужно больше замеров	Difference # s is within the error (±# s): no visible difference, or more runs are needed
 {}: среднее # с, разброс ±# с (# шт.), #…#	{}: average # s, spread ±# s (# runs), #…#
-Погрешность — 95 % по t-критерию Уэлча: разница меньше неё может быть случайной.	Error is 95 % by Welch's t-test: a difference smaller than it may be chance.
 Как сравнивать	How to compare
 CANable: скорость шины	CANable: bus speed
 1 Мбит	1 Mbit
@@ -1797,7 +1829,7 @@ CANable: скорость шины	CANable: bus speed
 Та же, что у CAN-шины ЭБУ, к которой подключён адаптер (у Link в PCLink: ECU Controls, CAN Setup). Потоки Link Dash2Pro и Generic Dash приложение находит само; другие данные, например ЕГТ в своём потоке, добавляются в «Свои значения»	The same as the ECU's CAN bus the adapter is on (for Link in PCLink: ECU Controls, CAN Setup). The app finds Link Dash2Pro and Generic Dash streams by itself; other data, such as EGT in your own stream, is added in “Your values”
 Форсунки, cc/мин	Injectors, cc/min
 Открытие при 14 В, мс	Opening at 14 V, ms
-Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. Точнее станет после заправок до полного	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 260 NA, 0.6 ms. More accurate after full refills
+Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 360 у атмо, 0,6 мс. Точнее станет после заправок до полного	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 360 NA, 0.6 ms. More accurate after full refills
 Свои значения из CAN	Your CAN values
 // CAN tools: wizard, sniffer, logs (ui/CanWizard.kt, ui/CanSnifferUi.kt, data/CanBusGuide.kt)
 CANable: подбираю скорость шины (только приём)	CANable: finding the bus speed (listen-only)
@@ -2017,6 +2049,8 @@ ID на шине	IDs on the bus
 ID в шестнадцатеричном виде: 3E8 для 1000 (у Link ID в PCLink десятичный)	ID in hex: 3E8 for 1000 (Link's ID in PCLink is decimal)
 Номер кадра: число 0–255 или пусто	Frame number: a number 0–255 or empty
 Значение выходит за 8 байт кадра	The value goes beyond the 8 bytes of the frame
+В формуле непонятное имя «{}»: можно x, V и байты B0, B1…	Unknown name “{}” in the formula: x, V and the bytes B0, B1… are allowed
+В формуле байт {}, а в кадре столько байт нет	The formula uses byte {}, but the frame has fewer bytes
 Формула: x, числа, + − * / и скобки	Formula: x, numbers, + − * / and brackets
 Новое значение из CAN	New CAN value
 Значение {}	Value {}
@@ -2254,9 +2288,9 @@ EL-подсветка	EL backlight
 Большой	Large
 Макс.	Max
 Рядами	In rows
-По клеткам	By cells
-без привязки	free
-Без привязки	Free
+Свободно	Freely
+Сетка	Grid
+Без сетки	No grid
 Все виджеты уже на экране	All widgets are already on screen
 Приборы и карта	Gauges and map
 Динамика и замеры	Dynamics and runs
@@ -2448,10 +2482,10 @@ Link не передаёт IAM и коррекции детонации: ими 
 Макс. ATF	Max ATF
 IAM ниже 0,75, −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает	IAM below 0.75, −0.1 in a trip or after a refill, FLKC −1.4 / −2.8 / −4°, FBKC retard under boost and acceleration, cylinder by counters, retard map. Doesn't raise false alarms after an ECU reset, at light load, on a cold engine and automatic shifts
 Смесь	Mixture
-ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе	The ECU long adds or removes over 15 % fuel, a leak only at idle, trim swinging stop to stop, MAF reading high, mixture sensor not working or absent, injectors at the limit
+ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция на пределе или качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе	The ECU adds or removes over 15 % fuel for long, a leak only at idle, the trim at its limit or swinging stop to stop, MAF reading high, mixture sensor not working or absent, injectors at the limit
 перенаддув и крип, отсечка топлива, езда на пружине, недобор цели при соленоиде на пределе, плавающий наддув, точка выхода на наддув уехала вверх, бедная смесь под наддувом, турботаймер	overboost and creep, fuel cut, running on the spring, target shortfall with the solenoid at its limit, hunting boost, boost onset moved up, lean mixture under boost, turbo timer
 плавающие, высокие или низкие обороты, AVCS не возвращается, слабое разрежение	hunting, high or low rpm, AVCS not returning, weak vacuum
-горячо от 102°, перегрев от 105°, выше 100° на скорости, перегрев только в пробке (вентиляторы), резкий рост за минуту на ровном ходу при работающем вентиляторе (про прокладку только с третьей такой поездки), рост в пробке при включённом вентиляторе (реле первой скорости)	hot from 102°, overheating from 105°, above 100° at speed, overheating only in jams (fans), sharp rise within a minute at steady driving with the fan running (head gasket mentioned only from the third such trip), rise in a jam with the fan on (first speed relay)
+у Subaru с EJ горячо от 102°, перегрев от 105°, выше 100° на скорости, у других машин пределы выше или свои, по привычной температуре; перегрев только в пробке (вентиляторы), резкий рост за минуту на ровном ходу при работающем вентиляторе (про прокладку только с третьей такой поездки), рост в пробке при включённом вентиляторе (реле первой скорости)	on a Subaru EJ hot from 102°, overheating from 105°, above 100° at speed; other cars have higher limits or their own, by their usual temperature; overheating only in jams (fans), sharp rise within a minute at steady driving with the fan running (head gasket mentioned only from the third such trip), rise in a jam with the fan on (first speed relay)
 Холодный мотор	Cold engine
 высокие обороты, полный газ или наддув на непрогретом масле	high rpm, full throttle or boost on cold oil
 20 минут езды, а ОЖ ниже 72°	20 minutes of driving and coolant below 72°
@@ -2459,9 +2493,9 @@ ATF от 100°, 110° и 120°, странный датчик, проскаль�
 Полный привод	AWD
 передние и задние колёса крутятся с разной скоростью: разный износ или давление	front and rear wheels turn at different speeds: different wear or pressure
 АКБ и генератор	Battery and alternator
-разряд на стоянке, слабый пуск, не заряжает ниже 12,6 В, перезаряд выше 15 В, магнитола не выключилась. 12,5–13 В на ходу у Subaru 2001–2008 норма	discharge when parked, weak start, not charging below 12.6 V, overcharge above 15 V, head unit didn't switch off. 12.5–13 V on the move is normal on a 2001–2008 Subaru
+разряд на стоянке, слабый пуск, не заряжает (ниже 12,2–12,35 В), перезаряд выше 15 В, магнитола не выключилась. 12,5–13 В на ходу у Subaru 2001–2008 бывает и у исправной, но больше 12 минут подряд без зарядки приложение отметит	discharge when parked, weak start, not charging (below 12.2–12.35 V), overcharge above 15 V, head unit didn't switch off. A sound 2001–2008 Subaru can show 12.5–13 V on the move, but the app remarks on more than 12 minutes in a row without charging
 давление топлива к коллектору (около 3 бар) и его пульсации, масло на 3500 горячим, эффективность интеркулера, горячий впуск на полном газу	fuel pressure to manifold (about 3 bar) and its pulsing, hot oil at 3500, intercooler efficiency, hot intake at full throttle
-после долгой стоянки ОЖ и воздух показывают по-разному, нереальное атмосферное давление	after long parking coolant and air read differently, unreal atmospheric pressure
+после долгой стоянки ОЖ и воздух показывают по-разному, невозможное атмосферное давление	after long parking coolant and air read differently, an impossible atmospheric pressure
 ТО и шины	Service and tyres
 сроки по пробегу, времени, моточасам; давление в шинах	due by distance, time, engine hours; tyre pressure
 Встроенный русский голос ({})	Built-in Russian voice ({})
@@ -2514,6 +2548,8 @@ ATF от 100°, 110° и 120°, странный датчик, проскаль�
 Датчик 1 — переднее левое, 2 — переднее правое, 3 — заднее левое, 4 — заднее правое. Если перепутали — нажмите на одно колесо, потом на другое: датчики поменяются местами. Предупреждение придёт и при медленной утечке (минус 0,15 бар за 5–10 минут). Неизвестные датчики с «TPMS» в имени пишутся в журнал обмена — пришлите его, добавлю поддержку.	Sensor 1: front left, 2: front right, 3: rear left, 4: rear right. If mixed up, tap one wheel, then another: the sensors swap. A warning also comes on a slow leak (minus 0.15 bar in 5–10 minutes). Unknown sensors with “TPMS” in the name are written to the exchange log: send it and support can be added.
 Колёса	Wheels
 #° · батарея #%	#° · battery #%
+{} · батарея {}% · {} мин назад	{} · battery {}% · {} min ago
+Датчик 1 — переднее левое, 2 — переднее правое, 3 — заднее левое, 4 — заднее правое. Если перепутали — нажмите на одно колесо, потом на другое: датчики поменяются местами. За несколько минут езды приложение запомнит датчики вашей машины и не будет слушать соседские. Поставили новый датчик — он займёт своё колесо сам, минут через десять езды. Датчик молчит 20 минут — вместо давления будет прочерк. Предупреждение придёт и при медленной утечке (минус 0,15 бар за 5–10 минут). Неизвестные датчики с «TPMS» в имени пишутся в журнал обмена — пришлите его, добавлю поддержку. Комплекты со своим экраном (на солнечной батарее, в прикуриватель) обычно работают на 433 МГц и говорят только со своим экраном: магнитола их не слышит. Нужны датчики с Bluetooth, те, что работают с приложением на телефоне.	Sensor 1: front left, 2: front right, 3: rear left, 4: rear right. If mixed up, tap one wheel, then another: the sensors swap. After a few minutes of driving the app remembers your car's sensors and stops listening to the neighbours'. A new sensor takes its wheel by itself after about ten minutes of driving. A sensor silent for 20 minutes shows a dash instead of the pressure. A warning also comes on a slow leak (minus 0.15 bar in 5–10 minutes). Unknown sensors with “TPMS” in the name are written to the exchange log: send it and support can be added. Kits with a screen of their own (solar powered or in the lighter socket) usually work at 433 MHz and talk only to their own screen: the head unit can't hear them. You need Bluetooth sensors, the ones that work with a phone app.
 {} · {} мин назад	{} · {} min ago
 Предупреждений не было	No warnings
 Новые замеры: {}	New runs: {}
@@ -2540,7 +2576,7 @@ ATF от 100°, 110° и 120°, странный датчик, проскаль�
 Удалить тест спула?	Delete the spool test?
 Тест от {} вместе с кривой наддува. Вернуть его будет нельзя.	The test of {} with its boost curve. It can't be brought back.
   ·  {}-я	  ·  gear {}
-# л.с.  ·  # Н·м	# hp  ·  # Nm
+≈ # л.с.  ·  ≈ # Н·м	≈ # hp  ·  ≈ # Nm
 Удалить заезд на диностенде?	Delete the dyno run?
 Заезд от {} уйдёт вместе с кривой. Вернуть его будет нельзя.	The run of {} leaves with its curve. It can't be brought back.
 пик # g	peak # g
@@ -2570,9 +2606,10 @@ FWD: вставлен предохранитель, задний мост отк
 Настроить главный экран	Set up Home
 нет ШДК	no wideband
 предел штатного датчика, смесь может быть богаче	limit of the stock sensor, the mixture may be richer
+датчик ещё не прогрет	the sensor is not warm yet
 спутников {}, ±{} м	satellites {}, ±{} m
 нет сигнала	no signal
-Экран настраивается: нажмите и удерживайте любой виджет — можно убрать лишнее, добавить нужное, сделать крупнее или выбрать «Просто». Нижняя панель тоже: удерживайте её, чтобы выбрать показатели.	The screen is adjustable: press and hold any widget to remove what you don't need, add more, enlarge or choose “Simple”. The bottom bar too: hold it to choose figures.
+Экран настраивается: нажмите и удерживайте любой виджет — его можно перетащить, сделать крупнее или убрать, добавить нужное или выбрать «Просто». Нижняя панель тоже: удерживайте её, чтобы выбрать показатели.	The screen is adjustable: press and hold any widget to drag it, enlarge or remove it, add what you need or choose “Simple”. The bottom bar too: hold it to choose figures.
 Понятно	Got it
 Сток EJ20T обычно до 0,7–0,9 бар (зависит от версии).	Stock EJ20T is usually up to 0.7–0.9 bar (depends on the version).
 Охлаждение (ОЖ)	Cooling (coolant)
@@ -2587,7 +2624,7 @@ FWD: вставлен предохранитель, задний мост отк
 Слышит детонацию, а ЭБУ убирает угол. Откат FBKC и выученная FLKC в норме 0. IAM 1,0 значит мозги довольны бензином и мотором.	Hears knock, and the ECU pulls timing. FBKC retard and learned FLKC are normally 0. IAM 1.0 means the ECU is happy with fuel and engine.
 Лямбда (A/F)	Lambda (A/F)
 Смесь и коррекции. На прогретых холостых смесь около 14,7. Коррекция плюс обучение в сумме ±5% норма, больше +10% похоже на подсос воздуха или слабое топливо.	Mixture and trims. At warm idle the mixture is about 14.7. Trim plus learning summing to ±5% is normal, over +10% looks like an air leak or weak fuelling.
-Напряжение бортсети. На работающем моторе 13,5–14,5 В. Ниже 13 генератор не заряжает, выше 15 перезаряд.	Vehicle voltage. With the engine running 13.5–14.5 V. Below 13 the alternator isn't charging, above 15 overcharge.
+Напряжение бортсети. На работающем моторе обычно 13,5–14,5 В. Ниже 12,5 генератор не заряжает, выше 15 перезаряд. 12,5–13 В на ходу у Subaru 2001–2008 бывает и у исправного.	Vehicle voltage. With the engine running usually 13.5–14.5 V. Below 12.5 the alternator isn't charging, above 15 overcharge. 12.5–13 V on the move can be a sound alternator on a 2001–2008 Subaru.
 Распредвал (AVCS)	Camshaft (AVCS)
 Насколько муфта AVCS повернула впускной распредвал. На холостых около нуля, в нагрузке до 20–35°.	How far the AVCS clutch turned the intake camshaft. About zero at idle, up to 20–35° under load.
 Температура масла. У большинства EJ своего датчика нет, это оценка по ОЖ, времени и нагрузке: прогретое масло обычно на 10–20° горячее антифриза, под нагрузкой больше, но точность у оценки условная. Пока антифриз ниже 80°, не крутите выше 3000–3500 оборотов. Лампа давления масла загорается почти при нуле (0,15 бар, а норма на горячих холостых от 1 бара): если загорелась, глушите сразу. Уровень щупом проверяйте хотя бы раз в пару заправок.	Oil temperature. Most EJs have no sensor of their own, this is an estimate by coolant, time and load: warm oil is usually 10–20° hotter than coolant, more under load, but the estimate's accuracy is rough. While coolant is below 80°, don't rev above 3000–3500 rpm. The oil pressure lamp comes on near zero (0.15 bar, while normal at hot idle is from 1 bar): if it comes on, stop the engine at once. Check the level by the dipstick at least every couple of refills.
@@ -2756,6 +2793,10 @@ ROM {}: доступно {} (база RomRaider). Отметьте, что см�
 Мин	Min
 Ед.	Unit
 Отметьте параметры слева. Они опрашиваются отдельным запросом и попадают в CSV-лог. На K-Line каждый параметр добавляет к циклу опроса примерно 15 мс, так что выбирайте нужное.	Tick parameters on the left. They are polled by a separate request and go into the CSV log. On K-Line each parameter adds about 15 ms to the poll cycle, so choose what you need.
+Расширенные параметры этой прошивки не сходятся со штатными датчиками: адреса из базы ей не подходят. Вместо их значений прочерк, приложение берёт штатные. Скрыто: {}.	The extended parameters of this firmware don't agree with the standard sensors: the database's addresses don't fit it. They show a dash and the app uses the standard ones. Hidden: {}.
+не сходится со штатным датчиком	doesn't agree with the standard sensor
+— не сходится со штатным датчиком	— doesn't agree with the standard sensor
+Адреса из базы не подходят этой прошивке: её расширенные параметры не сходятся со штатными датчиками. Таблицы не читаю, значения были бы неверными	The database's addresses don't fit this firmware: its extended parameters don't agree with the standard sensors. The tables are not read, the values would be wrong
 ЭБУ не отдаёт этот параметр	The ECU doesn't give this parameter
 Определения параметров: RomRaider (romraider.com), версия 370.	Parameter definitions: RomRaider (romraider.com), version 370.
 Неон	Neon
@@ -2886,10 +2927,8 @@ ID устройства	Device ID
 Скопировано	Copied
 Отправлять журнал разработчику	Send the log to the developer
 Если связь с ЭБУ пропала при работающем двигателе, журнал уйдёт сам: не чаще раза в час и 5 раз в сутки. Номер машины (VIN), адреса адаптера и датчиков, название машины, место, голос и названия треков из него убираются.	If the ECU link is lost with the engine running, the log goes by itself: no more than once an hour and 5 times a day. The car number (VIN), adapter and sensor addresses, car name, place, voice and track names are removed from it.
-адрес приёма пока не задан	receiving address not set yet
 Назовите этот ID разработчику, и он найдёт ваши журналы. Нажмите на него, чтобы скопировать.	Tell this ID to the developer and he will find your logs. Tap it to copy.
-Показать и отправить разработчику	Show and send to the developer
-Отправка пока не включена: адрес приёма не получен (нет сети или разработчик его ещё не открыл).	Sending isn't on yet: no receiving address (no network or the developer hasn't opened it yet).
+Нет связи с сервером приёма. Подключите магнитолу к интернету или сохраните журнал в Загрузки.	No connection to the receiving server. Connect the head unit to the internet or save the log to Downloads.
 Ищу адрес приёма…	Looking for the receiving address…
 Вот что уйдёт	This is what goes
 Это точный текст, другого не отправляется. ID: {}	This is the exact text, nothing else is sent. ID: {}
@@ -3214,19 +3253,23 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 Детонация чаще всего в цилиндре {}: {} из {} срабатываний за поездку. Если так повторяется, проверьте этот цилиндр: свечу, катушку, компрессию	Knock is most often in cylinder {}: {} of {} events this trip. If this repeats, check that cylinder: plug, coil, compression
 Мотор холодный, а вы уже под наддувом. Холодное масло хуже защищает вкладыши и турбину, подождите прогрева	The engine is cold and you are already on boost. Cold oil protects the bearings and turbine worse, wait for warm-up
 Мотор не прогрет: антифриз {}°, прогрет он с #. Пока не выше # оборотов и без полного газа	The engine isn't warm: coolant {}°, warm from #. For now no higher than # rpm and no full throttle
-Смесь сильно бедная: ЭБУ добавляет #% топлива. Проверьте, не слетела ли гофра впуска, 	The mixture is very lean: the ECU adds #% fuel. Check whether the intake boot came off, 
-{}шланги и хомуты. Не нагружайте мотор до проверки	{}hoses and clamps. Don't load the engine until checked
+ЭБУ добавляет #% топлива, запас коррекции почти кончился. 	The ECU adds #% fuel, its correction is nearly used up. 
+{}Проверьте гофру и шланги впуска, не нагружайте мотор	{}Check the intake boot and hoses, and do not load the engine
 ЭБУ постоянно добавляет топливо (#%): в мотор попадает лишний воздух или не хватает бензина. 	The ECU constantly adds fuel (#%): extra air gets in or there is too little fuel. 
 {}Проверьте гофру между датчиком расхода воздуха и дросселем, шланги вентиляции картера, почистите датчик расхода воздуха	{}Check the boot between the MAF and throttle, crankcase ventilation hoses, clean the MAF
-Смесь сильно богатая: ЭБУ убирает #% топлива. Растёт расход и страдает катализатор, нужна проверка	The mixture is very rich: the ECU removes #% fuel. Consumption rises and the catalyst suffers, needs checking
-ЭБУ постоянно убирает топливо (#%), смесь слишком богатая. 	The ECU constantly removes fuel (#%), the mixture is too rich. 
+ЭБУ убирает #% топлива, запас коррекции почти кончился. 	The ECU removes #% fuel, its correction is nearly used up. 
+{}Проверьте давление топлива, форсунки и клапан продувки бензобака	{}Check the fuel pressure, the injectors and the purge valve
+ЭБУ постоянно убирает топливо (#%): без этого смесь была бы богатой. 	The ECU constantly removes fuel (#%): without that the mixture would be rich. 
 {}Частые причины: клапан продувки бензобака, подтекающая форсунка, высокое давление топлива	{}Common causes: purge valve, leaking injector, high fuel pressure
+{}Частые причины: клапан продувки бензобака, подтекающая форсунка, высокое давление топлива{}	{}Common causes: purge valve, leaking injector, high fuel pressure{}
+. Обучение смеси уже на пределе этой прошивки (−#%)	. The mixture learning is already at the limit of this firmware (−#%)
 Обучение смеси упёрлось в +#%: ЭБУ больше не может компенсировать нехватку топлива. 	Mixture learning hit +#%: the ECU can't compensate for lack of fuel any more. 
 {}Ищите подсос воздуха после датчика расхода или слабый бензонасос	{}Look for an air leak after the MAF or a weak fuel pump
-Обучение смеси упёрлось в #%: смесь слишком богатая. Проверьте клапан продувки бензобака и форсунки	Mixture learning hit #%: the mixture is too rich. Check the purge valve and injectors
+Обучение смеси упёрлось в −#%: без этого смесь была бы богатой. Проверьте клапан продувки бензобака и форсунки	Mixture learning hit −#%: without it the mixture would be rich. Check the purge valve and the injectors
 На холостых ЭБУ добавляет заметно больше топлива, чем в движении (на #%). 	At idle the ECU adds noticeably more fuel than on the move (by #%). 
 {}Так обычно проявляется подсос воздуха: трещина в гофре впуска или шланге	{}This is how an air leak usually shows: a crack in the intake boot or a hose
-Смесь резко ушла из нормы прямо сейчас (коррекция #%). Если мотор троит или глохнет, проверьте, не слетела ли гофра воздушного фильтра	The mixture left the normal range sharply right now (trim #%). If the engine misfires or stalls, check whether the air filter boot came off
+ЭБУ добавляет #% топлива, это почти предел. Проверьте гофру и шланги впуска	The ECU adds #% fuel, nearly its limit. Check the intake boot and hoses
+ЭБУ убирает #% топлива, это почти предел. Проверьте клапан продувки бензобака и форсунки	The ECU removes #% fuel, nearly its limit. Check the purge valve and the injectors
 ЭБУ не использует датчик состава смеси и работает вслепую. Обычно это неисправность датчика или его подогрева, проверьте ошибки. Расход может вырасти	The ECU isn't using the mixture sensor and runs blind. Usually a fault of the sensor or its heater, check the codes. Consumption may rise
 Форсунки работают почти без пауз (#%). Запаса по топливу больше нет, это опасно на полном газу	The injectors work almost without pauses (#%). No fuel headroom left, dangerous at full throttle
 После сброса ЭБУ коррекция смеси включается не сразу, от пары минут до 20 минут езды, а обучение набирается первые 50 км. Пока ЭБУ держит смесь по своим таблицам, это нормально	After an ECU reset the mixture trim doesn't start at once, from a couple of minutes to 20 minutes of driving, and learning builds over the first 50 km. While the ECU holds the mixture by its tables, this is normal
@@ -3237,13 +3280,14 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 {}Если смесь при этом в норме, датчик расхода воздуха завышает: проверьте его, трубку и калибровку в прошивке. Кондиционер и обогревы тоже добавляют	{}If the mixture is normal, the MAF reads high: check it, the tube and the calibration in the firmware. A/C and heaters also add
 На холостых датчик видит мало воздуха: # г/с на # об/мин, для # л обычно около #. 	At idle the sensor sees little air: # g/s at # rpm, for # l usually about #. 
 {}Так бывает при подсосе воздуха после датчика расхода или когда сам датчик грязный	{}This happens with an air leak after the MAF or when the sensor itself is dirty
-Датчик атмосферного давления показывает нереальные # кПа. ЭБУ может неверно считать наддув и смесь	The atmospheric pressure sensor shows an unreal # kPa. The ECU may calculate boost and mixture wrongly
+Вместо атмосферного давления ЭБУ передаёт # кПа, такого не бывает. Или датчик неисправен, или эта прошивка его не отдаёт. Наддув приложение считает без него	Instead of the atmospheric pressure the ECU sends # kPa, which is impossible. Either the sensor is faulty or this firmware does not give it. The app works the boost out without it
+датчик даёт невозможное число	the sensor gives an impossible number
 На холостых во впуске слабое разрежение (# кПа). Так бывает при большом подсосе воздуха, низкой компрессии или сбитых фазах	Weak vacuum in the intake at idle (# kPa). This happens with a big air leak, low compression or off timing
-После долгой стоянки датчики температуры антифриза ({}°) и воздуха ({}°) должны показывать почти одинаково. Один из датчиков может врать, из-за этого хуже пуск и расход	After long parking the coolant ({}°) and air ({}°) sensors should read almost the same. One of them may be lying, which worsens starting and consumption
+После долгой стоянки антифриз {}°, а воздух {}°. Если машина не стояла на солнце, один из датчиков врёт, и от этого хуже пуск и расход	After a long stand the coolant reads {}° and the air {}°. Unless the car stood in the sun, one of the sensors is wrong, and that makes starting and consumption worse
 Наддув выше цели: # бар при цели #, хотя соленоид почти отпустил вестгейт (#%). 	Boost above target: # bar at target #, though the solenoid has almost released the wastegate (#%). 
 {}Вестгейт не стравливает: пружина или сам актуатор, ось калитки; на прямотоке так бывает крип. Это нагружает поршни	{}The wastegate isn't venting: spring or the actuator itself, flap shaft; with a free-flow exhaust this is creep. It loads the pistons
 Наддув выше нормы: # бар при цели #. Это нагружает поршни. Проверьте шланги к актуатору вестгейта и соленоиду	Boost above normal: # bar at target #. This loads the pistons. Check the hoses to the wastegate actuator and solenoid
-На разгоне ЭБУ отключил подачу топлива из-за превышения наддува, отсюда рывок. Не разгоняйтесь в пол до проверки управления наддувом	During acceleration the ECU cut fuel because of overboost, hence the jerk. Don't accelerate flat out until boost control is checked
+На полном газу ЭБУ на мгновение отключил топливо. Так срабатывает защита от перенаддува, но бывает и ограничитель скорости. Пока не проверите наддув, не разгоняйтесь в пол	The ECU briefly cut the fuel at full throttle. Overboost protection does this, a speed limiter can too. Do not accelerate flat out until the boost is checked
 После перенаддува ЭБУ отключил управление наддувом, и машина едет на одной пружине вестгейта (# бар). 	After overboost the ECU turned off boost control, and the car runs on the wastegate spring alone (# bar). 
 {}Управление вернётся после сброса газа. Причина в самом перенаддуве: проверьте вестгейт, его актуатор и шланги соленоида	{}Control returns after lift-off. The cause is the overboost itself: check the wastegate, its actuator and solenoid hoses
 Наддув не дотягивает до цели: # бар при цели #, а соленоид уже на #%. 	Boost doesn't reach target: # bar at target #, and the solenoid is already at #%. 
@@ -3265,12 +3309,14 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 Обороты холостого хода падают ({}), мотор может заглохнуть. Помогает чистка дросселя и клапана холостого хода	Idle rpm is falling ({}), the engine may stall. Cleaning the throttle and idle valve helps
 Обороты холостого хода плавают ({}–{}). Помогает чистка дросселя и клапана холостого хода, проверьте подсос воздуха	Idle rpm hunts ({}–{}). Cleaning the throttle and idle valve helps, check for air leaks
 Фазорегулятор распредвала не возвращается в исходное положение на холостых (#°). Проверьте уровень и состояние масла, сетки клапанов AVCS	The camshaft phaser doesn't return to its home position at idle (#°). Check the oil level and condition, AVCS valve screens
-Перегрев! ОЖ {}°. Остановитесь в безопасном месте и дайте мотору остыть, проверьте уровень антифриза	Overheating! Coolant {}°. Stop in a safe place and let the engine cool, check the coolant level
+Перегрев! ОЖ {}°. Остановитесь в безопасном месте и дайте мотору остыть. Крышку радиатора на горячем моторе не открывайте	Overheating! Coolant {}°. Stop in a safe place and let the engine cool. Do not open the radiator cap while the engine is hot
 Перегрев! ОЖ {}°. Сбросьте нагрузку, следите за стрелкой, при #° остановитесь	Overheating! Coolant {}°. Reduce load, watch the gauge, at #° stop
 Мотор горячее обычного: ОЖ {}°. Снизьте нагрузку и следите за температурой	The engine is hotter than usual: coolant {}°. Reduce load and watch the temperature
-На скорости мотор не должен греться выше #°, а сейчас {}°. Проверьте уровень антифриза{}	At speed the engine shouldn't heat above #°, and now it is {}°. Check the coolant level{}
-. Если он уходит без видимых потёков, нужна проверка прокладки ГБЦ	. If it goes down without visible leaks, the head gasket needs checking
-Мотор перегревался в пробке ({}°) и остывает на ходу. Скорее всего, не включаются вентиляторы радиатора: проверьте предохранители и реле	The engine overheated in a jam ({}°) and cools on the move. Most likely the radiator fans don't start: check the fuses and relays
+ОЖ {}°. Некоторые моторы так и работают, для остальных это уже горячо. Следите за температурой, при {}° остановитесь	Coolant {}°. Some engines run like this, for the others it is already hot. Watch the temperature, stop at {}°
+На ходу ОЖ {}°, это больше обычного. Снизьте нагрузку, на остывшем моторе проверьте уровень антифриза{}	Coolant is {}° on the move, higher than usual. Ease off, and check the coolant level once the engine is cold{}
+На ходу ОЖ {}°, это больше обычного. Снизьте нагрузку, на остывшем моторе проверьте уровень антифриза	Coolant is {}° on the move, higher than usual. Ease off, and check the coolant level once the engine is cold
+. Если он уходит без видимых потёков, проверьте прокладку ГБЦ	. If it goes down with no visible leaks, check the head gasket
+В пробке ОЖ поднималась до {}°, на ходу остывает. Проверьте, включаются ли вентиляторы радиатора	Coolant rose to {}° in traffic and drops on the move. Check that the radiator fans come on
 В пробке ОЖ ползёт вверх ({}°){}. Похоже, вентилятор не крутится на первой скорости: часто это окисленные ножки реле первой скорости или его предохранитель. Проверьте, крутятся ли вентиляторы, когда включён кондиционер	In a jam coolant creeps up ({}°){}. It looks like the fan doesn't run at first speed: often oxidised pins of the first-speed relay or its fuse. Check whether the fans spin with the A/C on
 , хотя ЭБУ уже включил вентилятор	, though the ECU has already turned on the fan
  с включённым кондиционером	 with the A/C on
@@ -3282,8 +3328,7 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 Так бывает при воздухе в системе охлаждения и при прорыве газов через прокладку ГБЦ. Проверьте уровень антифриза и нет ли пузырей в расширительном бачке	This happens with air in the cooling system and with gases through the head gasket. Check the coolant level and whether there are bubbles in the expansion tank
 На этом моторе прокладка ГБЦ обычно течёт наружу: проверьте уровень антифриза и нет ли потёков на стыке головки и блока	On this engine the head gasket usually leaks outward: check the coolant level and whether there are leaks at the head and block joint
 Так бывает при воздухе в системе охлаждения, реже из-за прокладки ГБЦ. Проверьте уровень антифриза и нет ли пузырей в расширительном бачке	This happens with air in the cooling system, more rarely because of the head gasket. Check the coolant level and whether there are bubbles in the expansion tank
-На полном газу воздух во впуске горячее улицы на #° (#° при #° на улице). 	At full throttle intake air is #° hotter than outside (#° at #° outside). 
-{}Впуск и интеркулер перегреты: пробка, стоянка с работающим мотором, забитые соты. От этого мотор склонен к детонации, дайте машине проехать спокойно	{}The intake and intercooler are overheated: a jam, standing with the engine on, clogged core. This makes the engine prone to knock, let the car drive calmly
+На полном газу воздух на входе на #° горячее, чем при пуске после стоянки. Мотор больше склонен к детонации	At full throttle the intake air is #° hotter than at the start after parking. The engine is more prone to knock
 На полном газу на {}-й передаче обороты выше обычного на #%: {} вместо примерно {} на этой скорости. 	At full throttle in gear {} rpm is #% above usual: {} instead of about {} at this speed. 
 {}Похоже на проскальзывание гидротрансформатора или фрикционов: проверьте уровень и состояние ATF и ошибки коробки	{}It looks like torque converter or clutch pack slip: check the ATF level and condition and transmission codes
 На полном газу на {}-й передаче обороты растут быстрее скорости: {} вместо примерно {} (на #% выше). 	At full throttle in gear {} rpm rises faster than speed: {} instead of about {} (#% higher). 
@@ -3303,10 +3348,10 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 Коробка перегрета: ATF {}°. Сбавьте нагрузку, дайте ей остыть на ходу без рывков, проверьте радиатор и уровень масла	Transmission overheated: ATF {}°. Reduce load, let it cool on the move without jerks, check the cooler and oil level
 Масло в коробке выше 100°. В пробке на долгих стоянках лучше ставить N или P, а в горку и с прицепом ехать спокойнее	Transmission oil above 100°. In a jam on long stops better select N or P, and go easier uphill and with a trailer
 Горит лампа температуры коробки: блок АКПП сам видит перегрев или неисправность. Снизьте нагрузку и прочитайте ошибки АКПП	Transmission temperature lamp is on: the unit itself sees overheating or a fault. Reduce load and read the transmission codes
-Коробка ушла в аварийный режим и держит третью передачу. Ехать можно спокойно до сервиса, но без нагрузки, и нужно прочитать ошибки АКПП	The transmission went into limp mode and holds third gear. You can drive calmly to a service, but without load, and the codes need reading
+Коробка держит третью передачу на разных скоростях. Так бывает в аварийном режиме: езжайте без нагрузки и прочитайте ошибки АКПП	The gearbox holds third gear at different speeds. Limp mode does this: drive without load and read the gearbox codes
 Блокировка гидротрансформатора проскальзывает: мотор крутится на {} об/мин быстрее турбины. Начните с проверки уровня и замены масла в коробке, старое масло часто даёт именно это	Torque converter lock-up is slipping: the engine turns {} rpm faster than the turbine. Start by checking the level and changing the transmission oil, old oil often gives exactly this
 Передние и задние колёса крутятся с разной скоростью (на #%), похоже на разный износ или давление в шинах. 	Front and rear wheels turn at different speeds (by #%), it looks like different wear or tyre pressure. 
-{}Для полного привода Subaru это вредно: муфта постоянно работает на проскальзывание	{}This is harmful for Subaru AWD: the clutch keeps working in slip
+{}Для полного привода это лишняя нагрузка. Сравните давление и износ шин	{}This loads the AWD. Compare the tyre pressures and wear
 Нагрузка, г/об	Load, g/rev
 Наддув (отн.)	Boost (rel.)
 Высота GPS	GPS altitude
@@ -3367,6 +3412,7 @@ Wi-Fi адаптер {}:{} не отвечает	Wi-Fi adapter {}:{} doesn't ans
 ЭБУ молчит, переподключаю кабель…	ECU silent, reconnecting the cable…
 SSM молчит, пробую стандартный OBD-II…	SSM silent, trying standard OBD-II…
 ЭБУ {} ответил на init, но не отдаёт параметры	ECU {} answered init but gives no parameters
+{}: идёт воспроизведение записи CAN, данные машины не читаются	{}: a CAN recording is being played, the car's data isn't read
 Слушаю CAN без диагностики: видно кадров {}	Listening to CAN without diagnostics: frames seen {}
 Тихий режим: на K-линии второй диагност (ноутбук). Не мешаю ему, читаю то, что он спрашивает	Quiet mode: a second diagnostic tool on K-line (laptop). Not disturbing it, reading what it asks
 Связи с ЭБУ нет уже {} мин, а магнитола работает. Если зажигание выключено, она разряжает аккумулятор: за ночь он может сесть так, что машина не заведётся. Проверьте, что провод ACC отключается вместе с ключом	No ECU link for {} min, and the head unit is running. If the ignition is off, it drains the battery: overnight it may go so flat the car won't start. Check that the ACC wire switches off with the key
@@ -3378,6 +3424,9 @@ Link ({}, ID #) · CANable # кбит	Link ({}, ID #) · CANable # kbit
 CANable: на шине {} ID, поток Link (Dash2Pro или Generic Dash) не найден. Что идёт по CAN: Настройки, Машина и адаптер	CANable: {} IDs on the bus, no Link stream (Dash2Pro or Generic Dash) found. What is on CAN: Settings, Car and adapter
 АКПП: недоступна в режиме OBD-II	Transmission: unavailable in OBD-II mode
 OBD-II · {}: основные параметры (SSM не ответил)	OBD-II · {}: main parameters (SSM didn't answer)
+OBD-II · {}: основные параметры	OBD-II · {}: main parameters
+Подключаюсь по OBD-II, как в прошлый раз…	Connecting over OBD-II, as last time…
+ЭБУ не отвечает: зажигание выключено или адаптер отошёл	The ECU doesn't answer: the ignition is off or the adapter came loose
 SSM молчит, пробую OBD-II по K-line (KWP2000, ISO 9141-2)…	SSM silent, trying OBD-II on K-line (KWP2000, ISO 9141-2)…
 год ?	year ?
 Подбираю параметры ЭБУ {}…	Picking parameters for ECU {}…
@@ -3496,8 +3545,10 @@ USB-адаптер ШДК сейчас открыт другой частью п
 {}генератор должен давать #–# В, проверьте его и ремень	{}the alternator should give #–# V, check it and the belt
 Перезаряд: # В. Неисправен регулятор генератора, это портит аккумулятор и электронику	Overcharge: # V. The alternator regulator is faulty, this ruins the battery and electronics
 Напряжение зарядки высокое: # В. Проверьте регулятор генератора	Charging voltage is high: # V. Check the alternator regulator
-Напряжение # В на ходу у этой Subaru нормально: блок двигателя сам временно отключает зарядку при малой нагрузке. 	Voltage # V on the move is normal for this Subaru: the engine unit itself temporarily turns off charging at low load. 
-{}Включите фары или печку, и зарядка вернётся	{}Turn on headlights or the heater, and charging returns
+Напряжение на ходу # В. Похоже, блок двигателя сам отключил зарядку: на Subaru #–# при малой нагрузке так и бывает. 	Voltage on the move # V. It looks like the engine unit has turned charging off itself: a #–# Subaru does that at low load. 
+Напряжение # В, и уже # мин езды оно не поднимается до # В. Или генератор не заряжает, или зарядку отключил блок двигателя: на Subaru #–# при малой нагрузке так бывает. 	Voltage # V, and for # min of driving it has not come up to # V. Either the alternator is not charging, or the engine unit has turned charging off: a #–# Subaru does that at low load. 
+{}Включите фары и печку: если напряжение не поднимется выше # В, проверьте генератор и ремень	{}Turn on the headlights and the heater: if the voltage does not rise above # V, check the alternator and the belt
+Включите фары и печку: если напряжение не поднимется выше 13,5 В, проверьте генератор и ремень	Turn on the headlights and the heater: if the voltage does not rise above 13.5 V, check the alternator and the belt
 Слабый пуск: напряжение падало до # В — проверьте аккумулятор	Weak start: voltage fell to # V: check the battery
 После пуска напряжение минуту не поднимается до 13,2 В — проверьте генератор и АКБ	After a start voltage doesn't rise to 13.2 V for a minute: check the alternator and battery
 выпускные	exhaust
@@ -3561,6 +3612,8 @@ USB-адаптер ШДК сейчас открыт другой частью п
 GPS # Гц	GPS # Hz
 ЭБУ ~# Гц	ECU ~# Hz
 {}, точность около ±{} с	{}, accuracy about ±{} s
+{}, скорость не сверена с GPS, точность около ±{} с	{}, speed not checked against GPS, accuracy about ±{} s
+, скорость не сверена с GPS	, speed not checked against GPS
 ЭБУ ~# Гц ×#	ECU ~# Hz ×#
  по GPS замера	 by the run's GPS
 Переднее левое	Front left
@@ -3752,6 +3805,9 @@ AFR (ШДК)	AFR (wideband)
 Напряжение на бензонасосе	Fuel pump voltage
 Уровень топлива (провод бака)	Fuel level (tank wire)
 Заменит расчётную температуру масла везде: прогрев, турботаймер, 3D мотор, карточка масла	Replaces the calculated oil temperature everywhere: warm-up, turbo timer, 3D engine, oil card
+Предупредит голосом, если давление упало почти до нуля или стало намного ниже обычного для вашей машины на этих оборотах. Обычное приложение запомнит само за несколько поездок на прогретом масле	Warns by voice if pressure fell almost to zero or far below what is usual for your car at this rpm. The app learns the usual by itself in a few drives with warm oil
+Давление масла # бар, а для # оборотов у вашей машины обычно около #: проверьте уровень масла	Oil pressure # bar, while # rpm usually gives about # in your car: check the oil level
+Роль заработает, когда датчик хоть раз покажет настоящее значение, а не ноль	The role starts working once the sensor has shown a real value, not zero
 Предупредит голосом, если давление ниже заводской нормы для этих оборотов, и сразу, если оно упало почти до нуля	Warns by voice if pressure is below the factory norm for this rpm, and at once if it fell almost to zero
 Будет в логах и на плитках рядом с AFR от ЭБУ. Если у ЭБУ своего ШДК нет, заменит его везде: плитка AFR, расход, предупреждения о смеси	Shows in logs and on tiles next to the ECU's AFR. If the ECU has no wideband of its own, replaces it everywhere: AFR tile, consumption, mixture warnings
 Предупредит, если выхлоп горячее порога. Термопар можно до четырёх, по одной на цилиндр: тревога по самой горячей	Warns if the exhaust is hotter than the threshold. Up to four thermocouples, one per cylinder: the alarm goes by the hottest
@@ -3846,6 +3902,14 @@ GM / Continental, 50–150 Гц = 0–100 % этанола	GM / Continental, 50�
 нет входа	no input
 нет такого входа	no such input
 обрыв: нет сигнала	open circuit: no signal
+сигнал ниже нуля датчика	signal below the sensor's zero
+У исправного датчика при нуле давления 0,5 В. Проверьте его питание 5 В и массу	A healthy sensor gives 0.5 V at zero pressure. Check its 5 V supply and ground
+модуль АЦП не отвечает	the ADC module doesn't answer
+Плата видела модуль ADS1115 при включении, а сейчас он молчит. Проверьте его питание, массу и провода SDA и SCL	The board saw the ADS1115 module at start, and now it is silent. Check its supply, ground and the SDA and SCL wires
+ошибка датчика	sensor fault
+Датчик шлёт 50–150 Гц. Другая частота это его сигнал ошибки (вода или грязь в топливе) или помехи на проводе	The sensor sends 50–150 Hz. Another frequency is its fault signal (water or dirt in the fuel) or noise on the wire
+плата молчит	the board is silent
+Плата молчит	The board is silent
 замыкание на 5 В	short to 5 V
 обрыв: датчик не подключён	open circuit: sensor not connected
 замыкание на массу	short to ground
@@ -3992,6 +4056,9 @@ AFR (смесь)	AFR (mixture)
 кПа абс.	kPa abs.
 кПа отн.	kPa rel.
 кПа отн. уровня моря	kPa rel. sea level
+бар абс.	bar abs.
+бар отн.	bar rel.
+бар отн. уровня моря	bar rel. sea level
 пропусков	misfires
 шагов	steps
 г	g
@@ -4404,6 +4471,115 @@ ABS: датчик ускорения (G-сенсор) — разъём, креп
 #…# В	#…# V
 # с	# s
 {} с	{} s
+// how often the units answer, and the pauses of a log
+Обновление данных	Data rate
+Паузы за минуту	Pauses in the last minute
+Данные АКПП	Transmission data
+{} в секунду	{} a second
+раз в {} с	every {} s
+нет ответа {} с	no answer for {} s
+ответ {} назад	answered {} ago
+измеряю…	measuring…
+{}, самая длинная {} с	{}, the longest {} s
+Считается по ответам ЭБУ. Стрелки между ответами движутся плавно, поэтому на глаз частоту не определить. Без быстрого опроса так часто приходят обороты, газ и наддув, остальное реже, по очереди	Counted from the ECU's answers. Needles move smoothly between them, so the rate can't be judged by eye. Without fast polling this is how often rpm, throttle and boost come, the rest comes less often, in turn
+{} строк/с	{} rows/s
+строка раз в {} с	a row every {} s
+без пауз	no pauses
+паузы: {}, до {} с	pauses: {}, up to {} s
+// warnings over another app
+Когда CarPulse не на экране	While CarPulse is not on the screen
+Карточка на несколько секунд появится поверх навигатора, опасная останется в шторке. На некоторых магнитолах прошивка такие карточки не показывает: проверьте кнопкой	A card shows over the navigator for a few seconds, a dangerous one stays in the notification shade. Some head units' firmware doesn't show such cards: check with the button
+Не показывать	Don't show
+Только опасные	Dangerous only
+Опасные и жёлтые	Dangerous and yellow
+Android не разрешает CarPulse уведомления	Android doesn't let CarPulse show notifications
+Всплывающие карточки CarPulse выключены в настройках Android	CarPulse's pop-up cards are off in Android settings
+Сверните CarPulse: пробная карточка придёт через 5 секунд	Leave CarPulse: a test card will come in 5 seconds
+Так выглядит предупреждение CarPulse	This is what a CarPulse warning looks like
+Работа в фоне выключена: пока CarPulse не на экране, он не следит за машиной	Background work is off: while CarPulse is not on the screen it doesn't watch the car
+Опасные предупреждения	Dangerous warnings
+Открыть настройки	Open settings
+// the journal of trouble codes and the report
+Журнал кодов	Code log
+двигатель	engine
+Появился	Appeared
+Пропал	Gone
+{} между {} и {}	{} between {} and {}
+Появился {} между {} и {}	Appeared {} between {} and {}
+Появился между {} и {}	Appeared between {} and {}
+Появился {} в {}	Appeared {} at {}
+Пропал {} между {} и {}	Gone {} between {} and {}
+Пропал между {} и {}	Gone between {} and {}
+Пропал {} в {}	Gone {} at {}
+Был уже при первой проверке {} в {}	Was there at the first check already, {} at {}
+Сброшен {} в {}	Cleared {} at {}
+Есть сейчас	Present now
+Есть сейчас, хотя {} в {} его сбрасывали	Present now, though it was cleared {} at {}
+Был при последней проверке {} в {}	Was there at the last check, {} at {}
+ и ещё {}	 and {} more
+{} и ещё {}	{} and {} more
+Новые коды ошибок: {}. Подробнее: экран «Ошибки»	New trouble codes: {}. Details: the “Codes” screen
+Новый код ошибки АКПП: {}. Подробнее: экран «Ошибки»	New transmission trouble code: {}. Details: the “Codes” screen
+Новый код ошибки двигателя: {}. Подробнее: экран «Ошибки»	New engine trouble code: {}. Details: the “Codes” screen
+ЭБУ записал новый код ошибки, всего: {}. Прочитайте на экране «Ошибки»	The ECU has stored a new trouble code, {} in all. Read it on the “Codes” screen
+При щадящем обмене коды сами не проверяются. Нажмите «Прочитать ошибки»	With gentle exchange the codes are not checked by themselves. Tap “Read codes”
+У старых ЭБУ (SSM1) коды сами не проверяются. Нажмите «Прочитать ошибки»	On old ECUs (SSM1) the codes are not checked by themselves. Tap “Read codes”
+По OBD-II сама проверяется только лампа и число кодов. Какие это коды, журнал узнаёт после «Прочитать ошибки»	Over OBD-II only the lamp and the number of codes are checked by themselves. The log learns which codes they are after “Read codes”
+Пока пусто	Empty so far
+Пока пусто. CarPulse сам проверяет коды примерно раз в 5 минут, на ходу реже, и записывает сюда новые	Empty so far. CarPulse checks the codes by itself about every 5 minutes, less often on the move, and writes new ones here
+Другая машина	Another car
+Другой ЭБУ, ROM {}	Another ECU, ROM {}
+На этой прошивке ЭБУ этот признак ставится и у исправных машин	With this ECU firmware this flag is set on healthy cars too
+Новый код ошибки	New trouble code
+Появился код, которого не было при прошлой проверке	A code has come that was not there at the check before
+Отчёт	Report
+Отчёт о диагностике	Diagnostic report
+Скопировать	Copy
+Показать VIN	Show VIN
+Отправить отчёт	Send the report
+Ошибки ещё не прочитаны. Закройте отчёт, нажмите «Прочитать ошибки» и откройте его снова: коды попадут сюда	The codes have not been read yet. Close the report, tap “Read codes” and open it again: the codes will be here
+ДЕМО, данные выдуманы	DEMO, the data is made up
+Отчёт CarPulse {}, {}	CarPulse report {}, {}
+Машина: {}	Car: {}
+Пробег: {}	Mileage: {}
+{}: коды не читались	{}: codes not read
+{}, прочитано {}: кодов нет	{}, read {}: no codes
+{}, прочитано {}, кодов: {}	{}, read {}, codes: {}
+есть сейчас	present now
+в памяти	stored
+записан	stored
+ожидает подтверждения	pending
+{}, прочитано {}: записанных кодов нет	{}, read {}: no stored codes
+Ожидающие коды блок не отдал	The unit gave no answer about pending codes
+Показаний нет: ЭБУ не на связи	No readings: the ECU is not connected
+Показания на момент отчёта:	Readings at the time of the report:
+Из журнала кодов:	From the code log:
+Показания взяты из блоков управления. «Кодов нет» не значит, что машина исправна.	The readings come from the control units. “No codes” does not mean the car is healthy.
+Выученный УОЗ	Learned timing
+не готово:	not ready:
+все тесты пройдены	all tests passed
+Стоп-кадр (код {})	Freeze frame (code {})
+// the counters on the trip card
+Счётчик {}	Counter {}
+Счётчик {} с {}	Counter {} since {}
+Сбросить счётчик {}?	Reset counter {}?
+Счёт начнётся заново с этого момента.	The count will start again from now.
+{} обнулятся.	{} will be reset to zero.
+{} и {} обнулятся.	{} and {} will be reset to zero.
+{} и {} л обнулятся.	{} and {} l will be reset to zero.
+{}, бензин {} л и газ {} обнулятся.	{}, {} l of petrol and {} of gas will be reset to zero.
+Счётчики А и Б	Counters A and B
+Два счётчика, которые идут, пока их не сбросить, и не зависят от поездок: расход с ремонта, на этом топливе или в дороге с остановками.	Two counters that run until you reset them and do not depend on the trips: consumption since a repair, on this fuel or on a journey with stops.
+Складывается то же, что в поездке: пробег, топливо и время с работающим мотором. Средний расход — топливо / пробег × 100 от 0,5 км, без километров, на которых топливо не посчитано. Средняя скорость — пробег / время с работающим мотором. Стоимость — по нынешней цене из настроек. В демо счётчики стоят.	The same is added up as in a trip: distance, fuel and time with the engine running. Average consumption is fuel / distance × 100 from 0.5 km on, without the kilometres whose fuel was not counted. Average speed is distance / time with the engine running. The cost is by the present price in the settings. In the demo the counters stand still.
+Поправка расхода по заправкам действует с момента, когда появилась: уже насчитанное не меняется. С ГБО бензин и газ показаны отдельно, а средний расход — в пересчёте на бензин.	The fuel correction from refills works from the moment it appeared: what has been counted does not change. With LPG, petrol and gas are shown apart, and the average consumption is given as petrol.
+// full-throttle pulls found in a log
+Разгоны: {}	Pulls: {}
+передача {}	gear {}
+наддув до {} бар	boost up to {} bar
+AFR в конце {}	AFR at the end {}
+Разгонов с полным газом не найдено	No full-throttle pulls found
+Педаль в этом логе нажимали не больше {} %: полного газа не было	The pedal never went past {} % in this log: no full throttle
+Дроссель в этом логе не поднимался выше {} %, полный газ не определить	The throttle never went past {} % in this log, full throttle can't be told
 Шкала #…{}, на стрелочном виде красная зона с {}.	Scale #…{}, on the needle view the red zone starts at {}.
 Шкала #…{} об/мин.	Scale #…{} rpm.
 в таблице	in the table
@@ -4717,6 +4893,7 @@ Waveshare ESP32-S3 LCD 1,28" круглая (IPS)	Waveshare ESP32-S3 LCD 1.28" r
 Шоурум	Showroom
 Не 	Not 
 файл испорчен	the file is damaged
+лог слишком большой для этой магнитолы	the log is too large for this head unit
 готов	ready
 Голос не запустился	The voice didn't start
 модель	model
@@ -4839,6 +5016,7 @@ G-радар	G-radar
 время	time
 Время и путь считаются по скорости: точность ограничена частотой её данных	Time and distance come from the speed: their accuracy is limited by its data rate
 ЭБУ ~# Гц ×# по GPS замера	ECU ~# Hz ×# fitted to the run's GPS
+ЭБУ ~# Гц, не сверено с GPS	ECU ~# Hz, not checked against GPS
 Разгон 0–60 миль/ч	Acceleration 0–60 mph
 Ожидание: разгонитесь до # миль/ч и затормозите до остановки, замер поймается сам	Waiting: speed up to # mph and brake to a stop, the run is caught by itself
 Загрузка…	Loading…
@@ -4915,8 +5093,13 @@ K-линия занята другим прибором: только слуша
 С даунпайпом или без катализатора на стоковой прошивке так и бывает: турбина дует больше, чем просит карта. Нужна настройка WGDC (скважности вестгейта) под выпуск, до неё не разгоняйтесь в пол	With a downpipe or no catalyst on the stock tune this is what happens: the turbo blows more than the map asks for. The WGDC (wastegate duty) needs tuning for the exhaust; don't floor it until then
 Под наддувом смесь бедная: AFR #	The mixture is lean under boost: AFR #
 , а ЭБУ просит #	, while the ECU asks for #
-{}. На полном газу с наддувом ЭБУ держит около #–#, поэтому # и выше здесь по-настоящему бедно и опасно для поршней, это не ложная тревога. Не давите газ в пол, пока не проверите давление топлива (около # бар, # psi, при снятом вакуумном шланге регулятора, под наддувом растёт вровень с наддувом), топливный фильтр и насос, калибровку ДМРВ после замены впуска, форсунки. Запишите лог разгона для проверки	{}. At full throttle on boost the ECU holds about #–#, so # or leaner here is really lean and dangerous for the pistons, not a false alarm. Don't floor it until you check the fuel pressure (about # bar, # psi, with the regulator's vacuum hose off; under boost it rises one to one with boost), the fuel filter and pump, the MAF scaling after an intake change, the injectors. Record a log of a pull for checking
-Смесь сильно богатая: ЭБУ убирает #% топлива. Растёт расход, нужна проверка	The mixture is very rich: the ECU removes #% of fuel. Consumption goes up, needs checking
+{}. Обычно на турбо-Subaru #–#, а здесь столько просит сам ЭБУ: проверьте прошивку и её настройку	{}. On a turbo Subaru it is usually #–#, and here the ECU itself asks for this: check the firmware and its tune
+. Обычно на турбо-Subaru на полном газу 10,5–12	. On a turbo Subaru at full throttle it is usually 10.5–12
+{}. Бедная смесь под наддувом перегревает поршни. {}	{}. A lean mixture under boost overheats the pistons. {}
+Мотор на газу (AFR здесь в пересчёте на бензин): не давите в пол, пока не проверите редуктор, фильтр и форсунки газа	The engine runs on gas (AFR here is on the petrol scale): do not floor it until you have checked the gas reducer, filter and injectors
+Не давите в пол, пока не проверите давление топлива, фильтр, насос, форсунки и датчик расхода воздуха	Do not floor it until you have checked the fuel pressure, filter, pump, injectors and the MAF sensor
+Под наддувом на полном газу AFR #	Under boost at full throttle AFR is #
+Под наддувом на полном газу AFR #. Моторы с прямым впрыском так и работают. Если раньше было богаче, проверьте давление топлива	Under boost at full throttle AFR is #. Direct injection engines do run like this. If it used to be richer, check the fuel pressure
 Впуск с другим корпусом датчика отмечен в доработках: перекалибруйте ДМРВ в прошивке, без этого и расход по MAF неточен	An intake with another MAF housing is ticked in the mods: rescale the MAF in the tune, until then the MAF-based consumption is off too
 С другим корпусом датчика на впуске (отмечен в доработках) так и бывает: перекалибруйте ДМРВ в прошивке. Кондиционер и обогревы тоже добавляют	With another MAF housing on the intake (ticked in the mods) this is expected: rescale the MAF in the tune. A/C and heaters add some too
 С другим корпусом датчика на впуске (отмечен в доработках) перекалибруйте ДМРВ в прошивке. Иначе ищите подсос воздуха после датчика или грязный датчик	With another MAF housing on the intake (ticked in the mods), rescale the MAF in the tune. Otherwise look for an air leak after the sensor or a dirty sensor
@@ -5322,7 +5505,7 @@ P или N: блок АКПП их не различает	P or N: the transmiss
 Тот же источник, что у полоски плеера внизу экрана: свой плеер, Bluetooth, радио или другое приложение с медиасессией. Перемешивание и повтор есть только у своего плеера: в чужом приложении Android их задать не даёт.	The same source as the player strip at the bottom of the screen: the own player, Bluetooth, radio or another app with a media session. Shuffle and repeat exist only for the own player: Android gives no way to set them in another app.
 Нажатие на название открывает «Медиа».	A tap on the title opens «Media».
 Положение селектора АКПП столбиком P R N D 3 2 1, текущее подсвечено, и передача, на которой едем.	The automatic transmission selector position as a P R N D 3 2 1 column with the current one lit, and the gear you are in.
-Subaru по SSM: положение селектора и передача из блока АКПП 4EAT (байты 0x6B и 0x4A). P и N блок не различает, поэтому в P или N подсвечены обе. Другие машины по OBD-II положение селектора не передают: тогда показывается передача, посчитанная по оборотам и скорости, или «—», если её не определить.	Subaru over SSM: the selector position and the gear from the 4EAT transmission unit (bytes 0x6B and 0x4A). The unit can't tell P from N, so in P or N both are lit. Other cars over OBD-II don't report the selector position: then the card shows the gear worked out from revs and speed, or «—» if it can't be told.
+Subaru по SSM: положение селектора и передача из блока АКПП 4EAT (байты 0x6B и 0x4A). P и N блок не различает, поэтому в P или N подсвечены обе. Другие машины по OBD-II положение селектора не передают: тогда показывается передача, посчитанная по оборотам и скорости, или «—», если её не определить. Бледная передача — последняя прочитанная: после неё уже могло быть переключение.	Subaru over SSM: the selector position and the gear from the 4EAT transmission unit (bytes 0x6B and 0x4A). The unit can't tell P from N, so in P or N both are lit. Other cars over OBD-II don't report the selector position: then the card shows the gear worked out from revs and speed, or «—» if it can't be told. A pale gear is the last one read: a shift since then is possible.
 В ручном режиме SportShift вместо 3 2 1 показывается M. Если места мало, 3, 2 и 1 делят одну строку.	In the SportShift manual mode M is shown instead of 3 2 1. With little room 3, 2 and 1 share one row.
 // ui/MediaYandex.kt
 Любое	Any
@@ -5811,6 +5994,7 @@ CS не задан	CS not set
 Всегда газ (выбрано вручную)	Always gas (set by hand)
 Всегда газ: ждём запуска мотора	Always gas: waiting for the engine to start
 На газу	On gas
+На газу ≈	On gas ≈
 Прогрев до газа{}	Warming up for gas{}
 ещё {} с	{} s left
 ОЖ до {} °C	coolant to {} °C
@@ -5877,6 +6061,7 @@ CS не задан	CS not set
 Остаток газа не известен: отметьте заправку газа «до полного» или впишите остаток в настройках ГБО	Gas left unknown: mark a gas refill “to the cut-off” or enter the level in the LPG settings
 Газ в баллоне	Gas in the tank
 Запас хода на газу	Range on gas
+Запас хода на газу ≈	Range on gas ≈
 Средний расход газа	Average gas consumption
 На газу за поездку	On gas this trip
 Газа за поездку	Gas this trip
@@ -5949,7 +6134,7 @@ CS не задан	CS not set
 Газ после последней заправки газа минус насчитанный с неё расход на газу. Полная заправка = объём баллона × процент заправки (80 % у пропана). Датчик уровня газа приложение не читает.	Gas after the last gas refill minus the consumption counted since. A full fill = tank size × fill percent (80 % for propane). The app doesn't read a gas level sensor.
 «—», пока уровень ни разу не задан: отметьте заправку газа «до отсечки» или впишите остаток в настройках ГБО.	“—” while the level was never set: mark a gas refill “to the cut-off” or enter the level in the LPG settings.
 Сколько ещё можно проехать на газу в баллоне.	How far the gas in the tank still goes.
-Остаток газа / средний расход газа за последние 300 км на газу × 100. Пока на газу проехано меньше 20 км — по среднему бензиновому расходу, умноженному на коэффициент газа.	Gas left / average gas consumption over the last 300 km on gas × 100. Under 20 km on gas: by the average petrol consumption times the gas coefficient.
+Остаток газа / средний расход газа за последние 300 км на газу × 100. Пока на газу проехано меньше 20 км — по среднему бензиновому расходу, умноженному на коэффициент газа. Пока и его нет, запаса хода нет.	Gas left / average gas consumption over the last 300 km on gas × 100. Under 20 km on gas: by the average petrol consumption times the gas coefficient. Until that is known too, there is no range.
 Средний расход газа на 100 км пути на газу: литры пропана или м³ метана.	Average gas consumption per 100 km on gas: litres of propane or m³ of methane.
 Газ / километры на газу за последние 300 км на газу. Показывается после 20 км на газу. Метан — всегда м³ на 100 км.	Gas / km on gas over the last 300 km on gas. Shows after 20 km on gas. Methane is always m³ per 100 km.
 Пропан — на 15–25 % больше бензинового расхода.	Propane: 15–25 % more than the petrol consumption.
@@ -5994,8 +6179,8 @@ IAM подбирается заново	IAM is being relearned
 Похоже на ложную детонацию от щелчков коробки	Looks like false knock from the gearbox's clicks
 Перенаддув	Overboost
 Наддув выше обычного для этой машины	Boost above what is usual for this car
-Отсечка по наддуву	Boost fuel cut
-ЭБУ отключил топливо из-за превышения наддува	The ECU cut fuel for too much boost
+Отсечка топлива на разгоне	Fuel cut on acceleration
+ЭБУ на мгновение отключил топливо на полном газу	The ECU briefly cut the fuel at full throttle
 Наддув на пружине	Boost on the wastegate spring
 ЭБУ отключил управление наддувом после перенаддува	The ECU gave up boost control after an overboost
 Недодув	Underboost
@@ -6012,7 +6197,7 @@ IAM подбирается заново	IAM is being relearned
 Смесь беднее цели на полной нагрузке	The mixture is leaner than its target at full load
 Интеркулер снимает мало тепла на разгоне	The intercooler takes little heat away during a pull
 Горячий воздух во впуске	Hot intake air
-На полном газу воздух намного горячее улицы	At full throttle the air is much hotter than outside
+На полном газу воздух на входе намного горячее, чем при пуске	At full throttle the intake air is much hotter than at the start
 Датчик давления на пределе	Pressure sensor at its limit
 Стандартный параметр не показывает наддув выше 255 кПа	The standard parameter doesn't show boost above 255 kPa
 Сколько подождать на холостых перед выключением	How long to idle before switching the engine off
@@ -6022,8 +6207,8 @@ IAM подбирается заново	IAM is being relearned
 ЭБУ постоянно убирает топливо	The ECU keeps taking fuel away
 Бедно на холостых	Lean at idle
 На холостых ЭБУ добавляет больше топлива, чем в движении	At idle the ECU adds more fuel than when driving
-Резкий уход смеси	Sudden mixture swing
-Коррекция смеси вдруг ушла из нормы	The fuel correction suddenly left its normal range
+Коррекция смеси на пределе	Fuel correction at its limit
+ЭБУ добавляет или убирает почти всё, что может	The ECU adds or removes nearly all it can
 Датчик состава смеси не работает	Air/fuel sensor not working
 ЭБУ не пользуется датчиком и работает вслепую	The ECU doesn't use the sensor and runs blind
 Коррекция смеси качается	Fuel correction swings
@@ -6096,7 +6281,7 @@ AVCS не возвращается	AVCS doesn't return
 Перезаряд	Overcharging
 Напряжение зарядки выше 15 В	Charging voltage above 15 V
 Умная зарядка Subaru	Subaru smart charging
-Подсказка: 12,5–13 В на ходу у этой машины норма	A hint: 12.5–13 V while driving is normal for this car
+Подсказка: 12,5–13 В на ходу, и как отличить от неисправного генератора	A hint: 12.5–13 V while driving, and how to tell it from a faulty alternator
 Аккумулятор разряжен	Battery flat
 Напряжение на стоянке ниже 12,2 В	Parked voltage below 12.2 V
 Слабый пуск	Weak start
@@ -6177,7 +6362,7 @@ Android снял выбор после аварийного закрытия	And
 Приложения в верхней строке	Apps in the top bar
 До {} значков рядом с кнопкой темы: любая кнопка запуска или любое приложение. На узком экране они теснят показатели верхней панели	Up to {} icons next to the theme button: any launch button or any app. On a narrow screen they take room from the top bar's values
 Заменить	Replace
-+ Добавить значок	+ Add an icon
+Добавить значок	Add an icon
 Кнопка запуска «{}»	Launch button “{}”
 Кнопка запуска удалена: замените или уберите	Launch button deleted: replace or remove it
 Значок в верхней строке	Icon in the top bar
@@ -6274,6 +6459,10 @@ HUD-сетка	HUD grid
 Красное (опасное) всё равно покажется раз за поездку и останется в журнале	A red (dangerous) one still shows once a trip and stays in the journal
 Группы проверок включаются и выключаются в Настройки → «Функции», каждое предупреждение отдельно — в Мониторинг → «Предупреждения» или кнопкой «Не показывать такие» на самом баннере (у жёлтых; красные — только в «Предупреждениях»).	Groups of checks are switched on and off in Settings → «Features», each warning on its own in Monitoring → «Warnings» or with «Don't show these» on the banner itself (yellow ones; red ones only in «Warnings»).
 связь восстанавливается…	link recovering…
+24 ч назад	24 h ago
+нет новых данных	no new data
+Нет новых данных	No new data
+Нет свежих данных от машины	No fresh data from the car
 Кабель перестал слышать линию: переподключаю…	The cable no longer hears the line: reconnecting…
 Беречь быстрый опрос	Spare the fast poll
 Если ЭБУ замолкает, когда быстрый опрос прерывают (бывает на Legacy/Outback BP), АКПП читается раз в минуту, а коды ошибок — только в паузах опроса. Данные двигателя тогда идут без перерывов	If the ECU falls silent when the fast poll is interrupted (seen on the Legacy/Outback BP), the transmission is read once a minute and the trouble codes only in the poll's pauses. The engine data then come without breaks
@@ -6293,7 +6482,9 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 ДМРВ на пределе шкалы	MAF sensor at the top of its scale
 Датчик расхода воздуха упёрся в 5 В под нагрузкой	The mass airflow sensor hit 5 V under load
 Пропуски зажигания в цилиндре {}: {} за минуту по счётчику ЭБУ, в остальных нет. Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку	Misfires in cylinder {}: {} in a minute by the ECU's counter, none in the others. Check that cylinder's spark plug and coil (swap them with a neighbour's and see whether the misfires follow), then its injector
-Пропуски зажигания сразу в нескольких цилиндрах ({}). Общая причина: бедная смесь (подсос воздуха, давление топлива), плохой бензин, свечи с большим пробегом	Misfires in several cylinders at once ({}). A shared cause: a lean mixture (an air leak, fuel pressure), bad fuel, worn spark plugs
+Пропуски зажигания сразу в нескольких цилиндрах ({}). Так бывает от общей причины: бедная смесь (подсос воздуха, давление топлива), плохой бензин, старые свечи	Misfires in several cylinders at once ({}). A shared cause does this: a lean mixture (an air leak, fuel pressure), bad fuel, old spark plugs
+Редкие пропуски зажигания сразу в нескольких цилиндрах ({}), меньше # % вспышек за минуту. Если повторяется, проверьте свечи и бензин	Rare misfires in several cylinders at once ({}), under # % of the ignitions in a minute. If it repeats, check the plugs and the fuel
+Редкие пропуски зажигания в цилиндре {}: {} за минуту по счётчику ЭБУ, это меньше # % вспышек. Если повторяется, проверьте свечу и катушку этого цилиндра	Rare misfires in cylinder {}: {} in a minute by the ECU's counter, under # % of the ignitions. If it repeats, check that cylinder's plug and coil
 Датчик расхода воздуха упёрся в предел шкалы ({} В): воздуха проходит больше, чем он может измерить, и ЭБУ льёт топливо по заниженному расходу. Нужен датчик в большем корпусе и перенастройка, иначе смесь бедная на полной нагрузке	The mass airflow sensor is at the top of its scale ({} V): more air flows than it can measure, and the ECU meters fuel for too little air. It needs a sensor in a larger housing and a retune, otherwise the mixture runs lean at full load
 Угол зажигания (сырое значение, не градусы)	Ignition timing (raw value, not degrees)
 Коррекция смеси (адрес не подтверждён)	A/F correction (address not confirmed)
@@ -6964,7 +7155,7 @@ K-линия в порядке, но ЭБУ молчит ({}). Зажигани�
 Ещё: Настройки → Функции → «Давление в шинах (TPMS)», тот же переключатель	More: Settings → Features → “Tyre pressure (TPMS)”, the same switch
 Ещё: Функции → «Быстрый опрос», «AVCS»	More: Features → “Fast polling”, “AVCS”
 Ещё: Функции → «Быстрый опрос», «AVCS», «Опрос АКПП»	More: Features → “Fast polling”, “AVCS”, “Transmission polling”
-Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. Точнее станет после заправок до полного. Это же поле — слева в «Топливо»	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 260 NA, 0.6 ms. More accurate after full refills. The same field is on the left in “Fuel”
+Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В (как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 360 у атмо, 0,6 мс. Точнее станет после заправок до полного. Это же поле — слева в «Топливо»	Without MAF, consumption is calculated by injection time: enter your injectors' flow and opening time at 14 V (as in the Link setup, the app recalculates by voltage). Empty: stock 380 turbo, 360 NA, 0.6 ms. More accurate after full refills. The same field is on the left in “Fuel”
 Подробный лог всех параметров, пока работает двигатель.	A detailed log of all parameters while the engine runs.
 Опрос ЭБУ, расход, поездки, логи и голосовой помощник продолжаются, когда приложение свёрнуто или открыто другое	ECU polling, consumption, trips, logs and the voice assistant continue when the app is minimised or another one is open
 после звонка микрофон свободен ещё {} мин. Вернуть сейчас: выключите и включите помощника	after a call the microphone stays free for {} more min. To get it back now, switch the assistant off and on
@@ -6999,7 +7190,6 @@ Multitronics Bluetooth · экспериментально	Multitronics Bluetoot
 , оценка	, estimate
 Масло, оценка	Oil, estimate
 Темп. масла, оценка	Oil temp, estimate
-Расход, л/100 км	Consumption, l/100 km
 оценка	estimate
 Новый файл-таблица (CSV) начинается при запуске двигателя и закрывается, когда он заглушен. В нём параметры двигателя, АКПП и GPS на каждом опросе. С «Запись лога кнопкой обогрева» нажатие обогрева заднего стекла пишет ещё и отдельный файл «…_defog», обычный лог при этом не прерывается. Старые файлы удаляются по сроку хранения, папка — не больше 200 МБ.	A new spreadsheet file (CSV) starts when the engine starts and closes when it stops. It holds the engine, gearbox and GPS values of every poll. With “Log by the defogger button”, pressing the rear window defogger also writes a separate “…_defog” file; the usual log is not interrupted. Old files are deleted after the keep time; the folder stays under 200 MB.
 ЭБУ не сообщает эту кнопку: отдельного файла не будет	The ECU doesn't report this button: there will be no separate file
@@ -7133,6 +7323,7 @@ LED-кольца и таблица	LED rings and a table
 Тёмные карточки с графиком последних двух минут и отметкой «Норма»	Dark cards with a chart of the last two minutes and a “Normal” mark
 Разрежение, целевой наддув, абсолютное и атмосферное давление, в том числе у параметров со страницы «Датчики». Карточка «Наддув» всегда в барах. Логи всегда в кПа	Vacuum, target boost, absolute and atmospheric pressure, including the parameters from the Sensors page. The Boost card is always in bar. Logs are always in kPa
 Скорость, пробег, запас хода и расход. Топливо в литрах, температура не меняется. Логи всегда в километрах	Speed, mileage, range and consumption. Fuel stays in litres, temperature doesn't change. Logs are always in kilometres
+Расход в милях на галлон США (3,785 л). Британский галлон больше: цифры будут в 1,2 раза выше	Consumption is in miles per US gallon (3.785 l). The UK gallon is larger: its figures are 1.2 times higher
 Скорость на приборах	Speed on the gauges
 Блок двигателя может врать из-за других шин или главной пары. Поездки, замеры и предупреждения от этого выбора не меняются	The engine unit may be off because of other tyres or a different final drive. Trips, runs and warnings don't change with this choice
 Из ЭБУ	From the ECU
@@ -7142,7 +7333,7 @@ LED-кольца и таблица	LED rings and a table
 Поправка сама, по GPS	Automatic, from GPS
 Своя	My own
 Щадящий обмен	Gentle exchange
-Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Показания обновляются примерно раз в 1–2 секунды. Для машин, где после подключения загораются лампы ABS или DCCD: поможет ли, пока не проверено	Short requests with pauses, no fast poll, no trouble codes and no checks on connecting. Readings update about every 1–2 seconds. For cars where the ABS or DCCD lamps light after connecting: whether it helps is not verified yet
+Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Обороты, газ и наддув обновляются около раза в секунду, остальное раз в 2–9 секунд. Нужен, только если лампы ABS или DCCD загораются и с выключенным быстрым опросом	Short requests with pauses, without fast polling, trouble codes or checks at connection. RPM, throttle and boost update about once a second, the rest every 2–9 seconds. Needed only if the ABS or DCCD lamps light with fast polling off too
 Кабель забирает другое приложение. Закройте его, CarPulse подключится сам	Another app keeps taking the cable. Close it and CarPulse will connect by itself
 разрежение	vacuum
 Нет доступа к USB-кабелю: в окне Android поставьте галочку и нажмите «ОК». Окна нет: подождите полминуты или отключите и снова подключите кабель	No access to the USB cable: in Android's window tick the box and press OK. No window: wait half a minute or unplug the cable and plug it in again
@@ -7160,3 +7351,121 @@ LED-кольца и таблица	LED rings and a table
 касанием	by a tap
 Примерно так будет на экране машины: размер и форму задаёт магнитола, значения вживую	About how it will look on the car's screen: the head unit sets the size and shape, the values are live
 Дизайн стрелки на экране машины	Dial design on the car's screen
+Поделиться…	Share…
+Быстрый опрос выключен	Fast polling is off
+На Impreza STI с таким же ЭБУ во время быстрого опроса загорались лампы ABS и DCCD. Пока они горят, ABS может не работать, поэтому на этой машине быстрый опрос теперь выключен	On an Impreza STI with the same ECU the ABS and DCCD lamps lit during fast polling. While they are lit the ABS may not work, so fast polling is now off on this car
+Если лампы горят: остановитесь, выключите зажигание и запустите двигатель снова	If the lamps are lit: stop, switch the ignition off and start the engine again
+Обороты, газ и наддув обновляются около 5 раз в секунду и без него. Включить обратно: Настройки → Функции → «Быстрый опрос»	RPM, throttle and boost still update about 5 times a second without it. To turn it back on: Settings → Features → “Fast polling”
+Записано: лампы горят. Отправьте журнал разработчику	Noted: the lamps are lit. Send the journal to the developer
+Записано: лампы не горят	Noted: the lamps are not lit
+Лампы ABS и DCCD сейчас. Отметьте после каждого запуска двигателя: в журнал попадёт время от запуска, по нему ищем причину	The ABS and DCCD lamps now. Mark them after each engine start: the journal gets the time since the start, which helps find the cause
+Лампы ABS/DCCD горят	ABS/DCCD lamps lit
+не горят	not lit
+На машине с таким ЭБУ с ним загорались лампы ABS и DCCD: пока они горят, ABS может не работать	On a car with this ECU the ABS and DCCD lamps lit with it on: while they are lit the ABS may not work
+Bluetooth магнитолы	The head unit's Bluetooth
+Отсюда телефон не виден, ▶ откроет её плеер	The phone can't be seen from here, ▶ opens the unit's own player
+Идёт звонок, музыка подождёт	A call is on, the music can wait
+У магнитолы сейчас другой источник звука	The head unit is on another sound source now
+Телефон не подключён	The phone is not connected
+Подключите его в Bluetooth магнитолы	Connect it in the head unit's Bluetooth
+Телефон ещё не передал название трека	The phone hasn't sent the track name yet
+Телефон подключён, музыка не играет	The phone is connected, no music plays
+Радио магнитолы	The head unit's radio
+Отсюда видна частота и работает поиск станций: ⏮ и ⏭. Точную частоту и диапазон выбирайте в приложении радио магнитолы.	From here you see the frequency and can search for stations: ⏮ and ⏭. Choose the exact frequency and the band in the head unit's radio app.
+Открыть радио магнитолы	Open the head unit's radio
+Опрос по очереди	Read in turns
+Возраст отката, мс	Knock pull age, ms
+Возраст УОЗ, мс	Timing age, ms
+Возраст самого старого значения, мс	Oldest value age, ms
+// ui/InfoTexts.kt ui/LogSettingsScreens.kt ui/Metrics.kt ui/LogViewer.kt ui/GaugePresets.kt ui/VideoScreen.kt ui/TorrentUi.kt ui/VideoPlayer.kt service/Voice.kt service/Analyzer.kt service/EcuService.kt data/Updater.kt service/LogUpload.kt torrent/TorrentCatalog.kt service/Tpms.kt data/AutoDisplay.kt torrent/TorrentPlaybackError.kt torrent/JacredClient.kt
+Строки выбираются в режиме редактирования (долгое нажатие), до {}. Мин и макс считаются при работающем моторе и начинаются заново с новой поездкой.	Rows are chosen in edit mode (a long press), up to {}. Min and max count while the engine runs and start again with a new trip.
+Уровень сигнала и 2G–5G рядом с GPS. Найден: {}. Нажатие открывает настройки SIM и мобильной сети. Тип сети виден на Android # и новее	Signal strength and 2G–5G next to GPS. Found: {}. A tap opens the SIM and mobile network settings. The network type shows on Android # and newer
+вторую сторону ЭБУ не отдаёт	the ECU doesn't give the other side
+ср	avg
+макс	max
+Ночь: HUD	Night: HUD
+Поиск на {}	Search on {}
+Подборка: {}. Найдите фильм через поиск выше	Picks: {}. Find a film with the search above
+Сейчас смотрят	Watched now
+торрент	torrent
+сериал	series
+фильм	film
+Здесь появятся установленные приложения онлайн-кинотеатров: Кинопоиск, Okko, Wink, ivi, Start, Premier, Kion, VK Видео, YouTube. Поставьте нужное на магнитолу, и оно откроется отсюда.{}	The installed apps of online cinemas appear here: Kinopoisk, Okko, Wink, ivi, Start, Premier, Kion, VK Video, YouTube. Install the one you need on the head unit and it opens from here.{}
+ Поиск выше ищет видео на YouTube.	 The search above looks for videos on YouTube.
+другая страна: YouTube и приложения кинотеатров	another country: YouTube and the cinema apps
+{}ts.kg и oc.kg открываются только из Кыргызстана. «Авто» спрашивает их сервер раз в # часов: отказ значит другую страну, и тогда вместо них {} и приложения онлайн-кинотеатров.	{}ts.kg and oc.kg open only from Kyrgyzstan. “Auto” asks their server once every # hours: a refusal means another country, and then {} and the online cinema apps take their place.
+Поиск YouTube работает и без ключа. С ключом он идёт через официальный YouTube Data API. Ключ бесплатный: Google Cloud Console → YouTube Data API v3 → «Создать учётные данные». Хранится только на этом устройстве. Если WebView на магнитоле старый, видео YouTube открывается в приложении YouTube.	The YouTube search works without a key too. With a key it goes through the official YouTube Data API. The key is free: Google Cloud Console → YouTube Data API v3 → “Create credentials”. It is kept on this device only. If the head unit's WebView is old, a YouTube video opens in the YouTube app.
+Торрент	Torrent
+Поиск по открытым трекерам выключен. Включите в настройках, если хотите видеть здесь раздачи.	The search over open trackers is off. Turn it on in the settings to see releases here.
+Введите название в поиске выше — покажу живые раздачи.	Type a title in the search above to see live releases.
+Торрент: выбор раздачи только на стоянке	Torrent: a release can be chosen only when parked
+Машина едет: выбрать и открыть новую раздачу нельзя. То, что уже играет, продолжит играть. Остановитесь, и можно будет открыть следующую.	The car is moving: a new release can't be chosen or opened. What is playing goes on. Stop to open the next one.
+Раздач не нашлось	No releases found
+Подключаюсь к раздаче…	Connecting to the release…
+Это видео магнитола не декодирует ({}). Выберите раздачу с H.264 (AVC, x264), без HEVC # бит и HDR	The head unit can't decode this video ({}). Choose a release in H.264 (AVC, x264), without HEVC # bit and HDR
+кодек	codec
+Ищу пиров…	Looking for peers…
+Загружаю начало: {} сид., {} пиров	Loading the start: {} seeds, {} peers
+Выберите серию	Choose an episode
+{} в раздаче	{} in the release
+Показывать раздел «Торрент» в Видео	Show the “Torrent” section in Video
+Качает и хранит временные файлы во внутренней памяти. Включено по умолчанию.	Downloads and keeps temporary files in the internal storage. On by default.
+Кэш на диске: {} МБ	Cache on disk: {} MB
+Удаляется при закрытии приложения.	Deleted when the app closes.
+jacred.su, jac.red — через запятую, пусто = по умолчанию	jacred.su, jac.red — separated by commas, empty = default
+Очистить кэш	Clear the cache
+{} не отдаёт это видео. Попробуйте ещё раз или другое	{} doesn't give this video. Try again or pick another
+YouTube не отдаёт это видео (возрастное, удалено или закрыто в вашей стране)	YouTube doesn't give this video (age-restricted, removed or blocked in your country)
+вольт	volts
+миль на галлон	miles per gallon
+литров на сотню	litres per hundred
+{}ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. Пока IAM не дошёл до #, не давите газ в пол	{}The ECU is giving the ignition timing back little by little: that happens after an ECU reset and after bad fuel. Until the IAM reaches #, don't floor it
+{}Так бывает, если ЭБУ сбрасывали (снимали клемму, стирали ошибки) или если мотор детонировал, пока приложение не было подключено. Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол	{}This happens if the ECU was reset (the battery disconnected, the codes cleared) or if the engine knocked while the app was not connected. If there was no reset, fill up with good fuel and don't floor it for now
+Идёт звонок: связь с ЭБУ на паузе, чтобы собеседник вас слышал	A call is on: the ECU link is paused so that you can be heard
+{}. Был подключён и пропал: магнитола могла перезагрузиться с зажиганием. Перевоткните кабель или попробуйте другой USB-порт	{}. It was connected and went away: the head unit may have restarted with the ignition. Plug the cable in again or try another USB port
+Кабель не отвечает по USB. Сбрасываю USB-порт; не поможет — перевоткните кабель или попробуйте другой порт USB	The cable doesn't answer over USB. Resetting the USB port; if that doesn't help, plug the cable in again or try another USB port
+Магнитола не отправляет запросы в кабель. Возможно, магнитола перезагрузилась с зажиганием. Попробуйте другой порт USB или перевоткните кабель	The head unit sends no requests into the cable. It may have restarted with the ignition. Try another USB port or plug the cable in again
+Обновление готово: откройте приложение, чтобы подтвердить установку	The update is ready: open the app to confirm the installation
+Не вышло: {}. Журнал сохранён и уйдёт сам, когда будет связь	It didn't work: {}. The journal is kept and goes by itself once there is a connection
+Отправка уже идёт, этот журнал уйдёт сразу после неё…	One is being sent already, this journal goes right after it…
+Не вышло: {}. Нажмите ещё раз позже.	It didn't work: {}. Press again later.
+торрент-движок не запустился	the torrent engine didn't start
+не удалось добавить раздачу	the release could not be added
+в раздаче нет видеофайла (сид есть?)	no video file in the release (is there a seed?)
+Торрент: раздачи недоступны в вашей стране	Torrent: releases are not available in your country
+Торрент: не удалось загрузить	Torrent: could not load
+jacred не отвечает. Попробуйте позже	jacred doesn't answer. Try later
+Bluetooth выключен, жду…	Bluetooth is off, waiting…
+поиск не запустился (ошибка {}), пробую снова…	the scan didn't start (error {}), trying again…
+поиск не запустился, пробую снова…	the scan didn't start, trying again…
+в магнитоле нет Bluetooth для датчиков	the head unit has no Bluetooth for the sensors
+Демо-режим	Demo mode
+Торрент: раздача отвечает {}, попробуйте другую	Torrent: the release answers {}, try another
+Торрент: нет ответа от раздачи, сид мог уйти	Torrent: no answer from the release, the seed may have left
+Торрент: это видео не играется на этом устройстве (кодек)	Torrent: this video doesn't play on this device (codec)
+Торрент: не хватает декодера для этого качества. Попробуйте качеством пониже.	Torrent: no decoder for this quality. Try a lower one.
+Торрент: не хватило памяти для этой раздачи. Попробуйте качеством пониже.	Torrent: not enough memory for this release. Try a lower quality.
+Торрент: не удалось воспроизвести, попробуйте другую раздачу	Torrent: could not play it, try another release
+{} сид	{} seeds
+Погрешность дана с запасом 95 %: разница меньше неё может быть случайной.	The error is given with 95 % confidence: a smaller difference may be chance.
+мощность	power
+момент	torque
+Пока пусто: день появится здесь после первой поездки	Nothing yet: a day appears here after its first trip
+Заправок ещё нет. Добавьте первую слева: она появится здесь, а две до полного бака уточнят расход	No refuels yet. Add the first one on the left: it appears here, and two to a full tank make the consumption more exact
+Поездок ещё нет. Первая появится здесь, как только вы поедете	No trips yet. The first one appears here as soon as you drive off
+Кругов ещё нет. Первый появится здесь, когда машина вернётся к линии старта	No laps yet. The first one appears here when the car is back at the start line
+Далее	Next
+Продолжить	Continue
+Не для этой машины	Not for this car
+Не удалось скачать	Couldn't download
+код {}	code {}
+{} Мбит	{} Mbit
+{}С другим корпусом датчика на впуске (отмечен в доработках) так и бывает: перекалибруйте ДМРВ в прошивке. Кондиционер и обогревы тоже добавляют	{}That is usual with another sensor housing on the intake (ticked in your mods): recalibrate the MAF in the firmware. A/C and heaters add to it too
+{}С другим корпусом датчика на впуске (отмечен в доработках) перекалибруйте ДМРВ в прошивке. Иначе ищите подсос воздуха после датчика или грязный датчик	{}With another sensor housing on the intake (ticked in your mods) recalibrate the MAF in the firmware. Otherwise look for an air leak after the sensor or a dirty sensor
+Экран сброшен к заводскому виду	Screen reset to the factory layout
+Экран «Просто»: только главное	“Simple” screen: the essentials only
+Убрано: {}	Removed: {}
+Виджет убран	Widget removed
+Расходомер	Air flow meter
+Распредвал	Camshaft
+Лямбда	Lambda

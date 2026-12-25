@@ -26,13 +26,14 @@ data class LpgCfg(
  * the demos ([LpgDemo]), so a demo shows what the car would.
  */
 fun lpgNowOf(
-    sw: LpgSwitch, now: Long, cfg: LpgCfg, leftL: Double?, lh: Double, speed: Double, t: Trip?, past: List<Trip>, petrolPer100: Double,
+    sw: LpgSwitch, now: Long, cfg: LpgCfg, leftL: Double?, lh: Double, speed: Double, t: Trip?, past: List<Trip>, petrolPer100: Double?,
 ): LpgNow {
     val per100 = LpgCalc.per100(t, past, cfg.k, petrolPer100)
     val onGas = sw.mode == FuelMode.GAS
     return LpgNow(
         mode = sw.mode, override = cfg.rules.override, methane = cfg.methane, leftL = leftL,
-        usableL = cfg.usableL, rangeKm = leftL?.let { it / per100 * 100 }, avgPer100 = LpgCalc.measuredPer100(t, past),
+        usableL = cfg.usableL, rangeKm = if (leftL != null && per100 != null) FuelCalc.rangeStep(leftL / per100 * 100) else null,
+        avgPer100 = LpgCalc.measuredPer100(t, past),
         instLh = if (onGas) lh * cfg.k else 0.0, instPer100 = if (onGas && speed >= 20) lh * cfg.k / speed * 100 else null,
         wait = sw.waiting(now, cfg.rules), empty = leftL != null && leftL <= 0.0, switchC = cfg.rules.switchC,
     )
@@ -70,7 +71,7 @@ class LpgDemo {
     }
 
     /** What the screens show of the gas, null with the gas system off (as a drive gives it). */
-    fun now(now: Long, cfg: LpgCfg, lh: Double, speed: Double, t: Trip?, petrolPer100: Double): LpgNow? =
+    fun now(now: Long, cfg: LpgCfg, lh: Double, speed: Double, t: Trip?, petrolPer100: Double?): LpgNow? =
         if (!cfg.enabled) null else lpgNowOf(sw, now, cfg, leftL(cfg), lh, speed, t, emptyList(), petrolPer100)
 
     companion object {

@@ -20,27 +20,67 @@ const val KNOCK_WARN_DEG = -2f
 private const val WGDC_NOTE = "С даунпайпом или без катализатора на стоковой прошивке так и бывает: турбина дует больше, чем просит карта. " +
     "Нужна настройка WGDC (скважности вестгейта) под выпуск, до неё не разгоняйтесь в пол"
 
+/** What a lean mixture under boost comes to: said as a danger, as something to check, as a remark, or not at all. */
+enum class LeanBoost {
+    NONE, NOTE, WARN, DANGER;
+
+    companion object {
+        /** Leaner than any map of a port-injected turbo asks for on full boost. */
+        const val LAMBDA = 0.85f
+        /** On boost a petrol engine this lean has no map to excuse it. */
+        const val LEAN_LAMBDA = 0.95f
+        /** Another make's direct injection runs at λ 1 under boost by design: leaner than that it is not. */
+        const val OTHER_LAMBDA = 1.05f
+        /** AFR over what the ECU asks for: the wideband's lag and error stay well inside. */
+        const val OVER_TARGET = 1.0f
+
+        /** [lambda] at full throttle on boost; [target]: the AFR the ECU asks for, null when not known; [other]: not a Subaru. */
+        fun judge(lambda: Float, target: Float?, other: Boolean): LeanBoost = when {
+            lambda <= LAMBDA -> NONE
+            target != null -> if (lambda > LEAN_LAMBDA || lambda * 14.7f > target + OVER_TARGET) DANGER else WARN
+            !other || lambda > OTHER_LAMBDA -> DANGER
+            else -> NOTE
+        }
+
+        /** [v] when it can be a target at all: a wrong address gives anything. */
+        fun target(v: Float?): Float? = v?.takeIf { it in 9f..16f }
+    }
+}
+
 /**
- * The lean-under-boost warning: the measured AFR beside what the ECU asks for ([target], when the ROM has it). An
- * owner seeing 13 at full throttle takes it for a false alarm, so the text says why it is not (a stock EJ turbo map
- * asks for about 10.5–11.5 on boost) and what to check first: the fuel pressure (about 3 bar / 43 psi with the
- * regulator's vacuum hose off, rising 1:1 with boost on a stock regulator), the filter and the pump, the MAF scaling
- * after an intake change, the injectors.
+ * The lean-under-boost warning: the measured AFR beside what the ECU asks for ([target], when the ROM has it and it was
+ * just read), what is usual on a turbo Subaru, and what to check. On gas the sensor still reads λ and the AFR is given on
+ * the petrol scale, so the text says that, and the gas parts come first.
  */
-fun leanBoostText(afr: Float, target: Float?): String =
-    "Под наддувом смесь бедная: AFR %.1f".format(afr) +
-        (target?.takeIf { it in 9f..16f }?.let { ", а ЭБУ просит %.1f".format(it) } ?: "") +
-        ". На полном газу с наддувом ЭБУ держит около 10,5–11,5, поэтому 13 и выше здесь по-настоящему бедно и опасно для поршней, это не ложная тревога. " +
-        "Не давите газ в пол, пока не проверите давление топлива (около 3 бар, 43 psi, при снятом вакуумном шланге регулятора, под наддувом растёт вровень с наддувом), " +
-        "топливный фильтр и насос, калибровку ДМРВ после замены впуска, форсунки. Запишите лог разгона для проверки"
+fun leanBoostText(afr: Float, target: Float?, verdict: LeanBoost = LeanBoost.DANGER, other: Boolean = false, lpg: Boolean = false): String {
+    val t = LeanBoost.target(target)
+    val asked = t?.let { ", а ЭБУ просит %.1f".format(it) } ?: ""
+    return when (verdict) {
+        LeanBoost.NOTE -> "Под наддувом на полном газу AFR %.1f. Моторы с прямым впрыском так и работают. Если раньше было богаче, проверьте давление топлива".format(afr)
+        LeanBoost.WARN -> "Под наддувом на полном газу AFR %.1f".format(afr) + asked +
+            ". Обычно на турбо-Subaru 10,5–12, а здесь столько просит сам ЭБУ: проверьте прошивку и её настройку"
+        else -> "Под наддувом смесь бедная: AFR %.1f".format(afr) + asked + (if (other) "" else ". Обычно на турбо-Subaru на полном газу 10,5–12") +
+            ". Бедная смесь под наддувом перегревает поршни. " +
+            if (lpg) "Мотор на газу (AFR здесь в пересчёте на бензин): не давите в пол, пока не проверите редуктор, фильтр и форсунки газа"
+            else "Не давите в пол, пока не проверите давление топлива, фильтр, насос, форсунки и датчик расхода воздуха"
+    }
+}
 
 /** One sample for the rules: the engine, the transmission and what the guard worked out from them. */
 data class RuleInput(
     val e: EcuSnapshot,
     val t: TcuSnapshot? = null,
+    /** The sample's time of day: for what is stored with a date (the last drive, a refill, a reset) and shown. */
     val now: Long = e.timeMs,
+    /** The same moment by [kg.forester.sg.data.Mono]: every «for how long» goes by it. A head unit gets its date a minute after the start. */
+    val mono: Long = now,
     /** Merged frames of the dyno's fast poll were left out before this one (see [DynoPoll]): a pull around them has holes. */
     val skippedMerged: Boolean = false,
+    /**
+     * The transmission's latest reading while up to [TCU_OLD_MS] old, for what is slow (the oil, its lamp, a gear held).
+     * [t] is only for 2.5 s: on a ROM whose stream takes 2.6 s to come back after the read no sample ever had it.
+     */
+    val tRead: TcuSnapshot? = t,
     /** IAM 0…1, knock corrections in degrees (negative = timing pulled), from the guard's roles. */
     val iam: Float? = null,
     val fbkc: Float? = null,
@@ -52,8 +92,12 @@ data class RuleInput(
     val oilC: Float? = null,
     val turbo: Boolean = false,
     val targetBoostKpa: Float? = null,
-    /** The AFR the ECU asks for (Final Fueling Base or the primary open-loop enrichment), when the ROM has it; null = not read. */
+    /** The AFR the ECU asks for (Final Fueling Base or the primary open-loop enrichment), when the ROM has it; null = not read lately. */
     val targetAfr: Float? = null,
+    /** A diesel; the engine on gas now (by the driver's gas settings); another make than Subaru. */
+    val diesel: Boolean = false,
+    val lpg: Boolean = false,
+    val other: Boolean = false,
     /** A sports ECU (Link on the CAN): no wastegate duty, IAM or factory idle to judge by. */
     val sportEcu: Boolean = false,
     /** SensorBox inputs with a role; all null when the box isn't there. */
@@ -73,6 +117,12 @@ data class RuleInput(
     val displacementL: Float? = null,
     /** What is normal for this engine; [EngineProfiles.GENERIC] = not known. */
     val profile: EngineProfile = EngineProfiles.GENERIC,
+    /** The engine unit's ROM ID, for what is known of that ROM alone ([LearnLimits]). */
+    val romId: String? = null,
+    /** The barometer as read, kPa; [EcuSnapshot.atmKpa] may be a stand-in for an impossible one. */
+    val atmRawKpa: Float? = null,
+    /** Where the intake cams of this engine may stand at a warm idle, degrees ([IdleRef.avcs]). */
+    val avcsIdle: ClosedFloatingPointRange<Float> = -5f..5f,
     /** This trip's average consumption, l/100 km, once 20 km are behind; null = not yet. */
     val tripPer100: Float? = null,
     /** Another make over OBD-II known to have a turbo: this car's VIN ("" if none given) for [kg.forester.sg.data.BoostNorm]; else null. */
@@ -134,6 +184,9 @@ interface RuleStore {
     /** Drives with a sudden coolant rise on a steady cruise (see Analyzer.spike), and when the last was counted; 0 = never. */
     var spikeDrives: Int
     var spikeLastMs: Long
+    /** Another make's usual coolant on the move, °C, and the drives it was learned over (see [CoolLimits]). */
+    var coolantUsual: Float
+    var coolantDrives: Int
     /** The last refill, for «after the refill» in the knock warnings; null = unknown. */
     fun lastRefillMs(): Long? = null
     /** IAM at the start of the last drive before [timeMs] (the IAM log), null = unknown. */
@@ -155,6 +208,8 @@ class MemoryRuleStore : RuleStore {
     override var knockMap = ""
     override var spikeDrives = 0
     override var spikeLastMs = 0L
+    override var coolantUsual = 0f
+    override var coolantDrives = 0
     var refillMs: Long? = null
     /** IAM log for the tests: time to value. */
     val iamLog = ArrayList<Pair<Long, Float>>()
@@ -180,6 +235,14 @@ const val PN_HOLD_MS = 25_000L
  * every read and the ATF warnings never came.
  */
 const val ATF_GAP_MS = 320_000L
+
+/** The oil read this seldom: one believable reading of 120° is enough. The second of two hot ones needs less. */
+private const val ATF_FAR_MS = 55_000L
+private const val ATF_AGAIN_MS = 8_000L
+
+/** How old a transmission reading may be beside the engine's sample: for the gear and the slip, and for the oil. */
+const val TCU_FRESH_MS = 2_500L
+const val TCU_OLD_MS = 30_000L
 
 /** Where a finding goes: [Alerts] in the app, a list in the tests. */
 fun interface RuleSink {
@@ -241,7 +304,8 @@ class Analyzer(
     private var fbkcEvents = 0
     private var fbkcInEvent = false
     // mixture
-    private val trims = ArrayDeque<Pair<Long, Float>>()
+    private class Trim(val t: Long, val total: Float, val moving: Boolean)
+    private val trims = ArrayDeque<Trim>()
     private var idleTrimS = 0.0; private var idleTrimSum = 0.0
     private var cruiseTrimS = 0.0; private var cruiseTrimSum = 0.0
     private var idleLeanDone = false
@@ -257,6 +321,7 @@ class Analyzer(
     private val idleSums = HashMap<String, Double>()
     private var idleSumS = 0.0
     // cooling
+    private val usualCoolant = UsualCoolant()
     private var jamHotPeak = 0
     private var jamMoveStart = 0L
     /** Coolant on the last minute: whether it was a real move (40+ km/h), and the air flow. */
@@ -269,9 +334,14 @@ class Analyzer(
     /** Times the ATF reading leapt by more than 20° in a second: one is a misread byte, several are a sensor. */
     private val atfJumps = ArrayDeque<Long>()
     private var atfImplausibleUntil = 0L
+    /** Readings in a row in 3rd: all of them ([g3Reads]) and those within a minute of each other ([g3Near], since [g3Start]). */
+    private var g3Reads = 0
+    private var g3AllMin = 0; private var g3AllMax = 0
+    private var g3Near = 0
     private var g3Start = 0L
-    private var g3Min = Int.MAX_VALUE
+    private var g3Min = 0
     private var g3Max = 0
+    private var lockSlips = 0
     // tyres
     private var tyreS = 0.0; private var tyreFront = 0.0; private var tyreRear = 0.0
     private var tyresDone = false
@@ -339,10 +409,10 @@ class Analyzer(
     private var diagSentMs = 0L
 
     private val idleHold = Hold(); private val cruiseHold = Hold(); private val wotHold = Hold()
-    private val belowMaxHold = Hold(); private val iamLowHold = Hold(); private val iamDropHold = Hold(); private val leanBoostHold = Hold(); private val learnHold = Hold(); private val railHold = Hold()
+    private val belowMaxHold = Hold(); private val iamLowHold = Hold(); private val iamDropHold = Hold(); private val leanBoostHold = Hold(); private val leanDangerHold = Hold(); private val learnHold = Hold(); private val railHold = Hold()
     private val frozenHold = Hold(); private val atmHold = Hold(); private val mapHold = Hold(); private val overboostHold = Hold()
     private val cutHold = Hold(); private val wgdcHold = Hold(); private val dutyHold = Hold(); private val idleHighHold = Hold()
-    private val idleLowHold = Hold(); private val avcsHold = Hold(); private val warm102Hold = Hold(); private val speedHold = Hold()
+    private val idleLowHold = Hold(); private val avcsHold = Hold(); private val warm102Hold = Hold(); private val speedHold = Hold(); private val hotSpeedHold = Hold(); private val redHold = Hold()
     private val atfBadHold = Hold(); private val atf120Hold = Hold(); private val atf110Hold = Hold(); private val atf100Hold = Hold()
     private val atf105Hold = Hold(); private val lampHold = Hold(); private val lockHold = Hold(); private val jamHold = Hold()
     private val idleMafHold = Hold(); private val swingHold = Hold(); private val resetLoopHold = Hold(); private val underTargetHold = Hold()
@@ -364,7 +434,7 @@ class Analyzer(
      * what is learned (gears, spool point, the knock map) is read again from the store, the demo's or this car's.
      */
     fun reset() {
-        lastSampleMs = Long.MIN_VALUE; runningSince = 0L; lastIamSeen = null
+        lastSampleMs = Long.MIN_VALUE; runningSince = 0L; lastIamSeen = null; resetSetMs = 0L
         gearSense = GearSense.fromJson(store.gears); spool = SpoolTrend.fromJson(store.spool); allKnock = KnockMap.fromJson(store.knockMap)
         boostNorm = kg.forester.sg.data.BoostNorm.parse(store.boostNorm)
         lastPull = null; mapPull = null; diagDirty = true
@@ -372,6 +442,25 @@ class Analyzer(
         regulator.reset(); railGauge = null; pnSeen = null; railWin.clear()
     }
     private fun say(id: String, text: String, level: Alerts.Level, cooldownMs: Long) = sink.raise(id, text, level, cooldownMs)
+
+    /** The time of day of the sample ([RuleInput.now]), for what is stored; durations go by [RuleInput.mono]. */
+    private var wall = 0L
+    private var wallAhead: Long? = null
+    /** When this run set [RuleStore.iamResetMs], by the clock that never leaps; 0 = it didn't. */
+    private var resetSetMs = 0L
+
+    /**
+     * The unit's clock was set: the ECU reset this run has dated moves along with it. The battery taken off resets the
+     * ECU and the unit's clock together; dated 01-01 and then «a year ago», the reset was forgotten a minute later and the
+     * low-IAM warnings came for a relearning ECU.
+     */
+    private fun clockStep(x: RuleInput) {
+        wall = x.now
+        val ahead = x.now - x.mono
+        val was = wallAhead
+        wallAhead = ahead
+        if (was != null && abs(ahead - was) > 60_000L && resetSetMs != 0L && store.iamResetMs != 0L) store.iamResetMs = resetSetMs + ahead
+    }
 
     /** The current sample is from a sports ECU (see [RuleInput.sportEcu]); the car has an automatic. */
     private var sport = false
@@ -394,7 +483,9 @@ class Analyzer(
             spool = SpoolTrend(); boostNorm = kg.forester.sg.data.BoostNorm(); pullLows.clear(); diagDirty = true
         }
         val e = x.e
-        val now = x.now
+        clockStep(x)
+        // «now» is for durations and never leaps; [wall] is the date
+        val now = x.mono
         val rpm = e.rpm ?: 0
         val running = rpm > 400
         val speed = e.speedKmh ?: 0
@@ -410,8 +501,10 @@ class Analyzer(
         if (keyOn) {
             // the last drive may have ended with the ECU just going silent: keep its IAM all the same
             lastIamSeen?.let { store.lastIam = it }
-            keyOnChecks(e, now)
+            keyOnChecks(e, wall)
             newDrive(e, now)
+            // it ran up to the last sample, not since: a hot restart gets its minute and a half of heat soak
+            runningSince = 0L
         }
 
         if (!running) {
@@ -420,7 +513,7 @@ class Analyzer(
         } else {
             if (runningSince == 0L) runningSince = now
             if (now - lastRunSaved > 60_000L) {
-                lastRunSaved = now; store.lastRunMs = now
+                lastRunSaved = now; store.lastRunMs = wall
                 lastIamSeen?.let { store.lastIam = it }
             }
         }
@@ -475,27 +568,25 @@ class Analyzer(
             knock(x, now, warm, transient, pull, load, rpm, thr, gauge)
             if (on("knock")) { knockMap(x, now, rpm, load, decel); knockSums(x) }
             if (on("mixture")) {
-                mixture(e, now, dt, warm, closedLoop, hotIdle, cruise, speed, thr)
+                mixture(e, now, dt, warm, closedLoop, hotIdle, cruise, speed, thr, LearnLimits.richFloor(x.romId))
                 banks(x, now, closedLoop)
                 sensorAndReset(x, now, dt, warm, runMs, speed, thr, closedLoop, cruise, rpm)
             }
-            air(e, now, factoryIdle, x.displacementL, rpm, idleMapLimit(x.automatic, pn), x.ac == true)
+            air(e, now, factoryIdle, x.displacementL, rpm, idleMapLimit(x.automatic, pn), x.ac == true, x.atmRawKpa ?: e.atmKpa)
             if (x.turbo && on("boost")) boost(x, now, rpm, thr, gauge, wot, c, gearNow)
             intake(x, now, gearNow, wotMs, speed)
-            if (on("idle")) idle(e, now, hotIdle, rpm, factoryIdle)
-            if (on("cooling") && c != null) cooling(x, now, c, speed, runMs)
+            if (on("idle")) idle(x, now, hotIdle, rpm, factoryIdle)
+            if (on("cooling") && c != null) cooling(x, now, dt, c, speed, runMs)
             if (on("warmup")) cold(x, rpm, load, gauge, warmC)
             boxRules(x, now, rpm, gauge, warm, idleNow && idleMs >= 10_000L, runMs)
-            misfires(x, now, c, runMs)
+            misfires(x, now, c, rpm, runMs)
             mafTop(x, now, load)
             if (x.turbo) pumpLimit(x, now, thr, gauge)
             if (on("atf")) slip(x, now, gearNow, rpm, speed, wotMs)
         }
         if (factoryIdle) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
-        x.t?.let { t ->
-            if (on("atf")) atf(t, now, speed, rpm, running)
-            if (on("awd")) tyres(t, now, dt, speed, thr)
-        }
+        x.tRead?.let { t -> if (on("atf")) atf(t, wall - t.timeMs, now, speed, rpm, running) }
+        x.t?.let { t -> if (on("awd")) tyres(t, now, dt, speed, thr) }
         if (runMs > 0) lastIamSeen = x.iam ?: lastIamSeen
         // the A/F learning of a warm engine, kept for spotting the next ECU reset (it comes back exactly 0)
         e.afLearnPct?.let { if (warm && it != 0f && now - learnSavedMs > 60_000L) { learnSavedMs = now; store.lastAfLearn = it } }
@@ -535,21 +626,30 @@ class Analyzer(
 
     /**
      * Misfires by the ECU's own counters: one cylinder alone, or several at once. Not below 40 °C nor in the first half
-     * minute (a cold start misfires and the counters may start over), nor with the counters not read.
+     * minute (a cold start misfires and the counters may start over), nor with the counters not read. A few are told as
+     * a remark, from 1 % of the ignitions on as a warning (see [MisfireWatch]).
      */
-    private fun misfires(x: RuleInput, now: Long, c: Int?, runMs: Long) {
+    private fun misfires(x: RuleInput, now: Long, c: Int?, rpm: Int, runMs: Long) {
         val counts = x.misfires
         if (counts == null || c == null || c < 40 || runMs < 30_000L) { misfireWatch.reset(); return }
-        val r = misfireWatch.feed(counts, now)
+        val r = misfireWatch.feed(counts, now, rpm)
+        val several by lazy { r.counts.withIndex().filter { it.value >= MisfireWatch.SEVERAL }.joinToString(", ") { "${it.index + 1}" } }
         when (r.verdict) {
-            MisfireWatch.Verdict.ONE -> say("misfire",
+            MisfireWatch.Verdict.ONE -> if (!r.heavy) say("misfire",
+                "Редкие пропуски зажигания в цилиндре ${r.cylinder}: ${r.counts[r.cylinder - 1]} за минуту по счётчику ЭБУ, это меньше 1 % вспышек. " +
+                    "Если повторяется, проверьте свечу и катушку этого цилиндра",
+                Alerts.Level.INFO, 6 * 3600_000L)
+            else say("misfire",
                 "Пропуски зажигания в цилиндре ${r.cylinder}: ${r.counts[r.cylinder - 1]} за минуту по счётчику ЭБУ, в остальных почти нет. " +
                     "Проверьте свечу и катушку этого цилиндра (их можно поменять местами с соседним и посмотреть, уйдут ли пропуски за ними), затем форсунку",
                 Alerts.Level.WARN, 30 * 60_000L)
-            MisfireWatch.Verdict.SEVERAL -> say("misfire",
-                "Пропуски зажигания сразу в нескольких цилиндрах (${r.counts.withIndex().filter { it.value >= MisfireWatch.SEVERAL }.joinToString(", ") { "${it.index + 1}-м" }}). " +
-                    "Общая причина: бедная смесь (подсос воздуха, давление топлива), плохой бензин, свечи с большим пробегом",
-                Alerts.Level.INFO, 30 * 60_000L)
+            MisfireWatch.Verdict.SEVERAL -> if (!r.heavy) say("misfire",
+                "Редкие пропуски зажигания сразу в нескольких цилиндрах ($several), меньше 1 % вспышек за минуту. Если повторяется, проверьте свечи и бензин",
+                Alerts.Level.INFO, 6 * 3600_000L)
+            else say("misfire",
+                "Пропуски зажигания сразу в нескольких цилиндрах ($several). " +
+                    "Так бывает от общей причины: бедная смесь (подсос воздуха, давление топлива), плохой бензин, старые свечи",
+                Alerts.Level.WARN, 30 * 60_000L)
             MisfireWatch.Verdict.NONE -> {}
         }
     }
@@ -564,10 +664,12 @@ class Analyzer(
      * itself. The thresholds are the spec's; no logged ROM has had P47 read (UNVERIFIED in the field).
      */
     private fun pumpLimit(x: RuleInput, now: Long, thr: Float?, gauge: Float?) {
+        // on gas the petrol pump feeds nothing, and a diesel is lean by nature
+        if (x.diesel || x.lpg) return
         val duty = x.fuelPumpPct
         val lam = x.e.lambda
         val atLimit = duty != null && duty >= 95f && lam != null && lam > 0.85f && (gauge ?: 0f) >= 50f && (thr ?: 0f) >= 80f
-        if (pumpHold.ms(atLimit, now) >= 1500L && duty != null && lam != null) {
+        if (pumpHold.ms(atLimit, now) >= 1500L + x.e.ageMs(0x3B) && duty != null && lam != null) {
             say("fuelPump", "Топливный насос на пределе: ЭБУ держит его на ${"%.0f".format(duty)} % под наддувом, а смесь бедновата (λ ${"%.2f".format(java.util.Locale("ru"), lam)}). " +
                 "Насосу не хватает производительности или питания: проверьте напряжение на насосе, топливный фильтр и сам насос; после тюнинга нужен насос производительнее",
                 Alerts.Level.INFO, 30 * 60_000L)
@@ -576,7 +678,8 @@ class Analyzer(
 
     private fun mafTop(x: RuleInput, now: Long, load: Float?) {
         val v = x.mafV
-        if (mafTopHold.ms(v != null && v >= 4.95f && (load ?: 0f) > 1.5f, now) >= 500L) {
+        // (0x1D may be a value carried from an earlier round: one reading held up is not half a second at the top)
+        if (mafTopHold.ms(v != null && v >= 4.95f && (load ?: 0f) > 1.5f, now) >= 500L + x.e.ageMs(0x1D)) {
             say("mafMax", "Датчик расхода воздуха упёрся в предел шкалы (${"%.2f".format(java.util.Locale("ru"), v)} В): воздуха проходит больше, " +
                 "чем он может измерить, и ЭБУ льёт топливо по заниженному расходу. Нужен датчик в большем корпусе и перенастройка, иначе смесь бедная на полной нагрузке",
                 Alerts.Level.WARN, 30 * 60_000L)
@@ -587,9 +690,9 @@ class Analyzer(
         iamStart = null; flkcLearned = false; fbkcEvents = 0; fbkcInEvent = false
         trims.clear(); idleTrimS = 0.0; idleTrimSum = 0.0; cruiseTrimS = 0.0; cruiseTrimSum = 0.0; idleLeanDone = false
         tyreS = 0.0; tyreFront = 0.0; tyreRear = 0.0; tyresDone = false
-        jamHotPeak = 0; jamMoveStart = 0L; coolWin.clear(); warmSince = 0L; spikeThisDrive = false; atfJumps.clear(); lastAtf = null; g3Start = 0L; pullStart = 0L
+        jamHotPeak = 0; jamMoveStart = 0L; coolWin.clear(); warmSince = 0L; spikeThisDrive = false; usualCoolant.reset(); atfJumps.clear(); lastAtf = null; g3Reads = 0; g3Near = 0; lockSlips = 0; tcuReadMs = Long.MIN_VALUE; pullStart = 0L
         tripRefill = store.lastRefillMs()
-        tripKnock = KnockMap(now); mapPull = null; shiftPulls = 0; shiftRpmMin = Int.MAX_VALUE; shiftRpmMax = 0
+        tripKnock = KnockMap(wall); mapPull = null; shiftPulls = 0; shiftRpmMin = Int.MAX_VALUE; shiftRpmMax = 0
         ksLast = null; ksCount.fill(0); ksRead = false; iamFuelSaid = false
         lambdaMoved = false; lambdaFixedS = 0.0; lambdaThrMin = 100f; lambdaThrMax = 0f; noWideband = false
         swing.clear(); cruiseLearnS = 0.0; cruiseLearnSum = 0.0; fuelDp.clear(); trafficEct.clear(); shifts.clear()
@@ -602,7 +705,7 @@ class Analyzer(
 
     private fun endDrive(now: Long) {
         lastIamSeen?.let { store.lastIam = it }
-        store.lastRunMs = now
+        store.lastRunMs = wall
         mapPull?.let { if (!it.open) commit(it) }
         mapPull = null
         if (mapDirty) { mapDirty = false; mapSavedMs = now; store.knockMap = allKnock.toJson() }
@@ -613,11 +716,11 @@ class Analyzer(
     private fun publish(now: Long) {
         diagDirty = false; diagSentMs = now
         val gears = if (gearSense.wot.isNotEmpty()) gearSense.wot.toSortedMap().values.filter { it.n >= 20 }.map { it.ratio } else gearSense.gears()
-        onDiag(DiagState(tripKnock, allKnock, if (ksRead) ksCount.toList() else null, spool, lastPull, gears, ambient(now), noWideband))
+        onDiag(DiagState(tripKnock, allKnock, if (ksRead) ksCount.toList() else null, spool, lastPull, gears, ambient(), noWideband))
     }
 
     /** Outside air by the intake at the start after a long park, for the next 12 hours; null = not known. */
-    private fun ambient(now: Long) = store.ambientC.takeIf { store.ambientMs != 0L && now - store.ambientMs in 0..12 * 3600_000L }
+    private fun ambient() = store.ambientC.takeIf { store.ambientMs != 0L && wall - store.ambientMs in 0..12 * 3600_000L }
 
     // ---------------------------------------------------------------- gears and shifts (transmission C)
 
@@ -635,7 +738,8 @@ class Analyzer(
         val t = x.t
         val tg = t?.gear
         if (t != null && tg != null) {
-            lastTcuGear?.let { (t0, g0) -> if (g0 != tg && t.timeMs != t0) shift(t.timeMs) }
+            // the read's own time, on this clock
+            lastTcuGear?.let { (t0, g0) -> if (g0 != tg && t.timeMs != t0) shift(now - (wall - t.timeMs)) }
             lastTcuGear = t.timeMs to tg
         }
         x.ecuGear?.let { g -> if (lastEcuGear != null && g != lastEcuGear && g > 0) shift(now); lastEcuGear = g }
@@ -653,15 +757,21 @@ class Analyzer(
     // ---------------------------------------------------------------- knock and IAM (engine-ej K01…K13)
 
     /** After an ECU reset IAM starts low (often 0.5) and climbs as the ECU relearns: not a knock problem. */
-    private fun afterReset(iam: Float?, now: Long): Boolean {
+    private fun afterReset(iam: Float?): Boolean {
         val since = store.iamResetMs
         if (since == 0L) return false
-        if ((iam != null && iam >= 0.95f) || now - since > 30L * 24 * 3600_000L) { store.iamResetMs = 0L; return false }
+        if ((iam != null && iam >= 0.95f) || wall - since > 30L * 24 * 3600_000L) { store.iamResetMs = 0L; return false }
         return true
     }
 
     /** The app cleared the engine unit's memory in the last days and the IAM hasn't shown it yet. */
-    private fun ownClear(now: Long) = store.ecuClearedMs != 0L && now - store.ecuClearedMs in 0..3 * 24 * 3600_000L
+    private fun ownClear() = store.ecuClearedMs != 0L && wall - store.ecuClearedMs in 0..3 * 24 * 3600_000L
+
+    /** The ECU's reset made sure of at this sample. */
+    private fun noteReset(now: Long) {
+        store.iamResetMs = wall; store.ecuClearedMs = 0L
+        resetSetMs = now
+    }
 
     /**
      * [iam] can be what a reset leaves: the ROM's own start value, or with none read anything from 0.4 (the lowest
@@ -683,14 +793,14 @@ class Analyzer(
                 val before = store.lastIam
                 iamPrevTrip = before
                 val lower = before.isNaN() || before - iam >= 0.1f
-                if (lower && startValue(iam, x.iamInitial) && (learnResetMs != 0L || ownClear(now))) {
-                    iamResetByLearn = !ownClear(now)
-                    store.iamResetMs = now; store.ecuClearedMs = 0L
+                if (lower && startValue(iam, x.iamInitial) && (learnResetMs != 0L || ownClear())) {
+                    iamResetByLearn = !ownClear()
+                    noteReset(now)
                 }
-            } else if (iamSeen?.let { it - iam >= 0.15f } == true && startValue(iam, x.iamInitial) && ownClear(now)) {
+            } else if (iamSeen?.let { it - iam >= 0.15f } == true && startValue(iam, x.iamInitial) && ownClear()) {
                 // cleared with the engine running: the IAM leaps to its start value at once, knock takes it down by steps
                 iamStart = iam; iamResetByLearn = false
-                store.iamResetMs = now; store.ecuClearedMs = 0L
+                noteReset(now)
             } else if (iam < iamStart!! - 0.04f && store.iamResetMs != 0L) {
                 store.iamResetMs = 0L // falling, not relearning: knock again, the low-IAM warnings apply
             }
@@ -702,7 +812,7 @@ class Analyzer(
             learnResetMs = 0L
             if (iamResetByLearn) { iamResetByLearn = false; store.iamResetMs = 0L }
         }
-        val reset = afterReset(iam, now)
+        val reset = afterReset(iam)
         if (iam != null && reset) {
             say("iamRelearn", "После сброса ЭБУ заново подбирает угол зажигания, IAM сейчас %.2f. Это нормально. ".format(iam) +
                 "Сброс случается, когда снимают клемму аккумулятора или стирают ошибки. " +
@@ -730,7 +840,7 @@ class Analyzer(
             val parked = start <= initial && iamPrevTrip.let { it.isNaN() || it <= initial } && !flkcLearned
             // lower than before the last refill (within three days of it): the new fuel is worse, or the ROM wants a
             // higher octane than the pump gave (engine-ej K15)
-            val refill = tripRefill?.takeIf { now - it in 0..3 * 24 * 3600_000L }
+            val refill = tripRefill?.takeIf { wall - it in 0..3 * 24 * 3600_000L }
             val before = refill?.let { store.iamBefore(it) }
             if (refill != null && before != null && before - iam >= 0.1f && !iamFuelSaid) {
                 iamFuelSaid = true
@@ -756,7 +866,7 @@ class Analyzer(
                         "Заправьтесь хорошим бензином и понаблюдайте", Alerts.Level.WARN, 30 * 60_000L)
                 }
                 dropHeld && !iamFuelSaid -> {
-                    val fuel = tripRefill?.let { now - it < 2 * 24 * 3600_000L } == true
+                    val fuel = tripRefill?.let { wall - it < 2 * 24 * 3600_000L } == true
                     say("iamDrop", "IAM снизился с %.2f до %.2f за поездку: была детонация.".format(start, iam) +
                         if (fuel) " Вы недавно заправлялись, скорее всего дело в бензине" else " Проверьте бензин", Alerts.Level.WARN, 30 * 60_000L)
                 }
@@ -797,10 +907,20 @@ class Analyzer(
         }
         if ((fbkc ?: 0f) > KNOCK_WARN_DEG) fbkcInEvent = false
 
-        // lean under boost: the stock sensor is poor there and reads rich at worst, so lean is worth a warning
-        val lean = x.turbo && (gauge ?: 0f) > 50f && (thr ?: 0f) >= 90f && (x.e.lambda ?: 0f) > 0.85f
-        if (leanBoostHold.ms(lean, now) >= 1000L) {
-            say("leanBoost", leanBoostText(x.e.afr ?: 0f, x.targetAfr), Alerts.Level.DANGER, 10 * 60_000L)
+        // lean under boost: the stock sensor is poor there and reads rich at worst, so lean is worth a warning. Not on a
+        // diesel, which always runs lean, nor with the injectors shut (a lifted foot, a limiter)
+        val lam = x.e.lambda
+        val lean = if (x.turbo && !x.diesel && (gauge ?: 0f) > 50f && (thr ?: 0f) >= 90f && lam != null && (x.e.injPwMs ?: 1f) >= 0.5f)
+            LeanBoost.judge(lam, LeanBoost.target(x.targetAfr), x.other) else LeanBoost.NONE
+        val leanLong = leanBoostHold.ms(lean != LeanBoost.NONE, now) >= 1000L
+        val leanDanger = leanDangerHold.ms(lean == LeanBoost.DANGER, now) >= 1000L
+        if (lam != null) {
+            val text = leanBoostText(lam * 14.7f, x.targetAfr, lean, x.other, x.lpg)
+            when {
+                leanDanger -> say("leanBoost", text, Alerts.Level.DANGER, 10 * 60_000L)
+                leanLong && lean == LeanBoost.WARN -> say("leanBoost", text, Alerts.Level.WARN, 10 * 60_000L)
+                leanLong && lean == LeanBoost.NOTE -> say("leanBoost", text, Alerts.Level.INFO, 24 * 3600_000L)
+            }
         }
     }
 
@@ -884,25 +1004,29 @@ class Analyzer(
 
     // ---------------------------------------------------------------- mixture (F01…F08)
 
-    private fun mixture(e: EcuSnapshot, now: Long, dt: Float, warm: Boolean, closedLoop: Boolean, hotIdle: Boolean, cruise: Boolean, speed: Int, thr: Float?) {
+    private fun mixture(e: EcuSnapshot, now: Long, dt: Float, warm: Boolean, closedLoop: Boolean, hotIdle: Boolean, cruise: Boolean, speed: Int, thr: Float?, richFloor: Float?) {
         val corr = e.afCorrPct
         val learn = e.afLearnPct
         val total = if (corr != null && learn != null) corr + learn else null
         if (total != null && closedLoop) {
-            trims.addLast(now to total)
-            while (trims.isNotEmpty() && now - trims.first().first > 120_000L) trims.removeFirst()
-            if (trims.size >= 30 && now - trims.first().first >= 60_000L) {
-                val mean = trims.sumOf { it.second.toDouble() } / trims.size
+            trims.addLast(Trim(now, total, speed >= 20))
+            while (trims.isNotEmpty() && now - trims.first().t > 120_000L) trims.removeFirst()
+            if (trims.size >= 30 && now - trims.first().t >= 60_000L) {
+                val mean = trims.sumOf { it.total.toDouble() } / trims.size
+                // a ROM whose learning stops early (see LearnLimits) takes the rest away standing: judged on the move only
+                val richMean = if (richFloor == null) mean else trims.filter { it.moving }
+                    .let { m -> if (m.size >= 30 && m.last().t - m.first().t >= 60_000L) m.sumOf { it.total.toDouble() } / m.size else 0.0 }
+                val atFloor = richFloor?.takeIf { learn != null && learn <= it + 0.1f }
                 when {
-                    mean >= 25 -> say("lean", "Смесь сильно бедная: ЭБУ добавляет %.0f%% топлива. Проверьте, не слетела ли гофра впуска, ".format(mean) +
-                        "шланги и хомуты. Не нагружайте мотор до проверки", Alerts.Level.DANGER, 30 * 60_000L)
+                    mean >= 25 -> say("lean", "ЭБУ добавляет %.0f%% топлива, запас коррекции почти кончился. ".format(mean) +
+                        "Проверьте гофру и шланги впуска, не нагружайте мотор", Alerts.Level.DANGER, 30 * 60_000L)
                     mean >= 15 -> say("lean", "ЭБУ постоянно добавляет топливо (%.0f%%): в мотор попадает лишний воздух или не хватает бензина. ".format(mean) +
                         "Проверьте гофру между датчиком расхода воздуха и дросселем, шланги вентиляции картера, почистите датчик расхода воздуха", Alerts.Level.WARN, 30 * 60_000L)
-                    mean <= -25 -> say("rich", (if (mods.anyCatRemoved) "Смесь сильно богатая: ЭБУ убирает %.0f%% топлива. Растёт расход, нужна проверка"
-                        else "Смесь сильно богатая: ЭБУ убирает %.0f%% топлива. Растёт расход и страдает катализатор, нужна проверка").format(-mean),
-                        Alerts.Level.DANGER, 30 * 60_000L)
-                    mean <= -15 -> say("rich", "ЭБУ постоянно убирает топливо (%.0f%%), смесь слишком богатая. ".format(-mean) +
-                        "Частые причины: клапан продувки бензобака, подтекающая форсунка, высокое давление топлива", Alerts.Level.WARN, 30 * 60_000L)
+                    mean <= -25 -> say("rich", "ЭБУ убирает %.0f%% топлива, запас коррекции почти кончился. ".format(-mean) +
+                        "Проверьте давление топлива, форсунки и клапан продувки бензобака", Alerts.Level.DANGER, 30 * 60_000L)
+                    richMean <= -15 -> say("rich", "ЭБУ постоянно убирает топливо (%.0f%%): без этого смесь была бы богатой. ".format(-richMean) +
+                        "Частые причины: клапан продувки бензобака, подтекающая форсунка, высокое давление топлива" +
+                        (atFloor?.let { ". Обучение смеси уже на пределе этой прошивки (−%.1f%%)".format(-it) } ?: ""), Alerts.Level.WARN, 30 * 60_000L)
                 }
             }
         }
@@ -910,7 +1034,7 @@ class Analyzer(
         if (learn != null && learnMs >= 30_000L) {
             if (learn > 0) say("lean", "Обучение смеси упёрлось в +%.0f%%: ЭБУ больше не может компенсировать нехватку топлива. ".format(learn) +
                 "Ищите подсос воздуха после датчика расхода или слабый бензонасос", Alerts.Level.WARN, 30 * 60_000L)
-            else say("rich", "Обучение смеси упёрлось в %.0f%%: смесь слишком богатая. Проверьте клапан продувки бензобака и форсунки".format(learn),
+            else say("rich", "Обучение смеси упёрлось в −%.0f%%: без этого смесь была бы богатой. Проверьте клапан продувки бензобака и форсунки".format(-learn),
                 Alerts.Level.WARN, 30 * 60_000L)
         }
         // lean only at idle = a vacuum leak (it shows most at small air flow)
@@ -925,7 +1049,8 @@ class Analyzer(
             }
         }
         if (corr != null && railHold.ms(closedLoop && abs(corr) >= 24f, now) >= 10_000L) {
-            say("afRail", "Смесь резко ушла из нормы прямо сейчас (коррекция %.0f%%). Если мотор троит или глохнет, проверьте, не слетела ли гофра воздушного фильтра".format(corr),
+            say("afRail", if (corr > 0) "ЭБУ добавляет %.0f%% топлива, это почти предел. Проверьте гофру и шланги впуска".format(corr)
+                else "ЭБУ убирает %.0f%% топлива, это почти предел. Проверьте клапан продувки бензобака и форсунки".format(-corr),
                 Alerts.Level.WARN, 15 * 60_000L)
         }
         // the correction stuck at exactly 0 while driving: the ECU ignores the A/F sensor (its heater, usually)
@@ -947,7 +1072,7 @@ class Analyzer(
 
     /** An ECU reset seen in the last 40 minutes: the A/F learning back at exactly 0, or IAM relearning. */
     private fun freshReset(now: Long) = (learnResetMs != 0L && now - learnResetMs < 40 * 60_000L) ||
-        (store.iamResetMs != 0L && now - store.iamResetMs < 40 * 60_000L)
+        (store.iamResetMs != 0L && wall - store.iamResetMs < 40 * 60_000L)
 
     private fun sensorAndReset(x: RuleInput, now: Long, dt: Float, warm: Boolean, runMs: Long, speed: Int, thr: Float?, closedLoop: Boolean, cruise: Boolean, rpm: Int) {
         val e = x.e
@@ -1011,7 +1136,7 @@ class Analyzer(
      * [hotIdle]: a warm idle in N/P (or a manual, or an automatic whose selector isn't known); [mapLimit] from
      * [idleMapLimit]; [ac]: the A/C compressor on, which adds air of its own.
      */
-    private fun air(e: EcuSnapshot, now: Long, hotIdle: Boolean, litres: Float?, rpm: Int, mapLimit: Float, ac: Boolean) {
+    private fun air(e: EcuSnapshot, now: Long, hotIdle: Boolean, litres: Float?, rpm: Int, mapLimit: Float, ac: Boolean, atmRaw: Float?) {
         // air at warm idle against the revs and the size: about 3 g/s at 900 rpm on a 2.0 (0.00167 g/s per rpm and
         // litre); a lot more at 700–750 is a MAF, its pipe or its scaling reading high, a lot less a leak after it
         val maf = e.mafGs
@@ -1030,11 +1155,12 @@ class Analyzer(
                     else "Так бывает при подсосе воздуха после датчика расхода или когда сам датчик грязный"), Alerts.Level.INFO, 6 * 3600_000L)
             }
         }
-        val atm = e.atmKpa
-        // 50 kPa: the highest passes here (Ak-Baital ~57 kPa) are real
-        if (atm != null && atmHold.ms(atm < 50f || atm > 108f, now) >= 5000L) {
-            say("atm", "Датчик атмосферного давления показывает нереальные %.0f кПа. ЭБУ может неверно считать наддув и смесь".format(atm),
-                Alerts.Level.WARN, 3 * 3600_000L)
+        // the number as read: up to beta27 the rule saw the stand-in the guard had put in its place, and never spoke
+        // (746T4Z4J sends 150 kPa in every sample). A dead sensor or a ROM without one: the text says both
+        val atm = atmRaw
+        if (atm != null && atmHold.ms(atm !in EngineGuard.ATM_OK, now) >= 5000L) {
+            say("atm", "Вместо атмосферного давления ЭБУ передаёт %.0f кПа, такого не бывает. Или датчик неисправен, или эта прошивка его не отдаёт. Наддув приложение считает без него".format(atm),
+                Alerts.Level.INFO, 24 * 3600_000L)
         }
         val map = e.mapKpa
         // absolute: a healthy engine idles at about the same manifold pressure at any altitude (the factory 24–41 kPa)
@@ -1056,8 +1182,8 @@ class Analyzer(
         val i = e.intakeC ?: return
         // the coolant reading colder than the air after a night is the implausible direction (the ECU then over-fuels)
         if (c <= 30 && i <= 30 && i - c > 8) {
-            say("tempPlaus", "После долгой стоянки датчики температуры антифриза ($c°) и воздуха ($i°) должны показывать почти одинаково. " +
-                "Один из датчиков может врать, из-за этого хуже пуск и расход", Alerts.Level.WARN, 24 * 3600_000L)
+            say("tempPlaus", "После долгой стоянки антифриз $c°, а воздух $i°. Если машина не стояла на солнце, один из датчиков врёт, и от этого хуже пуск и расход",
+                Alerts.Level.INFO, 24 * 3600_000L)
         }
     }
 
@@ -1106,7 +1232,7 @@ class Analyzer(
         val cut = (thr ?: 0f) >= 80f && rpm in 2500..6000 && ((e.injPwMs?.let { it < 0.5f } == true) || (e.lambda?.let { it > 1.5f } == true))
         if (cutHold.ms(cut, now) >= 200L && recentPeak > 0.8f * ref) {
             overboostAt = now
-            say("fuelCut", "На разгоне ЭБУ отключил подачу топлива из-за превышения наддува, отсюда рывок. Не разгоняйтесь в пол до проверки управления наддувом",
+            say("fuelCut", "На полном газу ЭБУ на мгновение отключил топливо. Так срабатывает защита от перенаддува, но бывает и ограничитель скорости. Пока не проверите наддув, не разгоняйтесь в пол",
                 Alerts.Level.DANGER, 10 * 60_000L)
         }
         // after an overboost the ECU drops the boost control (duty 0) until the foot lifts: the car rides on the spring
@@ -1147,7 +1273,7 @@ class Analyzer(
             // by the intake after a long park, else the ECU's own sensor, which sits before the turbo
             val i = x.box.iatInC
             val o = x.box.iatOutC
-            val inlet = ambient(now) ?: e.intakeC?.toFloat()
+            val inlet = ambient() ?: e.intakeC?.toFloat()
             val eff = if (onBoost) Derived.intercoolerEfficiencyPct(i, o, inlet) else null
             if (eff != null) { icSum += eff / 100.0; icN++; icIn = i!!; icOut = o!!; icInlet = inlet!! }
         } else if (pullStart != 0L && (thr ?: 0f) < 80f) {
@@ -1202,13 +1328,13 @@ class Analyzer(
     private fun endPull(x: RuleInput, now: Long, c: Int?) {
         val sp = pullSpoolRpm
         val g = pullGear?.takeIf { !pullGearMixed }
-        lastPull = PullSummary(now, g, pullPeak, pullTargetAtPeak, pullMaxErr, if (x.e.wastegatePct != null) pullMaxWgdc else null, sp)
+        lastPull = PullSummary(wall, g, pullPeak, pullTargetAtPeak, pullMaxErr, if (x.e.wastegatePct != null) pullMaxWgdc else null, sp)
         diagDirty = true
         val level = spoolLevel()
         // a pull counts when it started well below the level and below that rpm, in 2nd to 5th (1st doesn't reach
         // full boost), on a warm engine
         if (sp != null && g != null && g in 2..5 && (c ?: 0) >= 70 && pullStartGauge <= level - 30f && pullStartRpm <= sp - 400) {
-            val (t, late) = spool.add(SpoolPoint(now, g, sp, x.e.intakeC))
+            val (t, late) = spool.add(SpoolPoint(wall, g, sp, x.e.intakeC))
             spool = t
             store.spool = t.toJson()
             val usual = t.base[g]
@@ -1252,7 +1378,8 @@ class Analyzer(
     // ---------------------------------------------------------------- idle (I01, I02, V01) and the idle sample
 
     /** [factoryIdle]: [hotIdle] in N/P, see [process]; the AVCS is judged there only, the converter's load may move it in D. */
-    private fun idle(e: EcuSnapshot, now: Long, hotIdle: Boolean, rpm: Int, factoryIdle: Boolean = hotIdle) {
+    private fun idle(x: RuleInput, now: Long, hotIdle: Boolean, rpm: Int, factoryIdle: Boolean) {
+        val e = x.e
         if (idleHighHold.ms(hotIdle && !sport && (e.batteryV ?: 0f) > 12.8f && rpm > 1050, now) >= 60_000L) {
             say("idleHigh", "Прогретый мотор держит повышенные обороты на холостых ($rpm). Обычно это подсос воздуха или грязный дроссель и клапан холостого хода",
                 Alerts.Level.INFO, 6 * 3600_000L)
@@ -1286,7 +1413,7 @@ class Analyzer(
             }
         } else idleRpm.clear()
         val avcs = e.avcsDeg
-        if (avcs != null && avcsHold.ms(factoryIdle && abs(avcs) > 5f, now) >= 10_000L) {
+        if (avcs != null && avcsHold.ms(factoryIdle && avcs !in x.avcsIdle, now) >= 10_000L) {
             say("avcsIdle", "Фазорегулятор распредвала не возвращается в исходное положение на холостых (%.0f°). Проверьте уровень и состояние масла, сетки клапанов AVCS".format(avcs),
                 Alerts.Level.WARN, 6 * 3600_000L)
         }
@@ -1301,36 +1428,49 @@ class Analyzer(
         add("knock", x.fbkc ?: e.knockDeg)
         idleSumS += dt
         if (idleSumS >= 30.0) {
-            onIdle(IdleSample(now, idleSums.mapValues { (it.value / idleSumS).toFloat() }))
+            onIdle(IdleSample(wall, idleSums.mapValues { (it.value / idleSumS).toFloat() }))
             idleSums.clear(); idleSumS = 0.0
         }
     }
 
     // ---------------------------------------------------------------- cooling (C01…C03, C08)
 
-    private fun cooling(x: RuleInput, now: Long, c: Int, speed: Int, runMs: Long) {
-        // a hot restart: the coolant by the sensor reads 103–108° for a minute or so (heat soak), not overheating
-        if (runMs < 90_000L) { warm102Hold.ms(false, now); jamHold.ms(false, now); coolWin.clear(); warmSince = 0L; return }
-        when {
-            c >= 110 -> say("hot", "Перегрев! ОЖ $c°. Остановитесь в безопасном месте и дайте мотору остыть, проверьте уровень антифриза", Alerts.Level.DANGER, 2 * 60_000L)
-            c >= 105 -> say("hot", "Перегрев! ОЖ $c°. Сбросьте нагрузку, следите за стрелкой, при 110° остановитесь", Alerts.Level.DANGER, 2 * 60_000L)
+    private fun cooling(x: RuleInput, now: Long, dt: Float, c: Int, speed: Int, runMs: Long) {
+        val lim = if (x.other) CoolLimits.other(store.coolantUsual, store.coolantDrives) else CoolLimits.EJ
+        if (x.other && runMs >= 10 * 60_000L && speed >= 30) usualCoolant.add(c, dt)?.let { drive ->
+            store.coolantUsual = CoolLimits.learn(store.coolantUsual, store.coolantDrives, drive)
+            store.coolantDrives += 1
         }
-        if (warm102Hold.ms(c >= 102, now) >= 30_000L && c < 105) {
-            say("warm102", "Мотор горячее обычного: ОЖ $c°. Снизьте нагрузку и следите за температурой", Alerts.Level.WARN, 10 * 60_000L)
+        // a second of it: one garbled byte is no overheating
+        val red = redHold.ms(c >= lim.red, now) >= 1000L
+        // a hot restart: the coolant by the sensor reads 103–108° for a minute or so (heat soak), not overheating. Over that
+        // and rolling, it is an engine the app was connected to when already hot
+        if (runMs < 90_000L && !(c >= lim.stop && speed > 20)) {
+            warm102Hold.ms(false, now); jamHold.ms(false, now); hotSpeedHold.ms(false, now); coolWin.clear(); warmSince = 0L; return
         }
-        if (speedHold.ms(speed >= 70, now) >= 60_000L && c >= 100) {
-            say("hotSpeed", "На скорости мотор не должен греться выше 100°, а сейчас $c°. Проверьте уровень антифриза" +
-                (if (x.profile.key == EngineProfiles.GENERIC.key) "" else ". Если он уходит без видимых потёков, нужна проверка прокладки ГБЦ"),
+        if (red) say("hot", if (c >= lim.stop) "Перегрев! ОЖ $c°. Остановитесь в безопасном месте и дайте мотору остыть. Крышку радиатора на горячем моторе не открывайте"
+            else "Перегрев! ОЖ $c°. Сбросьте нагрузку, следите за стрелкой, при ${lim.stop}° остановитесь", Alerts.Level.DANGER, 2 * 60_000L)
+        if (warm102Hold.ms(c >= lim.warm, now) >= 30_000L && c < lim.red) {
+            say("warm102", if (lim.known) "Мотор горячее обычного: ОЖ $c°. Снизьте нагрузку и следите за температурой"
+                else "ОЖ $c°. Некоторые моторы так и работают, для остальных это уже горячо. Следите за температурой, при ${lim.stop}° остановитесь",
+                Alerts.Level.WARN, if (lim.known) 10 * 60_000L else 60 * 60_000L)
+        }
+        val fast = speedHold.ms(speed >= 70, now) >= 60_000L
+        if (hotSpeedHold.ms(fast && c >= lim.speed, now) >= 10_000L) {
+            say("hotSpeed", "На ходу ОЖ $c°, это больше обычного. Снизьте нагрузку, на остывшем моторе проверьте уровень антифриза" +
+                (if (x.other || x.profile.key == EngineProfiles.GENERIC.key) "" else ". Если он уходит без видимых потёков, проверьте прокладку ГБЦ"),
                 Alerts.Level.WARN, 30 * 60_000L)
         }
-        spike(x, now, c, speed)
+        // not known yet how hot this one runs: its swings and its fans can't be judged
+        if (!lim.known) return
+        spike(x, now, c, speed, lim.shift)
         // hot only in traffic and cooling down on the move: the radiator fans don't switch on (they should cut in at 97–99°)
-        if (jamHold.ms(c >= 100 && speed < 20, now) >= 60_000L) { jamHotPeak = maxOf(jamHotPeak, c); jamMoveStart = 0L }
+        if (jamHold.ms(c >= lim.jam && speed < 20, now) >= 60_000L) { jamHotPeak = maxOf(jamHotPeak, c); jamMoveStart = 0L }
         if (jamHotPeak > 0 && speed > 30) {
             if (jamMoveStart == 0L) jamMoveStart = now
             if (now - jamMoveStart > 3 * 60_000L) jamHotPeak = 0
             else if (c <= jamHotPeak - 5) {
-                say("fans", "Мотор перегревался в пробке ($jamHotPeak°) и остывает на ходу. Скорее всего, не включаются вентиляторы радиатора: проверьте предохранители и реле",
+                say("fans", "В пробке ОЖ поднималась до $jamHotPeak°, на ходу остывает. Проверьте, включаются ли вентиляторы радиатора",
                     Alerts.Level.WARN, 6 * 3600_000L)
                 jamHotPeak = 0
             }
@@ -1343,7 +1483,7 @@ class Analyzer(
             while (trafficEct.isNotEmpty() && now - trafficEct.first().first > 70_000L) trafficEct.removeFirst()
         } else trafficEct.clear()
         val minuteAgo = trafficEct.firstOrNull()?.takeIf { now - it.first >= 60_000L }?.second
-        val rising = minuteAgo != null && c >= x.profile.fanCreepFromC && c - minuteAgo >= 2
+        val rising = minuteAgo != null && c >= x.profile.fanCreepFromC + lim.shift && c - minuteAgo >= 2
         val cmd = x.fanLow ?: x.fan
         val fanLong = fanOnHold.ms(cmd == true, now) >= 60_000L
         if (traffic && rising && (fanLong || (cmd == null && x.ac == true))) {
@@ -1361,9 +1501,9 @@ class Analyzer(
      * load: standing, crawling or climbing it is no fault. One drive says only what to look at; the gasket is named
      * from the third drive. Drives count 6 hours apart at least (a restart or a lost link is the same drive), and
      * start over after 90 days without one (air left by a coolant change must not make every later rise a WARN). The
-     * 8° and the minute have no source, to be checked on logs.
+     * 8° and the minute have no source, to be checked on logs. [shift]: another make that runs hotter (see [CoolLimits]).
      */
-    private fun spike(x: RuleInput, now: Long, c: Int, speed: Int) {
+    private fun spike(x: RuleInput, now: Long, c: Int, speed: Int, shift: Int) {
         val p = x.profile
         coolWin.addLast(CoolSample(now, c, speed >= 40, x.e.mafGs))
         while (coolWin.isNotEmpty() && now - coolWin.first().t > 60_000L) coolWin.removeFirst()
@@ -1371,11 +1511,11 @@ class Analyzer(
         if (c < 80) warmSince = 0L else if (warmSince == 0L) warmSince = now
         val first = coolWin.first()
         if (now - first.t < 50_000L || now - warmSince <= 5 * 60_000L) return
-        val fanSays = x.fan == true || (x.fan == null && c >= p.fanHighC + 3)
-        if (!fanSays || c < p.spikeFromC || c - first.c < p.spikeRiseC || !coolWin.all { it.moving }) return
+        val fanSays = x.fan == true || (x.fan == null && c >= p.fanHighC + shift + 3)
+        if (!fanSays || c < p.spikeFromC + shift || c - first.c < p.spikeRiseC || !coolWin.all { it.moving }) return
         val mafs = coolWin.map { it.maf ?: return }
         if (mafs.max() > mafs.min() * 1.3f) return
-        if (!spikeThisDrive) { spikeThisDrive = true; countSpikeDrive(now) }
+        if (!spikeThisDrive) { spikeThisDrive = true; countSpikeDrive(wall) }
         val rise = "ОЖ выросла с ${first.c}° до $c° за минуту на ровном ходу" + if (x.fan == true) " при работающем вентиляторе" else ""
         val drives = store.spikeDrives
         if (drives < 3) say("spike", "$rise. Проверьте уровень антифриза, когда мотор остынет", Alerts.Level.INFO, 20 * 60_000L)
@@ -1401,13 +1541,12 @@ class Analyzer(
 
     /** Full throttle in 3rd to 5th with the intake 25° or more over the outside air: heat soak. */
     private fun intake(x: RuleInput, now: Long, gear: Int?, wotMs: Long, speed: Int) {
-        val amb = ambient(now) ?: return
+        val amb = ambient() ?: return
         // after the intercooler where the box has a sensor there, else the ECU's own
         val iat = x.box.iatOutC ?: x.e.intakeC?.toFloat() ?: return
         val gearOk = if (gear != null) gear in 3..5 else speed >= 60
         if (soakHold.ms(wotMs >= 1000L && gearOk && iat - amb >= 25f, now) >= 1000L) {
-            say("heatSoak", "На полном газу воздух во впуске горячее улицы на %.0f° (%.0f° при %.0f° на улице). ".format(iat - amb, iat, amb) +
-                "Впуск и интеркулер перегреты: пробка, стоянка с работающим мотором, забитые соты. От этого мотор склонен к детонации, дайте машине проехать спокойно",
+            say("heatSoak", "На полном газу воздух на входе на %.0f° горячее, чем при пуске после стоянки. Мотор больше склонен к детонации".format(iat - amb),
                 Alerts.Level.INFO, 60 * 60_000L)
         }
     }
@@ -1519,11 +1658,20 @@ class Analyzer(
 
     // ---------------------------------------------------------------- ATF, lock-up, failsafe (transmission A, B, C)
 
-    private fun atf(t: TcuSnapshot, now: Long, speed: Int, rpm: Int, running: Boolean) {
+    /** The reading last judged and when: the guard hands the same one over with every engine sample. */
+    private var tcuReadAt = 0L
+    private var tcuReadMs = Long.MIN_VALUE
+
+    /** [ageMs]: how old the reading is. The oil is slow, the revs against the turbine are not. */
+    private fun atf(t: TcuSnapshot, ageMs: Long, now: Long, speed: Int, rpm: Int, running: Boolean) {
+        if (t.timeMs != 0L && t.timeMs == tcuReadAt) return
+        val sinceRead = if (tcuReadMs == Long.MIN_VALUE) 0L else now - tcuReadMs
+        tcuReadAt = t.timeMs; tcuReadMs = now
         val a = t.atfC
         if (a != null) {
+            val before = lastAtf
             // a leap of more than 20° within a second; the way back from a one-sample spike is the same misread, not another
-            if (lastAtf?.let { (t0, v0) -> now - t0 <= 1500L && abs(a - v0) > 20 } == true &&
+            if (before != null && now - before.first <= 1500L && abs(a - before.second) > 20 &&
                 (atfJumps.isEmpty() || now - atfJumps.last() > 3000L)) atfJumps.addLast(now)
             while (atfJumps.isNotEmpty() && now - atfJumps.first() > 10 * 60_000L) atfJumps.removeFirst()
             lastAtf = now to a
@@ -1534,8 +1682,13 @@ class Analyzer(
                     Alerts.Level.WARN, 3 * 3600_000L)
             }
             val sane = now >= atfImplausibleUntil
+            // one garbled byte is not hot oil: the reading before it was hot too, or the oil could have climbed this far
+            // since. A doubtful one is read again in ten seconds ([StreamCare.atfGapMs])
+            val sure = before != null && (before.second >= 120 || AtfRise.believable(before.second, a, now - before.first))
+            // reads a minute and more apart: waiting for another one to be sure of 120° told of it at 133–141°
+            val far = before != null && now - before.first >= if (before.second >= 120) ATF_AGAIN_MS else ATF_FAR_MS
             when {
-                sane && (a >= 130 || atf120Hold.ms(a >= 120, now, ATF_GAP_MS) >= 30_000L) ->
+                sane && ((a >= 130 && sure) || (a >= 120 && sure && far) || atf120Hold.ms(a >= 120, now, ATF_GAP_MS) >= 30_000L) ->
                     say("atfHot", "Коробка опасно перегрета: ATF $a°. Остановитесь в безопасном месте, поставьте P и дайте мотору поработать на холостых несколько минут",
                         Alerts.Level.DANGER, 3 * 60_000L)
                 sane && atf110Hold.ms(a >= 110, now, ATF_GAP_MS) >= 60_000L ->
@@ -1551,26 +1704,40 @@ class Analyzer(
         if (lampHold.ms(t.atfLamp == true && speed > 10, now, ATF_GAP_MS) >= 3000L) {
             say("atfLamp", "Горит лампа температуры коробки: блок АКПП сам видит перегрев или неисправность. Снизьте нагрузку и прочитайте ошибки АКПП", Alerts.Level.DANGER, 10 * 60_000L)
         }
-        // failsafe: the TCU holds 3rd whatever the speed (cold ATF keeps out 4th on purpose, hence ATF ≥ 20°)
         val g = t.gear
-        if (running && g == 3 && t.range == "D" && (a ?: 0) >= 20) {
-            if (g3Start == 0L) { g3Start = now; g3Min = speed; g3Max = speed }
-            g3Min = minOf(g3Min, speed); g3Max = maxOf(g3Max, speed)
-            val held = now - g3Start
-            if ((g3Min <= 10 && g3Max >= 80) || (held >= 2 * 60_000L && g3Min <= 20 && g3Max >= 90)) {
-                say("limp", "Коробка ушла в аварийный режим и держит третью передачу. Ехать можно спокойно до сервиса, но без нагрузки, и нужно прочитать ошибки АКПП",
-                    Alerts.Level.DANGER, 30 * 60_000L)
-            }
-        } else g3Start = 0L
+        limp(running && g == 3 && t.range == "D" && (a ?: 0) >= 20, speed, sinceRead, now)
         // the factory lock-up slip criterion (P0741 logic): commanded on, yet engine and turbine apart
         val tr = t.turbineRpm
         // steady speed only: the turbine speed comes a TCU poll (up to a second) later than the engine's
         // 3rd to 5th: a 5EAT spends most of its lock-up time in 5th
         val slip = t.lockUpPct != null && t.lockUpPct >= 90f && g != null && g in 3..5 && (a ?: 0) >= 50 && tr != null &&
-            abs(accel) < 1.5f && rpm - tr > 40 + speed / 2
-        if (lockHold.ms(slip, now) >= 10_000L) {
+            ageMs <= TCU_FRESH_MS && abs(accel) < 1.5f && rpm - tr > 40 + speed / 2
+        lockSlips = if (slip) lockSlips + 1 else 0
+        // three readings in a row all slipping, however far apart: with the hold's own 5 s gap a stream that reads the
+        // transmission every 8 s and more never got there
+        if (lockHold.ms(slip, now, ATF_GAP_MS) >= 10_000L && lockSlips >= 3) {
             say("lockSlipF", "Блокировка гидротрансформатора проскальзывает: мотор крутится на ${rpm - (tr ?: rpm)} об/мин быстрее турбины. " +
                 "Начните с проверки уровня и замены масла в коробке, старое масло часто даёт именно это", Alerts.Level.WARN, 30 * 60_000L)
+        }
+    }
+
+    /**
+     * Failsafe: the TCU holds 3rd whatever the speed (cold ATF keeps out 4th on purpose, hence ATF ≥ 20° in [third]).
+     * Two readings a few minutes apart, both in 3rd, at 8 and at 85 km/h, are two ordinary moments of a drive, so readings
+     * over a minute apart count only for the four-in-a-row, and there one of them must be standing in 3rd: no healthy
+     * 4EAT or 5EAT of the logs held it below 22 km/h.
+     */
+    private fun limp(third: Boolean, speed: Int, sinceReadMs: Long, now: Long) {
+        if (!third) { g3Reads = 0; g3Near = 0; return }
+        if (g3Reads == 0) { g3AllMin = speed; g3AllMax = speed }
+        if (g3Near == 0 || sinceReadMs > 60_000L) { g3Near = 0; g3Start = now; g3Min = speed; g3Max = speed }
+        g3Reads++; g3Near++
+        g3Min = minOf(g3Min, speed); g3Max = maxOf(g3Max, speed)
+        g3AllMin = minOf(g3AllMin, speed); g3AllMax = maxOf(g3AllMax, speed)
+        val near = g3Near >= 3 && ((g3Min <= 10 && g3Max >= 80) || (now - g3Start >= 2 * 60_000L && g3Min <= 20 && g3Max >= 90))
+        if (near || (g3Reads >= 4 && g3AllMin <= 3 && g3AllMax >= 80)) {
+            say("limp", "Коробка держит третью передачу на разных скоростях. Так бывает в аварийном режиме: езжайте без нагрузки и прочитайте ошибки АКПП",
+                Alerts.Level.DANGER, 30 * 60_000L)
         }
     }
 
@@ -1587,7 +1754,7 @@ class Analyzer(
             val ratio = (tyreFront - tyreRear) / tyreRear
             if (abs(ratio) >= 0.006) {
                 say("tyres", "Передние и задние колёса крутятся с разной скоростью (на %.1f%%), похоже на разный износ или давление в шинах. ".format(abs(ratio) * 100) +
-                    "Для полного привода Subaru это вредно: муфта постоянно работает на проскальзывание", Alerts.Level.INFO, 3 * 24 * 3600_000L)
+                    "Для полного привода это лишняя нагрузка. Сравните давление и износ шин", Alerts.Level.INFO, 3 * 24 * 3600_000L)
             }
         }
     }

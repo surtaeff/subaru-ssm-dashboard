@@ -27,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
@@ -189,8 +188,7 @@ private fun BoxHeader() {
         T(text, 14.sp, C.Text, FontWeight.SemiBold, maxLines = 2, modifier = Modifier.weight(1f))
         if (demo) Chip("Выйти", false, { Repo.settings.demo = false })
         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Switch(on, { SensorBox.setEnabled(it) }, colors = SwitchDefaults.colors(
-                checkedTrackColor = C.Purple, uncheckedTrackColor = C.CardHi, uncheckedThumbColor = C.Sub))
+            Switch(on, { SensorBox.setEnabled(it) }, colors = switchColors())
             T("искать на USB", 12.sp, C.Sub, maxLines = 1)
         }
     }
@@ -395,7 +393,7 @@ private fun BoardStep(onNext: () -> Unit) {
             title = { Text("Сменить плату на ${b.short}?") },
             text = { Text("На ${b.short} нет входов ${lost.joinToString { it.input }}. Эти датчики будут убраны: ${lost.joinToString { it.name }}.") },
             confirmButton = { androidx.compose.material3.TextButton({ SensorBox.setBoard(b); confirm = null }) { Text("Сменить") } },
-            dismissButton = { androidx.compose.material3.TextButton({ confirm = null }) { Text("Отмена") } },
+            dismissButton = { androidx.compose.material3.TextButton({ confirm = null }) { Text("Отмена", color = C.Text) } },
         )
     }
     Spacer(Modifier.height(14.dp))

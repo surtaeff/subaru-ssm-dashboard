@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -234,7 +233,7 @@ fun OutputsSection(board: BoxBoard, selected: String?, onSelect: (String) -> Uni
         title = { Text("Выключить все выходы?") },
         text = { Text("Правила не будут работать, пока не вернёте их этой же кнопкой.") },
         confirmButton = { androidx.compose.material3.TextButton({ RelayEngine.panic(true); askPanic = false }) { Text("Выключить всё") } },
-        dismissButton = { androidx.compose.material3.TextButton({ askPanic = false }) { Text("Отмена") } },
+        dismissButton = { androidx.compose.material3.TextButton({ askPanic = false }) { Text("Отмена", color = C.Text) } },
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         chans.forEach { c ->
@@ -396,7 +395,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
         title = { Text("Включить на 1 секунду?") },
         text = { Text(if (c.icon == "pump") "Насос будет качать 1 секунду. Мотор заглушен?" else "Реле должно щёлкнуть, а нагрузка включиться на секунду") },
         confirmButton = { androidx.compose.material3.TextButton({ confirmTest = false; RelayEngine.test(ch) }) { Text("Включить") } },
-        dismissButton = { androidx.compose.material3.TextButton({ confirmTest = false }) { Text("Отмена") } },
+        dismissButton = { androidx.compose.material3.TextButton({ confirmTest = false }) { Text("Отмена", color = C.Text) } },
     )
 
     // the rules
@@ -509,7 +508,7 @@ fun OutputDetails(board: BoxBoard, ch: Int, onGone: () -> Unit) {
             T("Реле работает наоборот", 15.sp)
             SettingHint("Включено у большинства синих модулей реле (вход IN, на плате оптрон). Если реле щёлкает, когда должно быть выключено, переключите")
         }
-        Switch(c.activeLow, { Relays.put(c.copy(activeLow = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+        Switch(c.activeLow, { Relays.put(c.copy(activeLow = it)) }, colors = switchColors())
     }
     }
     val risky = (c.icon == "pump" && c.lost == LostState.ON) || (c.icon == "fan" && c.lost == LostState.OFF)
@@ -584,7 +583,7 @@ private fun RuleCard(c: OutChannel, r: OutRule) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             T(when (r.kind) { RuleKind.LEVEL -> if (r.blink) "Мигать" else "Включать"; RuleKind.BLOCK -> "Никогда не включать"; RuleKind.EVENT -> "Когда" }, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Switch(r.enabled, { put(r.copy(enabled = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+            Switch(r.enabled, { put(r.copy(enabled = it)) }, colors = switchColors())
             Spacer(Modifier.width(4.dp))
             Box(Modifier.size(48.dp).clickable {
                 Relays.put(c.copy(rules = c.rules - r))
@@ -608,7 +607,7 @@ private fun RuleCard(c: OutChannel, r: OutRule) {
                     StepperF("и не выключать ещё", r.offDelayS, "с", 0f, 600f, 5f) { put(r.copy(offDelayS = it)) }
                     if (c.load == LoadKind.LED) Row(verticalAlignment = Alignment.CenterVertically) {
                         T("Мигать вместо горения", 13.sp, modifier = Modifier.weight(1f))
-                        Switch(r.blink, { put(r.copy(blink = it)) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                        Switch(r.blink, { put(r.copy(blink = it)) }, colors = switchColors())
                     }
                 }
             }

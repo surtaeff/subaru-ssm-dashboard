@@ -78,12 +78,22 @@ object ScreenRenderer {
     private val medium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 
     /** This moment's values, for drawing outside composition. */
-    fun ctxNow() = MetricCtx(Repo.live.value, Repo.tcu.value, Repo.trip.value, Repo.gps.value, Repo.guard.value, Repo.rrValues.value, SensorBox.readings.value, kg.forester.sg.data.Wideband.state.value, android.os.SystemClock.elapsedRealtime())
+    fun ctxNow() = MetricCtx(Repo.live.value, Repo.tcu.value, Repo.trip.value, Repo.gps.value, Repo.guard.value, Repo.rrValues.value, SensorBox.readings.value, kg.forester.sg.data.Wideband.state.value,
+        android.os.SystemClock.elapsedRealtime(), Repo.stale.value)
 
     /** Everything a page can show: the built-in values, the ticked «Датчики» parameters, the box inputs. */
     fun catalogue(): List<Indicator> = Metrics.all(Repo.rrAvailable.value, Repo.settings.watchIds)
 
     fun indicator(id: String): Indicator? = Metrics.of(id, Repo.rrAvailable.value)
+
+    /** [indicator] for a page being drawn: the transmission is read for what is on it. */
+    private fun drawn(id: String): Indicator? {
+        kg.forester.sg.service.TcuAge.Outside.drawn(id)
+        return indicator(id)
+    }
+
+    /** The last value read and not of now (the gear): a quiet colour for its number, no reading on a dial. */
+    private fun old(ind: Indicator): Boolean = ind.old?.invoke(ctxNow()) == true
 
     /** The page that should be on now: the chosen one, or the first page showing a value past its warning. */
     fun pageToShow(cfg: ScreenCfg, chosen: Int, m: MetricCtx): Int {
@@ -155,7 +165,7 @@ object ScreenRenderer {
                 own(ctx, page, m, Rect(0f, 0f, w.toFloat(), h.toFloat()), look)
                 return@draw
             }
-            val items = page.items.map { id -> indicator(id)?.let { it to it.read(m) } }
+            val items = page.items.map { id -> drawn(id)?.let { it to it.read(m) } }
             // a round panel: the tiles and lists inside the square that fits in the circle
             val inner = if (round) Rect(Offset(w / 2f, h / 2f), minOf(w, h) * 0.354f) else Rect(0f, 0f, w.toFloat(), h.toFloat())
             val full = Rect(0f, 0f, w.toFloat(), h.toFloat())
@@ -176,6 +186,8 @@ object ScreenRenderer {
                 drawPath(path, Color.Black)
             }
         }
+        // the last values and not of now: the page under a veil of its own ground, as the cards in the app are dimmed
+        if (m.stale) android.graphics.Canvas(bmp).drawColor(look.bg.copy(alpha = 1f - STALE_ALPHA).toArgb())
         return bmp
     }
 
@@ -212,6 +224,7 @@ object ScreenRenderer {
                 val red = Repo.engineProfile.value.redlineRpm
                 val cfg = SportCfg.parse(sportStyle(), red)
                 val text = { t: String -> kg.forester.sg.data.tr(t) }
+                (if (page.layout == ScreenLayout.SPORT) cfg.arc else cfg.table).forEach { kg.forester.sg.service.TcuAge.Outside.drawn(it) }
                 if (page.layout == ScreenLayout.SPORT) drawSportArc(cfg, m, avail, r, text) else drawSportTable(cfg, m, avail, r, text)
                 return
             }
@@ -223,14 +236,16 @@ object ScreenRenderer {
                 r.left + (c.rect.x + c.rect.w) * r.width - gap, r.top + (c.rect.y + c.rect.h) * r.height - gap)
             val t = c.tile
             if (t.id == "defi") {
-                drawSportArc(SportCfg.parse(t.style, Repo.engineProfile.value.redlineRpm), m, avail, cell) { kg.forester.sg.data.tr(it) }
+                val cfg = SportCfg.parse(t.style, Repo.engineProfile.value.redlineRpm)
+                cfg.arc.forEach { kg.forester.sg.service.TcuAge.Outside.drawn(it) }
+                drawSportArc(cfg, m, avail, cell) { kg.forester.sg.data.tr(it) }
                 continue
             }
             if (t.id == kg.forester.sg.data.TableCfg.CARD) {
-                list(kg.forester.sg.data.TableCfg.parse(t.style).ids.mapNotNull { id -> indicator(id)?.let { it to it.read(m) } }, cell, look)
+                list(kg.forester.sg.data.TableCfg.parse(t.style).ids.mapNotNull { id -> drawn(id)?.let { it to it.read(m) } }, cell, look)
                 continue
             }
-            val ind = indicator(chartValue[t.id] ?: t.id)
+            val ind = drawn(chartValue[t.id] ?: t.id)
             val item = ind?.let { it to it.read(m) }
             when {
                 item == null -> tile(null, cell, look)
@@ -309,7 +324,8 @@ object ScreenRenderer {
         val l = r.left + (r.width - side) / 2
         val t = r.top + (r.height - side) / 2
         if (it == null) return
-        val (ind, v) = it
+        val ind = it.first
+        val v = it.second.takeUnless { old(ind) }
         val st = dialStyle(style)
         val (lo, hi, step) = niceScale(ind.min, ind.max)
         val div = if (hi >= 1000f) 1000f else 1f
@@ -396,7 +412,7 @@ object ScreenRenderer {
         val hot = ind.warn(v)
         val pad = minOf(r.width, r.height) * 0.1f
         val avail = r.width - pad * 2
-        val num = paint(r.height * 0.36f, if (hot) look.danger else look.text)
+        val num = paint(r.height * 0.36f, if (hot) look.danger else if (old(ind)) look.sub else look.text)
         val unit = paint(r.height * 0.13f, look.sub, false)
         val vt = ind.text(v)
         // a narrow tile: the unit goes under the number, the number keeps its size
@@ -426,7 +442,7 @@ object ScreenRenderer {
         val cx = r.center.x
         val name = paint(r.height * 0.11f, look.sub, false, Paint.Align.CENTER)
         text(fit(ind.title, name, r.width * 0.9f), cx, r.top + r.height * 0.18f, name)
-        val num = paint(r.height * 0.42f, if (hot) look.danger else look.text, align = Paint.Align.CENTER)
+        val num = paint(r.height * 0.42f, if (hot) look.danger else if (old(ind)) look.sub else look.text, align = Paint.Align.CENTER)
         while (num.measureText(ind.text(v)) > r.width * 0.9f && num.textSize > 10f) num.textSize *= 0.9f
         text(ind.text(v), cx, r.top + r.height * 0.62f, num)
         text(ind.unit, cx, r.top + r.height * 0.78f, paint(r.height * 0.09f, look.sub, false, Paint.Align.CENTER))
@@ -441,7 +457,7 @@ object ScreenRenderer {
             val y = r.top + rh * i
             val hot = ind.warn(v)
             val name = paint(rh * 0.42f, look.sub, false)
-            val num = paint(rh * 0.55f, if (hot) look.danger else look.text, align = Paint.Align.RIGHT)
+            val num = paint(rh * 0.55f, if (hot) look.danger else if (old(ind)) look.sub else look.text, align = Paint.Align.RIGHT)
             val unit = paint(rh * 0.32f, look.sub, false)
             val right = r.right - rh * 0.2f
             val uw = unit.measureText(ind.unit) + rh * 0.15f

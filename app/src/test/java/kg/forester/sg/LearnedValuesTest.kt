@@ -92,6 +92,23 @@ class LearnedValuesTest {
         assertEquals(1, t.flatten().count { it != 0.0 })
     }
 
+    /** 2F0A366106's list without the four floats at uneven addresses: what is left of both banks is read, the gaps are dashes. */
+    @Test fun aBankWithAMissingCellIsStillRead() {
+        val iam = 0xFF851C
+        val mem = HashMap<Int, Int>()
+        mem.float(iam, 1f)
+        mem.float(0xFF81BC, -0.02f); mem.float(0xFF81CC, 0.01f); mem.float(0xFF81D4, 0.03f); mem.float(0xFF81DC, -0.04f)
+        val params = mapOf(
+            "E31" to param("E31", iam, 4, "float", "x"),
+            "E44" to param("E44", 0xFF81BC, 4, "float", "x*100"), "E46" to param("E46", 0xFF81CC, 4, "float", "x*100"),
+            "E47" to param("E47", 0xFF81D4, 4, "float", "x*100"), "E62" to param("E62", 0xFF81DC, 4, "float", "x*100"),
+        )
+        val banks = LearnedValues.read(SsmClient(FakeEcu(mem)), init, params, null).afBanks
+        assertEquals(2, banks.size)
+        assertEquals(listOf(-2L, null, 1L, 3L), banks[0].map { v -> v?.let { Math.round(it) } })
+        assertEquals(listOf(-4L, null, null, null), banks[1].map { v -> v?.let { Math.round(it) } })
+    }
+
     /** A 16-bit ECU: IAM is a raw byte (16 = full), the table a byte per cell 2 bytes after it. */
     @Test fun reads16bitTable() {
         val iam = 0x2010
@@ -120,7 +137,7 @@ class LearnedValuesTest {
     /** No MAF (an early ECU answering 0xFFFF there): the fuel comes from the injectors. */
     @Test fun fuelWithoutMaf() {
         val lh = FuelCalc.litersPerHour(EcuSnapshot(rpm = 700, injPwMs = 2.6f), 1.0)
-        assertEquals(0.73, lh, 0.05) // NA flow by default: 700 rpm × 2.0 ms × 260 cc/min
+        assertEquals(1.01, lh, 0.03) // NA flow by default: 700 rpm × 2.0 ms × 360 cc/min
         assertEquals("inj", FuelCalc.source)
         assertEquals(0.0, FuelCalc.litersPerHour(EcuSnapshot(rpm = 700), 1.0), 0.0)
         assertEquals(0.0, FuelCalc.litersPerHour(EcuSnapshot(rpm = 700, injPwMs = 65.28f), 1.0), 0.0) // 0xFF

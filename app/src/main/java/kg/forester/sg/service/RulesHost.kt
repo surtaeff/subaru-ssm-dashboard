@@ -44,12 +44,17 @@ object RulesHost {
         val other = kg.forester.sg.data.CarKind.other.value
         val state = "${Repo.ecuInit.value?.romId} ${Repo.guard.value.turboCar} $other ${kg.forester.sg.data.CanEcu.active} ${Repo.settings.demo}"
         profileFor?.let { (s, p) -> if (s == state) return p }
-        val p = if (other) kg.forester.sg.ssm.EngineProfiles.GENERIC
-            else runCatching { kg.forester.sg.ssm.EngineProfiles.of(kg.forester.sg.ssm.EngineId.detect(ctx)) }.getOrDefault(kg.forester.sg.ssm.EngineProfiles.GENERIC)
+        val engine = if (other) null else runCatching { kg.forester.sg.ssm.EngineId.detect(ctx) }.getOrNull()
+        val p = engine?.let { e -> runCatching { kg.forester.sg.ssm.EngineProfiles.of(e) }.getOrNull() } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC
+        avcsIdle = IdleRef.avcs(engine)
         profileFor = state to p
         Repo.engineProfile.value = p
         return p
     }
+
+    /** Where this engine's intake cams may stand at a warm idle (see [IdleRef.avcs]), found with [profile]. */
+    @Volatile var avcsIdle: ClosedFloatingPointRange<Float> = IdleRef.avcs(null)
+        private set
 
     /** IAM at the start of the last drive before [timeMs], from the guard's IAM log. */
     private fun iamLogBefore(timeMs: Long): Float? = runCatching {
@@ -120,6 +125,19 @@ object RulesHost {
         override var spikeLastMs: Long
             get() = p.getLong("spikeLastMs", 0L)
             set(v) = p.edit().putLong("spikeLastMs", v).apply()
+        /** Another VIN starts over: a car on OBD-II is not told apart by [forgetCar]. */
+        private fun ownCoolant() {
+            val vin = Repo.settings.lastVin
+            val was = p.getString("coolantCar", "")!!
+            if (vin.isEmpty() || vin == was) return
+            p.edit().apply { if (was.isNotEmpty()) { remove("coolantUsual"); remove("coolantDrives") } }.putString("coolantCar", vin).apply()
+        }
+        override var coolantUsual: Float
+            get() { ownCoolant(); return p.getFloat("coolantUsual", 0f) }
+            set(v) = p.edit().putFloat("coolantUsual", v).apply()
+        override var coolantDrives: Int
+            get() { ownCoolant(); return p.getInt("coolantDrives", 0) }
+            set(v) = p.edit().putInt("coolantDrives", v).apply()
         // petrol: the rules about a refill are about the petrol tank (a gas one is not «заправка» to them)
         override fun lastRefillMs(): Long? = runCatching { Repo.db.refills(gas = false).maxOfOrNull { it.timeMs } }.getOrNull()
         override fun iamBefore(timeMs: Long) = iamLogBefore(timeMs)
@@ -142,7 +160,8 @@ object RulesHost {
     fun forgetCar(ctx: Context) {
         ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit()
             .remove("lastIam").remove("iamReset").remove("iamResetSure").remove("ecuCleared").remove("boostBase").remove("lastRun").remove("lastAfLearn")
-            .remove("gears").remove("spool").remove("knockMap").remove("spikeDrives").remove("spikeLastMs").apply()
+            .remove("gears").remove("spool").remove("knockMap").remove("spikeDrives").remove("spikeLastMs")
+            .remove("coolantUsual").remove("coolantDrives").remove("coolantCar").apply()
         histPrefs(ctx).edit().clear().apply()
         idle.value = null
         idleHistory.value = emptyList()
@@ -199,6 +218,8 @@ object RulesHost {
             override var knockMap: String get() = s.knockMap; set(v) { s.knockMap = v }
             override var spikeDrives: Int get() = s.spikeDrives; set(v) { s.spikeDrives = v }
             override var spikeLastMs: Long get() = s.spikeLastMs; set(v) { s.spikeLastMs = v }
+            override var coolantUsual: Float get() = s.coolantUsual; set(v) { s.coolantUsual = v }
+            override var coolantDrives: Int get() = s.coolantDrives; set(v) { s.coolantDrives = v }
             override fun lastRefillMs() = s.lastRefillMs()
             override fun iamBefore(timeMs: Long) = s.iamBefore(timeMs)
         }

@@ -138,7 +138,7 @@ class KnockWatch internal constructor(
             if (out !== e) stats.events.indexOfLast { it === e }.takeIf { it >= 0 }?.let { i ->
                 publish(stats.events.toMutableList().also { it[i] = out })
             }
-            runCatching { append(out) }
+            runCatching { synchronized(Housekeeping.journal) { append(out) } }
         }
         pending = null
     }
@@ -155,7 +155,7 @@ class KnockWatch internal constructor(
         if (!file.exists()) return
         val first = file.bufferedReader().use { it.readLine() } ?: return
         if (first.endsWith(COLUMNS_ADDED)) return
-        file.writeText(file.readLines().let { l -> (listOf(first + COLUMNS_ADDED) + l.drop(1)).joinToString("\n") + "\n" })
+        Housekeeping.replace(file, listOf(first + COLUMNS_ADDED) + file.readLines().drop(1))
     }
 
     private fun append(e: KnockEvent) {

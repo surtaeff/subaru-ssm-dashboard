@@ -70,8 +70,12 @@ fun percentile(v: FloatArray, n: Int, p: Int): Float {
     return s[(kotlin.math.ceil(n * p / 100.0).toInt() - 1).coerceIn(0, n - 1)]
 }
 
-/** Two refreshes of the screen: a head unit holding half the screen's rate still does what it should. */
-fun frameBudgetMs(refreshHz: Float): Float = 2000f / refreshHz.coerceAtLeast(30f)
+/**
+ * Two refreshes of the screen: a head unit holding half the screen's rate still does what it should. Never under two of
+ * a 60 Hz screen: 30 frames a second is enough on any, and a phone of 120 Hz went to the lowest tier in every session
+ * for frames of 21 ms (Z259PJUQ, TECNO LH7n, 8 GB, beta21-25).
+ */
+fun frameBudgetMs(refreshHz: Float): Float = maxOf(2000f / refreshHz.coerceAtLeast(30f), 1000f / 30f)
 
 /**
  * Says when frames have been over the budget for [STRETCHES] × [STRETCH_MS] without a break: the 95th percentile of each
@@ -84,9 +88,18 @@ class FrameBudgetWatch(private val budgetMs: Float) {
     private var start = -1L
     private var over = 0
     private var others = 0
+    private val overs = FloatArray(STRETCHES)
 
     /** The 95th percentile of the last stretch judged, ms. */
     var lastP95 = 0f
+        private set
+
+    /** Stretches judged so far. */
+    var judged = 0
+        private set
+
+    /** The usual 95th percentile of the stretches that asked for the last step down, ms. */
+    var slowP95 = 0f
         private set
 
     /** A new session: what went before doesn't count. */
@@ -102,10 +115,10 @@ class FrameBudgetWatch(private val budgetMs: Float) {
         if (start < 0) start = nowMs
         var drop = false
         if (nowMs - start >= STRETCH_MS) {
-            val judged = n >= MIN_FRAMES && others <= n && nowMs - start < 2 * STRETCH_MS
-            if (judged) lastP95 = percentile(frames, n, 95)
-            over = if (judged && lastP95 > budgetMs) over + 1 else 0
-            if (over >= STRETCHES) { over = 0; drop = true }
+            val counts = n >= MIN_FRAMES && others <= n && nowMs - start < 2 * STRETCH_MS
+            if (counts) { lastP95 = percentile(frames, n, 95); judged++ }
+            if (counts && lastP95 > budgetMs) overs[over++] = lastP95 else over = 0
+            if (over >= STRETCHES) { over = 0; drop = true; slowP95 = percentile(overs, STRETCHES, 50) }
             n = 0
             others = 0
             start = nowMs
@@ -119,6 +132,60 @@ class FrameBudgetWatch(private val budgetMs: Float) {
         const val STRETCHES = 6
         const val MIN_FRAMES = 30
         const val MAX_FRAMES = 1024
+    }
+}
+
+/** What the frames ask of the tier. */
+enum class TierStep { NONE, DOWN, BACK }
+
+/**
+ * Steps down for slow frames, each of them tried: if the frames of the lower tier are not [GAIN] faster than those that
+ * asked for it (nor in the budget), the slowness is of something the tier doesn't change. Then the step is taken back and
+ * no more are asked for: Z259PJUQ gave up its picture for nothing in six sessions of seven (p95 24 ms before, 27 after).
+ */
+class TierSteps(val budgetMs: Float) {
+    private val watch = FrameBudgetWatch(budgetMs)
+    private val after = FloatArray(TRY)
+    private var tried = 0
+
+    /** The p95 a step down is to better, ms; 0: none is being tried. */
+    var before = 0f
+        private set
+    /** The usual p95 of the last step's try. */
+    var now = 0f
+        private set
+
+    val trying get() = before > 0f
+
+    /** A new session or a new choice: what is being tried is let be. */
+    fun reset() {
+        watch.reset()
+        before = 0f
+        tried = 0
+    }
+
+    fun frame(nowMs: Long, ms: Float, tierDraws: Boolean = true): TierStep {
+        val judged = watch.judged
+        val slow = watch.frame(nowMs, ms, tierDraws)
+        if (!trying) {
+            if (!slow) return TierStep.NONE
+            before = watch.slowP95
+            tried = 0
+            return TierStep.DOWN
+        }
+        if (watch.judged == judged) return TierStep.NONE
+        after[tried++] = watch.lastP95
+        if (tried < TRY) return TierStep.NONE
+        now = percentile(after, TRY, 50)
+        val helped = now <= budgetMs || now <= before * (1f - GAIN)
+        before = 0f
+        return if (helped) TierStep.NONE else TierStep.BACK
+    }
+
+    private companion object {
+        /** Stretches of 5 s a lower tier is tried for: fewer than ask for the next step down. */
+        const val TRY = 4
+        const val GAIN = 0.2f
     }
 }
 
@@ -199,6 +266,41 @@ class RepaintPace {
     }
 }
 
+/**
+ * How the screen on top draws, for a sent log: one line per [everyMs] of each screen (or when it is left, after [LEAST_MS]).
+ * Up to beta27 a log couldn't tell which screen is slow: only debug builds counted frames, and the units with complaints
+ * (746T4Z4J, BK7Y68V2) had their tier chosen by hand, which switched the watch off. Only the screen's name and figures.
+ */
+class FrameLog(private val everyMs: Long, private val out: (String) -> Unit) {
+    private val frames = FloatArray(MAX_FRAMES)
+    private var n = 0
+    private var total = 0
+    private var long = 0
+    private var start = -1L
+    private var last = 0L
+    private var screen = ""
+
+    fun frame(nowMs: Long, ms: Float, on: String) {
+        if (start >= 0 && (on != screen || nowMs - start >= everyMs)) {
+            // no frames at all for a while (the app was away): not a minute of slow ones
+            if (last - start >= LEAST_MS && total >= MIN_FRAMES) out("%s: %d in %d s, p50 %.0f, p95 %.0f, p99 %.0f ms, over 100 ms: %d".format(Locale.ROOT,
+                screen, total, (last - start + 500) / 1000, percentile(frames, n, 50), percentile(frames, n, 95), percentile(frames, n, 99), long))
+            start = -1L
+        }
+        if (start < 0) { start = nowMs; screen = on; n = 0; total = 0; long = 0 }
+        last = nowMs
+        if (n < MAX_FRAMES) frames[n++] = ms
+        total++
+        if (ms > 100f) long++
+    }
+
+    private companion object {
+        const val MAX_FRAMES = 8192
+        const val MIN_FRAMES = 60
+        const val LEAST_MS = 10_000L
+    }
+}
+
 /** p50, p95 and p99 of the frames of each [everyMs], for the log of a debug build. */
 class FrameReport(private val everyMs: Long, private val out: (String) -> Unit) {
     private val frames = FloatArray(MAX_FRAMES)
@@ -227,6 +329,7 @@ class FrameReport(private val everyMs: Long, private val out: (String) -> Unit) 
 /**
  * The tier of this head unit: from its memory and GPU, or the driver's choice in Настройки. Slow frames for half a minute,
  * on what the tier changes, take it a step down until the next start or wake from ACC; the choice is not touched by that.
+ * A step that made the frames no faster is taken back (see [TierSteps]).
  */
 object DeviceTier {
     val current = MutableStateFlow(Tier.HIGH)
@@ -239,7 +342,9 @@ object DeviceTier {
     private var ramMb = 0L
     @Volatile private var gpu: String? = null
     @Volatile private var drops = 0
-    @Volatile private var watch: FrameBudgetWatch? = null
+    @Volatile private var watch: TierSteps? = null
+    /** A step down made nothing faster: none is tried again until the app's next start. */
+    @Volatile private var noGain = false
 
     fun init(ctx: Context) {
         val mi = ActivityManager.MemoryInfo()
@@ -282,7 +387,10 @@ object DeviceTier {
     private const val DREW_NS = 600_000_000L
 
     /** The choice in the settings changed. */
-    fun choiceChanged() = apply("choice")
+    fun choiceChanged() {
+        if (watch != null) frameHandler.post { watch?.reset() }
+        apply("choice")
+    }
 
     @Synchronized private fun apply(why: String) {
         val manual = tierOf(Repo.settings.tierChoice)
@@ -326,14 +434,26 @@ object DeviceTier {
     /** Watches this window's frames, off the main thread. */
     fun watchFrames(window: Window, refreshHz: Float) {
         if (android.os.Build.VERSION.SDK_INT < 24) return // FrameMetrics is Android 7.0+: no frame watch on Android 6
-        val w = FrameBudgetWatch(frameBudgetMs(refreshHz))
+        val w = TierSteps(frameBudgetMs(refreshHz))
         watch = w
+        val log = FrameLog(60_000L) {
+            val rt = Runtime.getRuntime()
+            SsmTrace.gap("frames $it, ${current.value}, heap ${(rt.totalMemory() - rt.freeMemory()) shr 20} of ${rt.maxMemory() shr 20} MB")
+        }
         window.addOnFrameMetricsAvailableListener({ _, m, _ ->
-            if (watch === w && m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 0L && current.value != Tier.LOW && tierOf(Repo.settings.tierChoice) == null &&
-                w.frame(android.os.SystemClock.elapsedRealtime(), m.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000f, drewJustNow())
-            ) {
-                drops++
-                apply("slow frames, p95 %.0f ms".format(Locale.ROOT, w.lastP95))
+            if (watch !== w || m.getMetric(FrameMetrics.FIRST_DRAW_FRAME) != 0L) return@addOnFrameMetricsAvailableListener
+            val now = android.os.SystemClock.elapsedRealtime()
+            val ms = m.getMetric(FrameMetrics.TOTAL_DURATION) / 1_000_000f
+            log.frame(now, ms, kg.forester.sg.service.AudioWatch.screen)
+            if (noGain || (current.value == Tier.LOW && !w.trying) || tierOf(Repo.settings.tierChoice) != null) return@addOnFrameMetricsAvailableListener
+            when (w.frame(now, ms, drewJustNow())) {
+                TierStep.DOWN -> { drops++; apply("slow frames, p95 %.0f ms".format(Locale.ROOT, w.before)) }
+                TierStep.BACK -> {
+                    noGain = true
+                    drops = (drops - 1).coerceAtLeast(0)
+                    apply("no faster for it, p95 %.0f ms".format(Locale.ROOT, w.now))
+                }
+                TierStep.NONE -> {}
             }
         }, frameHandler)
     }

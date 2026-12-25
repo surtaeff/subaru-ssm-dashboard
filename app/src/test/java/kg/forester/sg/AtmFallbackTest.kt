@@ -9,6 +9,19 @@ import org.junit.Test
 class AtmFallbackTest {
     @Test fun aGoodBarometerStays() = assertEquals(95f, EngineGuard.atmOf(95f, 99f, 800.0)!!, 0.01f)
 
+    /** The highest pass around here is at about 57 kPa: a real pressure, no nonsense (60 was the lowest up to beta27). */
+    @Test fun aHighPassIsReal() = assertEquals(57f, EngineGuard.atmOf(57f, 99f, 4655.0)!!, 0.01f)
+
+    /** A41009 from cold: λ 1.70 with the injectors open and no correction is a sensor warming up, not AFR 25. */
+    @Test fun aColdWidebandIsNoLeanEngine() {
+        val e = kg.forester.sg.ssm.EcuSnapshot(rpm = 1400, coolantC = 24, injPwMs = 4.2f, afCorrPct = 0f, lambda = 1.7f)
+        assertEquals(true, EngineGuard.sensorCold(e))
+        assertEquals("coasting: the injectors shut", false, EngineGuard.sensorCold(e.copy(injPwMs = 0f)))
+        assertEquals("warm: told as read", false, EngineGuard.sensorCold(e.copy(coolantC = 88)))
+        assertEquals("closed loop", false, EngineGuard.sensorCold(e.copy(afCorrPct = 12f)))
+        assertEquals("lean, and the sensor at work", false, EngineGuard.sensorCold(e.copy(lambda = 1.2f)))
+    }
+
     @Test fun noBarometerStaysNull() = assertNull(EngineGuard.atmOf(null, 99f, 800.0))
 
     @Test fun nonsenseTakesTheStillManifold() = assertEquals(99f, EngineGuard.atmOf(150f, 99f, 800.0)!!, 0.01f)

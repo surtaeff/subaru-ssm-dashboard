@@ -9,7 +9,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,6 +67,7 @@ import kg.forester.sg.service.RadioLogos
 import kg.forester.sg.service.RadioState
 import kg.forester.sg.service.audio.RadioBackend
 import kg.forester.sg.service.audio.RadioCap
+import kg.forester.sg.service.audio.drives
 import kg.forester.sg.service.audio.StockRadio
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +110,11 @@ internal enum class FmAsk { NONE, ASKING, STOCK_OPENED, NO_RADIO }
  */
 internal class RadioUi(val radio: RadioBackend, internet: Boolean, cc: String, named: Map<String, RadioLogos.Station>) {
     /** A tuner of the platform's; without one only internet radio (and the demo tuner). */
-    val tuner get() = RadioCap.TUNE in radio.caps
+    val tuner get() = radio.drives
+    /** It goes to a given frequency; one that doesn't (NWD's) only searches for the next station. */
+    val tunes get() = RadioCap.TUNE in radio.caps
+    /** The FM1, FM2, AM buttons do something. */
+    val bands get() = !tuner || RadioCap.BAND in radio.caps
     /** The tuner has preset slots of its own (FYT); others get no made-up ones. */
     val presets get() = RadioCap.PRESET in radio.caps
     /** How asking an experimental tuner went: said under the FM / internet pills. */
@@ -124,21 +128,21 @@ internal class RadioUi(val radio: RadioBackend, internet: Boolean, cc: String, n
     var netLogo by mutableStateOf<Bitmap?>(null)
     /** The driver's own stations (see [FmRadio]: ours, tuned by frequency, not the stock radio's slots). */
     val mine: List<FmRadio.Station> get() = FmRadio.mine
-    val tuning get() = tuner && FmRadio.tuning
-    val tuneFailed get() = tuner && FmRadio.failed
+    val tuning get() = tunes && FmRadio.tuning
+    val tuneFailed get() = tunes && FmRadio.failed
 
     fun addMine(freq: Int, name: String, band: Int) = FmRadio.add(freq, name, band)
     fun removeMine(freq: Int) = FmRadio.remove(freq)
 
     /** To [target]: exactly in the demo; on FYT by frequency (see [FmRadio.tune]). */
-    fun tune(target: Int) { if (tuner) FmRadio.tune(target) else DemoRadio.set(target) }
+    fun tune(target: Int) { if (tunes) FmRadio.tune(target) else if (!tuner) DemoRadio.set(target) }
 
     /** To the tuner's preset [p] (1..6) by its slot. */
     fun toPreset(p: Int) { if (tuner) { if (presets) FmRadio.toPreset(p) } else DemoRadio.set(DemoRadio.presets[p - 1]) }
 
     /** ⏮ ⏭: through the own stations when there are any, else the tuner's presets. */
     fun step(cur: Int, next: Boolean, tunerPreset: (Boolean) -> Unit) {
-        val s = FmRadio.neighbour(cur, next) ?: run { tunerPreset(next); return }
+        val s = (if (tuner && !tunes) null else FmRadio.neighbour(cur, next)) ?: run { tunerPreset(next); return }
         tune(s.freq)
     }
 
@@ -159,7 +163,7 @@ internal fun rememberRadioUi(radio: RadioBackend): RadioUi {
     val sp = remember { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     val ui = remember(radio) {
         val cc = RadioLogos.country(ctx)
-        val fm = RadioCap.TUNE in radio.caps || Repo.settings.demo
+        val fm = radio.drives || Repo.settings.demo
         RadioUi(radio, sp.getBoolean("internet", !fm) || !fm, cc, RadioLogos.allNamed(ctx, cc))
             .also { FmRadio.load(ctx) }
     }
@@ -168,7 +172,7 @@ internal fun rememberRadioUi(radio: RadioBackend): RadioUi {
     // the tuner may come and go (opened on demand, the unit's service gone): the screen follows, internet radio when it's gone
     val caps by ui.radio.capsFlow.collectAsState()
     LaunchedEffect(caps) {
-        if (RadioCap.TUNE in caps) ui.ask = FmAsk.NONE
+        if (RadioCap.TUNE in caps || RadioCap.SEEK in caps) ui.ask = FmAsk.NONE
         else if (!Repo.settings.demo && !ui.internet) ui.internet = true
     }
     val r = if (ui.tuner) real else fake
@@ -265,12 +269,12 @@ private fun FmHero(ui: RadioUi) {
         onNext = { ui.step(r.freq, true, ::preset) }, onPrev = { ui.step(r.freq, false, ::preset) },
         info = {
             RadioKind(ui)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (ui.bands) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(65536 to "FM1", 65537 to "FM2", 65538 to "FM3", 0 to "AM").forEach { (b, t) ->
                     Pill(t, null, r.band == b || (b == 0 && r.band == 1), 34.dp) { if (r.band != b) band(b) }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            if (ui.bands) Spacer(Modifier.height(10.dp))
             val p = ui.preview
             Row(verticalAlignment = Alignment.Bottom) {
                 T(if (p != null) (if (fm) fmText(p) else "$p") else r.freqText, 58.sp, if (p != null) C.Violet else C.Text, FontWeight.Bold, maxLines = 1)
@@ -285,7 +289,7 @@ private fun FmHero(ui: RadioUi) {
             }, 19.sp, if (r.name.isBlank() && station == null && p == null) C.Sub else C.Text.copy(alpha = 0.8f), FontWeight.Medium, maxLines = 1)
             if (r.preset > 0) { Spacer(Modifier.height(4.dp)); T("${r.bandText} · пресет ${r.preset}", 13.sp, C.Sub) }
         },
-        middle = { Dial(r, (ui.named.keys.mapNotNull { k -> k.toDoubleOrNull()?.let { (it * 100).toInt() } } + ui.mine.map { it.freq }).distinct(), { ui.preview = it }, ui::tune) },
+        middle = { Dial(r, (ui.named.keys.mapNotNull { k -> k.toDoubleOrNull()?.let { (it * 100).toInt() } } + ui.mine.map { it.freq }).distinct(), { ui.preview = it }, ui::tune, !tuner || ui.tunes) },
         controls = {
             Control(Lucide.SkipBack, 60.dp) { ui.step(r.freq, false, ::preset) }
             Control(Lucide.ChevronsLeft, 68.dp) { seek(false) }
@@ -305,7 +309,7 @@ private fun FmHero(ui: RadioUi) {
  * it: the big number follows the finger, letting go tunes there; a tap goes to the nearest mark.
  */
 @Composable
-private fun Dial(r: RadioState, marks: List<Int>, onPreview: (Int?) -> Unit, onTune: (Int) -> Unit) {
+private fun Dial(r: RadioState, marks: List<Int>, onPreview: (Int?) -> Unit, onTune: (Int) -> Unit, touch: Boolean = true) {
     val fm = r.isFm || r.band == -1
     val lo = if (fm) 8750f else 522f
     val hi = if (fm) 10800f else 1620f
@@ -321,7 +325,7 @@ private fun Dial(r: RadioState, marks: List<Int>, onPreview: (Int?) -> Unit, onT
         return ((Math.round((f - lo) / step) * step) + lo).toInt()
     }
     Canvas(
-        Modifier.fillMaxWidth().height(78.dp)
+        Modifier.fillMaxWidth().height(78.dp).then(if (!touch) Modifier else Modifier
             .pointerInput(fm, marks) {
                 detectTapGestures { o ->
                     val f = freqAt(o.x, size.width.toFloat())
@@ -336,7 +340,7 @@ private fun Dial(r: RadioState, marks: List<Int>, onPreview: (Int?) -> Unit, onT
                     onDragEnd = { drag?.let(onTune); drag = null; onPreview(null) },
                     onDragCancel = { drag = null; onPreview(null) },
                 ) { change, _ -> drag = freqAt(change.position.x, size.width.toFloat()); onPreview(drag) }
-            },
+            }),
     ) {
         val h = size.height
         val steps = 41
@@ -363,8 +367,21 @@ private fun Dial(r: RadioState, marks: List<Int>, onPreview: (Int?) -> Unit, onT
     }
 }
 
+/** A tuner that only searches: no stations to keep, and the way to the unit's own radio for everything else. */
+@Composable
+private fun SeekOnlyPanel() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    PanelBox(Lucide.Radio, "Радио магнитолы") {
+        T("Отсюда видна частота и работает поиск станций: ⏮ и ⏭. Точную частоту и диапазон выбирайте в приложении радио магнитолы.", 14.sp, C.Sub)
+        Spacer(Modifier.height(12.dp))
+        Pill("Открыть радио магнитолы", Lucide.Radio) { scope.launch { StockRadio.open(ctx) } }
+    }
+}
+
 @Composable
 private fun FmPanel(ui: RadioUi) {
+    if (ui.tuner && !ui.tunes) { SeekOnlyPanel(); return }
     val ctx = LocalContext.current
     val real by ui.radio.state.collectAsState()
     val fake by DemoRadio.state.collectAsState()
@@ -406,7 +423,7 @@ private fun FmPanel(ui: RadioUi) {
             Spacer(Modifier.height(8.dp))
             T("Пресеты тюнера", 12.sp, C.Sub)
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (1..6).forEach { p ->
                     val f = known[p]?.substringBefore('|')
                     Pill(if (f != null) "P$p $f" else "P$p", null, r.preset == p, 36.dp) {
@@ -533,7 +550,7 @@ private fun StationPicker(
 
 @Composable
 private fun CountryRow(cc: String, onCountry: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         RadioLogos.COUNTRIES.forEach { (code, name) -> Pill(name, null, code == cc, 38.dp) { onCountry(code) } }
     }
 }

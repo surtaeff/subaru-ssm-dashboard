@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -438,7 +436,11 @@ private fun NavGauge(
     cfg: NavCfg, id: String, left: Boolean, ctx: State<MetricCtx>, avail: List<kg.forester.sg.ssm.RrParam>, accent: Color, m: Modifier,
 ) {
     val ind = Metrics.of(id, avail)
+    WantsTcu(id, "")
+    val dimmed = m.dimOld(ind, ctx)
     val value = metricSlot(ctx, id to avail) { ind?.read(it) }
+    // the unit, the mark and the scale's top read below change with the values
+    if (ind != null) saidOf(ctx, ind)
     val extra by metricSlot(ctx, cfg.extras to left) { c ->
         if (!cfg.extras) null else if (left) fuelShare(c) else c.e.coolantC?.let { ((it - 40f) / 80f).coerceIn(0f, 1f) }
     }
@@ -447,7 +449,7 @@ private fun NavGauge(
         val div = if (hi >= 1000f) 1000f else 1f
         val st = dialStyle(cfg.gauge)
         val gear = if (st.lens && ind.id == "speed") rememberLensGear() else null
-        Box(m.clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xE6070A12))) {
+        Box(dimmed.clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xE6070A12))) {
             Dial(value, hi, step, div, ind.unit, if (div > 1f) "x1000" else null, ind.warnAbove, Modifier.fillMaxSize(), st,
                 min = lo, format = ind.format, name = ind.short, warn = WarnRule(ind.warnAbove, ind.warnBelow, ind.warnAbs), gear = gear)
         }
@@ -463,7 +465,7 @@ private fun NavGauge(
     val warn by remember(value, ind?.warnAbove, ind?.warnBelow) { derivedStateOf { ind?.warn(value.value) == true } }
     val lit = if (warn) C.Warn else accent
     val text by rememberDigits { ind?.text(value.value) ?: "—" }
-    BoxWithConstraints(m, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(dimmed, contentAlignment = Alignment.Center) {
         val r = maxWidth
         Canvas(Modifier.fillMaxSize()) {
             val shown = ring.value.floatValue.coerceIn(0f, 1f)
@@ -525,10 +527,7 @@ private fun NavGauge(
     }
 }
 
-private fun fuelShare(ctx: MetricCtx): Float? {
-    val tank = Repo.settings.tankL
-    return ctx.trip.fuelLeftL?.takeIf { tank > 0 }?.let { (it / tank).toFloat().coerceIn(0f, 1f) }
-}
+private fun fuelShare(ctx: MetricCtx): Float? = ctx.trip.fuelShare
 
 /** 2GIS's warnings in a row: the speed limit sign, a barrier (or speed bump) ahead, a camera, the traffic light. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -694,7 +693,7 @@ fun NavClusterEditor(style: String, onChange: (String) -> Unit, onClose: () -> U
                 }
                 T("Вид приборов: кольца или любая стрелка из дизайнов приборов (листается вбок)", 13.sp, C.Sub, FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                 // a hundred designs: one row that scrolls sideways, so the colour and the map stay in sight
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("Кольца", cfg.gauge == "ring", { set(cfg.copy(gauge = "ring")) })
                     DialStyles.filter { it.image == null }.forEach { st -> Chip(st.name, cfg.gauge == st.id, { set(cfg.copy(gauge = st.id)) }) }
                 }

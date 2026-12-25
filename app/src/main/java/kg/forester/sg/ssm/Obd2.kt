@@ -8,23 +8,64 @@ interface ObdLink {
     val name: String
     /** CAN: up to 6 PIDs per mode 01 request, and DTC answers carry a count byte. */
     val isCan: Boolean
-    /** Sends [req] (e.g. 01 0C) and returns the answer frames, each starting with the response code (41 0C …). */
+    /**
+     * Sends [req] (e.g. 01 0C) and returns the answer frames, each starting with the response code (41 0C …). Every
+     * unit may answer: for the trouble codes, the readiness, the «PIDs supported» bitmaps.
+     */
     fun request(req: ByteArray): List<ByteArray>?
     /**
      * CAN 11-bit only: [req] to the unit at [tx], its answer from [rx] (manufacturer PIDs, mode 21/22, of another
      * unit than the engine). Null where the adapter can't or nobody answered.
      */
     fun requestTo(tx: Int, rx: Int, req: ByteArray): ByteArray? = null
+    /**
+     * The gauges' polling: [req] to the engine unit alone where the link can ([askEngine]), else the same as [request].
+     */
+    fun requestEngine(req: ByteArray): List<ByteArray>? = request(req)
+    /** The engine unit's own answer to 01 00 by its own address; null where the link can't: [requestEngine] asks every unit then. */
+    fun askEngine(): ByteArray? = null
+    /** The polling goes back to asking every unit, for this connection. */
+    fun askEveryUnit() {}
+    /** The link itself is gone (a broken socket): nothing more comes through it. */
+    val broken: Boolean get() = false
     /** The voltage on the adapter's own supply pin (OBD pin 16, the battery), volts; null where the adapter can't tell. */
     fun adapterVolts(): Float? = null
     fun close()
 }
 
-/** OBD through an ELM327 with automatic protocol search: CAN, KWP2000 or ISO 9141, whatever the car has. */
-class ElmObd(private val elm: Elm327) : ObdLink {
+/**
+ * What an ELM327 and the car on it are known for from their last connection (kept by [ObdLinkMemo]): the bus found, and
+ * the two ways of asking faster that this pair refused.
+ */
+data class ElmHabits(
+    /** The bus as ATDPN says it ("3" ISO 9141, "6" CAN…), "" when not known. */
+    val protocol: String = "",
+    /** The answer count after a request didn't work: requests go without it. */
+    val noCount: Boolean = false,
+    /** The engine unit doesn't answer its own address: every unit is asked, as up to 1.0-beta27. */
+    val noAddress: Boolean = false,
+    /** Times in a row the car didn't answer on [protocol] tried alone and the full search found the same one. */
+    val savedFails: Int = 0,
+)
+
+/**
+ * OBD through an ELM327 with automatic protocol search: CAN, KWP2000 or ISO 9141, whatever the car has.
+ *
+ * The gauges' polling ([requestEngine]) has two short cuts over a plain request:
+ * - on CAN the engine unit is asked by its own address (7E0, or 18DA10F1 on 29-bit), so a gearbox that answers too
+ *   can't put its lines among the engine's;
+ * - the number of answer lines goes after the request ("010C 1"), and the ELM gives the answer as soon as they have
+ *   come instead of waiting out its timeout for more.
+ * Either is given up for this adapter and car ([habits], told to [changed]) when the plain request of 1.0-beta27 brings
+ * an answer and the short cut doesn't: no log has an OBD-II session of a real car yet.
+ */
+class ElmObd(private val elm: Elm327, saved: ElmHabits = ElmHabits(), private val changed: (ElmHabits) -> Unit = {}) : ObdLink {
+    var habits = saved
+        private set
     private var protocol = ""
     override val name get() = "ELM327, OBD-II" + (PROTOCOLS[protocol]?.let { " ($it)" } ?: "")
     override val isCan get() = protocol in setOf("6", "7", "8", "9")
+    private val longIds get() = protocol == "7" || protocol == "9"
 
     /**
      * Resets what the SSM transports set and lets the ELM find the car's protocol. A full reset (ATZ), not ATD: the SSM
@@ -34,16 +75,20 @@ class ElmObd(private val elm: Elm327) : ObdLink {
      * after a bus init that failed or a search that found nothing (see [firstAnswer]).
      */
     fun open(): Boolean {
-        runCatching { elm.cmd("ATZ", 4000) }.onFailure { elm.cmd("ATD") }
-        // the reset's echo and timeout back to what Elm327.open set (the SSM session after a failed try needs them too)
-        elm.cmd("ATE0"); elm.cmd("ATL0"); elm.cmd("ATS0"); elm.cmd("ATH0")
-        elm.cmd("ATAT1"); elm.cmd("ATST FF"); elm.cmd("ATSP0")
+        reset()
+        elm.cmd("ATSP0")
         for (attempt in 1..2) {
             val r = runCatching { elm.cmd("0100", SEARCH_MS) }.getOrNull()
             when (firstAnswer(r)) {
                 First.OK -> {
-                    protocol = runCatching { elm.cmd("ATDPN") }.getOrDefault("").trim().removePrefix("A")
-                    SsmTrace.log("OBD protocol $protocol")
+                    val p = askProtocol()
+                    val same = savedSilent && p == habits.protocol
+                    found(p)
+                    if (same) {
+                        val n = habits.savedFails + 1
+                        SsmTrace.log("OBD: the search found the same protocol it was silent on ($n)" + if (n >= SAVED_FAILS) ", always searched from now on" else "")
+                        learn(habits.copy(savedFails = n))
+                    }
                     return true
                 }
                 // still searching when the wait ran out: a request now would only stop the search
@@ -55,11 +100,66 @@ class ElmObd(private val elm: Elm327) : ObdLink {
         return false
     }
 
-    /** The header [requestTo] set: the next plain request goes back to the functional 7DF. */
-    private var header = -1
+    /**
+     * The bus of the last connection tried alone, with no search: a second or two instead of up to 20 on a link that has
+     * to be made again. False when it isn't known or nothing answered: the caller goes on the way it always did
+     * ([open]). [fresh]: right after [Elm327.open], which has reset the ELM already.
+     */
+    fun openSaved(fresh: Boolean): Boolean {
+        val n = habits.protocol.takeIf { it in PROTOCOLS && habits.savedFails < SAVED_FAILS } ?: return false
+        if (!fresh) reset() else elm.cmd("ATH0")
+        elm.cmd("ATSP$n")
+        val r = cmd("0100", SAVED_MS)
+        if (firstAnswer(r) == First.OK) {
+            found(n)
+            if (habits.savedFails > 0) learn(habits.copy(savedFails = 0))
+            return true
+        }
+        savedSilent = true
+        SsmTrace.log("OBD: ${oneLine(r)} on the last connection's protocol $n")
+        // still busy with the bus: the next command would only stop it, and its own answer be taken for that one's
+        if (r == null) { cmd("ATI", 1500); Thread.sleep(200) }
+        return false
+    }
+
+    /** [openSaved] brought nothing on this connection. */
+    private var savedSilent = false
+
+    private fun reset() {
+        runCatching { elm.cmd("ATZ", 4000) }.onFailure { elm.cmd("ATD") }
+        // the reset's echo and timeout back to what Elm327.open set (the SSM session after a failed try needs them too)
+        elm.cmd("ATE0"); elm.cmd("ATL0"); elm.cmd("ATS0"); elm.cmd("ATH0")
+        elm.cmd("ATAT1"); elm.cmd("ATST FF")
+    }
+
+    private fun found(p: String) {
+        protocol = p
+        header = ALL
+        SsmTrace.log("OBD protocol $protocol")
+        if (p.isNotEmpty() && p != habits.protocol) learn(habits.copy(protocol = p, savedFails = 0))
+    }
+
+    /**
+     * The bus's number. Not known, a CAN car was read as a K-line one: the count byte of its trouble codes taken for a
+     * code, and one PID a request. So ATDPN is asked again, and then ATDP, its name.
+     */
+    private fun askProtocol(): String {
+        repeat(2) { protocolOf(runCatching { elm.cmd("ATDPN") }.getOrNull())?.let { return it } }
+        val name = runCatching { elm.cmd("ATDP") }.getOrNull()
+        return protocolNamed(name).also { SsmTrace.log("OBD: no answer to ATDPN, by its name (${oneLine(name)}): ${it.ifEmpty { "not known" }}") }
+    }
+
+    private fun learn(h: ElmHabits) { habits = h; changed(h) }
+
+    /** The habits were another car's: what that one refused is no word about this one. */
+    fun otherCar() = learn(habits.copy(noCount = false, noAddress = false, savedFails = 0))
+
+    /** Whom the next request goes to: a unit's address, [ALL], or [UNSET] when the last change of it went unanswered. */
+    private var header = ALL
 
     /** The socket broke (a Bluetooth "Broken pipe"): every request after it fails at once, nothing is written. */
     @Volatile private var dead: java.io.IOException? = null
+    override val broken: Boolean get() = dead != null
 
     /**
      * [elm]'s answer to [line], null when there was none in time. A broken link is thrown, not taken for a silent
@@ -79,32 +179,159 @@ class ElmObd(private val elm: Elm327) : ObdLink {
         }
     }
 
+    /**
+     * The next requests go out as [sh] says, the answers from [cra] only ("" = from every unit). False: not set (no
+     * answer, or the ELM doesn't know the address), and a request now would go to another unit than meant.
+     */
+    private fun address(to: Int, sh: String, cra: String): Boolean {
+        if (header == to) return true
+        header = UNSET
+        val r = cmd("ATSH$sh", 2500)
+        if (r == null || (to != ALL && r.trim() == "?")) return false
+        if (cmd(if (cra.isEmpty()) "ATAR" else "ATCRA$cra", 2500) == null) return false
+        header = to
+        return true
+    }
+
+    private fun toAll() = address(ALL, if (longIds) "DB33F1" else "7DF", "")
+    private fun toEngine() = if (longIds) address(ENGINE_LONG, "DA10F1", "18DAF110") else address(ENGINE, "7E0", "7E8")
+
     override fun request(req: ByteArray): List<ByteArray>? {
-        if (header >= 0) {
-            cmd("ATSH7DF", 2500); cmd("ATAR", 2500)
-            header = -1
-        }
-        val r = cmd(Elm327.hex(req), 4000) ?: return null
-        if (Elm327.isError(r)) return null
-        return frames(r)?.filter { it.isNotEmpty() && it[0] == (req[0] + 0x40).toByte() }?.ifEmpty { null }
+        if (!toAll()) return null
+        return good(cmd(Elm327.hex(req), 4000), req)
     }
 
     override fun requestTo(tx: Int, rx: Int, req: ByteArray): ByteArray? {
         if (protocol != "6" && protocol != "8") return null
-        if (header != tx) {
-            cmd("ATSH%03X".format(tx), 2500) ?: return null
-            cmd("ATCRA%03X".format(rx), 2500) ?: return null
-            header = tx
+        if (!address(tx, "%03X".format(tx), "%03X".format(rx))) return null
+        return good(cmd(Elm327.hex(req), 3000), req)?.firstOrNull()
+    }
+
+    /** [r]'s frames that answer [req]; null for an error, silence, or an answer to something else. */
+    private fun good(r: String?, req: ByteArray): List<ByteArray>? {
+        if (r == null || Elm327.isError(r)) return null
+        return frames(r)?.filter { it.isNotEmpty() && it[0] == (req[0] + 0x40).toByte() }?.ifEmpty { null }
+    }
+
+    // ---- the engine unit by its own address
+
+    /** [requestEngine] goes to the engine's own address. */
+    private var alone = false
+
+    override fun askEngine(): ByteArray? {
+        alone = false
+        if (!isCan || habits.noAddress) return null
+        val req = byteArrayOf(0x01, 0x00)
+        fun own() = if (toEngine()) good(cmd("0100", 3000), req)?.firstOrNull { it.size >= 6 && it[1] == 0.toByte() } else null
+        (own() ?: own())?.let {
+            alone = true
+            SsmTrace.log("OBD: the engine unit answers its own address, polled there")
+            return it
         }
-        val r = cmd(Elm327.hex(req), 3000) ?: return null
-        if (Elm327.isError(r)) return null
-        return frames(r)?.firstOrNull { it.isNotEmpty() && it[0] == (req[0] + 0x40).toByte() }
+        // silent there: refused for good only when it does answer the old way right now (the ignition may have gone off)
+        if (request(req) != null) noAddress("no answer from it")
+        return null
+    }
+
+    override fun askEveryUnit() { alone = false }
+
+    private fun noAddress(why: String) {
+        alone = false
+        SsmTrace.log("OBD: the engine's own address given up on this car ($why), every unit asked as before")
+        learn(habits.copy(noAddress = true))
+    }
+
+    // ---- the answer count
+
+    /** The count has brought an answer on this connection. */
+    private var countWorks = false
+    /** Answers cut short in a row, by the count given: a clone may take 1 and not 4. */
+    private val countFails = HashMap<Int, Int>()
+    /** Requests of the polling in a row with no answer. */
+    private var silent = 0
+
+    /** What a request to every unit brought: the lines, the bytes, how many times in a row the same. */
+    private class Seen(val lines: Int, val bytes: Int, var times: Int)
+    private val seen = HashMap<String, Seen>()
+
+    private fun noCount(why: String) {
+        SsmTrace.log("OBD: the answer count given up on this car ($why), the ELM's timeout waited out as before")
+        learn(habits.copy(noCount = true))
+    }
+
+    /**
+     * How many lines [req] brings, 0 when not known (the request goes without a count). One unit asked: by the PIDs'
+     * lengths, the most it can be, so an answer with a PID left out only takes the timeout. Every unit asked (a K-line,
+     * or no address of its own): what the same request brought twice in a row.
+     */
+    private fun countFor(req: ByteArray, hex: String): Int = when {
+        habits.noCount || req[0].toInt() != 0x01 -> 0
+        alone -> linesOf(req.drop(1).map { it.toInt() and 0xFF })
+        else -> seen[hex]?.takeIf { it.times >= 2 }?.lines ?: 0
+    }.let { if (it in 1..15) it else 0 }
+
+    /** [req] as it went up to 1.0-beta27, without a count; what it brings from every unit is remembered. */
+    private fun plain(req: ByteArray, hex: String): List<ByteArray>? {
+        val raw = cmd(hex, 4000) ?: return null
+        val r = good(raw, req) ?: return null
+        silent = 0
+        if (!alone) {
+            val lines = lineCount(raw)
+            val bytes = r.sumOf { it.size }
+            val s = seen[hex]
+            if (s != null && s.lines == lines && s.bytes == bytes) s.times++ else seen[hex] = Seen(lines, bytes, 1)
+        }
+        return r
+    }
+
+    override fun requestEngine(req: ByteArray): List<ByteArray>? {
+        if (!(if (alone) toEngine() else toAll())) return missed(req)
+        val hex = Elm327.hex(req)
+        val n = countFor(req, hex)
+        if (n == 0) return plain(req, hex) ?: missed(req)
+        // every unit asked: another one that answers now and didn't before may take the engine's place in the count
+        val whole = if (alone) 0 else seen[hex]?.bytes ?: 0
+        val raw = cmd("$hex %X".format(n), 4000)
+        val got = good(raw, req)
+        val bytes = got?.sumOf { it.size } ?: 0
+        if (got != null && bytes >= whole) {
+            if (!countWorks) { countWorks = true; SsmTrace.log("OBD: answer count taken, no wait after each answer") }
+            countFails.remove(n)
+            silent = 0
+            return got
+        }
+        val refused = raw?.trim() == "?"
+        // it has worked: nothing at all now is the unit's silence, not the count's fault
+        if (got == null && countWorks && !refused && (raw == null || Elm327.isError(raw))) return missed(req)
+        val old = plain(req, hex) ?: return got ?: missed(req)
+        // no more without the count: the answer itself is shorter now
+        if (got != null && old.sumOf { it.size } <= bytes) return old
+        val fails = (countFails[n] ?: 0) + 1
+        countFails[n] = fails
+        if (refused || raw == null || fails >= 2) noCount(if (raw == null) "no answer with it" else oneLine(raw))
+        return old
+    }
+
+    /**
+     * A request of the polling unanswered. One or two are the unit's own silence (cranking, the key off) and are not
+     * asked again: the values must go quickly. Every third in a row is asked the plain way of 1.0-beta27: an answer to
+     * that, and the short cut that doesn't bring one is given up.
+     */
+    private fun missed(req: ByteArray): List<ByteArray>? {
+        silent++
+        val hex = Elm327.hex(req)
+        val n = countFor(req, hex)
+        if (silent % 3 != 0 || (!alone && n == 0)) return null
+        if (!toAll()) return null
+        val old = good(cmd(hex, 4000), req) ?: return null
+        silent = 0
+        if (alone && !(toEngine() && good(cmd(hex, 4000), req) != null)) noAddress("silent there, answers every unit's")
+        else if (n > 0 && good(cmd("$hex %X".format(n), 4000), req) == null) noCount("silent with it, answers without")
+        return old
     }
 
     /** ATRV: the ELM's own reading of pin 16, for a car without PID 42 (an old ISO 9141 one). */
     override fun adapterVolts(): Float? = cmd("ATRV", 1500)?.let { parseVolts(it) }
-
-    private fun frames(r: String): List<ByteArray>? = Companion.frames(r)
 
     override fun close() {}
 
@@ -114,6 +341,15 @@ class ElmObd(private val elm: Elm327) : ObdLink {
     companion object {
         /** The first request's wait: the ELM's automatic search through every protocol, the slow inits included. */
         const val SEARCH_MS = 20_000L
+        /** The same on a known protocol: one init, the 5-baud one at the longest. */
+        const val SAVED_MS = 8_000L
+        /** After so many in a row the saved protocol isn't tried alone any more. */
+        const val SAVED_FAILS = 2
+
+        private const val ALL = -1
+        private const val UNSET = -2
+        private const val ENGINE = 0x7E0
+        private const val ENGINE_LONG = 0x18DA10F1
 
         /**
          * The answer to the first 0100 after ATSP0, as the ELM prints it: «SEARCHING...» and then the data, or
@@ -130,34 +366,71 @@ class ElmObd(private val elm: Elm327) : ObdLink {
             return First.AGAIN
         }
 
+        /** ATDPN's answer ("A6", "3") as the protocol's number, null when it is none. */
+        fun protocolOf(r: String?): String? =
+            r?.trim()?.uppercase()?.removePrefix("A")?.takeIf { it.length == 1 && it in PROTOCOLS }
+
+        /** The number by ATDP's name ("AUTO, ISO 15765-4 (CAN 11/500)", "ISO 9141-2"); "" when it says none of them. */
+        fun protocolNamed(r: String?): String {
+            val s = r.orEmpty().uppercase()
+            return when {
+                "11/500" in s -> "6"; "29/500" in s -> "7"; "11/250" in s -> "8"; "29/250" in s -> "9"
+                "9141" in s -> "3"
+                "14230" in s -> if ("FAST" in s) "5" else "4"
+                "PWM" in s -> "1"; "VPW" in s -> "2"
+                else -> ""
+            }
+        }
+
+        /** How many lines one unit's answer to mode 01 with [pids] takes on CAN; 0 when a PID's length isn't known. */
+        fun linesOf(pids: List<Int>): Int {
+            var bytes = 1
+            for (p in pids) bytes += 1 + (ObdPids.LEN[p] ?: return 0)
+            // a single frame holds 7, a first frame 6, each one after it 7
+            return if (bytes <= 7) 1 else 1 + bytes / 7
+        }
+
+        private fun lines(r: String) = r.split('\r', '\n').map { it.trim().replace(" ", "") }
+            .filter { it.isNotEmpty() && !it.startsWith("SEARCHING", true) && !it.startsWith("BUSINIT", true) }
+
+        /** The answer lines of [r] as the ELM counts them: a frame each, the length line of a long answer not one of them. */
+        fun lineCount(r: String): Int = lines(r).count { segment(it) != null || it.length > 3 }
+
         /**
          * The answer lines as frames. CAN multi-frame (ATCAF1) is a length line (1–3 hex digits), then "0:…", "1:…";
-         * another unit's single frame may come before it or after it (the gearbox answers a functional 7DF too), and
-         * two long answers each have their own length line. Taken one by one: the old way read the first line as the
-         * length, and a 41 0D 00 of the gearbox in front made the whole answer null.
+         * another unit's single frame may come before it, after it or between its lines (the gearbox answers a functional
+         * 7DF too), and two long answers each have their own length line. Taken one by one: the old way read the first
+         * line as the length, and a 41 0D 00 of the gearbox in front made the whole answer null.
+         *
+         * Two long answers whose lines come mixed can't be told apart (the headers are off, and both count their lines
+         * 0, 1, 2): neither is taken. The start of one and the end of the other made numbers no unit had sent.
          */
         fun frames(r: String): List<ByteArray>? {
-            val lines = r.split('\r', '\n').map { it.trim().replace(" ", "") }
-                .filter { it.isNotEmpty() && !it.startsWith("SEARCHING", true) }
             val out = ArrayList<ByteArray>()
-            var i = 0
-            while (i < lines.size) {
-                val l = lines[i]
-                if (segment(l) != null) { i++; continue } // a segment without its length line: not to be guessed at
-                val len = l.takeIf { it.length <= 3 }?.toIntOrNull(16)
-                if (len != null && lines.getOrNull(i + 1)?.let { segment(it) } == 0) {
-                    val data = StringBuilder()
-                    var j = i + 1
-                    var n = 0
-                    // "0:" to "F:" and round again: a segment out of turn belongs to another answer
-                    while (j < lines.size && segment(lines[j]) == n % 16) { data.append(lines[j].substringAfter(':')); n++; j++ }
+            var need = -1 // the length of the long answer being read, -1 = none
+            var n = 0
+            var mixed = false
+            val data = StringBuilder()
+            val all = lines(r)
+            for ((i, l) in all.withIndex()) {
+                val s = segment(l)
+                if (s != null) {
+                    if (need < 0 || mixed) continue // a segment without its length line: not to be guessed at
+                    val part = l.substringAfter(':')
+                    // out of turn, or a digit lost: the rest of it can't be put together
+                    if (s != n % 16 || part.length % 2 != 0) { mixed = true; continue }
+                    data.append(part); n++
                     val b = Elm327.bytes(data.toString())
-                    if (b.size >= len) out += b.copyOf(len)
-                    i = j
+                    if (b.size >= need) { out += b.copyOf(need); need = -1 }
                     continue
                 }
-                out += Elm327.bytes(l)
-                i++
+                // its first segment right after it, or it is a short answer («44» to mode 04)
+                val len = l.takeIf { it.length <= 3 && all.getOrNull(i + 1)?.let { n1 -> segment(n1) } == 0 }?.toIntOrNull(16)
+                if (len != null) {
+                    if (need >= 0) mixed = true else { need = len; n = 0; data.setLength(0) }
+                    continue
+                }
+                Elm327.bytes(l).takeIf { it.isNotEmpty() }?.let { out += it }
             }
             return out.ifEmpty { null }
         }
@@ -204,8 +477,13 @@ class Obd2(val link: ObdLink) {
      * good, and a PID that stopped answering showed its last figure all drive).
      */
     private val misses = HashMap<Int, Int>()
-    /** The PIDs answered in the poll under way. */
+    /** The PIDs answered in the poll under way, and those asked in it. */
     private val answered = HashSet<Int>()
+    private val asked = ArrayList<Int>()
+    /** The PIDs that have answered on this connection: one of them silent says something, one that never spoke nothing. */
+    private val everAnswered = HashSet<Int>()
+    /** What the engine unit itself has, where it is polled by its own address; null = every unit is asked. */
+    private var engine: Set<Int>? = null
     /** PID 0B's scale by PID 4F and the engine-off evidence (O-05). */
     var mapScale = ObdMapScale(null)
         private set
@@ -225,7 +503,12 @@ class Obd2(val link: ObdLink) {
             "as on this car before (PID 4F's MAP max ${mapScale.maxKpa} kPa)")
     }
     private var multi = link.isCan
+    /** A request for several PIDs has brought more than one. */
+    private var sixes = false
+    /** Polls in a row whose first six PIDs brought nothing while one of them alone did. */
+    private var firstLost = 0
     private var slowIdx = 0
+    private var slowTurn = 0
     private var cycle = 0
     /** The adapter's pin 16 voltage (ATRV) for a car without PID 42, and when it was last asked. */
     private var adapterV: Float? = null
@@ -254,7 +537,33 @@ class Obd2(val link: ObdLink) {
         supported = out
         SsmTrace.log("OBD PIDs: ${out.sorted().joinToString(" ") { "%02X".format(it) }}")
         if (0x4F in out || 0x50 in out) readScales()
+        if (out.isNotEmpty()) readEngine()
         return out.isNotEmpty()
+    }
+
+    /**
+     * What the engine unit has by itself, where the link asks it by its own address: only those PIDs are polled there.
+     * A gauge's PID that only another unit has (the bitmaps of [init] are everybody's) keeps the polling on every unit, as
+     * up to 1.0-beta27: no value a car showed may go.
+     */
+    private fun readEngine() {
+        engine = null
+        val first = link.askEngine() ?: return
+        val own = HashSet<Int>()
+        own += bitmap(first, 2, 0)
+        var base = 0x20
+        while (base <= 0xC0 && base in own) {
+            val a = link.requestEngine(byteArrayOf(0x01, base.toByte()))?.firstOrNull { it.size >= 6 && it[1] == base.toByte() } ?: break
+            own += bitmap(a, 2, base)
+            base += 0x20
+        }
+        val missing = (fastPids(supported) + SLOW).filter { it in supported && it !in own }
+        if (missing.isNotEmpty()) {
+            SsmTrace.log("OBD: the engine unit doesn't list ${missing.joinToString(" ") { "%02X".format(it) }}, every unit asked as before")
+            link.askEveryUnit()
+            return
+        }
+        engine = own
     }
 
     /**
@@ -308,33 +617,102 @@ class Obd2(val link: ObdLink) {
     }
 
     /**
-     * One poll: the fast parameters every time, one of the slow ones in turn, the ticked extras every time or (the
-     * slow ones) every [SLOW_EVERY]th. Null when the ECU went silent. On the K-line every PID is a request of its own
-     * (~250 ms on an ISO 9141 car), so the bank 1 short trim goes every other time there too.
+     * One poll: the fast parameters every time, slow ones in turn ([slowOnes]), the ticked extras every time or (the
+     * slow ones) every [SLOW_EVERY]th. Null when the ECU went silent, told by [SILENT] requests in a row. On the K-line
+     * every PID is a request of its own (~250 ms on an ISO 9141 car), so the bank 1 short trim goes every other time
+     * there too; on CAN six go in one, and the places left in the last six are filled with slow ones.
      */
     fun poll(now: Long): EcuSnapshot? {
         val c = cycle++
-        val fast = fastPids(supported).filter { multi || it != 0x06 || c % 2 == 0 }
-        val slow = SLOW.filter { it in supported }
+        val fast = fastPids(supported).filter { (multi || it != 0x06 || c % 2 == 0) && worth(it, c) }
         val extra = ObdPids.EXTRA.filter { it.id in watched && it.pid in supported }.map { it.pid }.distinct()
-        val ask = (fast + listOfNotNull(slow.getOrNull(slowIdx++ % slow.size.coerceAtLeast(1))) + extraDue(extra, c)).distinct()
-        answered.clear()
-        var got = 0
-        if (multi) {
-            for (group in ask.chunked(6)) got += readMany(group)
-            // an ECU that only takes one PID per request answers a single one; one silent altogether (cranking, a
-            // dropout) answers neither, and keeps the six at a time: it fell back for good at the first silent poll
-            if (got == 0 && ask.isNotEmpty()) {
-                got = readMany(listOf(ask.first()))
-                if (got == 0) return null
-                multi = false
-                for (pid in ask.drop(1)) got += readMany(listOf(pid))
-            }
-        } else for (pid in ask) got += readMany(listOf(pid))
+        // a slow one that didn't answer is asked again at once: a value gone is known in three polls, not three turns
+        val again = misses.filter { it.value < MISSES }.keys.filter { it in values && (it in SLOW || it in extra) }
+        val need = (fast + extraDue(extra, c).filter { worth(it, c) } + again).distinct()
+        val room = if (multi) 6 - need.size % 6 else 1
+        val ask = need + slowOnes(room, need, c)
+        answered.clear(); asked.clear()
+        val got = if (multi) pollGroups(ask) else pollOneByOne(ask)
         if (got == 0) return null
-        expire(ask)
+        expire(asked)
         readAdapterVolts(now)
         return decode(now)
+    }
+
+    /**
+     * Six PIDs a request. The first six unanswered, one of them is asked alone: nothing either and the unit is silent
+     * (cranking, a dropout, the key off), and the rest isn't waited for. An answer, and nothing for any of the sixes:
+     * an ECU that only takes one PID per request. One silent altogether keeps the six at a time: it fell back for good
+     * at the first silent poll.
+     */
+    private fun pollGroups(ask: List<Int>): Int {
+        val own = engine
+        // a ticked value only another unit has: every unit asked, in a request of its own
+        val groups = ask.filter { own == null || it in own }.chunked(6).map { it to false } +
+            ask.filter { own != null && it !in own }.chunked(6).map { it to true }
+        var got = 0
+        var single = 0
+        var most = 0 // what a request for several brought
+        for ((group, all) in groups) {
+            asked += group
+            var n = readMany(group, all)
+            if (n == 0 && got == 0) {
+                n = readMany(listOf(group.first()), all)
+                if (n == 0) return 0
+                single = n
+            } else if (group.size > 1) most = maxOf(most, n)
+            got += n
+        }
+        if (most > 1) sixes = true
+        when {
+            single == 0 -> firstLost = 0
+            most == 0 -> {
+                // it has answered several at once before: one lost answer is no proof that it can't
+                multi = sixes && ++firstLost < MISSES
+                got += pollOneByOne(ask.filter { it !in answered })
+            }
+            // the first six keep failing while one of them alone answers: one of the six doesn't go with the others
+            ++firstLost >= MISSES -> { multi = false; SsmTrace.log("OBD: the first six PIDs get no answer together, one at a time from now on") }
+        }
+        return got
+    }
+
+    /**
+     * A request per PID. [SILENT] in a row that have answered before and don't now: the unit is silent, the rest isn't
+     * asked. It was, each to its timeout: the last values stayed on the screen as live for 20 s and more. One that was
+     * silent in the poll before too doesn't count: two dead ones side by side would keep the rest from being asked.
+     */
+    private fun pollOneByOne(ask: List<Int>): Int {
+        var got = 0
+        var silent = 0
+        for (pid in ask) {
+            if (pid !in asked) asked += pid
+            val n = readMany(listOf(pid), engine?.let { pid !in it } ?: false)
+            got += n
+            if (n > 0) silent = 0 else if (pid in everAnswered && pid !in misses && ++silent >= SILENT) break
+        }
+        return got
+    }
+
+    /** A PID that is listed and never answers costs its timeout: asked every [DEAD_EVERY]th poll after [DEAD] misses. */
+    private fun worth(pid: Int, cycle: Int) = (misses[pid] ?: 0) < DEAD || cycle % DEAD_EVERY == 0
+
+    /**
+     * [n] of the slow PIDs, in turn, with every other turn for the coolant or the lambda (each was one in ten: every 20 s
+     * on an ISO 9141 car). Not 24 while 34, the same sensor's, answers. [taken] are asked in this poll anyway.
+     */
+    private fun slowOnes(n: Int, taken: List<Int>, cycle: Int): List<Int> {
+        val lambda34 = 0x34 in supported && (misses[0x34] ?: 0) < MISSES
+        val all = SLOW.filter { it in supported && it !in taken && !(it == 0x24 && lambda34) && worth(it, cycle) }
+        if (all.size <= n) return all
+        val often = all.filter { it in OFTEN }
+        val rest = all - often.toSet()
+        val out = LinkedHashSet<Int>()
+        while (out.size < n) {
+            val t = slowTurn++
+            out += if (rest.isEmpty() || (often.isNotEmpty() && t % 2 == 0)) often[(t / 2) % often.size] else rest[slowIdx++ % rest.size]
+        }
+        return out.toList()
     }
 
     /**
@@ -350,6 +728,9 @@ class Obd2(val link: ObdLink) {
         }
     }
 
+    /** The unit has been silent and the screen's values went: what it said before is not to come back with its next answer. */
+    fun forget() { values.clear(); adapterV = null; adapterVMs = 0L }
+
     /** ATRV every [ADAPTER_V_MS] when the car has no PID 42; given up after three answers that weren't a voltage. */
     private fun readAdapterVolts(now: Long) {
         if (0x42 in supported || adapterVFails >= 3 || (adapterVMs != 0L && now - adapterVMs in 0 until ADAPTER_V_MS)) return
@@ -358,17 +739,23 @@ class Obd2(val link: ObdLink) {
         if (v != null) { adapterV = v; adapterVFails = 0 } else { adapterVFails++; if (adapterVFails >= 3) adapterV = null }
     }
 
-    private fun readMany(pids: List<Int>): Int {
-        val frames = link.request(byteArrayOf(0x01) + pids.map { it.toByte() }) ?: return 0
+    /** [pids] in one request, to the engine unit (or [all] of them); how many PIDs came back. */
+    private fun readMany(pids: List<Int>, all: Boolean = false): Int {
+        val req = byteArrayOf(0x01) + pids.map { it.toByte() }
+        val frames = (if (all) link.request(req) else link.requestEngine(req)) ?: return 0
         var n = 0
         for (f in frames) {
             var i = 1
+            val seen = HashSet<Int>()
             while (i < f.size) {
                 val pid = f[i].toInt() and 0xFF
+                // one that wasn't asked, or came already: a byte was lost on the way, what follows is not where it seems
+                if (pid !in pids || !seen.add(pid)) break
                 val len = ObdPids.LEN[pid] ?: break
                 if (i + 1 + len > f.size) break
                 values[pid] = f.copyOfRange(i + 1, i + 1 + len)
                 answered += pid
+                everAnswered += pid
                 n++
                 i += 1 + len
             }
@@ -413,18 +800,22 @@ class Obd2(val link: ObdLink) {
         )
     }
 
-    /** Stored (mode 03) and pending (mode 07) trouble codes; null when the ECU did not answer. */
-    fun readDtcs(): Pair<List<String>, List<String>>? {
+    /**
+     * Stored (mode 03) and pending (mode 07) trouble codes; null when the ECU did not answer. The pending ones are null
+     * on their own when only they weren't read (or the unit has no mode 07): that is not "none".
+     */
+    fun readDtcs(): Pair<List<String>, List<String>?>? {
         val stored = codes(0x03) ?: return null
-        return stored to (codes(0x07) ?: emptyList())
+        return stored to codes(0x07)
     }
 
     private fun codes(mode: Int): List<String>? {
         val frames = link.request(byteArrayOf(mode.toByte())) ?: return null
         val out = ArrayList<String>()
         for (f in frames) {
-            // CAN: 43 <count> <pairs>; K-line/KWP: 43 <3 pairs, padded with 00 00> per frame
-            val start = if (link.isCan) 2 else 1
+            // CAN: 43 <count> <pairs>; K-line/KWP: 43 <3 pairs, padded with 00 00> per frame. By the length too: with
+            // the count it is even, and an ELM whose bus isn't known made a code out of the count
+            val start = if (link.isCan || f.size % 2 == 0) 2 else 1
             var i = start
             while (i + 1 < f.size) {
                 val hi = f[i].toInt() and 0xFF
@@ -553,6 +944,11 @@ class Obd2(val link: ObdLink) {
         const val SLOW_EVERY = 4
         /** Requests in a row a PID may go unanswered before its last value goes (see [expire]). */
         const val MISSES = 3
+        /** Requests in a row unanswered that make the unit silent (see [poll]). */
+        const val SILENT = 2
+        /** Misses after which a listed PID is only asked now and then ([worth]), every so many polls. */
+        private const val DEAD = 10
+        private const val DEAD_EVERY = 10
         /** How often ATRV is asked, ms. */
         const val ADAPTER_V_MS = 5_000L
 
@@ -580,8 +976,10 @@ class Obd2(val link: ObdLink) {
             if (d == null || d.size < 3 || d[0].toInt() and 0x01 == 0) return null
             return (((d[1].toInt() and 0xFF) shl 8) or (d[2].toInt() and 0xFF)) / 32f
         }
-        /** One per cycle in turn. */
+        /** In turn, a few per cycle ([slowOnes]). */
         private val SLOW = listOf(0x05, 0x0F, 0x42, 0x33, 0x07, 0x2F, 0x49, 0x34, 0x24, 0x04)
+        /** Of those, the ones that take every other turn: the coolant and the lambda. */
+        private val OFTEN = listOf(0x05, 0x34, 0x24)
         /** What the freeze frame is asked for (when the unit kept it). */
         private val FREEZE = listOf(0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10,
             0x11, 0x1F, 0x2F, 0x33, 0x42, 0x43, 0x44, 0x45, 0x46, 0x49, 0x5C, 0x5E)

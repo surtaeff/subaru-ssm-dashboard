@@ -68,7 +68,7 @@ import kotlin.math.sin
 internal fun LensDial(
     value: State<Float?>, max: Float, step: Float, labelDiv: Float, unit: String, redFrom: Float?,
     modifier: Modifier, style: DialStyle, min: Float, format: String,
-    name: String?, warn: WarnRule?, gear: (() -> String?)?,
+    name: String?, warn: WarnRule?, gear: (() -> ShownGear?)?,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val side = minOf(maxWidth, maxHeight)
@@ -122,14 +122,14 @@ private fun LensName(name: String, r: Dp, style: DialStyle) {
 
 /** The round badge at the bottom of the ring; only while the gear is known. */
 @Composable
-private fun LensGear(gear: () -> String?, r: Dp, l: LensLayout, style: DialStyle) {
+private fun LensGear(gear: () -> ShownGear?, r: Dp, l: LensLayout, style: DialStyle) {
     val g = gear() ?: return
     val d = maxOf(r * 0.24f, 18.dp)
     Box(
         Modifier.offset(y = r * (l.ring + l.lens) / 2f).size(d).background(style.face[2], CircleShape)
             .border(1.dp, Color(0x668FA8FF), CircleShape),
         contentAlignment = Alignment.Center,
-    ) { T(g, (d.value * 0.56f).sp, style.value, maxLines = 1) }
+    ) { T(g.text, (d.value * 0.56f).sp, style.value.aged(g.old), maxLines = 1) }
 }
 
 /**
@@ -200,16 +200,16 @@ private fun LensNumber(
     }
 }
 
-/** The gear for a speed gauge, read while composing the badge alone. */
+/** The gear for a speed gauge, read while composing the badge alone; the last one read is drawn dimmed ([ShownGear.old]). */
 @Composable
-internal fun rememberLensGear(): () -> String? {
+internal fun rememberLensGear(): () -> ShownGear? {
     WantsTcu(Repo.gearShown)
     val e = liveState()
     val t = tcuState()
     val other = CarKind.other.collectAsState()
     val g = remember {
         derivedStateOf {
-            LensMath.gear(t.value?.gear, e.value.rpm, e.value.speedKmh, Repo.settings.gearbox == "at", RulesHost.diag.value.gears, other.value)
+            LensMath.shownGear(t.value, e.value, kg.forester.sg.service.Gears.automatic(Repo.settings.gearbox), RulesHost.diag.value.gears, other.value)
         }
     }
     return remember { { g.value } }

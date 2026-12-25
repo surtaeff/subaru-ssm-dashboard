@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,7 +68,7 @@ fun EcuCapsDialog(onClose: () -> Unit) {
                             if (on && (h.byte to h.bit) in junk)
                                 T("ЭБУ отвечает здесь одним и тем же байтом: датчика нет, значения не показываются", 11.sp, C.Yellow, maxLines = 2)
                         }
-                        Switch(on, { EcuCaps.set(rom, h.byte, h.bit, it) }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                        Switch(on, { EcuCaps.set(rom, h.byte, h.bit, it) }, colors = switchColors())
                     }
                 }
             }

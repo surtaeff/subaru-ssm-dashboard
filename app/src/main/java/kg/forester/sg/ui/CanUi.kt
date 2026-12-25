@@ -44,7 +44,6 @@ import kg.forester.sg.data.CanChannel
 import kg.forester.sg.data.CanChannels
 import kg.forester.sg.data.Repo
 import kg.forester.sg.ssm.CanMonitor
-import kg.forester.sg.ssm.RrExpr
 
 /**
  * The CAN adapter part of «Машина и адаптер»: its protocol and link ([CanAdapterPanel]), the bus speed (as set for the
@@ -85,7 +84,7 @@ fun CanablePanel() {
         }
         Spacer(Modifier.width(10.dp))
         T("Без MAF расход считается по времени впрыска: впишите производительность своих форсунок и время открытия при 14 В " +
-            "(как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 260 у атмо, 0,6 мс. " +
+            "(как в настройке Link, от напряжения приложение пересчитает само). Пусто: штатные 380 у турбо, 360 у атмо, 0,6 мс. " +
             "Точнее станет после заправок до полного. Это же поле — слева в «Топливо»", 11.sp, C.Sub, modifier = Modifier.weight(1f))
     }
     Spacer(Modifier.height(8.dp))
@@ -152,6 +151,10 @@ fun CanChannelsDialog(start: CanChannel?, onClose: () -> Unit) {
                         T(listOfNotNull(c.idText(), c.formula.takeIf { it != "x" },
                             CanChannel.ROLES.firstOrNull { it.first == c.role && c.role.isNotEmpty() }?.let { "роль: ${it.second}" },
                         ).joinToString(" · "), 12.sp, C.Sub, maxLines = 1)
+                        // a formula that can't be worked out: a dash instead of the number, and why
+                        c.formulaError(CanMonitor.rows.value.firstOrNull { it.id == c.canId && it.ext == c.ext }?.data?.size ?: (CanChannel.MAX_BYTE + 1))
+                            ?.let { T(it, 12.sp, C.Orange) }
+                        if (CanChannels.waits(c)) T("Роль заработает, когда датчик хоть раз покажет настоящее значение, а не ноль", 12.sp, C.Sub)
                     }
                     T(live[c.id]?.let { "%.${c.decimals}f %s".format(it, c.units) } ?: "—", 15.sp, modifier = Modifier.padding(horizontal = 10.dp))
                     var ask by remember(c.id) { mutableStateOf(false) }
@@ -206,8 +209,7 @@ private fun CanChannelForm(start: CanChannel, onDone: () -> Unit) {
         !bitMode && byte + len > maxBytes -> "Значение выходит за $maxBytes байт кадра"
         vt == CanChannel.FLOAT32 && (if (bitMode) bl != 32 else len != 4) -> "float занимает 4 байта (32 бит)"
         vt == CanChannel.FLOAT64 && !(bitMode && bl == 64) -> "double занимает 64 бит: разметка «биты», длина 64"
-        RrExpr.parse(formula.ifBlank { "x" }) == null -> "Формула: x, числа, + − * / и скобки"
-        else -> null
+        else -> CanChannel.formulaError(formula, byte, maxBytes)
     }
     val draft = if (canId != null) CanChannel(start.id, name, canId, ext, muxN ?: -1, byte, len, be, signed, formula.ifBlank { "x" }, units, dec, role,
         startBit = if (bitMode && sb != null && bl != null) sb else -1, bitLen = if (bitMode && sb != null && bl != null) bl else 0,

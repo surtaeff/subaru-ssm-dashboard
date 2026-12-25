@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import kg.forester.sg.data.Repo
 import kg.forester.sg.service.audio.AudioPlatforms
-import kg.forester.sg.service.audio.Transport
+import kg.forester.sg.service.audio.BtPhone
 import kg.forester.sg.ssm.SsmTrace
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -103,9 +103,31 @@ object MusicOnStart {
 
     /**
      * Whether try number [tries] (0 = the first) sends anything: the first always; Bluetooth again until the phone
-     * has had [BT_PLAYS] plays ([toPhone]: the plays sent while its session was there).
+     * has had [BT_PLAYS] plays ([toPhone]: the plays sent while it was connected, by its session or the unit's word).
      */
     fun sendDue(what: String, tries: Int, toPhone: Int): Boolean = tries == 0 || (what == "bt" && toPhone < BT_PLAYS)
+
+    /** What sounds now, for a start: the source it was asked for, or something else. [said]: for the log. */
+    enum class Heard(val said: String) {
+        NOTHING("nothing"),
+        /** Something plays; which app Android doesn't say. */
+        SOMETHING("something plays"),
+        /** The phone, by the word of the unit's own module. */
+        PHONE("the phone"),
+        /** Another app or the radio, while the phone is silent: not our success, and left alone all the same. */
+        OTHER("another app or the radio, not the phone"),
+    }
+
+    /**
+     * Up to beta27 «playing» was any sound of the unit: on 8N9TN2Y8's NWD unit (2026-12-25) it was said over a phone nobody
+     * had reached. Where the unit tells of its [phone], that decides for the source "bt"; elsewhere [any] sound does.
+     */
+    fun heard(source: String, any: Boolean, phone: BtPhone?): Heard = when {
+        source != "bt" || phone == null -> if (any) Heard.SOMETHING else Heard.NOTHING
+        phone.playing -> Heard.PHONE
+        any -> Heard.OTHER
+        else -> Heard.NOTHING
+    }
 
     /** What to do about a start, [playing] being whether anything plays already; null = nothing (off or playing). */
     fun plan(on: Boolean, playing: Boolean, source: String, musicApp: String): String? = when {
@@ -139,10 +161,12 @@ object MusicOnStart {
                 // before the play's check: a network that came just as the music began counts for this start
                 val validated = networkValidated(app)
                 if (validated) netSeen = true
-                val what = plan(s.musicOnStart, playingNow(app), s.mediaSource, s.musicApp)
+                val phone = if (s.musicOnStart && s.mediaSource == "bt") runCatching { AudioPlatforms.current(app).bt.phoneNow() }.getOrNull() else null
+                val sounds = heard(s.mediaSource, playingNow(app), phone)
+                val what = plan(s.musicOnStart, sounds != Heard.NOTHING, s.mediaSource, s.musicApp)
                 if (what == null) {
                     if (tries > 0) {
-                        SsmTrace.log("music on start: playing")
+                        SsmTrace.log("music on start: playing: ${sounds.said}")
                         // sent without the wait: the network looked at as long as the wait would have been (see netWatchAfterPlay)
                         if (netWatchAfterPlay(noNet, onlineSource, netSeen)) {
                             var looked = waited - FIRST_MS
@@ -172,10 +196,11 @@ object MusicOnStart {
                 // Bluetooth asks again while the phone is still connecting, and a connected phone a few times; the others
                 // go once (a second play would toggle back). After that it is only watched, up to GIVE_UP_MS
                 if (sendDue(what, tries, toPhone)) {
-                    sent++
-                    if (what == "bt" && runCatching { BtAudio.facts(app).session }.getOrDefault(false)) toPhone++
+                    val there = what == "bt" && (phone?.connected ?: runCatching { BtAudio.facts(app).session }.getOrDefault(false))
                     SsmTrace.log("music on start ($why): $what, try ${tries + 1}")
-                    runCatching { go(app, what) }.onFailure { SsmTrace.log("music on start: $it") }
+                    val went = runCatching { go(app, what) }.onFailure { SsmTrace.log("music on start: $it") }.getOrDefault(true)
+                    // nothing sent (no phone yet, a call, the radio on): not one of the phone's few plays
+                    if (went) { sent++; if (there) toPhone++ }
                 }
                 tries++
                 delay(STEP_MS); waited += STEP_MS
@@ -187,12 +212,14 @@ object MusicOnStart {
 
     private fun playingNow(ctx: Context): Boolean {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        // the FYT tuner plays past Android's audio: its app being the unit's source counts too
-        return am.isMusicActive || Fyt.music.value.playing || Fyt.appId.value == 1 || LocalMusic.state.value.playing
+        // the tuner plays past Android's audio: being the unit's source counts too (FYT's app, NWD's source)
+        return am.isMusicActive || Fyt.music.value.playing || Fyt.appId.value == 1 || LocalMusic.state.value.playing ||
+            runCatching { AudioPlatforms.current(ctx).radio.playsNow == true }.getOrDefault(false)
     }
 
-    /** What the phone's session said at the end, for the log. */
-    private fun btWhy(ctx: Context): String = runCatching {
+    /** What the phone's session, or the unit's own module, said at the end, for the log. */
+    private suspend fun btWhy(ctx: Context): String = runCatching {
+        AudioPlatforms.current(ctx).bt.phoneNow()?.let { return@runCatching "the unit's phone: connected ${it.connected}, heard ${it.playing}" }
         val f = BtAudio.facts(ctx)
         "bt session ${f.session}, playing ${f.playing}, heard ${f.heard}"
     }.getOrDefault("bt facts unavailable")
@@ -209,13 +236,14 @@ object MusicOnStart {
         onPlayer { LocalMusic.resume(ctx, last) }
     }
 
-    private suspend fun go(ctx: Context, what: String) {
+    /** False only when the source itself says that nothing was sent. */
+    private suspend fun go(ctx: Context, what: String): Boolean {
         val audio = AudioPlatforms.current(ctx)
         when (what) {
             "files" -> resumeFiles(ctx)
             "yandex" -> onPlayer { kg.forester.sg.service.yandex.YaMusic.resume(ctx) }
             "zaycev" -> onPlayer { kg.forester.sg.service.zaycev.ZaycevMusic.resume(ctx) }
-            "bt" -> { audio.bt.enter(byUser = true); audio.bt.send(Transport.PLAY) }
+            "bt" -> return audio.bt.start()
             "radio" -> {
                 val internet = internetRadio(ctx)
                 // the internet station plays from the own player's queue (kept while the unit only slept)
@@ -229,6 +257,7 @@ object MusicOnStart {
                     ?: mediaPlayKey(ctx)
             }
         }
+        return true
     }
 
     private fun mediaPlayKey(ctx: Context) {

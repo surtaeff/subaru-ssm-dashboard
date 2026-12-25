@@ -75,6 +75,7 @@ import kg.forester.sg.ssm.SsmTrace
 import kg.forester.sg.ui.C
 import kg.forester.sg.ui.activeGlow
 import kg.forester.sg.ui.chromeLayer
+import kg.forester.sg.ui.dimStale
 import kg.forester.sg.ui.headerPanel
 import kg.forester.sg.ui.activeHalo
 import kg.forester.sg.ui.navBarFill
@@ -244,7 +245,16 @@ class MainActivity : ComponentActivity() {
                             kg.forester.sg.ui.PermissionSteps(!setup)
                             kg.forester.sg.ui.AddonGateHost()
                         }
-                        kg.forester.sg.ui.StartSplash(appOn) { appOn = true }
+                        // the picture is up: now the service, then the app. Composing the app holds the main thread for seconds
+                        // on a weak unit and the service needs that thread to start, so the car was asked only after it
+                        // (88UNQXJP, Allwinner K2401, beta21: activity at 1.8 s, service at 6.2 s; DMHB8RKL 0.5 and 3.1 s)
+                        var pictureOn by remember { mutableStateOf(false) }
+                        LaunchedEffect(pictureOn) {
+                            if (!pictureOn || appOn) return@LaunchedEffect
+                            kg.forester.sg.ui.serviceFirst { EcuService.up }
+                            appOn = true
+                        }
+                        kg.forester.sg.ui.StartSplash(appOn) { pictureOn = true }
                         kg.forester.sg.ui.InAppPickHost()
                     }
                 }
@@ -364,6 +374,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         RunTrail.note("activity: start")
+        kg.forester.sg.service.AlertOutside.appShown()
         EcuService.start(this)
         uiRecomposer()?.resumeCompositionFrameClock()
         // it can wait for a model being read: not on this thread
@@ -426,6 +437,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         RunTrail.note("activity: stop")
+        kg.forester.sg.service.AlertOutside.appHidden()
         // (the car's screen over Android Auto still shows them)
         if (!Repo.settings.backgroundWork && !isChangingConfigurations && !kg.forester.sg.data.AutoDisplay.session) {
             stopService(android.content.Intent(this, EcuService::class.java))
@@ -507,7 +519,7 @@ private fun ScaledDensity(content: @Composable () -> Unit) {
         kg.forester.sg.ui.LocalCar provides tokens,
         androidx.compose.material3.LocalTextStyle provides C.palette.fieldStyle(androidx.compose.material3.LocalTextStyle.current),
     ) {
-        content()
+        kg.forester.sg.ui.CarMaterial(content)
     }
 }
 
@@ -721,7 +733,7 @@ fun App() {
                 if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) { screen = it } }
             }
             // a slanted rail's straight edge lies against the screen's side, so on that side there's no margin
-            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos)).padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
+            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos), logoRight = navPos == "right").padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
@@ -758,7 +770,7 @@ internal fun AppPreview(screen: Screen) {
                 Spacer(Modifier.height(8.dp)); BottomBar()
                 if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) {} }
             }
-            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos)).padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
+            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos), logoRight = navPos == "right").padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
                 if (navPos != "right") { NavRail(screen) {}; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = false); Spacer(Modifier.height(10.dp)) }
@@ -795,24 +807,26 @@ private fun lookBoard(s: Screen): String? = when (s) {
 @Composable
 private fun ScreenBody(screen: Screen, wallpaper: Boolean = true) {
     when (screen) {
-        // the dashboards dimmed while a mute ECU is brought back: their values are the last ones then
+        // the screens of the car's values dimmed while those are the last ones and not of now (DimStale). Not «Ошибки»,
+        // «Лог» (its values dim on their own) and «Замеры»: what they show was measured and kept
         Screen.Home -> Box {
-            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { HomeScreen() } }
+            kg.forester.sg.ui.ProvideLook("homeTiles", wallpaper) { kg.forester.sg.ui.DimStale { HomeScreen() } }
             kg.forester.sg.ui.DiagonalPrompt()
+            kg.forester.sg.ui.LampNote()
         }
-        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { kg.forester.sg.ui.MyScreen() } }
-        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DimWhileRecovering { kg.forester.sg.ui.DriveScreen() } }
+        Screen.Mine -> kg.forester.sg.ui.ProvideLook("myTiles", wallpaper) { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.MyScreen() } }
+        Screen.Drive -> kg.forester.sg.ui.ProvideLook("driveTiles", wallpaper) { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.DriveScreen() } }
         // the text's floor, and the player's own controls, which keep their sizes and places at a glance
         Screen.Media -> kg.forester.sg.ui.Parked(tap = 48.dp) { kg.forester.sg.ui.MediaScreen() }
         // the catalog read parked; the players are full-screen dialogs of their own
         Screen.Video -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.VideoScreen() }
-        Screen.Fuel -> kg.forester.sg.ui.Parked { FuelScreen() }
-        Screen.Gearbox -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.TransmissionScreen() }
-        Screen.Battery -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.BatteryScreen() }
+        Screen.Fuel -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { FuelScreen() } }
+        Screen.Gearbox -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.TransmissionScreen() } }
+        Screen.Battery -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.BatteryScreen() } }
         Screen.Dtc -> kg.forester.sg.ui.Parked { DtcScreen() }
-        Screen.Sensors -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.SensorsScreen() }
+        Screen.Sensors -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.SensorsScreen() } }
         Screen.Perf -> kg.forester.sg.ui.PerfScreen()
-        Screen.Health -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.HealthScreen() }
+        Screen.Health -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.HealthScreen() } }
         Screen.Log -> kg.forester.sg.ui.Parked { LogScreen() }
         Screen.Apps -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.AppsScreen() }
         Screen.Settings -> kg.forester.sg.ui.Parked { SettingsScreen() }
@@ -969,13 +983,14 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                 else kg.forester.sg.ui.BrandLogo(Modifier.size(width = 64.dp, height = 34.dp))
             }
             Spacer(Modifier.height(10.dp))
-            // over a drawn backdrop or a screen's own background the ends fade out by mask, no colour would match it; on a
-            // plain one as they always did. A weak unit over a background: no fade at all, a band of colour would cut it
-            val masked = (C.palette.backdrop != kg.forester.sg.ui.Palette.Backdrop.PLAIN || wall) && !C.flat
-            val solid = !masked && !wall
+            // the ends fade out by mask: the header's blue light spills over the top of the list, and a band of the rail's own
+            // colour stood there as a dark square. A weak unit over a screen's background: no fade at all, as before
+            val masked = !(wall && C.flat)
+            val above by remember(scroll) { androidx.compose.runtime.derivedStateOf { scroll.value > 0 } }
+            val below by remember(scroll) { androidx.compose.runtime.derivedStateOf { scroll.value < scroll.maxValue } }
             val density = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).navBarFill().then(
-                if (masked) with(density) { Modifier.fadeEnds(scroll.value > 0, scroll.value < scroll.maxValue, 28.dp.toPx(), 36.dp.toPx()) } else Modifier,
+                if (masked && (above || below)) with(density) { Modifier.fadeEnds(above, below, 28.dp.toPx(), 36.dp.toPx()) } else Modifier,
             )) {
                 // the calm items (CalmRailItem: pill, gap, a line of name) sized so a list that scrolls ends across an icon
                 val calm = C.palette.calm && C.palette.activeFill == null && !C.palette.navSlant
@@ -999,14 +1014,6 @@ private fun NavRail(current: Screen, onSelect: (Screen) -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                }
-                if (solid && scroll.value > 0) {
-                    Box(Modifier.fillMaxWidth().height(28.dp).align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(C.palette.railTop, Color.Transparent))))
-                }
-                if (solid && scroll.value < scroll.maxValue) {
-                    Box(Modifier.fillMaxWidth().height(36.dp).align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, C.palette.railFoot))))
                 }
             }
             // the header hidden: the theme and the way out at the foot, above «Настройки»
@@ -1093,7 +1100,8 @@ private fun railNatural(car: kg.forester.sg.ui.CarTokens) =
 
 /** The header's strip (ui/HeaderPanel.kt): from the screen's top edge past the outer margin to a little under the header. */
 @Composable
-private fun Modifier.topPanel(shown: Boolean): Modifier = headerPanel(10.dp + headerHeight(kg.forester.sg.ui.LocalCar.current) + PANEL_FOOT, shown)
+private fun Modifier.topPanel(shown: Boolean, logoRight: Boolean = false): Modifier =
+    headerPanel(10.dp + headerHeight(kg.forester.sg.ui.LocalCar.current) + PANEL_FOOT, shown, logoRight)
 private val PANEL_FOOT = 4.dp
 
 /** The top bar: the car's name in the label size over its line in the secondary one; 60 dp was enough on 10". */
@@ -1314,13 +1322,11 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             // a long model from the ECU ("IMPREZA STI SPEC C") must not push the values aside: a smaller font, then «…»
             Column(Modifier.width(plan.nameDp.dp)) {
                 val (title, sub) = kg.forester.sg.ui.rememberCarHeader()
-                val noLink = kg.forester.sg.ui.rememberNoLink()
-                val recovering = kg.forester.sg.ui.rememberLinkRecovering()
                 kg.forester.sg.ui.FitText(title, car.label, Modifier.fillMaxWidth(), weight = FontWeight.Bold)
-                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why; a mute being
-                // brought back in place: the values stay, dimmed, and the line says so. A theme's compact header has no
-                // line under the name, but those two it keeps
-                val linkNote = kg.forester.sg.data.noLinkText(noLink, recovering)
+                // two seconds without the ECU: the values are wiped (see LinkLoss), and the screen says why (noLinkText);
+                // a mute being brought back, or a link that is up and silent: the values stay, dimmed, and the line says
+                // so. A theme's compact header has no line under the name, but these it keeps
+                val linkNote = kg.forester.sg.ui.rememberLinkNote()
                 if (linkNote != null || !C.palette.headerCompact) {
                     kg.forester.sg.ui.FitText(linkNote ?: sub, car.secondary, Modifier.fillMaxWidth(), if (linkNote != null) C.Orange else C.Sub,
                         weight = if (linkNote != null) FontWeight.SemiBold else FontWeight.Normal)
@@ -1369,14 +1375,15 @@ private fun TopReadings() {
     val volts by kg.forester.sg.ui.rememberDigits { fmt(live.value.batteryV?.toDouble()) }
     val coolant by kg.forester.sg.ui.rememberDigits { live.value.coolantC?.toString() ?: "—" }
     val size = kg.forester.sg.ui.LocalCar.current.label
+    val dim = Modifier.dimStale()
     // slots as wide as the longest reading («14.1 В», «105°C»): a digit more doesn't move the buttons beside them
     Icon(Lucide.BatteryCharging, null, tint = C.Text, modifier = Modifier.size(22.dp))
-    Box(Modifier.width(size.asDp() * kg.forester.sg.ui.READING_SLOT_EM)) {
+    Box(Modifier.width(size.asDp() * kg.forester.sg.ui.READING_SLOT_EM).then(dim)) {
         T(" $volts В", size, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
     Spacer(Modifier.width(22.dp))
     Icon(Lucide.Thermometer, null, tint = C.Text, modifier = Modifier.size(22.dp))
-    Box(Modifier.width(size.asDp() * kg.forester.sg.ui.READING_SLOT_EM)) {
+    Box(Modifier.width(size.asDp() * kg.forester.sg.ui.READING_SLOT_EM).then(dim)) {
         T(" $coolant°C", size, maxLines = 1, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }

@@ -16,6 +16,27 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
     var version = ""
         private set
 
+    // what the link did, for the journal's line when it breaks (see [story])
+    private val sinceMs = System.nanoTime() / 1_000_000
+    @Volatile private var sent = 0
+    @Volatile private var answers = 0
+    @Volatile private var answeredMs = 0L
+    @Volatile private var lastLine = ""
+
+    /** The link has carried answers for a while: when it breaks it is a dropout, not an adapter that won't have us. */
+    val held: Boolean get() = answers > 0 && answeredMs - sinceMs > 10_000
+
+    /**
+     * How the link went until now, for the journal when it breaks: at once or after a while, in the middle of the poll
+     * or after a silence, on which command. The owner of 88UNQXJP saw «Broken pipe» again and again, and nothing told why.
+     */
+    fun story(nowMs: Long = System.nanoTime() / 1_000_000): String {
+        fun s(ms: Long) = "%.1f s".format(java.util.Locale.US, ms / 1000.0)
+        return "up ${s(nowMs - sinceMs)}, $sent sent, $answers answered, " +
+            (if (answers > 0) "the last answer ${s(nowMs - answeredMs)} before" else "never an answer") +
+            (if (lastLine.isNotEmpty()) ", last sent $lastLine" else "")
+    }
+
     /**
      * Throws [ElmTimeout] when the link is up but nothing answers as an ELM327, any other IOException when the link went
      * (service.BtLinkPlan.classify tells them apart).
@@ -56,6 +77,8 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
     fun cmd(line: String, timeoutMs: Long = 2500): String {
         drain() // a late or unasked-for answer must not be taken for this one's
         SsmTrace.log(">> $line")
+        lastLine = line
+        sent++
         output.write((line + "\r").toByteArray(Charsets.US_ASCII))
         output.flush()
         val sb = StringBuilder()
@@ -67,6 +90,8 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
                 if (c == '>'.code) {
                     val r = sb.toString().replace("\u0000", "").trim()
                     SsmTrace.log("<< ${r.replace('\r', '|')}")
+                    answers++
+                    answeredMs = System.nanoTime() / 1_000_000
                     return r
                 }
                 sb.append(c.toChar())
@@ -95,10 +120,13 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
 
         fun hex(b: ByteArray) = b.joinToString("") { "%02X".format(it.toInt() and 0xFF) }
 
-        /** Hex text to bytes; anything that is not hex (an "OK", a message) gives an empty array. */
+        /**
+         * Hex text to bytes; anything that is not hex (an "OK", a message) gives an empty array, and so does an odd
+         * number of digits: a character was lost on the way, and every byte after it would be another number.
+         */
         fun bytes(h: String): ByteArray {
             val s = h.filter { it.isLetterOrDigit() }
-            if (s.any { it !in "0123456789ABCDEFabcdef" }) return ByteArray(0)
+            if (s.length % 2 != 0 || s.any { it !in "0123456789ABCDEFabcdef" }) return ByteArray(0)
             return ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         }
     }

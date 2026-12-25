@@ -50,8 +50,14 @@ class CalcTest {
         assertNull(Gears.estimate(2500, 100, automatic = false, learned = learned))
         // the rules ask without the tables
         assertNull(Gears.estimate((Gears.MT5.perKmh[3] * 90).toInt(), 90, automatic = false, car = null, table = false))
-        assertEquals("N", Gears.text(900, 3, automatic = false))
-        assertEquals("—", Gears.text(null, 50, automatic = false))
+        // standing or idling: none, never a made-up «N»
+        assertNull(Gears.estimate(900, 3, automatic = false))
+    }
+
+    /** Every screen asks the one rule: another make's gear only by its own ratios, a car standing in gear is not in «N». */
+    @Test fun theSportScreenAsksTheSameGearRule() {
+        val src = java.io.File("src/main/java/kg/forester/sg/ui/SportDisplay.kt").readText().substringAfter("private fun gearText(")
+        assertTrue(src.contains("LensMath.gear(") && src.contains("CarKind.other.value"))
     }
 
     // ---- the G-meter's gravity
@@ -180,10 +186,17 @@ class CalcTest {
         assertEquals(4, ObdPids.LEN[0x50])
         assertEquals(4, ObdPids.LEN[0x4F])
         assertEquals(7, ObdPids.LEN[0x68])
-        // a CAN answer with 50 before 0C splits right: 50 carries four bytes (with two, 0C was lost behind it)
-        val answer = byteArrayOf(0x41, 0x50, 20, 0, 0, 0, 0x0C, 0x0B, 0xB8.toByte())
-        val o = Obd2(Link(setOf(0x0C, 0x50), emptyMap(), answer)).also { it.init() }
-        assertEquals(750, o.poll(0)!!.rpm)
+        // a CAN answer with a four-byte one before 0C splits right
+        val answer = byteArrayOf(0x41, 0x34, 0x80.toByte(), 0, 0x80.toByte(), 0, 0x0C, 0x0B, 0xB8.toByte())
+        val o = Obd2(Link(setOf(0x0C, 0x20, 0x34), emptyMap(), answer)).also { it.init() }
+        val s = o.poll(0)!!
+        assertEquals(750, s.rpm)
+        assertEquals(1f, s.lambda!!, 1e-3f)
+        // one that was not asked for: a byte was lost on the way, nothing after it is taken
+        val shifted = byteArrayOf(0x41, 0x0C, 0x0B, 0xB8.toByte(), 0x05, 0x0D, 0x32)
+        val p = Obd2(Link(setOf(0x0C, 0x0D), emptyMap(), shifted)).also { it.init() }.poll(0)!!
+        assertEquals(750, p.rpm)
+        assertNull(p.speedKmh)
     }
 
     // ---- IAM and the MAP byte

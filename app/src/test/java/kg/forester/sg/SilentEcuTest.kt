@@ -83,13 +83,15 @@ class SilentEcuTest {
         assertTrue(timed { assertNull(c.read(eight)) } in 900L..1400L)
     }
 
-    @Test fun theInitKeepsTwoSeconds() {
+    @Test fun theInitWaitsShortlyThenTwoSeconds() {
         val line = KkLine()
         val c = SsmClient(line)
         assertArrayEquals(eight.map { it.toByte() }.toByteArray(), c.read(eight))
         line.mute = true
-        // the init asks twice on the K-line, 2 s each
-        assertTrue(timed { assertNull(c.init()) } >= 3800)
+        // the engine unit is asked twice on the K-line: 0.6 s (an awake one answers within 0.33), then 2 s
+        assertTrue(timed { assertNull(c.init()) } in 2400L..3600L)
+        // the transmission once, and it has the 2 s
+        assertTrue(timed { assertNull(c.init(SsmClient.TCU)) } in 1900L..2900L)
     }
 
     @Test fun muteOnALiveLineIsSeen() {

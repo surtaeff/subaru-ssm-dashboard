@@ -4,6 +4,7 @@ import kg.forester.sg.ssm.RomRaider
 import kg.forester.sg.ssm.RomRaiderXml
 import kg.forester.sg.ssm.RrExpr
 import kg.forester.sg.ssm.RrParam
+import kg.forester.sg.service.EngineGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,64 @@ class RomRaiderStorageTest {
         assertEquals(listOf(0x15A), own.more)
         assertTrue(RomRaiderXml.same(own, p148))
         assertEquals(-450.0, decode(own, byteArrayOf(0xFE.toByte(), 0x3E.toByte())), 0.0)
+    }
+
+    private fun std(id: String) = base.first.single { it.id == id }
+    private val ff = byteArrayOf(0xFF.toByte(), 0xFF.toByte())
+
+    /** MGHQMW3K (2A12007305) lists the MAF and both front O2 sensors and answers FFFF for them: 655.35 g/s, 327.7 V. */
+    @Test fun aTwoByteValueOfAllOnesIsNoReading() {
+        for (id in listOf("P12", "P14", "P16")) {
+            val p = std(id)
+            assertTrue(id, RomRaider.decode(listOf(p), p.addresses, ff, base.first).isEmpty())
+            assertEquals(id, 1, RomRaider.decode(listOf(p), p.addresses, byteArrayOf(0xFF.toByte(), 0xFE.toByte()), base.first).size)
+        }
+        // one byte at the top is a real wide open throttle (746T4Z4J), and a signed −1 is a number
+        assertEquals(100.0, decode(std("P13"), byteArrayOf(0xFF.toByte())), 1e-9)
+        assertEquals(-1.0, decode(std("P148"), ff), 0.0)
+    }
+
+    /** The engine stopped with the key on: the last load per revolution stayed on the card and in the log. */
+    @Test fun aValueWithNoneNowIsTakenOut() {
+        val rpm = std("P8"); val maf = std("P12"); val load = std("P200")
+        val params = listOf(rpm, maf, load)
+        val read = RomRaider.readList(params, base.first)
+        val stopped = mapOf(0x0E to 0, 0x0F to 0, 0x13 to 0, 0x14 to 20)
+        val got = RomRaider.decode(params, read, ByteArray(read.size) { (stopped[read[it]] ?: 0).toByte() }, base.first)
+        assertEquals(0.0, got.getValue("P8"), 0.0)
+        assertEquals(setOf("P200"), RomRaider.noValue(params, got.keys, read, base.first))
+        // not in this read (the slow round's, another list): its last value stays
+        assertEquals(emptySet<String>(), RomRaider.noValue(params, setOf("P8"), rpm.addresses, base.first))
+        assertEquals(emptySet<String>(), RomRaider.noValue(params, params.map { it.id }.toSet(), read, base.first))
+    }
+
+    @Test fun whatTheCardsCallNoReadingIsNotInTheLogEither() {
+        val iam = std("P90"); val flkc = std("P91"); val coolant = std("P2")
+        val v = mapOf("P90" to 15.94, "P91" to 31.75, "P2" to 88.0)
+        assertEquals(mapOf("P2" to 88.0), kg.forester.sg.data.Unread.strip(v, listOf(iam, flkc, coolant)))
+        val good = mapOf("P90" to 1.0, "P91" to -1.4, "P2" to 88.0)
+        assertEquals(good, kg.forester.sg.data.Unread.strip(good, listOf(iam, flkc, coolant)))
+    }
+
+    /** A float at an address that doesn't divide by 4 is a slip of the definition: E39 of 3C42164006 at FFC66D. */
+    @Test fun aFloatAtAnUnevenAddressIsLeftOut() {
+        val (good, bad) = RomRaider.wellPlaced(base.second)
+        assertEquals(mapOf(
+            "3C42164006" to listOf("E39"), "3C421A4006" to listOf("E39"), "2F0A366106" to listOf("E45", "E63", "E64", "E65"),
+            "52125A5007" to listOf("E48"), "52125A5107" to listOf("E48"), "5212785007" to listOf("E48"), "5212785107" to listOf("E48"),
+            "6204504007" to listOf("E57")), bad.mapValues { (_, l) -> l.map { it.id }.sorted() })
+        assertEquals(base.second.keys, good.keys)
+        assertEquals(base.second.values.sumOf { it.size } - 11, good.values.sumOf { it.size })
+        // values that are no floats stay wherever they are: one byte sits anywhere
+        assertTrue(good.getValue("3C42164006").any { it.id == "E59" && it.addr == 0xFFB511 })
+        // these two ROMs have no other feedback knock value: the live pull is the standard byte again, the FLKC not added twice
+        for (rom in listOf("3C42164006", "3C421A4006")) {
+            assertTrue(rom, good.getValue(rom).none { it.id in EngineGuard.FBKC_IDS })
+            assertTrue(rom, good.getValue(rom).any { it.id == "E41" })
+        }
+        assertEquals(-2.8f, EngineGuard.livePull(-2.8f, null, true, -1.4f)!!, 0f)
+        // 2F0A366106 keeps its FBKC, its base has a sound one
+        assertTrue(good.getValue("2F0A366106").any { it.id == "E39" })
     }
 
     /** The driver's own logger.xml goes through the same choice. */

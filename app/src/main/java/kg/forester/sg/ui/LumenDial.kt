@@ -47,7 +47,7 @@ enum class Lumen(val aspect: Float = 1f) {
 internal fun LumenDial(
     kind: Lumen, value: State<Float?>, max: Float, step: Float, labelDiv: Float, unit: String, scaleNote: String?, redFrom: Float?,
     modifier: Modifier, style: DialStyle, min: Float, format: String, range: () -> Pair<Float, Float>?, warn: WarnRule?,
-    name: String?, gear: (() -> String?)?,
+    name: String?, gear: (() -> ShownGear?)?,
 ) {
     val reading = remember(value, min, max) { derivedStateOf { (value.value ?: min).coerceIn(min, max) } }
     val anim = rememberSmooth(reading, max - min) { value.value != null }
@@ -307,7 +307,7 @@ internal class LumenArt(
         canvas.restore()
     }
 
-    fun DrawScope.live(v: Float?, text: String, range: Pair<Float, Float>?, hot: Boolean, gear: String?) {
+    fun DrawScope.live(v: Float?, text: String, range: Pair<Float, Float>?, hot: Boolean, gear: ShownGear?) {
         if (v != null) {
             val s = GaugeMath.share(v, min, max)
             val lit = part(0f, s)
@@ -360,7 +360,7 @@ internal class LumenArt(
         drawPath(path, st.needle)
     }
 
-    private fun DrawScope.gearBox(gear: String) {
+    private fun DrawScope.gearBox(gear: ShownGear) {
         val h = q * 0.20f
         val w = q * 0.32f
         val top = numberY + q * (if (kind == Lumen.HORIZON) 0.29f else 0.34f)
@@ -368,7 +368,7 @@ internal class LumenArt(
         if (kind == Lumen.HORIZON && top + h > mid.y + bh / 2f) return
         drawRoundRect(deep.copy(alpha = 0.22f), Offset(mid.x - w / 2, top), Size(w, h), CornerRadius(h * 0.3f))
         drawRoundRect(deep.copy(alpha = 0.6f), Offset(mid.x - w / 2, top), Size(w, h), CornerRadius(h * 0.3f), style = Stroke(q * 0.01f))
-        put(gear, mid.x, top + h * 0.80f, h * 0.86f, light)
+        put(gear.text, mid.x, top + h * 0.80f, h * 0.86f, light.aged(gear.old))
     }
 
     private companion object {

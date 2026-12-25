@@ -89,6 +89,8 @@ object TraceBuffer {
      */
     @Synchronized
     fun fix(fix: GpsFix) {
+        // the unit's clock was set back: what is kept has times still to come, and no newer fix would ever get in
+        if (fix.timeMs < lastFix - FuelCalc.CLOCK_STEP_MS) clear()
         if (fix.timeMs <= lastFix || fix.accuracyM >= 50f) return
         lastFix = fix.timeMs
         gps.addLast(G(fix.timeMs, GpsPt(0, fix.speedKmh, fix.accuracyM, fix.altitudeM.toFloat(), fix.satellites.takeIf { it > 0 }, fix.cn0)))

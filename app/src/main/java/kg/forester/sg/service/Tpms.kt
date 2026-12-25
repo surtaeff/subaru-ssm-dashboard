@@ -13,17 +13,28 @@ import kg.forester.sg.ssm.SsmTrace
 import kg.forester.sg.ssm.toHex
 import org.json.JSONObject
 
-/** One tyre: pressure (bar), temperature (°C), sensor battery (%), when it was heard. */
-data class TyreReading(val sensor: String, val bar: Float, val tempC: Float, val battery: Int, val timeMs: Long, val leak: Boolean = false)
+/** One tyre: pressure (bar), temperature (°C, null: not sent), sensor battery (%), when it was heard ([kg.forester.sg.data.Mono]'s clock). */
+data class TyreReading(val sensor: String, val bar: Float, val tempC: Float?, val battery: Int, val timeMs: Long, val leak: Boolean = false,
+                       /** At 0 bar and never seen with more: a sensor off the wheel, not a flat tyre. */
+                       val idle: Boolean = false) {
+    /** Still worth showing: heard in the last 20 minutes, or bad news, which age doesn't make better. */
+    fun stands(now: Long, minBar: Float): Boolean = now - timeMs < STALE_MS || (!idle && (leak || bar < minBar))
+
+    /** Minutes since it was heard. */
+    fun age(now: Long): Long = ((now - timeMs) / 60_000L).coerceAtLeast(0L)
+
+    companion object { const val STALE_MS = 20 * 60_000L }
+}
 
 /**
  * Bluetooth LE tyre pressure sensors, the common cheap valve-cap / in-wheel kind sold as "BLE TPMS" (they show up as
  * "TPMS1_xxxxxx"…"TPMS4_xxxxxx" and send manufacturer data 00 01 | 80…83 + 5-byte id | pressure Pa (int32 LE) |
  * temperature 0.01 °C (int32 LE) | battery % | alarm). The first byte after the company id gives the wheel
- * (80 = front left … 83 = rear right) unless the user moved a sensor. Other sensors are logged for later support.
+ * (80 = front left … 83 = rear right) unless the user moved a sensor; whose sensors they are, [TyreWheels] tells. Other
+ * sensors are logged for later support.
  */
 object Tpms {
-    val WHEELS = listOf("FL", "FR", "RL", "RR")
+    val WHEELS = TyreWheels.WHEELS
     val NAMES = mapOf("FL" to "Переднее левое", "FR" to "Переднее правое", "RL" to "Заднее левое", "RR" to "Заднее правое")
     private var cb: ScanCallback? = null
     private val unknown = HashSet<String>()
@@ -98,6 +109,8 @@ object Tpms {
                 if (fails > 0) SsmTrace.log("TPMS: scan started after $fails failed tries")
                 fails = 0
                 status.value = ""
+                main.removeCallbacks(sweeper)
+                main.postDelayed(sweeper, 60_000L)
                 main.postDelayed({
                     if (cb === c && !heardSaid) {
                         heardSaid = true
@@ -131,6 +144,8 @@ object Tpms {
         status.value = ""
         val c = cb ?: return
         cb = null
+        // nothing is heard from now on: the last pressures would stay for good
+        Repo.tyres.value = emptyMap()
         runCatching { (app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.bluetoothLeScanner?.stopScan(c) }
     }
 
@@ -169,41 +184,81 @@ object Tpms {
         if (name.contains("TPMS", true)) heardTpms += address
     }
 
-    private fun le32(d: ByteArray, at: Int) =
-        (d[at].toInt() and 0xFF) or ((d[at + 1].toInt() and 0xFF) shl 8) or ((d[at + 2].toInt() and 0xFF) shl 16) or (d[at + 3].toInt() shl 24)
-
     private fun parse(d: ByteArray) {
-        val id = d.copyOfRange(0, 6).toHex()
-        val bar = le32(d, 6) / 100_000f
-        val temp = le32(d, 10) / 100f
-        val battery = d[14].toInt() and 0xFF
-        val now = System.currentTimeMillis()
-        val wheel = wheelOf(id, d[0].toInt() and 0x0F)
+        val f = TyreFrame.of(d) ?: return
+        val now = kg.forester.sg.data.Mono.ms()
+        val moving = moving()
+        val place = wheels.place(f.id, f.index, now, moving) ?: return
+        save()
+        val wheel = place.wheel
+        val bar = f.bar
         // slow leak: more than 0.15 bar lost against the oldest reading of the last 10 minutes, once those span 5 minutes
-        val h = history.getOrPut(id) { ArrayDeque() }
+        val h = history.getOrPut(f.id) { ArrayDeque() }
         h.addLast(now to bar)
         while (h.isNotEmpty() && now - h.first().first > 10 * 60_000L) h.removeFirst()
         val leak = h.size > 5 && h.first().second - bar > 0.15f && now - h.first().first > 5 * 60_000L
-        Repo.tyres.value = Repo.tyres.value + (wheel to TyreReading(id, bar, temp, battery, now, leak))
-        val min = Repo.settings.tpmsMinBar
+        if (bar >= HAD_BAR) hadMs[f.id] = now
+        val had = hadMs[f.id]?.let { now - it < 60 * 60_000L } ?: false
+        Repo.tyres.value = Repo.tyres.value.filterValues { it.sensor != f.id } + (wheel to TyreReading(f.id, bar, f.tempC, f.battery, now, leak, idle = bar < 0.3f && !had))
         val w = NAMES[wheel]?.lowercase() ?: wheel
-        if (bar in 0.3f..min) Alerts.raise("tyre$wheel", "Низкое давление: $w колесо %.1f бар".format(bar), Alerts.Level.DANGER, 10 * 60_000L)
-        else if (leak) Alerts.raise("leak$wheel", "$w колесо теряет давление: %.1f бар".format(bar), Alerts.Level.WARN, 15 * 60_000L)
+        if (TyreWheels.low(f, Repo.settings.tpmsMinBar, had, place.sure, moving))
+            Alerts.raise("tyre$wheel", "Низкое давление: $w колесо %.1f бар".format(bar), Alerts.Level.DANGER, 10 * 60_000L)
+        else if (leak && (place.sure || moving != false))
+            Alerts.raise("leak$wheel", "$w колесо теряет давление: %.1f бар".format(bar), Alerts.Level.WARN, 15 * 60_000L)
     }
 
-    private fun wheelOf(id: String, index: Int): String {
-        val map = runCatching { JSONObject(Repo.settings.tpmsWheels) }.getOrDefault(JSONObject())
-        return map.optString(id).takeIf { it in WHEELS } ?: WHEELS.getOrElse(index) { "FL" }
+    /** Which sensor is on which wheel (see [TyreWheels]); what it learns is kept in the settings. */
+    private val wheels by lazy { TyreWheels(json(Repo.settings.tpmsWheels).filterValues { it in WHEELS }, json(Repo.settings.tpmsOwn)) }
+
+    /** When each sensor last had a pressure worth the name: 0 bar after it is a tyre gone flat. */
+    private val hadMs = HashMap<String, Long>()
+    private const val HAD_BAR = 0.8f
+
+    private fun json(text: String): Map<String, String> = runCatching {
+        val o = JSONObject(text)
+        o.keys().asSequence().associateWith { o.optString(it) }
+    }.getOrDefault(emptyMap())
+
+    private fun save() {
+        val hand = JSONObject(wheels.handPlaced as Map<*, *>).toString()
+        val own = JSONObject(wheels.learned as Map<*, *>).toString()
+        if (hand != savedHand) { savedHand = hand; Repo.settings.tpmsWheels = hand }
+        if (own != savedOwn) {
+            savedOwn = own
+            Repo.settings.tpmsOwn = own
+            SsmTrace.log("TPMS: ${wheels.learned.size} wheels have a sensor of their own by the road")
+        }
     }
+
+    private var savedHand = ""
+    private var savedOwn = ""
+
+    /** The car moves: by the ECU's speed, else the satellites'; null when neither is there. */
+    private fun moving(): Boolean? {
+        if (Repo.demoOn.value) return null
+        val gps = Repo.gps.value?.takeIf { it.speedKnown && it.arrivedMs > 0L && kg.forester.sg.data.Mono.ms() - it.arrivedMs in 0..10_000L }?.speedKmh
+        return (Repo.live.value.speedKmh?.toFloat() ?: gps ?: return null) > 15f
+    }
+
+    /** Takes off what has not been heard for [TyreReading.STALE_MS]; a low or leaking one stays, with its age beside it. */
+    private fun sweep() {
+        val now = kg.forester.sg.data.Mono.ms()
+        val min = Repo.settings.tpmsMinBar
+        val all = Repo.tyres.value
+        val fresh = all.filterValues { it.stands(now, min) }
+        if (fresh.size != all.size) Repo.tyres.value = fresh
+        if (cb != null || fresh.isNotEmpty()) main.postDelayed(sweeper, 60_000L)
+    }
+
+    private val sweeper = Runnable { sweep() }
 
     /** Puts the sensor now shown at [from] on wheel [to] (and the one at [to] where [from] was). */
     fun swap(from: String, to: String) {
         val t = Repo.tyres.value
         val a = t[from]; val b = t[to]
-        val map = runCatching { JSONObject(Repo.settings.tpmsWheels) }.getOrDefault(JSONObject())
-        a?.let { map.put(it.sensor, to) }
-        b?.let { map.put(it.sensor, from) }
-        Repo.settings.tpmsWheels = map.toString()
+        a?.let { wheels.putByHand(it.sensor, to) }
+        b?.let { wheels.putByHand(it.sensor, from) }
+        save()
         Repo.tyres.value = t - from - to + listOfNotNull(a?.let { to to it }, b?.let { from to it })
     }
 }

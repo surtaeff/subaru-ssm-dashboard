@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -26,7 +25,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
@@ -50,7 +48,6 @@ import java.io.File
 @Composable
 fun LogScreen() {
     val ctx = LocalContext.current
-    val e by Repo.live.collectAsState()
     val current by Repo.logFile.collectAsState()
     var enabled by remember { mutableStateOf(Repo.settings.logEnabled) }
     var files by remember { mutableStateOf(listOf<File>()) }
@@ -86,7 +83,7 @@ fun LogScreen() {
                 T("Писать лог при работе двигателя", 15.sp, modifier = Modifier.weight(1f))
                 Switch(enabled, {
                     enabled = it; Repo.settings.logEnabled = it
-                }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                }, colors = switchColors())
             }
             DefogLogSwitch()
             Spacer(Modifier.height(8.dp))
@@ -165,70 +162,86 @@ fun LogScreen() {
         Panel(Modifier.weight(1f).fillMaxHeight()) {
             PanelTitle(Lucide.Activity, "Текущие значения")
             Spacer(Modifier.height(10.dp))
-            val g by Repo.guard.collectAsState()
-            val engine = listOf(
-                LiveRow(Lucide.Gauge, "Обороты", e.rpm?.toString(), "об/мин"),
-                LiveRow(Lucide.Car, "Скорость", kg.forester.sg.data.SpeedShown.kmh(e)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }?.toString(), kg.forester.sg.data.DistanceUnits.speedUnit),
-                LiveRow(Lucide.Thermometer, "Темп. ОЖ", e.coolantC?.toString(), "°C"),
-                LiveRow(Lucide.Wind, "Темп. впуска", e.intakeC?.toString(), "°C"),
-                LiveRow(Lucide.BatteryCharging, "Напряжение", e.batteryV?.let { fmtF(it, 2) }, "В"),
-                LiveRow(Lucide.Activity, "Дроссель", e.throttlePct?.let { fmtF(it) }, "%"),
-                LiveRow(Lucide.Footprints, "Педаль газа", e.pedalPct?.let { fmtF(it, 0) }, "%"),
-                LiveRow(Lucide.Weight, "Нагрузка", e.loadGRev?.let { fmtF(it, 2) }, "г/об"),
-                LiveRow(Lucide.RotateCw, if (g.avcsInL != null) "AVCS впуск, правый" else "AVCS", e.avcsDeg?.let { fmtF(it, 0) }, "°"),
-            ) + listOfNotNull(
-                // «AVCS: обе стороны»: the left intake and the exhausts, where the ECU gives them
-                g.avcsInL?.let { LiveRow(Lucide.RotateCw, "AVCS впуск, левый", fmtF(it, 0), "°") },
-                g.avcsExL?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, левый", fmtF(it, 0), "°") },
-                g.avcsExR?.let { LiveRow(Lucide.RotateCw, "AVCS выпуск, правый", fmtF(it, 0), "°") },
-                // «Ток клапанов AVCS»: the valve currents, where the ECU gives them
-                g.ocvInR?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, правый", fmtF(it, 0), "мА") },
-                g.ocvInL?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, левый", fmtF(it, 0), "мА") },
-                g.ocvExR?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, правый", fmtF(it, 0), "мА") },
-                g.ocvExL?.let { LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, левый", fmtF(it, 0), "мА") },
-            )
-            val fuel = listOf(
-                LiveRow(Lucide.AirVent, "MAF", e.mafGs?.let { fmtF(it, 2) }, "г/с"),
-                LiveRow(Lucide.Syringe, "Впрыск", e.injPwMs?.let { fmtF(it, 2) }, "мс"),
-                LiveRow(Lucide.Percent, "Загрузка форсунок", e.injDutyPct?.let { fmtF(it, 0) }, "%"),
-                LiveRow(Lucide.Crosshair, "Коррекция A/F", e.afCorrPct?.let { fmtF(it) }, "%"),
-                LiveRow(Lucide.ChartLine, "Обучение A/F", e.afLearnPct?.let { fmtF(it) }, "%"),
-                LiveRow(Lucide.FlaskConical, kg.forester.sg.data.Mixture.label("AFR"), e.afr?.let { kg.forester.sg.data.Mixture.text(it) }, ""),
-            )
-            val ignition = listOf(
-                LiveRow(Lucide.Zap, "УОЗ", e.timingDeg?.let { fmtF(it) }, "°"),
-                LiveRow(Lucide.Flame, "P23: поправка УОЗ (сумма, не откат)", e.kcaDeg?.let { fmtF(it) }, "°"),
-                LiveRow(Lucide.Scale, "IAM", g.iam?.let { fmtF(it, 2) }, ""),
-                LiveRow(Lucide.SquareActivity, "FBKC (откат)", g.fbkc?.let { fmtF(it) }, "°"),
-                LiveRow(Lucide.Waves, "FLKC (обучение)", g.flkc?.let { fmtF(it) }, "°"),
-            )
-            val boost = listOf(
-                LiveRow(Lucide.Mountain, "Атм. давление", kg.forester.sg.data.DistanceUnits.pressureText(e.atmKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
-                LiveRow(Lucide.Gauge, "Абс. давление", kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
-                LiveRow(Lucide.CircleArrowUp, "Наддув (отн.)", kg.forester.sg.data.DistanceUnits.pressureText(e.gaugeKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
-                LiveRow(Lucide.Target, "Целевой наддув", kg.forester.sg.data.DistanceUnits.pressureText(g.targetBoostKpa), kg.forester.sg.data.DistanceUnits.pressureUnit),
-                LiveRow(Lucide.Fan, "Wastegate", e.wastegatePct?.let { fmtF(it, 0) }, "%"),
-            )
-            Row(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiveGroup(Lucide.Gauge, "Двигатель", C.Blue, engine)
-                    LiveGroup(Lucide.Zap, "Зажигание и детонация", C.Orange, ignition)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiveGroup(Lucide.Fuel, "Топливо", C.Green, fuel)
-                    LiveGroup(Lucide.Fan, "Наддув", C.Violet, boost)
-                }
-            }
+            CurrentValues()
         }
     }
 }
 
-private class LiveRow(val icon: androidx.compose.ui.graphics.vector.ImageVector, val name: String, val value: String?, val unit: String)
+/**
+ * «Текущие значения» of the log's screen. Each row reads its own value, at the pace the eye reads digits: the list of
+ * files beside it and the other rows are left alone when one of some thirty changes (7-13 times a second).
+ */
+@Composable
+private fun CurrentValues() {
+    val live = Repo.live.collectAsState()
+    val guard = Repo.guard.collectAsState()
+    // «AVCS: обе стороны» and «Ток клапанов AVCS»: rows of their own where the ECU gives them
+    val has by guard.slot { g -> listOf(g.avcsInL, g.avcsExL, g.avcsExR, g.ocvInR, g.ocvInL, g.ocvExR, g.ocvExL).map { it != null } }
+    val engine = listOf(
+        LiveRow(Lucide.Gauge, "Обороты", "об/мин") { e, _ -> e.rpm?.toString() },
+        LiveRow(Lucide.Car, "Скорость", kg.forester.sg.data.DistanceUnits.speedUnit) { e, _ -> kg.forester.sg.data.SpeedShown.kmh(e)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }?.toString() },
+        LiveRow(Lucide.Thermometer, "Темп. ОЖ", "°C") { e, _ -> e.coolantC?.toString() },
+        LiveRow(Lucide.Wind, "Темп. впуска", "°C") { e, _ -> e.intakeC?.toString() },
+        LiveRow(Lucide.BatteryCharging, "Напряжение", "В") { e, _ -> e.batteryV?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.Activity, "Дроссель", "%") { e, _ -> e.throttlePct?.let { fmtF(it) } },
+        LiveRow(Lucide.Footprints, "Педаль газа", "%") { e, _ -> e.pedalPct?.let { fmtF(it, 0) } },
+        LiveRow(Lucide.Weight, "Нагрузка", "г/об") { e, _ -> e.loadGRev?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.RotateCw, if (has[0]) "AVCS впуск, правый" else "AVCS", "°") { e, _ -> e.avcsDeg?.let { fmtF(it, 0) } },
+    ) + listOfNotNull(
+        // «AVCS: обе стороны»: the left intake and the exhausts, where the ECU gives them
+        if (has[0]) LiveRow(Lucide.RotateCw, "AVCS впуск, левый", "°") { _, g -> g.avcsInL?.let { fmtF(it, 0) } } else null,
+        if (has[1]) LiveRow(Lucide.RotateCw, "AVCS выпуск, левый", "°") { _, g -> g.avcsExL?.let { fmtF(it, 0) } } else null,
+        if (has[2]) LiveRow(Lucide.RotateCw, "AVCS выпуск, правый", "°") { _, g -> g.avcsExR?.let { fmtF(it, 0) } } else null,
+        // «Ток клапанов AVCS»: the valve currents, where the ECU gives them
+        if (has[3]) LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, правый", "мА") { _, g -> g.ocvInR?.let { fmtF(it, 0) } } else null,
+        if (has[4]) LiveRow(Lucide.Zap, "Ток клапана AVCS: впуск, левый", "мА") { _, g -> g.ocvInL?.let { fmtF(it, 0) } } else null,
+        if (has[5]) LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, правый", "мА") { _, g -> g.ocvExR?.let { fmtF(it, 0) } } else null,
+        if (has[6]) LiveRow(Lucide.Zap, "Ток клапана AVCS: выпуск, левый", "мА") { _, g -> g.ocvExL?.let { fmtF(it, 0) } } else null,
+    )
+    val fuel = listOf(
+        LiveRow(Lucide.AirVent, "MAF", "г/с") { e, _ -> e.mafGs?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.Syringe, "Впрыск", "мс") { e, _ -> e.injPwMs?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.Percent, "Загрузка форсунок", "%") { e, _ -> e.injDutyPct?.let { fmtF(it, 0) } },
+        LiveRow(Lucide.Crosshair, "Коррекция A/F", "%") { e, _ -> e.afCorrPct?.let { fmtF(it) } },
+        LiveRow(Lucide.ChartLine, "Обучение A/F", "%") { e, _ -> e.afLearnPct?.let { fmtF(it) } },
+        LiveRow(Lucide.FlaskConical, kg.forester.sg.data.Mixture.label("AFR"), "") { e, _ -> e.afr?.let { kg.forester.sg.data.Mixture.text(it) } },
+    )
+    val ignition = listOf(
+        LiveRow(Lucide.Zap, "УОЗ", "°") { e, _ -> e.timingDeg?.let { fmtF(it) } },
+        LiveRow(Lucide.Flame, "P23: поправка УОЗ (сумма, не откат)", "°") { e, _ -> e.kcaDeg?.let { fmtF(it) } },
+        LiveRow(Lucide.Scale, "IAM", "") { _, g -> g.iam?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.SquareActivity, "FBKC (откат)", "°") { _, g -> g.fbkc?.let { fmtF(it) } },
+        LiveRow(Lucide.Waves, "FLKC (обучение)", "°") { _, g -> g.flkc?.let { fmtF(it) } },
+    )
+    val boost = listOf(
+        LiveRow(Lucide.Mountain, "Атм. давление", kg.forester.sg.data.DistanceUnits.pressureUnit) { e, _ -> kg.forester.sg.data.DistanceUnits.pressureText(e.baroKpa) },
+        LiveRow(Lucide.Gauge, "Абс. давление", kg.forester.sg.data.DistanceUnits.pressureUnit) { e, _ -> kg.forester.sg.data.DistanceUnits.pressureText(e.mapKpa) },
+        LiveRow(Lucide.CircleArrowUp, "Наддув (отн.)", kg.forester.sg.data.DistanceUnits.pressureUnit) { e, _ -> kg.forester.sg.data.DistanceUnits.pressureText(e.gaugeKpa) },
+        LiveRow(Lucide.Target, "Целевой наддув", kg.forester.sg.data.DistanceUnits.pressureUnit) { _, g -> kg.forester.sg.data.DistanceUnits.pressureText(g.targetBoostKpa) },
+        LiveRow(Lucide.Fan, "Wastegate", "%") { e, _ -> e.wastegatePct?.let { fmtF(it, 0) } },
+    )
+    Row(Modifier.fillMaxWidth().dimStale().verticalScroll(androidx.compose.foundation.rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiveGroup(Lucide.Gauge, "Двигатель", C.Blue, engine, live, guard)
+            LiveGroup(Lucide.Zap, "Зажигание и детонация", C.Orange, ignition, live, guard)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LiveGroup(Lucide.Fuel, "Топливо", C.Green, fuel, live, guard)
+            LiveGroup(Lucide.Fan, "Наддув", C.Violet, boost, live, guard)
+        }
+    }
+}
+
+private class LiveRow(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector, val name: String, val unit: String,
+    val read: (kg.forester.sg.ssm.EcuSnapshot, kg.forester.sg.service.GuardState) -> String?,
+)
 
 /** One block of «Текущие значения»: a header with the group's icon, then the rows divided by thin lines. */
 @Composable
-private fun LiveGroup(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tint: androidx.compose.ui.graphics.Color, rows: List<LiveRow>) {
+private fun LiveGroup(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, tint: androidx.compose.ui.graphics.Color, rows: List<LiveRow>,
+    live: androidx.compose.runtime.State<kg.forester.sg.ssm.EcuSnapshot>, guard: androidx.compose.runtime.State<kg.forester.sg.service.GuardState>) {
     Column(
         Modifier.fillMaxWidth().clip(Rounded).background(C.CardHi)
             .border(1.dp, C.Border, Rounded).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -244,16 +257,23 @@ private fun LiveGroup(icon: androidx.compose.ui.graphics.vector.ImageVector, tit
         Spacer(Modifier.height(6.dp))
         rows.forEachIndexed { i, r ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border.copy(alpha = 0.6f)))
-            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(r.icon, null, tint = C.Sub, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(10.dp))
-                FitText(r.name, LocalCar.current.secondary, Modifier.weight(1f), C.Sub)
-                T(r.value ?: "—", 15.sp, if (r.value == null) C.Sub else C.Text, weight = androidx.compose.ui.text.font.FontWeight.Medium)
-                if (r.unit.isNotEmpty() && r.value != null) {
-                    Spacer(Modifier.width(4.dp))
-                    T(r.unit, 12.sp, C.Sub)
-                }
-            }
+            LiveLine(r, live, guard)
+        }
+    }
+}
+
+@Composable
+private fun LiveLine(r: LiveRow, live: androidx.compose.runtime.State<kg.forester.sg.ssm.EcuSnapshot>, guard: androidx.compose.runtime.State<kg.forester.sg.service.GuardState>) {
+    val text by rememberDigits { r.read(live.value, guard.value) ?: "—" }
+    val none = text == "—"
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(r.icon, null, tint = C.Sub, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(10.dp))
+        FitText(r.name, LocalCar.current.secondary, Modifier.weight(1f), C.Sub)
+        T(text, 15.sp, if (none) C.Sub else C.Text, weight = androidx.compose.ui.text.font.FontWeight.Medium)
+        if (r.unit.isNotEmpty() && !none) {
+            Spacer(Modifier.width(4.dp))
+            T(r.unit, 12.sp, C.Sub)
         }
     }
 }
@@ -272,7 +292,7 @@ fun SettingsScreen() {
     LaunchedEffect(tab) { if (tab == 0) tabsScroll.animateScrollTo(0) }
     Column(Modifier.fillMaxSize()) {
         // one line that scrolls: on a 7" screen two lines of tabs left a panel no room
-        Row(Modifier.fillMaxWidth().horizontalScroll(tabsScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().cueRow(tabsScroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tabs.forEachIndexed { i, t ->
                 AddonsNewBadge(t.id) {
                     Chip(if (t.id == "contact") kg.forester.sg.data.I18n.pick(t.title, "Contact") else t.title, tab == i, { tab = i }, t.icon, Modifier.keepInView(tab == i))
@@ -388,6 +408,7 @@ private fun DistanceUnitChooser() {
     val miles = kg.forester.sg.data.DistanceUnits.miles
     SettingTitle("Единицы расстояния")
     SettingHint("Скорость, пробег, запас хода и расход. Топливо в литрах, температура не меняется. Логи всегда в километрах")
+    if (miles) SettingHint("Расход в милях на галлон США (3,785 л). Британский галлон больше: цифры будут в 1,2 раза выше")
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip("Километры", !miles, { s.distanceUnit = kg.forester.sg.data.DistanceUnits.KM })
@@ -440,7 +461,7 @@ private fun TopIconsSettings() {
             }
         }
         if (icons.slots.size < kg.forester.sg.data.TopIcons.MAX_APPS) {
-            Chip("+ Добавить значок", false, { picking = icons.slots.size }, Lucide.Plus)
+            Chip("Добавить значок", false, { picking = icons.slots.size }, Lucide.Plus)
         }
     }
     if (picking >= 0) TopAppPicker(
@@ -625,7 +646,7 @@ private fun FuelSenderMarks() {
     var note by remember { mutableStateOf("") }
     fun mark(l: Double, what: String) {
         Repo.fuelSenderMark.value = l
-        s.fuelAtRefillL = l; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true
+        s.levelEntered(l)
         Repo.touch()
         note = what
     }
@@ -656,7 +677,8 @@ internal fun FuelSettings() {
     val d = rememberDraft("fuel", "Топливо: изменения не сохранены. Они ждут в «Машина и адаптер», нажмите там «Сохранить»")
     // the coefficient as the form shows it: written back only when the driver changed it (a refill may calibrate it meanwhile)
     val kShown = fmt(s.fuelK, 3)
-    val savedTank = fmt(s.tankL, 0)
+    // another make's tank nobody gave: an empty field, not a 0 that saving would make the driver's own
+    val savedTank = if (s.tankL > 0 || s.tankEntered) fmt(s.tankL, 0) else ""
     val savedPrice = fmt(s.pricePerL, 1)
     val savedCc = s.injectorCc.takeIf { it > 0 }?.toString() ?: ""
     val savedDead = s.injectorDeadMs.takeIf { it > 0f }?.let { fmt(it.toDouble(), 2) } ?: ""
@@ -670,6 +692,7 @@ internal fun FuelSettings() {
     var saved by remember { mutableStateOf("" to false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Field("Объём бака, л (0 — не учитывать)", tank) { d.set("tank", it, savedTank) }
+        if (savedTank.isEmpty()) SettingHint("Объём бака этой машины неизвестен. Впишите его: остаток будет в литрах, появится запас хода. До этого уровень показан в процентах, если машина их даёт")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { Field("Цена топлива за литр", price) { d.set("price", it, savedPrice) } }
             Box(Modifier.width(120.dp)) {
@@ -690,9 +713,9 @@ internal fun FuelSettings() {
         )
         // the fuel count without a MAF (an old ECU that doesn't give it) goes by the injection time
         Field(
-            // 380/260 are the Subaru's own; another car's size the driver has to know
+            // 380/360 are the Subaru's own; another car's size the driver has to know
             if (kg.forester.sg.data.CarKind.other.collectAsState().value) "Форсунки, cc/мин (для расхода без MAF; впишите свои)"
-            else "Форсунки, cc/мин (пусто — штатные 380 у турбо, 260 у атмо)", cc,
+            else "Форсунки, cc/мин (пусто — штатные 380 у турбо, 360 у атмо)", cc,
         ) { t -> d.set("cc", t.filter { it.isDigit() }.take(4), savedCc) }
         // as in the Link's injector setup: the time at 14 V, the app follows the battery voltage by itself
         Field("Время открытия форсунок, мс (пусто — 0,6 при 14 В)", dead) { t -> d.set("dead", t.filter { it.isDigit() || it == '.' || it == ',' }.take(5), savedDead) }
@@ -717,7 +740,7 @@ internal fun FuelSettings() {
         f.leftL?.let {
             // what the tracker counted up to now goes first, then the level starts from what the driver says
             kg.forester.sg.service.RefillBook.flush?.invoke()
-            synchronized(kg.forester.sg.service.RefillBook.lock) { s.fuelAtRefillL = it; s.usedSinceRefillL = 0.0; s.fuelLevelKnown = true }
+            synchronized(kg.forester.sg.service.RefillBook.lock) { s.levelEntered(it) }
             // the ECU reports the sender: the litres known now are a point of it too (see FuelSenderMarks)
             if (Repo.live.value.fuelSensorV != null || Repo.live.value.fuelSensorOhm != null) Repo.fuelSenderMark.value = it
         }
@@ -753,7 +776,7 @@ private fun SystemSettings() {
                 }
                 Switch(home, {
                     setDefaultHome(ctx, it); home = isDefaultHome(ctx)
-                }, colors = SwitchDefaults.colors(checkedTrackColor = C.Purple))
+                }, colors = switchColors())
             }
             Spacer(Modifier.height(14.dp))
             BackgroundSettings()
@@ -787,6 +810,7 @@ private fun SystemSettings() {
                 if (caps) EcuCapsDialog { caps = false }
             }
             InfoRow("Связь", msg)
+            RateRows()
             InfoRow("Коррекция спидометра (GPS)", fmt(s.speedK, 3))
             InfoRow("Коэффициент расхода", fmt(s.fuelK, 3))
             Spacer(Modifier.height(14.dp))
@@ -968,7 +992,7 @@ private fun BackupSettings() {
                     }.getOrElse { kg.forester.sg.ssm.SsmTrace.log("restore: $it"); failed = true; "Не удалось восстановить: ${kg.forester.sg.data.Failure.text(it)}" }
                 }) { Text("Восстановить") }
             },
-            dismissButton = { androidx.compose.material3.TextButton({ restoreUri = null }) { Text("Отмена") } },
+            dismissButton = { androidx.compose.material3.TextButton({ restoreUri = null }) { Text("Отмена", color = C.Text) } },
         )
     }
 }
@@ -1054,7 +1078,7 @@ private fun BackgroundSettings() {
 }
 
 @Composable
-private fun InfoRow(k: String, v: String) {
+internal fun InfoRow(k: String, v: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         T(k, 14.sp, C.Sub, modifier = Modifier.weight(1f))
         T(v, 14.sp)
@@ -1138,11 +1162,11 @@ private fun FeatureSettings() {
                 F("boost", "Наддув", "Перенаддув, отсечка топлива, недодув против обычного для машины, бедная смесь под наддувом (только турбо)")
                 F("mixture", "Смесь и коррекции", "Подсос воздуха, богатая или бедная смесь, датчик состава смеси не работает, форсунки на пределе")
                 F("idle", "Холостой ход", "Плавающие, высокие или низкие обороты прогретого мотора, AVCS не возвращается, слабое разрежение")
-                F("cooling", "Охлаждение", "Горячо от 102°, перегрев от 105°, горячо на скорости, не включаются вентиляторы, резкий рост ОЖ, термостат")
+                F("cooling", "Охлаждение", "У Subaru с EJ горячо от 102°, перегрев от 105° (у других машин выше), горячо на скорости, не включаются вентиляторы, резкий рост ОЖ, термостат")
                 F("atf", "АКПП: ATF и гидротрансформатор", "Перегрев ATF, странный датчик, проскальзывание блокировки, аварийный режим на третьей")
                 F("awd", "Полный привод и шины", "Передние и задние колёса крутятся с разной скоростью (разный износ или давление)")
                 F("battAlert", "Аккумулятор", "Разряжен на стоянке (ниже 12,2 В), слабый пуск (ниже 9,6 В), долго не восстанавливается после пуска")
-                F("altAlert", "Генератор", "Не заряжает (ниже 12,6 В, или с пуска ни разу не было 13,6 В) или перезаряд (выше 15 В). 12,5–13 В на ходу у Subaru 2001–2008 норма: умная зарядка")
+                F("altAlert", "Генератор", "Не заряжает (ниже 12,2–12,35 В, или с пуска ни разу не было 13,6 В) или перезаряд (выше 15 В). 12,5–13 В на ходу у Subaru 2001–2008 бывает от умной зарядки; если зарядки нет 12 минут езды, приложение скажет проверить генератор")
                 F("service", "Напоминания о ТО", "Раз в день при поездке, если подошёл срок по пробегу или дате")
             }
         }
@@ -1387,15 +1411,27 @@ private fun TcuRateSetting() {
         // the link itself (adapter, bus) is in «Машина и адаптер»; the poll's own settings stay here (uxfix #3)
         SettingHint("Ещё: Машина и адаптер → «Адаптер» и «Шина»")
         Spacer(Modifier.height(6.dp))
-        SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт данные без запросов, как fast poll в RomRaider: в 3 раза чаще. " +
-            "Если ЭБУ так не умеет, приложение само вернётся к обычному опросу", fast) {
+        SwitchRow("Быстрый опрос (K-Line)", "ЭБУ сам шлёт все параметры подряд, 7–15 раз в секунду. Выключен: обороты, газ и наддув обновляются " +
+            "около 5 раз в секунду, остальное по очереди. Если после подключения загораются лампы ABS или DCCD, выключите его и " +
+            "перезапустите двигатель", fast,
+            status = if (fast && kg.forester.sg.service.lampRom(s.lastRomId)) "На машине с таким ЭБУ с ним загорались лампы ABS и DCCD: " +
+                "пока они горят, ABS может не работать" else null, statusColor = C.Orange) {
             fast = it; s.fastPoll = it
         }
+        val ctx = LocalContext.current
+        val car = remember(s.lastRomId) { kg.forester.sg.ssm.EcuIds.car(ctx, s.lastRomId) }
+        if (kg.forester.sg.service.LampCare.marksShown(s.lastRomId, car, fast)) {
+            Spacer(Modifier.height(4.dp))
+            LampMarks()
+        }
         Spacer(Modifier.height(6.dp))
-        SwitchRow("Щадящий обмен", "Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Показания обновляются " +
-            "примерно раз в 1–2 секунды. Для машин, где после подключения загораются лампы ABS или DCCD: поможет ли, пока не проверено", gentle) {
+        SwitchRow("Щадящий обмен", "Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Обороты, газ и наддув обновляются " +
+            "около раза в секунду, остальное раз в 2–9 секунд. Нужен, только если лампы ABS или DCCD загораются и с выключенным быстрым опросом", gentle) {
             gentle = it; s.gentlePoll = it
         }
+        Spacer(Modifier.height(6.dp))
+        // right under the two switches: what each of them does to the link of this car
+        RateRows()
         Spacer(Modifier.height(10.dp))
         // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll
         SettingTitle("AVCS")

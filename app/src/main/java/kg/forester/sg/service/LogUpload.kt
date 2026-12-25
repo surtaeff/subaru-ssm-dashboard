@@ -258,7 +258,8 @@ object LogUpload {
     fun known(): Set<String> {
         val s = Repo.settings
         return knownFrom(Repo.vin.value, s.carTitle, s.carSub, s.btName, s.btAddress, s.wifiHost, s.tpmsWheels,
-            Repo.tyres.value.values.map { it.sensor })
+            Repo.tyres.value.values.map { it.sensor } +
+                runCatching { org.json.JSONObject(s.tpmsOwn).let { o -> o.keys().asSequence().map { o.optString(it) }.toList() } }.getOrDefault(emptyList()))
     }
 
     /** The header of every report, the manual one too: the device id first, so that the owner finds the unit. */
@@ -374,11 +375,64 @@ object LogUpload {
         worker(app, p)
     }
 
-    /** At the service's start and every hour: a pressed send that didn't go, again (switch or not: it was asked for). */
+    /** At the service's start and by [KeptRetry]: a pressed send that didn't go, again (switch or not: it was asked for). */
     fun retryKept(ctx: Context) {
         val app = ctx.applicationContext
         if (!hasManual(dir(app)) || !manualQueue.begin()) return
         worker(app, null)
+    }
+
+    /**
+     * When the kept log is tried again. Until 1.0-beta27 once an hour: a unit on a phone's hotspot has the network for the
+     * ten minutes of a drive, and «уйдёт сам, когда будет связь» came true a day later or never. Now soon after the
+     * failure, then less and less often, and at once when a network comes up.
+     */
+    class KeptRetry {
+        private var tries = 0
+        private var lastMs = 0L
+        @Volatile private var networkCame = false
+
+        fun networkUp() { networkCame = true }
+
+        /** Asked about twice a minute with [kept] (a log waits): true when it goes now. */
+        fun due(kept: Boolean, now: Long): Boolean {
+            if (!kept) { tries = 0; lastMs = 0L; networkCame = false; return false }
+            if (lastMs == 0L) { lastMs = now; networkCame = false; return false } // the press itself has just failed
+            val came = networkCame && now - lastMs >= NETWORK_GAP_MS
+            if (!came && now - lastMs < waitMs(tries)) return false
+            networkCame = false
+            tries++; lastMs = now
+            return true
+        }
+
+        companion object {
+            /** A network that comes and goes (a tunnel, a weak hotspot) is no reason to send more often than this. */
+            const val NETWORK_GAP_MS = 45_000L
+            private val WAITS_MIN = intArrayOf(1, 2, 5, 15, 30, 60)
+            fun waitMs(tries: Int): Long = WAITS_MIN[tries.coerceIn(0, WAITS_MIN.size - 1)] * 60_000L
+        }
+    }
+
+    /** The watch behind [KeptRetry], for the service's life. */
+    suspend fun keepRetrying(ctx: Context) {
+        val app = ctx.applicationContext
+        val retry = KeptRetry()
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = retry.networkUp()
+        }
+        val watching = cm != null && runCatching {
+            cm.registerNetworkCallback(android.net.NetworkRequest.Builder()
+                .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), cb)
+        }.isSuccess
+        try {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                if (retry.due(hasManual(dir(app)), android.os.SystemClock.elapsedRealtime())) retryKept(app)
+            }
+        } finally {
+            if (watching) runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
     }
 
     /** The sends of the queue on one thread: the kept one first when [first] is null, then whatever was pressed meanwhile. */

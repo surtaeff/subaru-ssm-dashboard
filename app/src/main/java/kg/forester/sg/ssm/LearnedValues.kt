@@ -218,7 +218,8 @@ object LearnedValues {
                 "когда двигатель поработает несколько секунд (Настройки, Машина и адаптер)")
         val iam = if (iam32 != null) value("E31") else value("E1")?.let { it / 16.0 } // 16-bit: 16 = full advance
         val banks = listOf(listOf("E44", "E45", "E46", "E47"), listOf("E13", "E14", "E15", "E16"), listOf("E62", "E63", "E64", "E65"))
-            .filter { ids -> ids.all { it in params } }
+            // one of the four may be missing (a slip in the definition, RomRaider.wellPlaced): its cell is a dash, the rest are read
+            .filter { ids -> ids.any { it in params } }
             // a 32-bit ROM may list the 16-bit ones too: keep the first bank #1 found and bank #2
             .let { found -> listOfNotNull(found.firstOrNull { it[0] != "E62" }, found.firstOrNull { it[0] == "E62" }) }
             .map { ids -> ids.map { value(it) } }

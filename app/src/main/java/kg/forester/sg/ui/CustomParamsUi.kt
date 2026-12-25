@@ -178,7 +178,7 @@ private fun CustomParamForm(start: CustomParam, onDone: () -> Unit) {
 @Composable
 internal fun Labeled(label: String, content: @Composable () -> Unit) {
     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(label, 13.sp, C.Sub, modifier = Modifier.width(170.dp))
+        T(label, 13.sp, C.Sub, modifier = Modifier.width(roomFor(170.dp, 13f)))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }

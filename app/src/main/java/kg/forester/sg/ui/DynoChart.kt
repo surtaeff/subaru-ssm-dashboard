@@ -1,5 +1,6 @@
 package kg.forester.sg.ui
 
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -11,14 +12,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 import kg.forester.sg.service.DynoCalc
 import kg.forester.sg.service.DynoPoint
 import kotlin.math.abs
-
-private const val MARGIN_L = 44f
-private const val MARGIN_R = 44f
-private const val MARGIN_B = 26f
-private const val MARGIN_T = 10f
 
 private fun tick(v: Float) = if (abs(v - v.toInt()) < 0.01f) "${v.toInt()}" else "%.1f".format(v)
 
@@ -40,34 +37,45 @@ fun DynoChart(cur: List<DynoPoint>, ref: List<DynoPoint>?, percent: Boolean, mod
     val dash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
     val violet = C.Violet
     val blue = C.Blue
+    val ink = rememberAxisInk()
     Canvas(modifier) {
-        val w = size.width - MARGIN_L - MARGIN_R
-        val plotBottom = size.height - MARGIN_B
-        // the bottom 20 % for the difference, when there is one
-        val top = plotBottom - MARGIN_T
-        val stripH = if (b != null) top * 0.2f else 0f
+        val lineH = ink.line
+        val gap = 5.dp.toPx()
+        val hpText = (0..axes.lines).map { tick(axes.hpStep * it) }
+        val nmText = (0..axes.lines).map { tick(axes.nmStep * it) }
+        // the difference in % under the curves, where its number has a place of its own under the scale's zero
+        val plotBottom = size.height - lineH - 2.dp.toPx()
+        val top = lineH / 2
+        val strip = b != null && diff.isNotEmpty() && plotBottom - top > lineH * 9
+        val most = maxOf(2f, diff.maxOfOrNull { abs(it.second) } ?: 0f)
+        val mostText = "±%.0f %%".format(most)
+        val left = (hpText.map(ink::width) + if (strip) ink.width(mostText) else 0f).max() + gap
+        val right = nmText.maxOf(ink::width) + gap
+        val w = size.width - left - right
+        val stripH = if (strip) maxOf((plotBottom - top) * 0.2f, lineH * 2.2f) else 0f
         val bottom = plotBottom - stripH
-        val h = bottom - MARGIN_T
+        val h = bottom - top
         val r0 = ticks.first().toFloat()
         val r1 = ticks.last().toFloat()
-        fun x(r: Int) = MARGIN_L + (r - r0) / (r1 - r0) * w
+        fun x(r: Int) = left + (r - r0) / (r1 - r0) * w
         val hpTop = axes.lines * axes.hpStep
         val nmTop = axes.lines * axes.nmStep
         fun yHp(v: Float) = bottom - v / hpTop * h
         fun yNm(v: Float) = bottom - v / nmTop * h
 
-        for (r in ticks) {
-            val thick = r % 1000 == 0
-            drawLine(C.Border, Offset(x(r), MARGIN_T), Offset(x(r), plotBottom), if (thick) 2f else 1f)
-            if (thick) label("$r", x(r) - 22f, size.height - 5f, C.Sub, 20f)
+        val thousands = ticks.filter { it % 1000 == 0 }
+        for (r in ticks) drawLine(C.Border, Offset(x(r), top), Offset(x(r), plotBottom), if (r % 1000 == 0) 2f else 1f)
+        spacedLabels(thousands.map(::x), thousands.map { ink.width("$it") }, size.width, gap * 2).forEachIndexed { i, lx ->
+            if (lx != null) ink.draw(this, "${thousands[i]}", lx, size.height - lineH / 2, C.Sub)
         }
+        // every line, or as many of them as their numbers have room for
+        val every = kotlin.math.ceil(lineH * 1.1f / (h / axes.lines).coerceAtLeast(1f)).toInt().coerceAtLeast(1)
         for (i in 0..axes.lines) {
             val y = bottom - h * i / axes.lines
-            drawLine(C.Border, Offset(MARGIN_L, y), Offset(MARGIN_L + w, y), if (i == 0) 2f else 1f)
-            // the labels sit on their lines, the top one under its line's level so it isn't cut
-            val ty = (y + 7f).coerceAtLeast(18f)
-            label(tick(axes.hpStep * i), MARGIN_L - 5f, ty, violet, 20f, right = true)
-            label(tick(axes.nmStep * i), size.width - MARGIN_R + 5f, ty, blue, 20f)
+            drawLine(C.Border, Offset(left, y), Offset(left + w, y), if (i == 0) 2f else 1f)
+            if (i % every != 0) continue
+            ink.draw(this, hpText[i], left - gap, y, violet, Paint.Align.RIGHT)
+            ink.draw(this, nmText[i], left + w + gap, y, blue)
         }
 
         fun line(c: List<DynoPoint>, y: (DynoPoint) -> Float, color: Color, width: Float, dashed: Boolean) {
@@ -77,8 +85,8 @@ fun DynoChart(cur: List<DynoPoint>, ref: List<DynoPoint>?, percent: Boolean, mod
             drawPath(path, color, style = Stroke(width, pathEffect = if (dashed) dash else null))
         }
         fun marks(c: List<DynoPoint>, hp: Color, nm: Color) {
-            c.maxByOrNull { it.nm }?.let { drawCircle(nm, 7f, Offset(x(it.rpm), yNm(it.nm))) }
-            DynoCalc.dropAfter(c)?.let { r -> c.firstOrNull { it.rpm == r } }?.let { drawCircle(hp, 7f, Offset(x(it.rpm), yHp(it.hp))) }
+            c.maxByOrNull { it.nm }?.let { drawCircle(nm, 4.dp.toPx(), Offset(x(it.rpm), yNm(it.nm))) }
+            DynoCalc.dropAfter(c)?.let { r -> c.firstOrNull { it.rpm == r } }?.let { drawCircle(hp, 4.dp.toPx(), Offset(x(it.rpm), yHp(it.hp))) }
         }
         if (b != null) {
             line(b, { yHp(it.hp) }, violet.copy(alpha = 0.45f), 4f, true)
@@ -88,16 +96,20 @@ fun DynoChart(cur: List<DynoPoint>, ref: List<DynoPoint>?, percent: Boolean, mod
         line(a, { yHp(it.hp) }, violet, 4f, false)
         line(a, { yNm(it.nm) }, blue, 3f, false)
         marks(a, violet, blue)
-        if (b != null) differenceStrip(diff, ::x, bottom, plotBottom, w / ((r1 - r0) / 100f))
+        if (strip) {
+            val mid = (bottom + plotBottom) / 2
+            differenceStrip(diff, ::x, left, left + w, bottom, plotBottom, w / ((r1 - r0) / 100f), most)
+            ink.draw(this, mostText, left - gap, mid, C.Sub, Paint.Align.RIGHT)
+        }
     }
 }
 
-/** Bars of the difference in %, up in green for more than the pull compared with, down in red for less. */
-private fun DrawScope.differenceStrip(diff: List<Pair<Int, Float>>, x: (Int) -> Float, top: Float, bottom: Float, per100: Float) {
+/** Bars of the difference in %, up in green for more than the pull compared with, down in red for less; [most] fills it. */
+private fun DrawScope.differenceStrip(
+    diff: List<Pair<Int, Float>>, x: (Int) -> Float, left: Float, right: Float, top: Float, bottom: Float, per100: Float, most: Float,
+) {
     val mid = (top + bottom) / 2
-    drawLine(C.Border, Offset(MARGIN_L, mid), Offset(size.width - MARGIN_R, mid), 2f)
-    if (diff.isEmpty()) return
-    val most = maxOf(2f, diff.maxOf { abs(it.second) })
+    drawLine(C.Border, Offset(left, mid), Offset(right, mid), 2f)
     val half = (bottom - top) / 2 - 3f
     val rpmStep = diff.zipWithNext { p, q -> q.first - p.first }.minOrNull() ?: 100
     val bar = (per100 * rpmStep / 100f * 0.7f).coerceAtLeast(2f)
@@ -106,5 +118,4 @@ private fun DrawScope.differenceStrip(diff: List<Pair<Int, Float>>, x: (Int) -> 
         val color = if (d >= 0f) C.Green else C.Red
         drawRect(color, Offset(x(r) - bar / 2, if (d >= 0f) mid - len else mid), Size(bar, abs(len)))
     }
-    label("±%.0f %%".format(most), MARGIN_L - 5f, mid + 7f, C.Sub, 18f, right = true)
 }

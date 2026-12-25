@@ -45,11 +45,37 @@ object Housekeeping {
         }
     }
 
-    private fun trimCsv(ctx: Context, name: String, keep: Int) {
-        val f = File(File(ctx.getExternalFilesDir(null), "logs"), name)
+    /** Held while a line is added to a journal and while one is trimmed: a line added in between would be lost with the old file. */
+    val journal = Any()
+
+    private fun trimCsv(ctx: Context, name: String, keep: Int) = trimCsv(File(File(ctx.getExternalFilesDir(null), "logs"), name), keep)
+
+    /** The header and the last [keep] lines of [f] stay. */
+    internal fun trimCsv(f: File, keep: Int) {
         if (!f.exists() || f.length() < keep * 80L) return
-        val lines = f.readLines()
-        if (lines.size <= keep) return
-        f.writeText((listOf(lines.first()) + lines.takeLast(keep)).joinToString("\n") + "\n")
+        synchronized(journal) {
+            val lines = f.readLines()
+            if (lines.size > keep + 1) replace(f, listOf(lines.first()) + lines.takeLast(keep))
+        }
+    }
+
+    /**
+     * [lines] in place of what [f] holds, in one step: a file beside it, to the flash, then its name. Written over in place,
+     * a journal of years was gone when the key was turned off in that moment.
+     */
+    internal fun replace(f: File, lines: List<String>) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        try {
+            java.io.FileOutputStream(tmp).use { o ->
+                val w = o.bufferedWriter()
+                for (l in lines) { w.write(l); w.write("\n") }
+                w.flush()
+                o.fd.sync()
+            }
+            if (!tmp.renameTo(f)) throw java.io.IOException("can't rename ${tmp.name}")
+        } catch (e: java.io.IOException) {
+            tmp.delete()
+            throw e
+        }
     }
 }

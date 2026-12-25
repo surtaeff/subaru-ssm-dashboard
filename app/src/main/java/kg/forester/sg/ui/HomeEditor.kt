@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
@@ -91,7 +92,8 @@ class BoardEdit(
     /** Screen-specific changes when switching to the free layout and back (home: split the 3D block). */
     private val toFree: (List<TileCfg>) -> List<TileCfg> = { it },
     private val toGrid: (List<TileCfg>) -> List<TileCfg> = { it },
-    private val onReset: () -> Unit = {},
+    /** What else [reset] sets back; hands over the way to undo that. */
+    private val onReset: () -> () -> Unit = { {} },
     /** The factory layout this screen's size gets (see [HomeLayout.effective]): what is shown is what is edited. */
     private val effective: (String, Boolean) -> String = { s, _ -> s },
     /** How many columns the grid has for these cards. */
@@ -142,6 +144,14 @@ class BoardEdit(
         if (out !== l) save(out)
     }
 
+    /** Two cards of the rows change places; false: there was nothing to change. */
+    fun swap(a: String, b: String): Boolean {
+        val l = list()
+        val out = kg.forester.sg.data.BoardOps.swap(l, a, b)
+        if (out !== l) save(out)
+        return out !== l
+    }
+
     fun resize(id: String, delta: Int) = save(kg.forester.sg.data.BoardOps.resize(list(), id, delta, board.maxSpan))
 
     fun setStyle(id: String, style: String) = save(kg.forester.sg.data.BoardOps.setStyle(list(), id, style))
@@ -155,7 +165,23 @@ class BoardEdit(
         if (out !== l) save(out)
     }
 
-    fun reset() { Repo.settings.setBoard(board.key, ""); onReset() }
+    /** The way back to the layout as it is now. */
+    private fun way(): () -> Unit = Repo.boardFlow(board.key).value.let { was -> { Repo.settings.setBoard(board.key, was) } }
+
+    /** Back to the factory layout, with «Вернуть» right after. */
+    fun reset() {
+        val back = way()
+        Repo.settings.setBoard(board.key, "")
+        val more = onReset()
+        offerBoardUndo(board.key, "Экран сброшен к заводскому виду") { back(); more() }
+    }
+
+    /** [hide], with «Вернуть» right after: added back by hand, the card went to the end. */
+    fun remove(id: String, title: String) {
+        val back = way()
+        hide(id)
+        offerBoardUndo(board.key, if (title.isEmpty()) "Виджет убран" else "Убрано: $title", back)
+    }
 }
 
 private val ClusterParts = setOf("car3d", "tach", "speedo")
@@ -188,7 +214,11 @@ val HomeEdit = BoardEdit(
         }
     },
     toGrid = { list -> list.map { if (it.id in ClusterParts) it.copy(on = false) else it } },
-    onReset = { Repo.settings.clusterSize = 1 },
+    onReset = {
+        val was = Repo.settings.clusterSize
+        Repo.settings.clusterSize = 1;
+        { Repo.settings.clusterSize = was }
+    },
     effective = HomeLayout::effective,
     columns = { HomeLayout.columnsFor(it, CarScreen.small) },
 )
@@ -205,9 +235,12 @@ fun HomeEditBar(onDone: () -> Unit) {
         PresetsChip(HomeEdit, { 1f }, HomeTileInfo)
         Chip("Просто", false, {
             val turbo = Repo.guard.value.turboCar
+            val tiles = Repo.settings.homeTiles
+            val size = Repo.settings.clusterSize
             // another make: no ATF temperature (that is the Subaru transmission unit's)
             Repo.settings.homeTiles = HomeLayout.simple(turbo, Repo.settings.gearbox != "mt" && !kg.forester.sg.data.CarKind.other.value)
             Repo.settings.clusterSize = 2
+            offerBoardUndo(HomeLayout.board.key, "Экран «Просто»: только главное") { Repo.settings.homeTiles = tiles; Repo.settings.clusterSize = size }
         }, Lucide.Sparkles)
         if (free) return@BoardEditBar // the 3D block is a card there, sized by dragging
         // without the 3D car («Дополнения») the band holds the dials alone
@@ -256,16 +289,17 @@ fun BoardEditBar(edit: BoardEdit, names: CardNames, onDone: () -> Unit, leading:
                 if (edit.board.key in kg.forester.sg.data.LOOK_BOARDS) LooksChip(edit.board.key)
                 Spacer(Modifier.weight(1f))
                 Chip("Рядами", !free, { edit.setFree(false) }, Lucide.Rows3)
-                Chip("По клеткам", free, { edit.setFree(true) }, Lucide.LayoutGrid)
+                Chip("Свободно", free, { edit.setFree(true) }, Lucide.LayoutGrid)
                 if (free) {
                     val grid by Repo.freeGrid.collectAsState()
                     var open by remember { mutableStateOf(false) }
+                    val cells = grid.replace("x", "×")
                     Box {
-                        Chip(grid.ifEmpty { "без привязки" }.replace("x", "×"), false, { open = true }, Lucide.Grid3x3)
+                        Chip(if (grid.isEmpty()) "Без сетки" else "Сетка: $cells", false, { open = true }, Lucide.Grid3x3)
                         CarDropdownMenu(open, { open = false }) {
                             listOf("8x5", "10x6", "12x8", "").forEach { g ->
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(if (g.isEmpty()) "Без привязки" else g.replace("x", " × ")) },
+                                    text = { Text(if (g.isEmpty()) "Без сетки" else g.replace("x", " × ")) },
                                     onClick = { open = false; Repo.settings.freeGrid = g },
                                 )
                             }
@@ -349,10 +383,12 @@ private fun cardGroup(id: String): String = when {
 }
 
 /**
- * Controls drawn over a card while editing: one «⋯» button in its middle, opening a menu with the card's actions —
+ * Controls drawn over a card while editing: one «⋯» button in its lower right corner, where it covers neither the card's
+ * name nor its number (in the middle it hid both: which card is this?), opening a menu with the card's actions —
  * move, narrower/wider, gauge design (cards with one number), remove — in buttons a finger hits on a moving car
  * (it was six 28 dp buttons squeezed into the card). In the free layout ([free]) moving and sizing are done by
- * dragging, so only "to front", design and remove stay. Move and size leave the menu open for the next step.
+ * dragging, so only "to front", design and remove stay. Move and size leave the menu open for the next step. In the
+ * rows a card is dragged onto another as well (see [RowSwap]).
  */
 @Composable
 fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", free: Boolean = false) {
@@ -362,14 +398,16 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
         Modifier.matchParentSize().clip(Rounded).background(Color(0x66070A14))
             .border(2.dp, C.Purple, RoundedCornerShape(14.dp)),
     )
-    BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
         val gauge = cfg.id in edit.gaugeable
         val car = cfg.id == "car3d" // the 3D card: car size instead of a gauge design
         val map = cfg.id == "minimap" // the map card: map design
         val slot = Regex("s[1-6]").matches(cfg.id) // «Датчик k»: which value it shows
         val own = cfg.id == "defi" || cfg.id == kg.forester.sg.data.TableCfg.CARD || cfg.id == "navcluster" // cards with an editor of their own
-        val btn = minOf(56.dp, maxWidth - 8.dp, maxHeight - 6.dp)
-        Box {
+        val btn = minOf(52.dp, maxWidth - 8.dp, maxHeight - 6.dp)
+        // beside the handle that sizes the card in the free layout, when there is room for both
+        val aside = if (free && maxWidth >= btn + 42.dp) 38.dp else 4.dp
+        Box(Modifier.padding(end = aside, bottom = 4.dp)) {
             EditButton(Lucide.Ellipsis, btn, tint = C.Text, label = "Действия: $title") { menu = true }
             CarDropdownMenu(
                 menu, { menu = false },
@@ -397,7 +435,7 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
                 if (map) MenuAction(Lucide.Palette, "Вид карты", C.Violet) { menu = false; picking = true }
                 if (slot) MenuAction(Lucide.ListChecks, "Что показывает", C.Violet) { menu = false; picking = true }
                 if (own) MenuAction(Lucide.Palette, "Настроить вид", C.Violet) { menu = false; picking = true }
-                MenuAction(Lucide.X, "Убрать с экрана", C.Red) { menu = false; edit.hide(cfg.id) }
+                MenuAction(Lucide.X, "Убрать с экрана", C.Red) { menu = false; edit.remove(cfg.id, title) }
             }
         }
     }
@@ -426,6 +464,76 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
 }
 
 /**
+ * Cards of the rows change places by dragging one onto another (there was only «Место» in the card's menu, a step a tap).
+ * [id] is the card carried, [over] the one under the finger, [shift] how far it is; [of] the rows it was picked up from:
+ * once they have changed, it is drawn at its new place by itself.
+ */
+internal class RowSwap(private val edit: BoardEdit) {
+    var id by mutableStateOf<String?>(null)
+        private set
+    private var over by mutableStateOf<String?>(null)
+    private var shift by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    private var of: Any? = null
+    private val places = HashMap<String, androidx.compose.ui.layout.LayoutCoordinates>()
+
+    fun placed(card: String, at: androidx.compose.ui.layout.LayoutCoordinates) { places[card] = at }
+    fun pick(card: String, rows: Any) { id = card; of = rows; over = null; shift = androidx.compose.ui.geometry.Offset.Zero }
+    fun shiftOf(card: String, rows: Any) = if (id == card && of === rows) shift else androidx.compose.ui.geometry.Offset.Zero
+    fun under(card: String) = over == card
+
+    /** The card drawn over the others, and its row over the other rows. */
+    fun level(t: TileCfg) = if (t.id == id) 1f else 0f
+    fun level(row: List<TileCfg>) = if (row.any { it.id == id }) 1f else 0f
+
+    /** The finger at [at] of [card]'s own place, [d] further than before. */
+    fun drag(card: String, at: androidx.compose.ui.geometry.Offset, d: androidx.compose.ui.geometry.Offset) {
+        shift += d
+        val me = places[card]?.takeIf { it.isAttached } ?: return
+        over = places.entries.firstOrNull { (k, c) ->
+            if (k == card || !c.isAttached) return@firstOrNull false
+            val p = c.localPositionOf(me, at)
+            p.x >= 0f && p.y >= 0f && p.x < c.size.width && p.y < c.size.height
+        }?.key
+    }
+
+    /** Let go: on another card they change places, elsewhere it goes back. */
+    fun release() {
+        val a = id
+        val b = over
+        over = null
+        // the shift stays until the new rows are there: back at the old place for a frame the card would blink
+        if (a == null || b == null || !edit.swap(a, b)) drop()
+    }
+
+    fun drop() { id = null; over = null; of = null; shift = androidx.compose.ui.geometry.Offset.Zero }
+}
+
+/** Card [id] of [rows], while they are edited: see [RowSwap]. */
+@Composable
+internal fun Modifier.swappedByDrag(swap: RowSwap, id: String, rows: Any): Modifier {
+    val now by rememberUpdatedState(rows)
+    return this
+        .onGloballyPositioned { swap.placed(id, it) }
+        .pointerInput(swap, id) {
+            detectDragGestures(onDragStart = { swap.pick(id, now) }, onDragEnd = { swap.release() }, onDragCancel = { swap.drop() }) { change, d ->
+                change.consume()
+                swap.drag(id, change.position, d)
+            }
+        }
+        .graphicsLayer {
+            val s = swap.shiftOf(id, rows)
+            translationX = s.x
+            translationY = s.y
+            alpha = if (swap.id == id) 0.85f else 1f
+        }
+        .drawWithContent {
+            drawContent()
+            // it goes here
+            if (swap.under(id)) drawRoundRect(C.Violet.copy(alpha = 0.35f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx()))
+        }
+}
+
+/**
  * An editable screen: rows of cards from [edit]'s layout, each row as tall as [rowWeight] of its tallest card.
  * Long press on any card switches to editing.
  */
@@ -436,6 +544,8 @@ fun BoardScreen(
     leading: @Composable RowScope.() -> Unit = {},
     /** What else the factory picture of this screen goes by, when it changes. */
     factoryKey: Any? = null,
+    /** The names as the cards write them, where they are shorter than in the lists. */
+    onCards: CardNames = names,
     card: @Composable (TileCfg, Modifier) -> Unit,
 ) {
     val saved by boardLayoutState(edit.board.key)
@@ -452,6 +562,8 @@ fun BoardScreen(
     // Back ends the editing before it leaves the screen
     androidx.activity.compose.BackHandler(enabled = editing) { editing = false }
     if (editing && onTrial(edit.board.key)) editing = false
+    val swap = remember(edit) { RowSwap(edit) }
+    androidx.compose.runtime.LaunchedEffect(rows, editing) { swap.drop() }
     PresetUndoBar(edit.board.key)
     if (edit.board.isFree(layout)) {
         FreeFrame(if (editing) ({ BoardEditBar(edit, names, { editing = false }, leading) }) else null, Modifier.fillMaxSize()) { m ->
@@ -459,28 +571,34 @@ fun BoardScreen(
         }
         return
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (editing) BoardEditBar(edit, names, { editing = false }, leading)
-        rows.forEachIndexed { rowAt, row ->
-            val rowOn = rememberLater(rowAt)
-            Row(Modifier.weight(row.maxOf { rowWeight(it) }).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (rowOn || rowAt == 0) row.forEach { t ->
-                    // keyed by the card: one moved along its row takes its state along (the open edit menu stays its own)
-                    key(t.id) {
-                        Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().then(longPress)) {
-                            WantsTcu(t.id, t.style)
-                            card(t, Modifier.fillMaxSize())
-                            if (editing) TileEditOverlay(edit, t, names[t.id]?.first ?: "")
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rowWidth = maxWidth
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (editing) BoardEditBar(edit, names, { editing = false }, leading)
+            rows.forEachIndexed { rowAt, row ->
+                val rowOn = rememberLater(rowAt)
+                Row(Modifier.weight(row.maxOf { rowWeight(it) }).fillMaxWidth().zIndex(swap.level(row)), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (rowOn || rowAt == 0) RowNames(row, onCards, if (edit.board.stretch) 0 else edit.board.columns, rowWidth) {
+                        row.forEach { t ->
+                            // keyed by the card: one moved along its row takes its state along (the open edit menu stays its own)
+                            key(t.id) {
+                                Box(Modifier.weight(t.span.toFloat()).fillMaxHeight().zIndex(swap.level(t))
+                                    .then(if (editing) Modifier.swappedByDrag(swap, t.id, rows) else longPress)) {
+                                    WantsTcu(t.id, t.style)
+                                    card(t, Modifier.fillMaxSize())
+                                    if (editing) TileEditOverlay(edit, t, names[t.id]?.first ?: "")
+                                }
+                            }
                         }
                     }
+                    val used = row.sumOf { it.span }
+                    if (!edit.board.stretch && used < edit.board.columns) Spacer(Modifier.weight((edit.board.columns - used).toFloat()))
                 }
-                val used = row.sumOf { it.span }
-                if (!edit.board.stretch && used < edit.board.columns) Spacer(Modifier.weight((edit.board.columns - used).toFloat()))
             }
-        }
-        if (rows.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth().then(longPress), contentAlignment = Alignment.Center) {
-                T(if (editing) "Добавьте виджеты кнопкой «Добавить»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", 16.sp, C.Sub)
+            if (rows.isEmpty()) {
+                Box(Modifier.weight(1f).fillMaxWidth().then(longPress), contentAlignment = Alignment.Center) {
+                    T(if (editing) "Добавьте виджеты кнопкой «Добавить»" else "Виджетов нет: нажмите и удерживайте здесь, чтобы настроить", 16.sp, C.Sub)
+                }
             }
         }
     }
@@ -521,10 +639,18 @@ fun FreeFrame(header: (@Composable () -> Unit)?, modifier: Modifier, editing: Bo
     }
 }
 
+/** A card carried or sized: [from] where the layout has it, [finger] where the finger has brought it, [land] where it lands. */
+private class CardDrag(val from: FreeRect, val finger: FreeRect, val land: kg.forester.sg.data.CardSnap.Place)
+
+private const val HELD_NOT = 0
+private const val HELD_MOVE = 1
+private const val HELD_SIZE = 2
+
 /**
  * Cards placed anywhere, each at its [TileCfg.free] rect (later cards on top). While [editing], drag a card to
- * move it and the corner handle to resize it in both directions; both snap to the cells of the grid picked in the
- * edit bar (10 × 6 by default, drawn while editing, as icons on a phone's home screen), or to 0.5 % steps without one.
+ * move it and the corner handle to resize it in both directions. It stays where it is dropped; near a line of the grid
+ * picked in the edit bar (10 × 6 by default, drawn while editing) or an edge of another card it sticks to it, see
+ * [kg.forester.sg.data.CardSnap].
  */
 @Composable
 fun FreeArea(
@@ -544,99 +670,100 @@ fun FreeArea(
         val minW = with(density) { 56.dp.toPx() } / w
         val minH = with(density) { 40.dp.toPx() } / h
         val grid by Repo.freeGrid.collectAsState()
-        val cells = grid.split('x').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 && it[0] > 0 && it[1] > 0 }
-        fun snapX(x: Float) = if (cells != null) kotlin.math.round(x * cells[0]) / cells[0] else kotlin.math.round(x * 200f) / 200f
-        fun snapY(y: Float) = if (cells != null) kotlin.math.round(y * cells[1]) / cells[1] else kotlin.math.round(y * 200f) / 200f
-        // at least one cell, and inside the area
-        fun sized(r: FreeRect): FreeRect {
-            if (cells == null) return r.copy(w = kotlin.math.round(r.w * 200f) / 200f, h = kotlin.math.round(r.h * 200f) / 200f)
-            val w = (snapX(r.w)).coerceIn(1f / cells[0], 1f - r.x)
-            val h = (snapY(r.h)).coerceIn(1f / cells[1], 1f - r.y)
-            return r.copy(w = w, h = h)
-        }
-        // whichever edge is nearer a grid line sticks to it: a card sized on another grid (not a whole number of cells)
-        // still reaches the right and bottom edges of the area
-        fun near(at: Float, size: Float, snap: (Float) -> Float): Float {
-            val byStart = snap(at)
-            val byEnd = snap(at + size) - size
-            return (if (kotlin.math.abs(byEnd - at) < kotlin.math.abs(byStart - at)) byEnd else byStart).coerceIn(0f, (1f - size).coerceAtLeast(0f))
-        }
-        fun moved(r: FreeRect): FreeRect = r.copy(x = near(r.x, r.w, ::snapX), y = near(r.y, r.h, ::snapY))
+        val cells = remember(grid) { kg.forester.sg.data.CardSnap.cells(grid) }
+        val nearX = with(density) { 12.dp.toPx() } / w
+        val nearY = with(density) { 12.dp.toPx() } / h
         if (editing && cells != null) androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
             val line = C.Border.copy(alpha = 0.7f)
-            for (k in 1 until cells[0]) drawLine(line, androidx.compose.ui.geometry.Offset(size.width * k / cells[0], 0f),
-                androidx.compose.ui.geometry.Offset(size.width * k / cells[0], size.height), 1.5f)
-            for (k in 1 until cells[1]) drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height * k / cells[1]),
-                androidx.compose.ui.geometry.Offset(size.width, size.height * k / cells[1]), 1.5f)
+            for (k in 1 until cells.first) drawLine(line, androidx.compose.ui.geometry.Offset(size.width * k / cells.first, 0f),
+                androidx.compose.ui.geometry.Offset(size.width * k / cells.first, size.height), 1.5f)
+            for (k in 1 until cells.second) drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height * k / cells.second),
+                androidx.compose.ui.geometry.Offset(size.width, size.height * k / cells.second), 1.5f)
         }
         tiles.forEach { t ->
             key(t.id) {
                 val placed = t.free ?: FreeRect(0.35f, 0.3f, 0.3f, 0.4f)
                 // the gestures live as long as the card; they must see where it is now, not where it was when they began
                 val at by rememberUpdatedState(placed)
-                // while a finger moves or sizes the card, only its outline follows (the card itself stays put, so a
-                // heavy gauge or the map is not redrawn on every move); the card jumps there once, on release
-                var ghost by remember(t.id) { mutableStateOf<FreeRect?>(null) }
-                var sizing by remember(t.id) { mutableStateOf(false) }
+                val snap by rememberUpdatedState(remember(tiles, cells, nearX, nearY, minW, minH) {
+                    kg.forester.sg.data.CardSnap(cells, tiles.filter { it.id != t.id }.mapNotNull { it.free }, nearX, nearY, minW, minH)
+                })
+                // the card itself goes with the finger, as a picture (a layer moved over the others: a heavy gauge or the
+                // map is not drawn again on the way), and sticks to a line where it would land on it; while it is sized
+                // an outline shows its new size. Read only by the layer and the outline: nothing is composed on the way.
+                val drag = remember(t.id) { mutableStateOf<CardDrag?>(null) }
+                var held by remember(t.id) { mutableStateOf(HELD_NOT) }
+                // the layout has the new place (or was reset): the card is drawn there by itself
+                androidx.compose.runtime.LaunchedEffect(placed, editing) { drag.value = null; held = HELD_NOT }
                 Box(
                     Modifier
+                        // over the others while it is carried; the home 3D car is the backdrop, it stays under them
+                        .zIndex(if (held == HELD_MOVE && t.id != "car3d") 4f else 0f)
                         .offset { IntOffset((placed.x * w).roundToInt(), (placed.y * h).roundToInt()) }
                         .size(with(density) { (placed.w * w).toDp() }, with(density) { (placed.h * h).toDp() })
                         .then(
                             if (!editing) longPress
-                            else Modifier.pointerInput(t.id) {
+                            else Modifier.pointerInput(t.id, w, h) {
                                 detectDragGestures(
-                                    onDragStart = { ghost = at; sizing = false },
-                                    onDragEnd = { ghost?.let { edit.place(t.id, moved(it)) }; ghost = null },
-                                    onDragCancel = { ghost = null },
+                                    onDragStart = { drag.value = CardDrag(at, at, kg.forester.sg.data.CardSnap.Place(at)); held = HELD_MOVE },
+                                    onDragEnd = { drag.value?.let { edit.place(t.id, it.land.rect) }; held = HELD_NOT },
+                                    onDragCancel = { drag.value = null; held = HELD_NOT },
                                 ) { change, d ->
                                     change.consume()
-                                    val g = ghost ?: return@detectDragGestures
-                                    ghost = g.copy(x = (g.x + d.x / w).coerceIn(0f, 1f - g.w), y = (g.y + d.y / h).coerceIn(0f, 1f - g.h))
+                                    val g = drag.value ?: return@detectDragGestures
+                                    val r = g.finger.copy(x = (g.finger.x + d.x / w).coerceIn(0f, 1f - g.finger.w), y = (g.finger.y + d.y / h).coerceIn(0f, 1f - g.finger.h))
+                                    drag.value = CardDrag(g.from, r, snap.moved(r))
                                 }
                             },
                         )
-                        .graphicsLayer { alpha = if (ghost != null) 0.35f else 1f },
+                        .graphicsLayer {
+                            // let go, it stays where it was dropped until the layout says so too: back at the old place
+                            // for a frame it would blink
+                            val g = drag.value?.takeIf { editing && it.from == placed && held != HELD_SIZE } ?: return@graphicsLayer
+                            translationX = (g.land.rect.x - placed.x) * w
+                            translationY = (g.land.rect.y - placed.y) * h
+                            alpha = if (held == HELD_MOVE) 0.85f else 1f
+                        },
                 ) {
                     // on a grid, cards touch edge to edge: a hair of space keeps them apart
                     card(t, Modifier.fillMaxSize().padding(if (cells != null) 3.dp else 0.dp))
                     if (editing) {
                         TileEditOverlay(edit, t, names[t.id]?.first ?: "", free = true)
+                        // 48 dp for a finger, less on a card so small that it would cover the button in its middle
+                        val grip = with(density) { (minOf(placed.w * w, placed.h * h) * 0.4f).toDp() }.coerceIn(34.dp, 48.dp)
                         Box(
-                            Modifier.align(Alignment.BottomEnd).size(34.dp)
-                                .pointerInput(t.id) {
+                            Modifier.align(Alignment.BottomEnd).size(grip)
+                                .pointerInput(t.id, w, h) {
                                     detectDragGestures(
-                                        onDragStart = { ghost = at; sizing = true },
-                                        onDragEnd = { ghost?.let { edit.place(t.id, sized(it)) }; ghost = null },
-                                        onDragCancel = { ghost = null },
+                                        onDragStart = { drag.value = CardDrag(at, at, kg.forester.sg.data.CardSnap.Place(at)); held = HELD_SIZE },
+                                        onDragEnd = { drag.value?.let { edit.place(t.id, it.land.rect) }; drag.value = null; held = HELD_NOT },
+                                        onDragCancel = { drag.value = null; held = HELD_NOT },
                                     ) { change, d ->
                                         change.consume()
-                                        val g = ghost ?: return@detectDragGestures
-                                        ghost = g.copy(w = (g.w + d.x / w).coerceIn(minW, 1f - g.x), h = (g.h + d.y / h).coerceIn(minH, 1f - g.y))
+                                        val g = drag.value ?: return@detectDragGestures
+                                        // the finger may go past the smallest size and the edge: it comes back to the corner it left
+                                        val r = g.finger.copy(w = g.finger.w + d.x / w, h = g.finger.h + d.y / h)
+                                        drag.value = CardDrag(g.from, r, snap.sized(r))
                                     }
                                 }
                                 .clip(RoundedCornerShape(topStart = 10.dp, bottomEnd = 14.dp)).background(C.Purple),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Lucide.Scaling, "Размер", tint = Color.White, modifier = Modifier.size(16.dp)) }
+                        ) { Icon(Lucide.Scaling, "Размер", tint = Color.White, modifier = Modifier.size(18.dp)) }
                     }
                 }
-                ghost?.let { g ->
-                    // where it lands: the cells it will take, filled; the finger's own rectangle, a thin line
-                    val land = if (sizing) sized(g) else moved(g)
-                    Box(
-                        Modifier.zIndex(5f)
-                            .offset { IntOffset((land.x * w).roundToInt(), (land.y * h).roundToInt()) }
-                            .size(with(density) { (land.w * w).toDp() }, with(density) { (land.h * h).toDp() })
-                            .clip(RoundedCornerShape(12.dp)).background(C.Violet.copy(alpha = 0.18f))
-                            .border(2.dp, C.Violet, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { T(names[t.id]?.first ?: "", 13.sp, C.Text, FontWeight.SemiBold, maxLines = 2) }
-                    Box(
-                        Modifier.zIndex(6f)
-                            .offset { IntOffset((g.x * w).roundToInt(), (g.y * h).roundToInt()) }
-                            .size(with(density) { (g.w * w).toDp() }, with(density) { (g.h * h).toDp() })
-                            .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
-                    )
+                if (held != HELD_NOT) androidx.compose.foundation.Canvas(Modifier.matchParentSize().zIndex(5f)) {
+                    val land = drag.value?.land ?: return@Canvas
+                    val r = land.rect
+                    if (held == HELD_SIZE) {
+                        val at0 = androidx.compose.ui.geometry.Offset(r.x * w, r.y * h)
+                        val size0 = androidx.compose.ui.geometry.Size(r.w * w, r.h * h)
+                        val round = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
+                        drawRoundRect(C.Violet.copy(alpha = 0.18f), at0, size0, round)
+                        drawRoundRect(C.Violet, at0, size0, round, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                    }
+                    // the lines the card has stuck to
+                    land.lineX?.let { drawLine(C.Violet, androidx.compose.ui.geometry.Offset(it * w, 0f), androidx.compose.ui.geometry.Offset(it * w, h), 2.dp.toPx()) }
+                    land.lineY?.let { drawLine(C.Violet, androidx.compose.ui.geometry.Offset(0f, it * h), androidx.compose.ui.geometry.Offset(w, it * h), 2.dp.toPx()) }
                 }
             }
         }
@@ -658,7 +785,7 @@ private fun EditButton(
             .border(1.dp, C.Border, RoundedCornerShape(if (size >= 48.dp) 14.dp else 9.dp))
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = if (enabled) tint else C.Border, modifier = Modifier.size(if (size >= 48.dp) 24.dp else 18.dp)) }
+    ) { Icon(icon, label, tint = if (enabled) tint else C.Sub.copy(alpha = 0.45f), modifier = Modifier.size(if (size >= 48.dp) 24.dp else 18.dp)) }
 }
 
 /** A line of the card's edit menu: icon and words, 56 dp tall. */

@@ -266,6 +266,35 @@ class PerfCalcTest {
         assertTrue(series(4.0, false).precisionText().endsWith("±0,3 с"))
     }
 
+    /** ±0,1 s was said of a run on a speedometer 3 % off that nothing had been checked against. */
+    @Test
+    fun anUncheckedSpeedIsNotATenthOfASecond() {
+        val go = { t: Double -> 10.0 * t }
+        val raw = PerfCalc.speed(trace(12.0, go))
+        assertFalse(raw.checked)
+        assertEquals(0.4, raw.precisionSec, 1e-9)
+        assertTrue(raw.precisionText(), raw.precisionText().endsWith("скорость не сверена с GPS, точность около ±0,4 с"))
+        assertTrue(raw.source, "не сверено с GPS" in raw.source && "×" !in raw.source)
+        // a factor learned before, or this very run's GPS
+        assertTrue(PerfCalc.speed(trace(12.0, go, k = 1.03f)).checked)
+        val gps = List(12) { GpsPt(it * 1000, 10.3f * it, 4f) }
+        val fitted = PerfCalc.speed(trace(12.0, go, gps = gps))
+        assertTrue(fitted.source, fitted.checked && "по GPS замера" in fitted.source)
+        assertEquals(0.1, fitted.precisionSec, 1e-9)
+    }
+
+    /** Runs without the weather stayed as driven among the corrected ones. */
+    @Test
+    fun aSeriesInStandardAirTakesOnlyRunsWithTheWeather() {
+        val with = kg.forester.sg.service.PerfRun(1L, mapOf("0-100" to 8f, PerfCalc.BRAKE to 3f), 110f,
+            cond = kg.forester.sg.service.RunCond(iatC = 35, baroKpa = 92f))
+        val without = with.copy(timeMs = 2L, cond = kg.forester.sg.service.RunCond(iatC = 35))
+        assertEquals(8.0, kg.forester.sg.ui.seriesValue(without, "0-100", weather = false)!!, 1e-6)
+        assertNull(kg.forester.sg.ui.seriesValue(without, "0-100", weather = true))
+        assertTrue(kg.forester.sg.ui.seriesValue(with, "0-100", weather = true)!! < 7.9)
+        assertEquals("a braking has no weather", 3.0, kg.forester.sg.ui.seriesValue(without, PerfCalc.BRAKE, weather = true)!!, 1e-6)
+    }
+
     @Test
     fun brakingFromHundredTimeAndDistance() {
         // 110 km/h held for 2 s, then 9 m/s² (0.92 g) to a stop; the ECU reads nothing under 3 km/h

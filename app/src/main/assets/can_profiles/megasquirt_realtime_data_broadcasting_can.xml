@@ -10,61 +10,61 @@
     </frame>
 
     <frame id="1521" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="38" units="deg" offset="0" length="2" conversion="V/10"></value>
+      <value targetId="38" units="deg" offset="0" length="2" signed="true" conversion="V/10"></value>
     </frame>
 
     <frame id="1522" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="11" units="kPA" offset="0" length="2" conversion="V/10"></value>
-      <value targetId="31" units="kPA" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="27" units="F" offset="4" length="2" conversion="V/10"></value>
-      <value targetId="14" units="F" offset="6" length="2" conversion="V/10"></value>
+      <value targetId="11" units="kPA" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="31" units="kPA" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="27" units="F" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="14" units="F" offset="6" length="2" signed="true" conversion="V/10"></value>
     </frame>
 
     <frame id="1523" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="42" units="%" offset="0" length="2" conversion="V/10"></value>
-      <value targetId="12" units="V" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="0" units="AFR" offset="4" length="2" conversion="V/10"></value>
-      <value targetId="1" units="AFR" offset="6" length="2" conversion="V/10"></value>
+      <value targetId="42" units="%" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="12" units="V" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="0" units="AFR" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="1" units="AFR" offset="6" length="2" signed="true" conversion="V/10"></value>
     </frame>
 
     <frame id="1524" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="29" units="%" offset="0" length="2" conversion="V/10"></value>
-      <value targetId="17" units="%" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="18" units="%" offset="4" length="2" conversion="V/10"></value>
-      <value targetId="9" units="%" offset="6" length="2" conversion="V/10"></value>
+      <value targetId="29" units="%" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="17" units="%" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="18" units="%" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="9" units="%" offset="6" length="2" signed="true" conversion="V/10"></value>
     </frame>
 
     <frame id="1525" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="46" units="%" offset="0" length="2" conversion="V/10"></value>
-      <value name="TPSAccel" units="%" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="40" units="%" offset="4" length="2" conversion="V/10"></value>
-      <value targetId="10" units="%" offset="6" length="2" conversion="V/10"></value>
+      <value targetId="46" units="%" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value name="TPSAccel" units="%" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="40" units="%" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="10" units="%" offset="6" length="2" signed="true" conversion="V/10"></value>
     </frame>
 
     <frame id="1526" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="43" units="%" offset="0" length="2" conversion="V/10"></value>
-      <value targetId="44" units="%" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="45" units="%" offset="4" length="2" conversion="V/10"></value>
-      <value name="IacStep" units="step" offset="6" length="2"></value>
+      <value targetId="43" units="%" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="44" units="%" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="45" units="%" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value name="IacStep" units="step" offset="6" length="2" signed="true"></value>
     </frame>
 
     <frame id="1527" endianness="big" readOnly="true" timeout="2000">
-      <value targetId="13" units="deg" offset="0" length="2" conversion="V/10"></value>
-      <value targetId="41" units="%/s" offset="2" length="2" conversion="V/10"></value>
-      <value targetId="32" units="kPa/s" offset="4" length="2"></value>
-      <value name="RPMDot" units="RPM/s" offset="6" length="2" conversion="V*10"></value>
+      <value targetId="13" units="deg" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="41" units="%/s" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="32" units="kPa/s" offset="4" length="2" signed="true"></value>
+      <value name="RPMDot" units="RPM/s" offset="6" length="2" signed="true" conversion="V*10"></value>
     </frame>
 
     <frame id="1528" endianness="big" readOnly="true" timeout="2000">
-      <value name="MAFLoad" units="%" offset="0" length="2" conversion="V/10"></value>
-      <value name="FuelLoad" units="%" offset="2" length="2" conversion="V/10"></value>
-      <value name="FuelCorr" units="%" offset="4" length="2" conversion="V/10"></value>
-      <value targetId="30" units="g/s" offset="6" length="2" conversion="V/100"></value>
+      <value name="MAFLoad" units="%" offset="0" length="2" signed="true" conversion="V/10"></value>
+      <value name="FuelLoad" units="%" offset="2" length="2" signed="true" conversion="V/10"></value>
+      <value name="FuelCorr" units="%" offset="4" length="2" signed="true" conversion="V/10"></value>
+      <value targetId="30" units="g/s" offset="6" length="2" signed="true" conversion="V/100"></value>
     </frame>
 
     <frame id="1529" endianness="big" readOnly="true" timeout="2000">
-      <value name="EGOV1" units="V" offset="0" length="2" conversion="V/100"></value>
-      <value name="EGOV2" units="V" offset="2" length="2" conversion="V/100"></value>
+      <value name="EGOV1" units="V" offset="0" length="2" signed="true" conversion="V/100"></value>
+      <value name="EGOV2" units="V" offset="2" length="2" signed="true" conversion="V/100"></value>
       <value name="Dwell" units="ms" offset="4" length="2" conversion="V/10"></value>
       <value name="DwellTrail" units="ms" offset="6" length="2" conversion="V/10"></value>
     </frame>

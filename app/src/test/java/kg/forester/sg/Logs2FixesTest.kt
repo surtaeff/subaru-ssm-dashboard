@@ -56,7 +56,7 @@ class Logs2FixesTest {
 
     @Test fun theLoopWaitsForTheLookAgainOnPlainRequests() {
         val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        assertTrue(src.contains("if (fast && EcuLink.sideReads !== client && !codeWatch.holdsStream("))
+        assertTrue(src.contains("if (fast && EcuLink.sideReads !== client && !EcuLink.streamHeld && !codeWatch.holdsStream("))
         assertTrue(src.contains("codeWatch.found(kg.forester.sg.data.Mono.ms(), (ecu ?: 0) + (tcu ?: 0) > 0)"))
     }
 
@@ -86,7 +86,14 @@ class Logs2FixesTest {
 
     @Test fun theLoopScoresOnlyTheRegularList() {
         val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        assertTrue(src.contains("modeScore.at(init.romId, if (EcuLink.sideReads === client || dynoShort != null"))
+        assertTrue(src.contains("modeScore.at(init.romId, if (EcuLink.sideReads === client || EcuLink.streamHeld || dynoShort != null"))
+    }
+
+    /** One wall-clock time among them (a merge, 2026-12-25) and the transmission was read once, then never while streaming. */
+    @Test fun theTransmissionsTurnGoesByOneClock() {
+        val src = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        val set = Regex("""fastTcuMs = (\S+)""").findAll(src).map { it.groupValues[1] }.toList()
+        assertTrue(set.toString(), set.size >= 4 && set.drop(1).all { it == "kg.forester.sg.data.Mono.ms()" })
     }
 
     // ---- gpsWatchdog: quiet while idle

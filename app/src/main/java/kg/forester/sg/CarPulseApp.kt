@@ -31,12 +31,15 @@ class CarPulseApp : Application() {
             ExitInfo.logNew(this)
             // the only trace of a native crash on Android 10 units (no ExitInfo there): the system log of our own uid
             runCatching { SystemLogCrashes.scan(this) }
+            // a head unit that ended the last run as it changed its source for the radio
+            runCatching { kg.forester.sg.service.audio.SourceSwitch.afterRestart(this) }
         }, "exit-info").apply { isDaemon = true; start() }
         // Before any service or activity: Android brings EcuService back by itself (a sticky service after the head unit's
         // sleep or a killed process) and its fields read Repo.settings while it is being constructed, before its onCreate.
         // beta11 crashed that way at ignition off (BK7Y68V2 and Роман, 2026-11-18): «lateinit property settings has not
         // been initialized» in EcuService.<init>. Repo.init is idempotent, MainActivity and EcuService still call it.
         kg.forester.sg.data.Repo.init(this)
+        kg.forester.sg.service.AlertOutside.init(this)
         kg.forester.sg.data.AutoDisplay.installed.value =
             runCatching { packageManager.getPackageInfo(kg.forester.sg.data.AutoDisplay.HOST, 0); true }.getOrDefault(false)
     }
@@ -106,6 +109,8 @@ object CrashLog {
                 runCatching { save(dir, t) }
                 runCatching { SsmTrace.log(t, keep = true) }
                 runCatching { RunTrail.note("crash in \"${th.name}\": $e") }
+                // the report is saved by now
+                runCatching { kg.forester.sg.service.EcuLink.stopStreamOnCrash() }
             } catch (_: Throwable) {
             }
             if (prev != null) prev.uncaughtException(th, e)

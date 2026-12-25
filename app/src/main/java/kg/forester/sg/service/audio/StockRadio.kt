@@ -67,8 +67,18 @@ object StockRadio {
                 "packages=${packages(ctx)} app=${found?.let { it.pkg + "/" + it.cls } ?: "none"} tried: ${radio.lastTry.ifBlank { "nothing" }}", keep = true)
             found
         } ?: return false
-        return runCatching {
+        return launch(ctx, app)
+    }
+
+    /** The unit's radio app, by the driver's own button. */
+    suspend fun open(ctx: Context): Boolean {
+        val app = withContext(Dispatchers.IO) { runCatching { find(ctx) }.getOrNull() }
+        SsmTrace.log("radio: the unit's own radio app: ${app?.let { it.pkg + "/" + it.cls } ?: "none"}", keep = true)
+        return app != null && launch(ctx, app)
+    }
+
+    private fun launch(ctx: Context, app: LauncherApp): Boolean =
+        runCatching {
             ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(app.pkg, app.cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { SsmTrace.log("radio: ${app.pkg} didn't open: $it", keep = true) }.isSuccess
-    }
 }

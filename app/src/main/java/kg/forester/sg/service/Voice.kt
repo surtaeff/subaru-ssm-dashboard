@@ -10,8 +10,10 @@ import kg.forester.sg.data.Shortcut
 import kg.forester.sg.data.Shortcuts
 import kg.forester.sg.data.tr
 import kg.forester.sg.service.audio.AudioPlatforms
+import kg.forester.sg.service.audio.NWD
 import kg.forester.sg.service.audio.RadioCap
 import kg.forester.sg.service.audio.VolumeSet
+import kg.forester.sg.service.audio.drives
 import kg.forester.sg.service.audio.ownSources
 import kg.forester.sg.service.audio.voiceVolumePlan
 import kg.forester.sg.service.yandex.YaAuth
@@ -622,13 +624,20 @@ object Voice {
             VoiceIntent.VOLUME_SET -> setVolume(c.number ?: 10, c.percent)
             VoiceIntent.MUTE, VoiceIntent.UNMUTE -> muteMusic(c.intent == VoiceIntent.MUTE)
             // --- head unit radio
-            VoiceIntent.RADIO -> { if (tunerThere()) { radioOn(); go(VoiceTarget.MEDIA, "Радио") } }
+            VoiceIntent.RADIO -> when {
+                // NWD's tuner tells what it can only once it has been asked for
+                audio.id == NWD && !audio.radio.drives && audio.radio.tryable -> scope.launch {
+                    audio.radio.on()
+                    if (audio.radio.drives) go(VoiceTarget.MEDIA, "Радио") else say(NO_TUNER)
+                }
+                tunerThere(search = true) -> { radioOn(); go(VoiceTarget.MEDIA, "Радио") }
+            }
             // the driver's own stations (FmRadio) first, tuned by frequency; the stock presets only without them
-            VoiceIntent.RADIO_NEXT, VoiceIntent.RADIO_PREV -> if (tunerThere()) {
+            VoiceIntent.RADIO_NEXT, VoiceIntent.RADIO_PREV -> if (tunerThere(search = true)) {
                 FmRadio.load(app); FmRadio.step(c.intent == VoiceIntent.RADIO_NEXT)
                 say(if (c.intent == VoiceIntent.RADIO_NEXT) "Следующая станция" else "Предыдущая станция")
             }
-            VoiceIntent.RADIO_SEEK -> if (tunerThere()) { audio.radio.seek((c.number ?: 1) > 0); say("Ищу станцию") }
+            VoiceIntent.RADIO_SEEK -> if (tunerThere(search = true)) { audio.radio.seek((c.number ?: 1) > 0); say("Ищу станцию") }
             VoiceIntent.RADIO_BAND -> if (tunerThere()) { audio.radio.band(when (c.target) { "AM" -> 0; "FM" -> 65536; else -> -1 }); say("Диапазон") }
             VoiceIntent.RADIO_FREQ, VoiceIntent.RADIO_PRESET, VoiceIntent.RADIO_NAME -> {
                 FmRadio.load(app)
@@ -835,24 +844,29 @@ object Voice {
             val v = Math.round(it.toDouble())
             "$v ${forms.getOrElse(SpeechText.plural(kotlin.math.abs(v))) { forms.lastOrNull() ?: "" }}".trim()
         } ?: "нет данных"
-        val deg = arrayOf("градус", "градуса", "градусов")
+        val deg = arrayOf("градус", "градуса", "градусов"); val ago = arrayOf("минуту", "минуты", "минут")
+        // the last values are not an answer about now
+        if (kg.forester.sg.data.Repo.stale.value && t in SpokenValue.LIVE) return speak("Нет свежих данных от машины")
         speak(when (t) {
             "COOLANT" -> "Двигатель ${n(e.coolantC, *deg)}"
             "INTAKE", "OUTSIDE" -> "Воздух на впуске ${n(e.intakeC, *deg)}"
-            "ATF" -> "Коробка ${n(kg.forester.sg.data.Repo.tcu.value?.atfC, *deg)}"
+            // read once in a while on some units: an old one is said with its age
+            "ATF" -> kg.forester.sg.data.Repo.tcu.value.let { b -> "Коробка ${n(b?.atfC, *deg)}" + (b?.takeIf { it.atfC != null }
+                ?.let { readAgoMin(it.timeMs, System.currentTimeMillis()) }?.let { ", ${n(it, *ago)} назад" } ?: "") }
             // most EJs have no oil sensor: the app's estimate, said as one
             "OIL" -> kg.forester.sg.data.Repo.guard.value.let { g ->
                 g.oilC?.let { "Масло ${if (g.oilEstimated) "примерно " else ""}${n(it, *deg)}" } ?: "Нет данных о масле"
             }
             "OILP" -> kg.forester.sg.data.SensorBox.role("oilP")?.let { "Давление масла ${String.format(ru, "%.1f", it)} бар" }
                 ?: "Датчика давления масла нет"
-            "BATTERY" -> "Напряжение ${e.batteryV?.let { String.format(ru, "%.1f", it) } ?: "нет данных"} вольт"
+            "BATTERY" -> SpokenValue.of("Напряжение", e.batteryV?.let { String.format(ru, "%.1f", it) }, "вольт")
             "SPEED" -> if (kg.forester.sg.data.DistanceUnits.miles) "Скорость ${n(kg.forester.sg.data.SpeedShown.kmh(e)?.let { kg.forester.sg.data.DistanceUnits.speed(it) }, "миля в час", "мили в час", "миль в час")}" else "Скорость ${n(kg.forester.sg.data.SpeedShown.kmh(e), "километр в час", "километра в час", "километров в час")}"
             "RPM" -> "Обороты ${n(e.rpm, "")}"
-            "BOOST" -> "Наддув ${e.boostBar?.let { String.format(ru, "%.2f", it) } ?: "нет данных"} бар"
+            "BOOST" -> SpokenValue.of("Наддув", e.boostBar?.let { String.format(ru, "%.2f", it) }, "бар")
             "FUEL" -> trip.fuelLeftL?.let { "В баке ${n(it, "литр", "литра", "литров")}" } ?: e.fuelLevelPct?.let { "В баке ${n(it, "процент", "процента", "процентов")}" } ?: "Нет данных о топливе: отметьте заправку"
             "RANGE" -> if (kg.forester.sg.data.DistanceUnits.miles) "Хватит на ${n(kg.forester.sg.data.DistanceUnits.distance(trip.rangeKm), "милю", "мили", "миль")}" else "Хватит на ${n(trip.rangeKm, "километр", "километра", "километров")}"
-            "CONSUMPTION" -> if (kg.forester.sg.data.DistanceUnits.miles) "Расход ${trip.trip?.per100?.let { String.format(ru, "%.1f", kg.forester.sg.data.DistanceUnits.consumption(it)) } ?: "нет данных"} миль на галлон" else "Расход ${trip.trip?.per100?.let { String.format(ru, "%.1f", it) } ?: "нет данных"} литров на сотню"
+            "CONSUMPTION" -> if (kg.forester.sg.data.DistanceUnits.miles) SpokenValue.of("Расход", trip.trip?.per100?.let { String.format(ru, "%.1f", kg.forester.sg.data.DistanceUnits.consumption(it)) }, "миль на галлон")
+                else SpokenValue.of("Расход", trip.trip?.per100?.let { String.format(ru, "%.1f", it) }, "литров на сотню")
             "TRIP" -> if (kg.forester.sg.data.DistanceUnits.miles) "Проехали ${n(kg.forester.sg.data.DistanceUnits.distance(trip.trip?.distanceKm), "милю", "мили", "миль")}" else "Проехали ${n(trip.trip?.distanceKm, "километр", "километра", "километров")}"
             "TIME" -> java.text.SimpleDateFormat("H:mm", ru).format(java.util.Date())
             "VOLUME" -> "Громкость ${audio.volume.level.value ?: (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamVolume(AudioManager.STREAM_MUSIC)}"
@@ -867,13 +881,15 @@ object Voice {
         val trip = kg.forester.sg.data.Repo.trip.value
         val g = kg.forester.sg.data.Repo.guard.value
         val facts = CommandsEn.Facts(
-            coolantC = e.coolantC, intakeC = e.intakeC, atfC = kg.forester.sg.data.Repo.tcu.value?.atfC, oilC = g.oilC, oilEstimated = g.oilEstimated,
+            coolantC = e.coolantC, intakeC = e.intakeC, atfC = kg.forester.sg.data.Repo.tcu.value?.atfC,
+            atfAgoMin = kg.forester.sg.data.Repo.tcu.value?.let { readAgoMin(it.timeMs, System.currentTimeMillis()) }, oilC = g.oilC, oilEstimated = g.oilEstimated,
             oilBar = kg.forester.sg.data.SensorBox.role("oilP")?.toDouble(), batteryV = e.batteryV, speedKmh = e.speedKmh?.toDouble(), rpm = e.rpm, boostBar = e.boostBar,
             fuelLeftL = trip.fuelLeftL, fuelPct = e.fuelLevelPct, rangeKm = trip.rangeKm?.toDouble(), per100 = trip.trip?.per100?.toDouble(), tripKm = trip.trip?.distanceKm?.toDouble(),
             volume = audio.volume.level.value ?: (app.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getStreamVolume(AudioManager.STREAM_MUSIC),
             time = java.text.SimpleDateFormat("H:mm", java.util.Locale.US).format(java.util.Date()),
         )
         if (t == "DTC") go(VoiceTarget.DTC, "Ошибки")
+        if (kg.forester.sg.data.Repo.stale.value && t in SpokenValue.LIVE) return speak("No fresh data from the car")
         speak(CommandsEn.valueAnswer(t, facts))
     }
 
@@ -912,12 +928,17 @@ object Voice {
 
     private val UNIT_NOT_READY = "Магнитола ещё не готова, попробуйте через минуту"
 
-    /** The unit has a tuner of ours to drive; otherwise the voice says what is there and leaves the source alone. */
-    private fun tunerThere(): Boolean {
-        if (RadioCap.TUNE in audio.radio.caps) return true
-        say("Радио магнитолы недоступно, включите интернет-радио в Медиа")
+    /**
+     * The unit has a tuner of ours to drive; otherwise the voice says what is there and leaves the source alone.
+     * [search]: one that only searches for the next station will do.
+     */
+    private fun tunerThere(search: Boolean = false): Boolean {
+        if (if (search) audio.radio.drives else RadioCap.TUNE in audio.radio.caps) return true
+        say(NO_TUNER)
         return false
     }
+
+    private val NO_TUNER = "Радио магнитолы недоступно, включите интернет-радио в Медиа"
 
     private fun radioOn() { scope.launch(start = CoroutineStart.UNDISPATCHED) { audio.radio.on() } }
 
@@ -990,6 +1011,15 @@ object Voice {
         }
         return dp[b.length]
     }
+}
+
+/** A value said aloud. */
+internal object SpokenValue {
+    /** What is read from the car this moment: old, it is not said ([kg.forester.sg.data.Repo.stale]). Not the speed, which may be the satellites'. */
+    val LIVE = setOf("COOLANT", "INTAKE", "OUTSIDE", "ATF", "OIL", "BATTERY", "RPM", "BOOST")
+
+    /** «Напряжение 14,1 вольт»; with nothing to say no unit either (up to 1.0-beta27 «Напряжение нет данных вольт»). */
+    fun of(what: String, value: String?, unit: String): String = if (value == null) "$what: нет данных" else "$what $value $unit"
 }
 
 /** The speech model didn't come: said as it is, the watchdog ([Voice.ensure]) tries again every half minute. */

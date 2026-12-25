@@ -157,8 +157,13 @@ internal fun entryOf(p: BoardPreset, edit: BoardEdit, facts: CarFacts, rowWeight
     return Entry(p, a, layout, edit.shown(layout, facts.small), edit.board, if (adapt) PresetFit.why(p, facts, a) else null)
 }
 
-/** The preset just applied, for the «Вернуть» bar on its screen. */
-private data class Applied(val board: String, val name: String, val at: Long = System.currentTimeMillis())
+/** What was just done to a whole screen ([text]), for the «Вернуть» bar on it: [back] takes it back. */
+private class Applied(val board: String, val text: String, val back: () -> Unit)
+
+private fun presetApplied(board: String, name: String) = Applied(board, "Пресет «$name» применён") { PresetStore.undo(RepoPresetHost, board) }
+
+/** Says [text] over [board]'s screen for a few seconds, with «Вернуть» beside it: «Просто» and «Сбросить» threw a layout away for good. */
+internal fun offerBoardUndo(board: String, text: String, back: () -> Unit) { lastApplied.value = Applied(board, text, back) }
 
 private val lastApplied = MutableStateFlow<Applied?>(null)
 
@@ -166,7 +171,7 @@ internal fun applyEntry(e: Entry, presetShapes: Set<String>) {
     PresetTryOn.cancel(RepoPresetHost)
     PresetStore.apply(RepoPresetHost, e.board.key, e.layout, e.p.extras, presetShapes)
     PresetNews.seen(e.p.id)
-    lastApplied.value = Applied(e.board.key, e.p.name)
+    lastApplied.value = presetApplied(e.board.key, e.p.name)
 }
 
 /** «Новый» on a preset's card until it is first tried or put on. */
@@ -276,7 +281,7 @@ fun PresetUndoBar(board: String) {
     val now = last?.takeIf { it.board == board } ?: return
     LaunchedEffect(now) {
         delay(8000)
-        if (lastApplied.value == now) lastApplied.value = null
+        if (lastApplied.value === now) lastApplied.value = null
     }
     CarPopup(alignment = Alignment.BottomCenter, offset = IntOffset(0, -with(LocalDensity.current) { 24.dp.roundToPx() })) {
         val car = LocalCar.current
@@ -288,8 +293,8 @@ fun PresetUndoBar(board: String) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(Lucide.Check, null, tint = C.Green, modifier = Modifier.size(24.dp))
-            T("Пресет «${now.name}» применён", car.secondary, maxLines = 1, modifier = Modifier.widthIn(max = 460.dp))
-            PresetButton("Вернуть", Lucide.Undo2) { PresetStore.undo(RepoPresetHost, board); lastApplied.value = null }
+            T(now.text, car.secondary, maxLines = 1, modifier = Modifier.widthIn(max = 460.dp))
+            PresetButton("Вернуть", Lucide.Undo2) { now.back(); lastApplied.value = null }
             IconTap(Lucide.X, "Закрыть", { lastApplied.value = null }, tint = C.Sub, iconSize = 24.dp)
         }
     }
@@ -331,7 +336,7 @@ internal object TryOnUi {
         applyWithAddons(addonCards(s.entry)) {
             if (session.value !== s) return@applyWithAddons
             session.value = null
-            if (PresetTryOn.commit(RepoPresetHost, s.presetShapes)) lastApplied.value = Applied(s.board, s.entry.p.name)
+            if (PresetTryOn.commit(RepoPresetHost, s.presetShapes)) lastApplied.value = presetApplied(s.board, s.entry.p.name)
         }
     }
 }

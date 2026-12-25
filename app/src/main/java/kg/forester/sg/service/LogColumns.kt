@@ -12,7 +12,7 @@ import kg.forester.sg.ssm.TcuSnapshot
 import java.util.Locale
 
 /** What one CSV line is made of; [elapsedMs] is when, on the clock the wideband's samples carry. */
-class LogRow(val s: EcuSnapshot, val g: GpsFix?, val lh: Double, val t: TcuSnapshot?, val guard: GuardState,
+class LogRow(val s: EcuSnapshot, val g: GpsFix?, val lh: Double?, val t: TcuSnapshot?, val guard: GuardState,
              val wideband: WidebandState = Wideband.state.value, val elapsedMs: Long = SystemClock.elapsedRealtime())
 
 /** One column of the CSV log; [key] is the header (kept as before, so old scripts still read the files). */
@@ -25,6 +25,8 @@ class LogColumn(val key: String, val title: String, val group: String, val get: 
 object LogColumns {
     private fun f(x: Float?, d: Int = 2) = x?.let { "%.${d}f".format(Locale.US, it) } ?: ""
     private fun i(x: Int?) = x?.toString() ?: ""
+    /** The transmission's values in the rows of their own read only: the engine's stream leaves up to 45 s between two (see [TcuAge]). */
+    private fun own(r: LogRow) = TcuAge.logged(r.t, r.s)
 
     const val WIDEBAND = "ШДК USB"
     /** The gas system's columns: offered only with it turned on, after all the others. */
@@ -32,6 +34,10 @@ object LogColumns {
     const val LAMBDA = "lambda"
     /** The ECU's misfire counters by cylinder: offered only while the ROM gives them, after all the others. */
     const val MISFIRE = "Пропуски зажигания"
+    /** How old the values of a row are, where the ECU is asked for them in turn (SlowPoll): offered once it is, after all the others. */
+    const val TURNS = "Опрос по очереди"
+    /** Plain requests have gone in turns in this run of the app: the [TURNS] columns from then on. */
+    @Volatile var turnsSeen = false
     /** The most cylinders with a counter (EngineGuard.MISFIRE_IDS). */
     const val MISFIRE_MAX = 6
 
@@ -52,13 +58,13 @@ object LogColumns {
         LogColumn("af_corr_pct", "Коррекция A/F", "Топливо") { f(it.s.afCorrPct) },
         LogColumn("af_learn_pct", "Обучение A/F", "Топливо") { f(it.s.afLearnPct) },
         LogColumn("afr", "AFR", "Топливо") { f(it.s.afr) },
-        LogColumn("fuel_lh", "Расход, л/ч", "Топливо") { "%.3f".format(Locale.US, it.lh) },
+        LogColumn("fuel_lh", "Расход, л/ч", "Топливо") { it.lh?.let { l -> "%.3f".format(Locale.US, l) } ?: "" },
         LogColumn("timing_deg", "УОЗ", "Зажигание и детонация") { f(it.s.timingDeg) },
         LogColumn("knock_deg", "Откат по детонации", "Зажигание и детонация") { f(it.s.knockDeg) },
         LogColumn("iam", "IAM", "Зажигание и детонация") { f(it.guard.iam, 3) },
         LogColumn("fbkc_deg", "FBKC (откат)", "Зажигание и детонация") { f(it.guard.fbkc) },
         LogColumn("flkc_deg", "FLKC (обучение)", "Зажигание и детонация") { f(it.guard.flkc) },
-        LogColumn("atm_kpa", "Атм. давление", "Наддув") { f(it.s.atmKpa) },
+        LogColumn("atm_kpa", "Атм. давление", "Наддув") { f(it.s.baroKpa) },
         LogColumn("map_kpa", "Абс. давление", "Наддув") { f(it.s.mapKpa) },
         LogColumn("boost_kpa", "Наддув (отн.)", "Наддув") { f(it.s.gaugeKpa) },
         LogColumn("target_boost_kpa", "Целевой наддув", "Наддув") { f(it.guard.targetBoostKpa) },
@@ -67,16 +73,16 @@ object LogColumns {
         LogColumn("gps_alt_m", "Высота GPS", "GPS") { it.g?.altitudeM?.let { a -> "%.0f".format(Locale.US, a) } ?: "" },
         LogColumn("gps_lat", "Широта", "GPS") { it.g?.lat?.let { a -> "%.6f".format(Locale.US, a) } ?: "" },
         LogColumn("gps_lon", "Долгота", "GPS") { it.g?.lon?.let { a -> "%.6f".format(Locale.US, a) } ?: "" },
-        LogColumn("gear", "Передача", "АКПП") { i(it.t?.gear) },
+        LogColumn("gear", "Передача", "АКПП") { i(own(it)?.gear) },
         LogColumn("atf_c", "Темп. ATF", "АКПП") { i(it.t?.atfC) },
-        LogColumn("turbine_rpm", "Турбинное колесо", "АКПП") { i(it.t?.turbineRpm) },
-        LogColumn("lockup_pct", "Блокировка ГДТ", "АКПП") { f(it.t?.lockUpPct) },
-        LogColumn("converter_slip_pct", "Проскальзывание ГДТ", "АКПП") { f(it.t?.slipPct) },
-        LogColumn("lockup_state", "Состояние ГДТ", "АКПП") { it.t?.lock?.name?.lowercase() ?: "" },
+        LogColumn("turbine_rpm", "Турбинное колесо", "АКПП") { i(own(it)?.turbineRpm) },
+        LogColumn("lockup_pct", "Блокировка ГДТ", "АКПП") { f(own(it)?.lockUpPct) },
+        LogColumn("converter_slip_pct", "Проскальзывание ГДТ", "АКПП") { f(own(it)?.slipPct) },
+        LogColumn("lockup_state", "Состояние ГДТ", "АКПП") { own(it)?.lock?.name?.lowercase() ?: "" },
         LogColumn("fwd_fuse", "Предохранитель FWD", "АКПП") { it.t?.fwdFuse?.let { b -> if (b) "1" else "0" } ?: "" },
-        LogColumn("transfer_pct", "Муфта полного привода", "АКПП") { f(it.t?.transferPct) },
-        LogColumn("front_wheel_kmh", "Скорость передних колёс", "АКПП") { i(it.t?.frontWheelKmh) },
-        LogColumn("rear_wheel_kmh", "Скорость задних колёс", "АКПП") { i(it.t?.rearWheelKmh) },
+        LogColumn("transfer_pct", "Муфта полного привода", "АКПП") { f(own(it)?.transferPct) },
+        LogColumn("front_wheel_kmh", "Скорость передних колёс", "АКПП") { i(own(it)?.frontWheelKmh) },
+        LogColumn("rear_wheel_kmh", "Скорость задних колёс", "АКПП") { i(own(it)?.rearWheelKmh) },
         LogColumn("fuel_sensor_v", "Датчик топлива, В", "Уровень топлива") { f(it.s.fuelSensorV) },
         LogColumn("fuel_sensor_ohm", "Датчик топлива, Ом", "Уровень топлива") { f(it.s.fuelSensorOhm) },
         // added in 0.9-beta21: after all the old ones, so the columns of everybody's files stay where they were
@@ -110,7 +116,12 @@ object LogColumns {
     ) + (1..MISFIRE_MAX).map { n ->
         // the counters as the ECU keeps them (they climb and start over): a tuner sees which cylinder and when
         LogColumn("misfire_c$n", "Пропуски зажигания: цилиндр $n", MISFIRE) { r -> i(r.guard.misfires?.getOrNull(n - 1)) }
-    }
+    } + listOf(
+        // a value carried from an earlier round is in the row with this row's time: these say how old it is (0: read now)
+        LogColumn("age_knock_ms", "Возраст отката, мс", TURNS) { it.s.ages.let { a -> if (a == null) "0" else i(a.knock) } },
+        LogColumn("age_timing_ms", "Возраст УОЗ, мс", TURNS) { i(it.s.ageMs(kg.forester.sg.ssm.EcuParams.TIMING)) },
+        LogColumn("age_max_ms", "Возраст самого старого значения, мс", TURNS) { i(it.s.ages?.oldest ?: 0) },
+    )
 
     /** Standard SSM addresses (RomRaider "P" parameters) that a regular column already logs, by column key. */
     private val ecuAddr = mapOf(
@@ -182,14 +193,14 @@ object LogColumns {
     /**
      * The columns there can be: the wideband's only while it is switched on, the gas system's only while it is on,
      * λ only while the mixture is shown as λ (the AFR column is there either way: tuning tools and old scripts read it).
-     * With all three off the columns are those of before, in their order.
+     * With all three off the columns are those of before, in their order. The values' ages once requests go in [turns].
      */
     fun offered(
         widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow(), lambda: Boolean = kg.forester.sg.data.Mixture.lambda,
-        misfireCylinders: Int = misfireNow(),
+        misfireCylinders: Int = misfireNow(), turns: Boolean = turnsSeen,
     ): List<LogColumn> =
         all.filter {
-            (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) &&
+            (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) && (turns || it.group != TURNS) &&
                 (it.group != MISFIRE || it.key.removePrefix("misfire_c").toInt() <= misfireCylinders)
         }
 
@@ -252,10 +263,42 @@ object LogColumns {
     /** A log's first line: [TIME], the [names] in between, [EPOCH_MS]. */
     fun header(names: List<String>): String = (listOf(TIME) + names + EPOCH_MS).joinToString(",")
 
-    /** One line under [header]: [values] already joined by commas, the file started at [t0]. */
-    fun line(timeMs: Long, t0: Long, values: String): String = buildString {
-        append((timeMs - t0).coerceAtLeast(0))
+    /** One line under [header]: [values] already joined by commas, the file started at [t0]; [time] is its «Time» (see [LogClock]). */
+    fun line(timeMs: Long, t0: Long, values: String, time: Long = (timeMs - t0).coerceAtLeast(0)): String = buildString {
+        append(time)
         if (values.isNotEmpty()) append(',').append(values)
         append(',').append(timeMs)
+    }
+}
+
+/**
+ * The «Time» column when the head unit's clock is set in the middle of a file. NTKFT86J boots at 01-01 21:00 and gets the
+ * date a minute later, on the drive: the column jumped by eleven months and the whole drive was one line at the edge of
+ * the chart; a clock set back wrote 0 in every row. The column goes on by [Mono][kg.forester.sg.data.Mono], and after a
+ * step of more than [NEW_FILE_MS] a new file is begun ([moved]), as the name and the last column of this one are wrong.
+ *
+ * [wall0], [mono0]: both clocks at the start of the file.
+ */
+class LogClock(private val wall0: Long, private val mono0: Long) {
+    /** The start: down to the whole second the file name shows. */
+    val t0 = wall0 / 1000 * 1000
+    /** How far the wall clock has got away from the other one, and how much of it by steps (the rest is the clocks' own drift). */
+    private var away = 0L
+    private var steps = 0L
+
+    /** «Time» of a sample stamped [timeMs] by the wall clock; [wall], [mono]: now. */
+    fun time(timeMs: Long, wall: Long, mono: Long): Long {
+        val off = (wall - wall0) - (mono - mono0)
+        if (kotlin.math.abs(off - away) > STEP_MS) steps += off - away
+        away = off
+        return (timeMs - t0 - steps).coerceAtLeast(0)
+    }
+
+    /** The clock was set since the start: the file's name is not its time any more. */
+    fun moved(wall: Long, mono: Long): Boolean = kotlin.math.abs((wall - wall0) - (mono - mono0)) > NEW_FILE_MS
+
+    private companion object {
+        const val STEP_MS = 200L
+        const val NEW_FILE_MS = 5000L
     }
 }

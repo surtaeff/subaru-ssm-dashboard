@@ -90,6 +90,51 @@ class SensorBoxTest {
         assertEquals(10f, SensorBox.read(slot("flex", "F0"), frame(hz = 60f)).value!!, 0.01f)
     }
 
+    @Test fun theEthanolSensorsFaultFrequencyIsNoFuel() {
+        val flex = slot("flex", "F0")
+        assertEquals(100f, SensorBox.read(flex, frame(hz = 152f)).value!!, 0f)
+        assertEquals(0f, SensorBox.read(flex, frame(hz = 48f)).value!!, 0f)
+        // GM's fault code, 180 Hz: it was «130 % этанола»
+        val bad = SensorBox.read(flex, frame(hz = 180f))
+        assertNull(bad.value)
+        assertEquals("ошибка датчика", bad.problem)
+        assertNull(SensorBox.read(flex, frame(hz = 20f)).value)
+    }
+
+    @Test fun aPressureUnderTheSensorsZeroIsAFaultNotZero() {
+        val p = kg.forester.sg.data.BoxPresets.all.first { it.kind == kg.forester.sg.data.BoxKind.PRESSURE }
+        val s = BoxSlot.of("A0", p)
+        assertNull(SensorBox.read(s, frame("A0" to 0.06f * 1023f)).value)
+        // a sensor a little low at rest still reads 0
+        assertEquals(0f, SensorBox.read(s, frame("A0" to 0.085f * 1023f)).value!!, 0f)
+        assertEquals(0f, SensorBox.read(s, frame("A0" to 0.1f * 1023f)).value!!, 0.01f)
+    }
+
+    @Test fun aSilentBoxLosesItsReadingsInTwoSeconds() {
+        assertEquals(2_000L, SensorBox.quietMs(20))
+        assertEquals(2_000L, SensorBox.quietMs(50))
+        assertEquals(5_000L, SensorBox.quietMs(1)) // one frame a second: five of them
+        assertEquals(5_000L, SensorBox.quietMs(0))
+        val was = SensorBox.slots.value to SensorBox.readings.value
+        try {
+            SensorBox.slots.value = listOf(slot("afr_lc2"))
+            SensorBox.readings.value = SensorBox.slots.value.associate { it.input to SensorBox.read(it, frame("A0" to 511.5f)) }
+            assertEquals(14.87f, SensorBox.readings.value["A0"]!!.value!!, 0.02f)
+            SensorBox.silence()
+            assertNull(SensorBox.readings.value["A0"]!!.value)
+            assertEquals("плата молчит", SensorBox.readings.value["A0"]!!.problem)
+        } finally { SensorBox.slots.value = was.first; SensorBox.readings.value = was.second }
+    }
+
+    @Test fun anInputTheBoxNamedAndLeftOutIsItsAdcModule() {
+        val was = SensorBox.info.value
+        try {
+            SensorBox.info.value = SensorBox.parseInfo("I SENSORBOX 2 board=esp32s3 id=1A2B fw=8 rate=20 disp=none ch=A0,A1,A2,A3,A4,A5,A6,A7,F0", "USB")
+            assertEquals("модуль АЦП не отвечает", SensorBox.read(slot("afr_lc2", "A5"), frame("A0" to 500f)).problem)
+            assertEquals("нет такого входа", SensorBox.read(slot("afr_lc2", "A9"), frame("A0" to 500f)).problem)
+        } finally { SensorBox.info.value = was }
+    }
+
     /** Firmware 7: TC0 in every frame with a code that says what to check; the module's own °C beside its own faults. */
     @Test fun thermocoupleCodesSayWhatToCheck() {
         val f = SensorBox.parseFrame("D t=1 vcc=5000 TC0=!1 CJ0=23.5 TC1=!16 F0=0.0")!!

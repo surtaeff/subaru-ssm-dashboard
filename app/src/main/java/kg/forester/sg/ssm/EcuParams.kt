@@ -1,7 +1,21 @@
 package kg.forester.sg.ssm
 
+/**
+ * How old each byte of a sample is: plain requests ask for some of the list each round (service.SlowPoll), the rest keeps
+ * its last bytes. [ms] in the order of [addrs]; 0 was read in this very round. [knock]: of what the knock pull is made of,
+ * null where none of it is read.
+ */
+class ReadAges(private val addrs: IntArray, private val ms: IntArray, val knock: Int? = null) {
+    /** The oldest of [a], ms; 0 for addresses not in this read (they are none of it). */
+    fun of(vararg a: Int): Int = a.maxOfOrNull { x -> addrs.indexOf(x).let { if (it in ms.indices) ms[it] else 0 } } ?: 0
+
+    /** The oldest byte of the sample. */
+    val oldest: Int get() = ms.maxOrNull() ?: 0
+}
+
 /** One decoded snapshot of the engine state. Null = not available. */
 data class EcuSnapshot(
+    /** When the last answer came: the values asked every round are of this moment, the others by [ages]. */
     val timeMs: Long = 0,
     val coolantC: Int? = null,
     val rpm: Int? = null,
@@ -32,6 +46,8 @@ data class EcuSnapshot(
     val fuelSensorOhm: Float? = null,
     /** Fuel level in percent of the tank, from OBD-II (PID 2F). */
     val fuelLevelPct: Float? = null,
+    /** Litres in the tank as the device itself gives them (a Multitronics, which knows the tank). */
+    val fuelLitres: Float? = null,
     /** OBD-II fuel system status (PID 03, system 1): 2 closed loop, 4 open loop by load or the deceleration cut. */
     val fuelSystem: Int? = null,
     /** OBD-II engine fuel rate, L/h (PID 5E), on the units that have it. */
@@ -46,7 +62,20 @@ data class EcuSnapshot(
      * What the «full throttle» and «throttle shut» checks take first.
      */
     val openingPct: Float? = null,
+    /**
+     * [atmKpa] is not the ECU's: its own is out of anything a barometer can read (746T4Z4J: 150 kPa in every read), and
+     * the boost goes by the replacement (EngineGuard.atmOf).
+     */
+    val atmStandIn: Boolean = false,
+    /** How old the bytes are where they were not all asked for in one round; null: all of them are of [timeMs]. */
+    val ages: ReadAges? = null,
 ) {
+    /** The ECU's own barometer, for the driver and the log; null where it gives none or nonsense. */
+    val baroKpa: Float? get() = atmKpa.takeUnless { atmStandIn }
+
+    /** How long before [timeMs] the oldest of the bytes at [a] (EcuParams) was read. */
+    fun ageMs(vararg a: Int): Int = ages?.of(*a) ?: 0
+
     /** The AFR of [lambda] (λ × 14.7, a diesel's × 14.5: [Fuel.displayStoich]). */
     val afr: Float? get() = lambda?.let { it * Fuel.displayStoich }
 
@@ -164,7 +193,7 @@ object EcuParams {
         pollAddresses.filter { a -> capability[a]?.let { (i, bit) -> init.supports(i + 8, bit) } ?: false }.toIntArray()
 
     /** Decodes a read of [addrs]; parameters the ECU was not asked for stay null. */
-    fun decode(addrs: IntArray, raw: ByteArray, now: Long, skip: Set<Int> = emptySet()): EcuSnapshot {
+    fun decode(addrs: IntArray, raw: ByteArray, now: Long, skip: Set<Int> = emptySet(), ages: ReadAges? = null): EcuSnapshot {
         val v = HashMap<Int, Int>(addrs.size)
         addrs.forEachIndexed { i, a -> if (i < raw.size && a !in skip) v[a] = raw[i].toInt() and 0xFF }
         // knock correction 0xFF (+63.5°) is what an ECU without the parameter sends back
@@ -193,12 +222,13 @@ object EcuParams {
             pedalPct = g(PEDAL)?.let { it * 100f / 255f },
             mapKpa = g(MAP)?.toFloat(),
             // the same window as the sides' (EngineGuard.AVCS_SANE): raw 0 read as −50° and raw 255 as 205° where the
-            // byte is junk (Z259PJUQ, MGHQMW3K)
-            avcsDeg = g(AVCS)?.let { (it - 50).toFloat() }?.takeIf { it in -20f..70f },
+            // byte is junk (Z259PJUQ, MGHQMW3K), and 68–70° (F87H4RUJ); the most a working one gave is 51°
+            avcsDeg = g(AVCS)?.let { (it - 50).toFloat() }?.takeIf { it in -20f..60f },
             altDutyPct = g(ALT_DUTY)?.toFloat(),
             throttleMotorPct = g(THROTTLE_MOTOR)?.let { (it - 128) * 100f / 128f },
             fuelSensorV = g(FUEL_LEVEL_V)?.let { it / 50f },
             fuelSensorOhm = g(FUEL_LEVEL_OHM)?.let { it * 2f },
+            ages = ages,
         )
     }
 }

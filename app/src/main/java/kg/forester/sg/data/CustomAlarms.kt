@@ -55,7 +55,10 @@ object CustomAlarms {
     fun inPressureUnit(list: List<CustomAlarm>, bar: Boolean, mine: (String) -> Boolean): List<CustomAlarm> {
         val (from, to) = if (bar) "кПа" to "бар" else "бар" to "кПа"
         val k = if (bar) 0.01f else 100f
-        return list.map { if (it.unit == from && mine(it.metric)) it.copy(limit = it.limit * k, hyst = it.hyst * k, unit = to) else it }
+        // «кПа абс.» and «кПа отн.» of the ROM's own pressures too
+        return list.map {
+            if ((it.unit == from || it.unit.startsWith("$from ")) && mine(it.metric)) it.copy(limit = it.limit * k, hyst = it.hyst * k, unit = it.unit.replaceFirst(from, to)) else it
+        }
     }
 
     fun nextId(list: List<CustomAlarm>): Int = (list.maxOfOrNull { it.id } ?: 0) + 1

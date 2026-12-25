@@ -176,33 +176,65 @@ object Obdb {
 
     /**
      * Asks the commands that carry a ticked signal, each no more often than its set says (freq, s) and at most
-     * [perCycle] of them per poll, so the gauges' own requests stay quick.
+     * [perCycle] of them per poll, so the gauges' own requests stay quick. The two of a poll go to one unit where they
+     * can: a change of unit costs the ELM two commands more.
+     *
+     * [MISSES] in a row unanswered and the command's values go (they stood on the screen for the rest of the drive), and
+     * it is asked now and then: a unit asleep or the key turned once more isn't the end of it.
      */
     class Poller(val commands: List<Command>, private val perCycle: Int = 2) {
         private val lastMs = HashMap<Command, Long>()
         private val values = HashMap<String, Double>()
         private val fails = HashMap<Command, Int>()
+        /** The commands that have answered on this connection: worth asking again sooner once silent. */
+        private val spoke = HashSet<Command>()
         @Volatile var watched: Set<String> = emptySet()
 
         val params: List<RrParam> by lazy { commands.flatMap { c -> c.signals.map { param(it) } }.distinctBy { it.id } }
 
         fun poll(link: ObdLink, now: Long) {
-            val due = commands.filter { c ->
-                (fails[c] ?: 0) < 3 && c.signals.any { PREFIX + it.id in watched } &&
-                    now - (lastMs[c] ?: 0L) >= (c.freqS * 1000).toLong().coerceAtLeast(1000)
-            }.sortedBy { lastMs[it] ?: 0L }.take(perCycle)
-            for (c in due) {
+            val due = commands.filter { c -> c.signals.any { PREFIX + it.id in watched } && isDue(c, now) }.sortedBy { lastMs[it] ?: 0L }
+            val oldest = due.firstOrNull() ?: return
+            // of the silent ones only the oldest is tried: each may cost its whole timeout
+            val turn = listOf(oldest) + due.drop(1).filter { (fails[it] ?: 0) < MISSES }.sortedBy { it.tx != oldest.tx }.take(perCycle - 1)
+            for (c in turn) {
                 lastMs[c] = now
                 val a = runCatching { link.requestTo(c.tx, c.rx, c.req) }.getOrNull()
                 // the answer must be to this PID: 62 hi lo / 61 pid
                 if (a == null || a.size < c.skip || (1 until c.skip).any { a[it] != c.req[it] }) {
-                    if (((fails[c] ?: 0) + 1).also { fails[c] = it } >= 3) SsmTrace.log("OBDb: %03X %s gets no answer, dropped".format(c.tx, c.req.toHex()))
+                    val n = (fails[c] ?: 0) + 1
+                    fails[c] = n
+                    if (n == MISSES) SsmTrace.log("OBDb: %03X %s gets no answer, its values dropped, asked now and then".format(c.tx, c.req.toHex()))
+                    if (n >= MISSES) for (s in c.signals) values.remove(PREFIX + s.id)
                     continue
                 }
+                if ((fails[c] ?: 0) >= MISSES) SsmTrace.log("OBDb: %03X %s answers again".format(c.tx, c.req.toHex()))
                 fails[c] = 0
+                spoke += c
                 val payload = a.copyOfRange(c.skip, a.size)
-                for (s in c.signals) decode(s, payload)?.let { values[PREFIX + s.id] = it }
+                // the unit's own «no value» takes the last one off as well
+                for (s in c.signals) {
+                    val v = decode(s, payload)
+                    if (v != null) values[PREFIX + s.id] = v else values.remove(PREFIX + s.id)
+                }
             }
+        }
+
+        private fun isDue(c: Command, now: Long): Boolean {
+            val since = now - (lastMs[c] ?: return true)
+            val wait = when {
+                (fails[c] ?: 0) < MISSES -> (c.freqS * 1000).toLong().coerceAtLeast(1000)
+                c in spoke -> RETRY_MS
+                else -> RETRY_NEVER_MS
+            }
+            // the tablet's clock set back in the meantime: not to wait the difference out
+            return since < 0 || since >= wait
+        }
+
+        companion object {
+            const val MISSES = 3
+            const val RETRY_MS = 45_000L
+            const val RETRY_NEVER_MS = 300_000L
         }
 
         fun values(): Map<String, Double> = values.filterKeys { it in watched }

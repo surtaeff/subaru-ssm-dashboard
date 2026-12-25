@@ -90,8 +90,12 @@ data class CanChannel(
                 ref.length > 1 && ref[0] == 'B' && ref.drop(1).all { it.isDigit() } -> d.getOrNull(byte + ref.drop(1).toInt())?.let { (it.toInt() and 0xFF).toDouble() }
                 else -> null
             }
-        } ?: x
+        // a formula that can't be worked out gives nothing: the raw count in the driver's units is a wrong number
+        }?.takeIf { it.isFinite() }
     }
+
+    /** Why the formula can't give a value in a frame of [frame] bytes, null when it can (see [formulaError]). */
+    fun formulaError(frame: Int = MAX_BYTE + 1): String? = formulaError(formula, byte, frame)
 
     fun matches(id: Int, isExt: Boolean) = id == canId && isExt == ext
 
@@ -129,10 +133,26 @@ data class CanChannel(
         val ROLES = listOf("" to "нет") + BoxRoles.all.filter { it.first.isNotEmpty() && it.first != "fuelLevel" } +
             ("fault" to "Код ошибки Link")
 
+        /** What is wrong with [formula] of a value whose first byte is [byte], in a frame of [frame] bytes; null: nothing. */
+        fun formulaError(formula: String, byte: Int, frame: Int = MAX_BYTE + 1): String? {
+            val e = RrExpr.parse(formula.ifBlank { "x" }) ?: return "Формула: x, числа, + − * / и скобки"
+            for (ref in e.refs) {
+                if (ref == "V") continue
+                val n = ref.takeIf { it.length > 1 && it[0] == 'B' }?.drop(1)?.toIntOrNull()?.takeIf { it >= 0 }
+                    ?: return "В формуле непонятное имя «$ref»: можно x, V и байты B0, B1…"
+                if (byte + n >= frame) return "В формуле байт $ref, а в кадре столько байт нет"
+            }
+            return null
+        }
+
+        /** A MegaSquirt temperature saved while its profile had no signs: −20 °C read as 3621 °C. */
+        private fun unsignedMegaSquirt(o: JSONObject) = o.optInt("can") == 1522 && !o.optBoolean("ext") && o.optBoolean("be") &&
+            o.optInt("len", 2) == 2 && o.optString("units") == "°C"
+
         fun fromJson(o: JSONObject) = CanChannel(
             o.getString("id"), o.optString("name"), o.getInt("can"), o.optBoolean("ext"), o.optInt("mux", -1),
             o.optInt("byte").coerceIn(0, MAX_BYTE), o.optInt("len", 2).let { if (it in setOf(1, 2, 4)) it else 2 }, o.optBoolean("be"),
-            o.optBoolean("signed"), o.optString("formula", "x"), o.optString("units"), o.optInt("dec", 1), o.optString("role"),
+            o.optBoolean("signed") || unsignedMegaSquirt(o), o.optString("formula", "x"), o.optString("units"), o.optInt("dec", 1), o.optString("role"),
             startBit = o.optInt("sb", -1).takeIf { it in 0..511 && o.optInt("bits") in 1..64 } ?: -1,
             bitLen = o.optInt("bits").takeIf { it in 1..64 && o.optInt("sb", -1) in 0..511 } ?: 0,
             muxStart = o.optInt("msb", -1).takeIf { it in 0..511 } ?: -1, muxLen = o.optInt("mbits", 8).coerceIn(1, 32),
@@ -189,7 +209,41 @@ object CanChannels {
 
     /** Fresh values of the channels set to [role], each with its unit (see [SensorBox.roleWithUnit]). */
     fun roleValues(role: String, now: Long = System.currentTimeMillis()): List<Pair<Float, String>> =
-        if (role.isEmpty()) emptyList() else roleValues(list(), values(now), role)
+        // a log played back is not the car: 950 °C from a file raised the EGT alarm
+        if (role.isEmpty() || kg.forester.sg.ssm.CanReplay.active) emptyList()
+        else values(now).let { v -> roleValues(list().filter { c -> c.role == role && v[c.id]?.let { proven(c, it) } == true }, v, role) }
+
+    /**
+     * An input with no sensor on it is sent as 0 (or −50 °C, or −1 bar): as an oil or fuel pressure that is «the pump is
+     * dead». So these roles work from the first real value on, and that is kept: a sensor that has worked once is there,
+     * and its zero on the next start is a zero.
+     */
+    private fun proven(c: CanChannel, v: Double): Boolean {
+        if (c.role !in NEEDS_PROOF) return true
+        if (c.role == "oil" && v <= -40.0) return false
+        val key = proofKey(c)
+        if (key in provenKeys) return true
+        val real = if (c.role == "oil") v > 0.0 else Derived.bar(v.toFloat(), c.units) > 0.5f
+        if (real) {
+            provenKeys += key
+            runCatching { Repo.settings.canProven = provenKeys.joinToString("\n") }
+        }
+        return real
+    }
+
+    /** [c]'s role waits for the sensor's first real value: for the line in the list. */
+    fun waits(c: CanChannel): Boolean = c.role in NEEDS_PROOF && proofKey(c) !in provenKeys
+
+    private val NEEDS_PROOF = setOf("oil", "oilP", "fuelP")
+
+    /** Other bytes or another formula are another sensor. */
+    private fun proofKey(c: CanChannel) = "${c.id} ${c.role} ${c.idText()} ${c.bigEndian} ${c.formula} ${c.units}".replace('\n', ' ')
+
+    private val provenKeys: MutableSet<String> by lazy {
+        java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>()).also { s ->
+            runCatching { s += Repo.settings.canProven.split('\n').filter { it.isNotEmpty() } }
+        }
+    }
 
     fun roleValues(list: List<CanChannel>, values: Map<String, Double>, role: String): List<Pair<Float, String>> =
         list.filter { it.role == role }.mapNotNull { c -> values[c.id]?.let { it.toFloat() to c.units } }
@@ -201,7 +255,7 @@ object CanChannels {
     fun withValues(rr: Map<String, Double>, now: Long = System.currentTimeMillis()): Map<String, Double> {
         val l = list()
         if (l.isEmpty()) return rr
-        val fresh = values(now)
+        val fresh: Map<String, Double> = if (kg.forester.sg.ssm.CanReplay.active) emptyMap() else values(now)
         val out = rr - l.map { it.id }.toSet() + fresh
         return if (out == rr) rr else out
     }

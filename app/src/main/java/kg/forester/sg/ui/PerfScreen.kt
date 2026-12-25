@@ -3,7 +3,6 @@ package kg.forester.sg.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +52,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Ruler
 import com.composables.icons.lucide.Share2
+import com.composables.icons.lucide.Scale
 import com.composables.icons.lucide.Tag
 import com.composables.icons.lucide.Timer
 import com.composables.icons.lucide.Trash2
@@ -79,13 +78,13 @@ private fun runTitle(r: kg.forester.sg.service.PerfRun) = SimpleDateFormat("dd.M
     (if (r.braking) "  ·  торможение" else if (!r.standing) "  ·  на ходу" else "") +
     (r.cond.label.takeIf { it.isNotEmpty() }?.let { "  ·  «$it»" } ?: "") + if (r.demo) "  ·  демо" else ""
 
+private val NameAndFigure = Regex("(\\S) (\\d+[.,]\\d)")
+
 private fun runLine(r: kg.forester.sg.service.PerfRun, keys: List<String>) =
     keysOfRun(r, keys).mapNotNull { k ->
         r.results[k]?.let { "${resultShort(k)} %.2f".format(it) + (r.results[k + PerfCalc.DIST]?.let { d -> " · %.1f м".format(d) } ?: "") +
             if (r.clean(k)) "" else "⚠" }
     }.joinToString("   ")
-
-private fun lapTime(sec: Float) = "%d:%05.2f".format((sec / 60).toInt(), sec % 60)
 
 /**
  * «Замеры»: acceleration timer, series and A/B, spool test, power estimate, lap timer, G-meter and tilt. Read parked like
@@ -103,7 +102,7 @@ private fun PerfBody() {
     val turbo = kg.forester.sg.data.Repo.guard.collectAsState().value.turboCar
     if (!turbo && tab == 5) tab = 0
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Разгон", tab == 0, { tab = 0 }, Lucide.Timer, Modifier.keepInView(tab == 0))
             Chip("Серии", tab == 4, { tab = 4 }, Lucide.Tag, Modifier.keepInView(tab == 4))
             // the spool test is about the turbo: an atmospheric engine has no boost to come on
@@ -113,7 +112,8 @@ private fun PerfBody() {
             Chip("G-метр и крен", tab == 3, { tab = 3 }, Lucide.Crosshair, Modifier.keepInView(tab == 3))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            ScrollWhenLow(440.dp) {
+            // the runs' cards each scroll what doesn't fit; the other tabs' go lower than this only as one
+            ScrollWhenLow(if (tab == 0) 240.dp else 420.dp) {
             when (tab) {
                 0 -> RunsTab { open = it }
                 1 -> DynoTab()
@@ -176,10 +176,10 @@ private fun RunsTab(analyse: (java.io.File) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 T("Скорость — GPS, если он даёт 4 замера в секунду и чаще, иначе ЭБУ с поправкой по GPS; моменты пересечения " +
                     "интерполируются по времени замеров. " + (measured?.second?.speed?.let { "Замер на графике: ${it.precisionText()}." }
-                        ?: "С GPS от 10 Гц или быстрым опросом ЭБУ точность около ±0,1 с, иначе около ±0,3 с."), 10.sp, C.Sub)
+                        ?: "С GPS от 10 Гц или быстрым опросом ЭБУ точность около ±0,1 с, иначе около ±0,3 с. Пока скорость ЭБУ не сверена с GPS, около ±0,4 с."), 10.sp, C.Sub)
                 }
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallAction("Отрезки", Lucide.Ruler) { intervals = true }
                     SmallAction(Repo.settings.perfLabel.ifEmpty { "Метка" }, Lucide.Tag) { label = true }
                 }
@@ -197,19 +197,20 @@ private fun RunsTab(analyse: (java.io.File) -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 val file = run?.let { Perf.logFile(it.log, it.demo) }
+                ReadColumn { chart ->
                 if (showMap) {
                     val saved by androidx.compose.runtime.produceState<Track?>(null, file) {
                         value = file?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Track.read(it) } }
                     }
                     val track = if (live) Track.of(p.track) else saved
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(chart, contentAlignment = Alignment.Center) {
                         if (track?.any == true) Canvas(Modifier.fillMaxSize()) {
                             drawTracks(listOf(TrackLine(track, if (live) C.Violet else C.Orange, 4f, mark = if (live) track.size - 1 else null,
                                 start = true, finish = !live)))
                         }
                         else T(if (live) "Здесь будет путь разгона по GPS" else "У этого замера нет записи GPS", 13.sp, C.Sub)
                     }
-                } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                } else Box(chart, contentAlignment = Alignment.Center) {
                     when {
                         live -> T(if (p.running) "Идёт замер: график появится, когда он закончится" else "Замеров ещё нет", 13.sp, C.Sub)
                         measured != null -> RunGraph(measured.second, bySpeed, Modifier.fillMaxSize())
@@ -218,16 +219,19 @@ private fun RunsTab(analyse: (java.io.File) -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 if (!live) {
-                    T(runTitle(run!!), 12.sp, C.Sub, maxLines = 1)
+                    T(runTitle(run!!), 12.sp, C.Sub, maxLines = 2)
                     T(runLine(run, keys), 14.sp, weight = FontWeight.SemiBold, maxLines = 2)
                     keys.firstOrNull { it in run.results && corrected(run, it) != null }?.let { k ->
-                        T("${resultShort(k)} с поправкой на погоду (SAE): ${correctedText(run, k)}", 12.sp, C.Sub, maxLines = 1)
+                        T("${resultShort(k)} с поправкой на погоду (SAE): ${correctedText(run, k)}", 12.sp, C.Sub, maxLines = 2)
                     }
                     T(runFacts(run, measured?.second), 12.sp, C.Sub, maxLines = 2)
-                    condLine(run).takeIf { it.isNotEmpty() }?.let { T(it, 12.sp, C.Sub, maxLines = 1) }
+                    condLine(run).takeIf { it.isNotEmpty() }?.let { T(it, 12.sp, C.Sub, maxLines = 2) }
                     RunFlags(run, keys)
+                }
+                }
+                if (!live && run != null) {
                     Spacer(Modifier.height(8.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (file != null) SmallAction("Графики и карта", Lucide.ChartLine) { analyse(file) }
                         measured?.let { (tr, ms) -> SmallAction("Поделиться", Lucide.Share2) { shareRun(ctx, run, tr, ms, keys) } }
                         SmallAction("Метка", Lucide.Tag) { labelRun = run }
@@ -254,15 +258,17 @@ private fun RunsTab(analyse: (java.io.File) -> Unit) {
                 // the best of the clean runs only: one with the pedal not held or downhill is no record
                 val best = keys.mapNotNull { k -> p.runs.filter { it.clean(k) }.mapNotNull { it.results[k] }.minOrNull()?.let { k to it } }
                 if (best.isEmpty()) T("Замеров ещё нет", 13.sp, C.Sub)
-                best.chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                // two across where they fit; a result is never parted from its unit
+                val across = if (LocalCar.current.small) 1 else 2
+                best.chunked(across).forEach { row ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         row.forEach { (k, v) ->
-                            Row(Modifier.weight(1f)) {
-                                T("${resultShort(k)} ", 12.sp, C.Sub)
-                                T("%.2f с".format(v), 13.sp, weight = FontWeight.SemiBold)
+                            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                FitText(resultShort(k), LocalCar.current.secondary, Modifier.weight(1f), C.Sub)
+                                T("%.2f с".format(v), 13.sp, weight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                        if (row.size < across) Spacer(Modifier.weight(1f))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -275,8 +281,9 @@ private fun RunsTab(analyse: (java.io.File) -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                T(runTitle(r), 11.sp, C.Sub, maxLines = 1)
-                                T(runLine(r, keys), 13.sp, if (r.flags.isEmpty()) C.Text else C.Orange)
+                                T(runTitle(r), 11.sp, C.Sub, maxLines = 2)
+                                // a figure is never parted from its name at the end of a line
+                                T(kg.forester.sg.data.tr(runLine(r, keys)).replace(NameAndFigure, "$1\u00A0$2"), 13.sp, if (r.flags.isEmpty()) C.Text else C.Orange)
                             }
                             val f = Perf.logFile(r.log, r.demo)
                             if (f != null) IconTap(Lucide.ChartLine, "Графики", { analyse(f) }, tint = C.Violet, iconSize = 22.dp)
@@ -313,6 +320,7 @@ private data class DynoState(val runs: List<DynoRun>, val pulling: Boolean, val 
 
 private fun PerfState.forDyno() = DynoState(dynoRuns, dynoPulling, dynoRejected, dynoShown)
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DynoTab() {
     val first = remember { Repo.perf.value.forDyno() }
@@ -324,6 +332,7 @@ private fun DynoTab() {
     var noCompare by remember { mutableStateOf(false) }
     var percent by remember { mutableStateOf(false) }
     var labelRun by remember { mutableStateOf<DynoRun?>(null) }
+    var recount by remember { mutableStateOf(false) }
     // the poll goes fast only while this is on the screen: not with the app in the background
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -356,6 +365,7 @@ private fun DynoTab() {
                 PanelTitle(Lucide.ChartSpline, "Мощность на колёсах (оценка)") {
                     Chip("% от пика", percent, { percent = !percent })
                 }
+                ReadColumn { chart ->
                 val maxHp = curve.maxByOrNull { it.hp }
                 val maxNm = curve.maxByOrNull { it.nm }
                 when {
@@ -365,34 +375,38 @@ private fun DynoTab() {
                     else -> {
                         val loss = DynoCalc.drivetrainLoss(s.gearbox != "mt")
                         T("%.0f л.с. при %d об/мин · %.0f Н·м при %d об/мин · на коленвалу ≈ %.0f л.с. (оценка: потери трансмиссии около %.0f %%)"
-                            .format(maxHp.hp, maxHp.rpm, maxNm.nm, maxNm.rpm, DynoCalc.crankHp(maxHp.hp, loss), loss * 100), 13.sp, C.Sub, maxLines = 1)
+                            .format(maxHp.hp, maxHp.rpm, maxNm.nm, maxNm.rpm, DynoCalc.crankHp(maxHp.hp, loss), loss * 100), 13.sp, C.Sub, maxLines = 3)
                         // the owners' MAF rule beside it: another quantity (the crank, no mass in it), so the gap is said
                         cur?.mafPeakGs?.let { maf ->
-                            T("по воздуху ≈ %.0f л.с. на маховике (MAF × 1,25, грубо), пик MAF %.0f г/с".format(DynoCalc.airflowHp(maf), maf), 13.sp, C.Sub, maxLines = 1)
+                            T("по воздуху ≈ %.0f л.с. на маховике (MAF × 1,25, грубо), пик MAF %.0f г/с".format(DynoCalc.airflowHp(maf), maf), 13.sp, C.Sub, maxLines = 2)
                             T("Мощность по разгону считается на колёсах и зависит от введённой массы, поэтому две цифры расходятся", 11.sp, C.Sub, maxLines = 2)
                         }
-                        DynoCalc.compareLines(curve, refCurve).forEach { T(it, 15.sp, weight = FontWeight.SemiBold, maxLines = 1) }
-                        if (ref != null && DynoCalc.otherGear(cur!!, ref)) T(kg.forester.sg.data.DistanceUnits.label("Другая передача: обороты на км/ч отличаются больше чем на 8 %, сравнение условное"), 12.sp, C.Orange, maxLines = 1)
+                        DynoCalc.compareLines(curve, refCurve).forEach { T(it, 15.sp, weight = FontWeight.SemiBold, maxLines = 2) }
+                        if (ref != null && DynoCalc.otherGear(cur!!, ref)) T(kg.forester.sg.data.DistanceUnits.label("Другая передача: обороты на км/ч отличаются больше чем на 8 %, сравнение условное"), 12.sp, C.Orange, maxLines = 2)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(chart, contentAlignment = Alignment.Center) {
                     if (curve.size >= 2) DynoChart(curve, refCurve, percent, Modifier.fillMaxSize())
                     else T("Здесь будут кривые мощности и момента", 13.sp, C.Sub)
                 }
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    T("● ", 12.sp, C.Violet); T("мощность${if (percent) "" else ", л.с."}   ", 12.sp, C.Sub)
-                    T("● ", 12.sp, C.Blue); T("момент${if (percent) "" else ", Н·м"}   ", 12.sp, C.Sub)
-                    if (ref != null) T("пунктир: ${dynoTitle(ref)}   ", 12.sp, C.Sub, maxLines = 1)
-                    Spacer(Modifier.weight(1f))
+                    // a colour and its name go to the next line together
+                    androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row { T("● ", 12.sp, C.Violet, maxLines = 1); T("мощность${if (percent) "" else ", л.с."}", 12.sp, C.Sub, maxLines = 1) }
+                        Row { T("● ", 12.sp, C.Blue, maxLines = 1); T("момент${if (percent) "" else ", Н·м"}", 12.sp, C.Sub, maxLines = 1) }
+                        if (ref != null) T("пунктир: ${dynoTitle(ref)}", 12.sp, C.Sub, maxLines = 1)
+                    }
                     if (cur != null) SmallAction(cur.label ?: "Метка", Lucide.Tag) { labelRun = cur }
                 }
                 view?.let { v ->
-                    T(listOfNotNull("%.0f замеров в секунду".format(v.hz),
+                    // the mass first: the whole figure stands on it
+                    T(listOfNotNull(cur?.let(::dynoMass), "%.0f замеров в секунду".format(v.hz),
                         v.slopePct?.let { "уклон %+.1f %% учтён".format(it) } ?: "уклон меньше 3 % или не измерен, дорога считается ровной",
                         cur?.iatC?.let { "IAT $it°" }, cur?.baroKpa?.let { "%.1f кПа".format(it) }, cur?.coolantC?.let { "ОЖ $it°" },
-                        cur?.iam?.let { "IAM %.2f".format(it) }).joinToString(" · "), 11.sp, C.Sub, maxLines = 1)
+                        cur?.iam?.let { "IAM %.2f".format(it) }).joinToString(" · "), 11.sp, C.Sub, maxLines = 3)
+                }
                 }
             }
         },
@@ -404,7 +418,7 @@ private fun DynoTab() {
                 // a new pull goes on top: the list follows it there
                 val list = androidx.compose.foundation.lazy.rememberLazyListState()
                 LaunchedEffect(runs.firstOrNull()?.startMs) { list.scrollToItem(0) }
-                LazyColumn(Modifier.weight(1f), state = list) {
+                val rows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                     items(runs, key = { it.startMs }) { r ->
                         DynoRow(r, views[r.startMs], r == cur, r == ref, onClick = { picked = r.startMs }, onCompare = {
                             if (r == ref) { compared = null; noCompare = true } else { compared = r.startMs; noCompare = false }
@@ -414,21 +428,40 @@ private fun DynoTab() {
                         })
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                NumberField("Масса машины с водителем, кг", mass) { mass = it; it.toIntOrNull()?.takeIf { v -> v in 600..4000 }?.let { v -> s.massKg = v } }
-                Spacer(Modifier.height(6.dp))
-                Column(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
-                    T("Мощность = (масса × ускорение + сопротивление воздуха + качения + уклон) × скорость. Ускорение по оборотам, скорость ЭБУ задаёт " +
-                        "только передаточное число заезда; уклон по высоте GPS, если он от 3 %. Это оценка: на точность влияют ветер, масса и шины, " +
-                        "поэтому сравнивайте свои заезды между собой на одной передаче, в похожих условиях. Пока открыт этот экран и газ в полу, " +
-                        "ЭБУ опрашивается чаще, а предупреждения проверяются реже: остальные значения приходят только раз в несколько секунд. В заезд идут " +
-                        "только разгоны при открытом экране. Через ELM327 замеры идут слишком редко для диностенда.", 12.sp, C.Sub)
+                val below: @Composable () -> Unit = {
+                    Column {
+                        Spacer(Modifier.height(8.dp))
+                        NumberField("Масса машины с водителем, кг", mass) { mass = it; it.toIntOrNull()?.takeIf { v -> v in 600..4000 }?.let { v -> s.massKg = v } }
+                        T("Действует на новые заезды. Сделанные считаются с массой, с которой ехали", 12.sp, C.Sub, maxLines = 4)
+                        if (runs.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            SmallAction("Пересчитать заезды", Lucide.Scale) { recount = true }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Column(Modifier.heightIn(max = 96.dp).verticalScroll(rememberScrollState())) {
+                            T("Мощность = (масса × ускорение + сопротивление воздуха + качения + уклон) × скорость. Ускорение по оборотам, скорость ЭБУ задаёт " +
+                                "только передаточное число заезда; уклон по высоте GPS, если он от 3 %. Это оценка: на точность влияют ветер, масса и шины, " +
+                                "поэтому сравнивайте свои заезды между собой на одной передаче, в похожих условиях. Пока открыт этот экран и газ в полу, " +
+                                "ЭБУ опрашивается чаще, а предупреждения проверяются реже: остальные значения приходят только раз в несколько секунд. В заезд идут " +
+                                "только разгоны при открытом экране. Через ELM327 замеры идут слишком редко для диностенда.", 12.sp, C.Sub)
+                        }
+                    }
+                }
+                // on a low screen the mass and the words left half a line of the runs: there it all is one list
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    if (maxHeight < LocalCar.current.secondary.lineDp() * 18) LazyColumn(Modifier.fillMaxSize(), state = list) { rows(); item(key = "mass") { below() } }
+                    else Column(Modifier.fillMaxSize()) { LazyColumn(Modifier.weight(1f), state = list) { rows() }; below() }
                 }
             }
         },
     )
     labelRun?.let { r -> RunLabelDialog(r) { labelRun = null } }
+    if (recount) DynoRecountDialog(runs, cur, { chosen, kg -> scope.launch(Dispatchers.IO) { Perf.recountDyno(chosen, kg) } }) { recount = false }
 }
+
+/** The mass a run is counted with, and the one it was driven with when that is another. */
+internal fun dynoMass(r: DynoRun): String =
+    if (r.recountKg == null) "масса %.0f кг".format(r.massKg) else "пересчитан: масса %.0f кг вместо %.0f".format(r.countKg, r.massKg)
 
 private fun dynoTitle(r: DynoRun) = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date(r.startMs)) + (r.label?.let { " «$it»" } ?: "")
 
@@ -445,13 +478,19 @@ private fun LapsTab(analyse: (java.io.File) -> Unit) {
         Panel(Modifier.weight(0.9f).fillMaxHeight()) {
             PanelTitle(Lucide.Flag, "Секундомер кругов")
             Spacer(Modifier.height(8.dp))
-            T(if (!lap.lineSet) "Встаньте на линии старта/финиша и нажмите кнопку. Круг засчитывается, когда машина проезжает в 25 м от этой точки после отъезда дальше 60 м."
-            else "Линия старта задана. Каждое прохождение рядом с ней — новый круг.", 13.sp, C.Sub)
-            Spacer(Modifier.height(12.dp))
-            FitValue(if (lap.running) lapTime(lap.currentSec) else "—", "", 64f, Modifier.fillMaxWidth().height(90.dp), C.highlight(C.Violet), everyMs = 0L)
-            lap.laps.lastOrNull()?.let { T("последний ${lapTime(it.sec)}", 16.sp) }
-            lap.best?.let { T("лучший ${lapTime(it)}", 16.sp, C.Green) }
-            Spacer(Modifier.weight(1f))
+            // the words scroll on a low screen and the buttons stay: they were pushed out of the panel there
+            Column(Modifier.weight(1f).fillMaxWidth().cueScroll(null)) {
+                // the time first: what is looked at on the track
+                if (lap.lineSet) {
+                    FitValue(if (lap.running) lap.currentText else "—", "", 64f, Modifier.fillMaxWidth().height(90.dp), C.highlight(C.Violet), everyMs = 0L)
+                    lap.laps.lastOrNull()?.let { T("последний ${it.text}", 16.sp) }
+                    lap.bestLap?.let { T("лучший ${it.text}", 16.sp, C.Green) }
+                    Spacer(Modifier.height(12.dp))
+                }
+                T(if (!lap.lineSet) "Встаньте на линии старта/финиша и нажмите кнопку. Круг засчитывается, когда машина проезжает в 25 м от этой точки после отъезда дальше 60 м."
+                else "Линия старта задана. Каждое прохождение рядом с ней — новый круг.", 13.sp, C.Sub)
+            }
+            Spacer(Modifier.height(8.dp))
             ActionButton("Старт/финиш здесь", gps?.lat != null) { Perf.setLapLine(gps) }
             Spacer(Modifier.height(8.dp))
             ActionButton("Сбросить круги", lap.lineSet, danger = true) { Perf.clearLaps() }
@@ -480,7 +519,7 @@ private fun LapsTab(analyse: (java.io.File) -> Unit) {
                 if (current.any) { T("● ", 13.sp, C.Violet); T(if (lap.running) "текущий круг   " else "к линии старта   ", 13.sp, C.Sub) }
                 if (shown != null) {
                     T("● ", 13.sp, C.Orange)
-                    T("круг ${lap.laps.indexOf(shown) + 1}  ${lapTime(shown.sec)}" + if (shown.sec == lap.best) " (лучший)" else "", 13.sp, C.Sub)
+                    T("круг ${lap.laps.indexOf(shown) + 1}  ${shown.text}" + if (shown.sec == lap.best) " (лучший)" else "", 13.sp, C.Sub)
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -488,7 +527,8 @@ private fun LapsTab(analyse: (java.io.File) -> Unit) {
         }
         Panel(Modifier.weight(0.9f).fillMaxHeight()) {
             PanelTitle(Lucide.Timer, "Круги")
-            LazyColumn {
+            if (lap.laps.isEmpty()) EmptyNote(Lucide.Flag, "Кругов ещё нет. Первый появится здесь, когда машина вернётся к линии старта")
+            else LazyColumn {
                 items(lap.laps.withIndex().reversed().toList(), key = { it.value.timeMs }) { (i, l) ->
                     val f = Perf.logFile(l.log, l.demo)
                     Row(
@@ -498,7 +538,7 @@ private fun LapsTab(analyse: (java.io.File) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         T("Круг ${i + 1}" + if (l.demo) " · демо" else "", 14.sp, C.Sub, modifier = Modifier.weight(1f))
-                        T(lapTime(l.sec), 15.sp, if (l.sec == lap.best) C.Green else C.Text, FontWeight.SemiBold)
+                        T(l.text, 15.sp, if (l.sec == lap.best) C.Green else C.Text, FontWeight.SemiBold)
                         if (f != null) IconTap(Lucide.ChartLine, "Графики", { analyse(f) }, Modifier.padding(start = 6.dp), tint = C.Violet, iconSize = 22.dp)
                     }
                 }

@@ -15,6 +15,8 @@ object I18n {
     const val CACHE_MAX = 512
     private const val MISSING_MAX = 2000
     private const val DEPTH_MAX = 4
+    /** More sentences than this in one text are not joined again: a page of help, not a warning. */
+    private const val SENTENCES_MAX = 12
 
     /** Number runs of a text, the k-th as this char + k: the same sentence with other numbers is one cache line. */
     private const val MARK = ''
@@ -461,7 +463,38 @@ object I18n {
                 if (done && found) return Hit(b.toString(), true)
                 if (found && partial == null) partial = Hit(b.toString(), false)
             }
-            return partial ?: byWords(s)
+            return bySentences(s, depth, run)?.takeIf { it.done || partial == null } ?: partial ?: byWords(s)
+        }
+
+        /**
+         * A line of several sentences with others joined on («…IAM сейчас 0.50. Это нормально. » + «Сброс случается…»): split
+         * at every stop its own sentences are no lines, and the warning came out half in Russian. The longest run of
+         * sentences that is a line goes first. Null when there is none of two or more.
+         */
+        private fun bySentences(s: String, depth: Int, run: Run): Hit? {
+            val parts = s.split(". ")
+            if (parts.size !in 3..SENTENCES_MAX) return null
+            val b = StringBuilder(s.length)
+            var k = 0
+            var joined = false
+            var done = true
+            while (k < parts.size) {
+                if (k > 0) b.append(". ")
+                var n = if (k == 0) parts.size - 1 else parts.size - k
+                var line: String? = null
+                while (n >= 2) {
+                    val piece = parts.subList(k, k + n).joinToString(". ")
+                    line = exact[piece] ?: byNumbers(piece) ?: byHoles(piece, depth + 1, run)?.takeIf { it.done }?.text
+                    if (line != null) break
+                    n--
+                }
+                if (line != null) { joined = true; b.append(line); k += n; continue }
+                val h = if (hasCyrillic(parts[k])) resolve(parts[k], depth + 1, run) else Hit(parts[k], true)
+                if (h == null || !h.done) done = false
+                b.append(h?.text ?: parts[k])
+                k++
+            }
+            return if (joined) Hit(b.toString(), done) else null
         }
 
         /** A number and a word or two, all of them known: «дроссель 26», «2.31 мс». Never a half translation. */

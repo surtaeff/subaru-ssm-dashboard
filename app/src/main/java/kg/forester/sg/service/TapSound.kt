@@ -118,7 +118,10 @@ object TapSound {
                 // would say the head unit reacts to any Android sound, focus or not
                 if (logged < 3) { logged++; kg.forester.sg.ssm.SsmTrace.log("tap: click, no focus (unit source ${Fyt.appId.value})", keep = true) }
                 AudioWatch.act("tap click")
-                return pool?.play(id, gain, gain, 1, 0, 1f) ?: 0
+                val stream = pool?.play(id, gain, gain, 1, 0, 1f) ?: 0
+                // only the log: on NWD units any sound of ours may stop the phone's music
+                if (stream != 0) runCatching { (kg.forester.sg.service.audio.AudioPlatforms.known()?.bt as? kg.forester.sg.service.audio.BtVoicePath)?.ourSound("click") }
+                return stream
             }
             override fun stop(stream: Int) { pool?.stop(stream) }
         }, { handler.post(it) }, on, level)

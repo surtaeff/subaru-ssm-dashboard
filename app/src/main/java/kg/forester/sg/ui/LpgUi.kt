@@ -182,7 +182,7 @@ fun LpgCard(modifier: Modifier) {
                         }
                     }
                 }
-                if (l.rangeKm != null) StatLine("Запас хода на газу", fmt(DistanceUnits.distance(l.rangeKm), 0), DistanceUnits.distanceUnit, "Запас хода на газу", "Запас хода на газу", size)
+                if (l.rangeKm != null) StatLine("Запас хода на газу", about(fmt(DistanceUnits.distance(l.rangeKm), 0)), DistanceUnits.distanceUnit, "Запас хода на газу", "Запас хода на газу", size)
                 StatLine(
                     "Средний расход газа", fmt(l.avgPer100?.let { Metrics.gasPer100Shown(it, l.methane) }), Metrics.gasPer100Unit(l.methane, long = true),
                     "Средний расход газа", "Средний расход газа", size, Metrics.gasPer100Unit(l.methane),

@@ -255,8 +255,8 @@ private fun lerpColor(a: Color, b: Color, k: Float) = androidx.compose.ui.graphi
 /** The car's speed in big digits; the road's limit beside it in a red ring, when 2GIS gives one. */
 @Composable
 private fun SpeedAndLimit(limitKmh: Double?, over: Boolean, big: Boolean, speedShown: Boolean, m: Modifier) {
-    val v by Repo.live.collectAsState()
-    val speed = v.speedKmh?.let { DistanceUnits.speed(it) }
+    val live = Repo.live.collectAsState()
+    val speed by rememberDigits { live.value.speedKmh?.let { DistanceUnits.speed(it).toString() } ?: "—" }
     Row(m, verticalAlignment = Alignment.CenterVertically) {
         // a speedometer card lying over this one shows the speed already
         if (speedShown) Column(
@@ -264,7 +264,7 @@ private fun SpeedAndLimit(limitKmh: Double?, over: Boolean, big: Boolean, speedS
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            T(speed?.toString() ?: "—", if (big) 30.sp else 22.sp, if (over) Color(0xFFFF5252) else Color.White, FontWeight.Bold, maxLines = 1)
+            T(speed, if (big) 30.sp else 22.sp, if (over) Color(0xFFFF5252) else Color.White, FontWeight.Bold, maxLines = 1)
             T(DistanceUnits.speedUnit, 11.sp, Ink.copy(alpha = 0.6f), maxLines = 1)
         }
         if (limitKmh != null) {

@@ -97,11 +97,12 @@ internal fun rememberGaugeInds(): State<GaugeInds> {
         derivedStateOf {
             val live = e.value
             val t = trip.value
+            val g = gear()
             GaugeMath.indicators(
                 IndInputs(
-                    fuelLeftL = t.fuelLeftL, tankL = GaugeMath.shownTank(Repo.settings.tankL, Repo.demoOn.value), rangeKm = t.rangeKm,
+                    fuelLeftL = t.fuelLeftL, tankL = GaugeMath.shownTank(Repo.settings.tankL, Repo.demoOn.value), fuelPart = t.fuelShare, rangeKm = t.rangeKm,
                     volts = live.batteryV, coolantC = live.coolantC,
-                    gear = gear(), selector = tcu.value?.range,
+                    gear = g?.text, gearOld = g?.old == true, selector = tcu.value?.range,
                     tripKm = t.trip?.distanceKm, odoKm = odo.value,
                     codes = codes.value, connected = link.value == LinkState.CONNECTED, clock = clock.value,
                     km = km, volt = volt, litre = litre,
@@ -510,7 +511,7 @@ internal class DesignArt(
         if (left > 0 && i.battery != null) { ind(glyphs.battery, i.battery, x, y, layout.rowText); y += layout.rowH; left-- }
         if (left > 0) {
             if (i.selector != null) strip(i, x, y, layout.rowText * 1.1f)
-            else i.gear?.let { put(it.text, x, y, layout.rowText * 1.3f, st.value, bold) }
+            else i.gear?.let { put(it.text, x, y, layout.rowText * 1.3f, st.value.aged(it.old), bold) }
         }
     }
 
@@ -597,7 +598,7 @@ internal class DesignArt(
                     miniBar(glyphs.coolant, i.coolant, cx, y, bh)
                     miniBar(glyphs.battery, i.battery, cx + r * 0.2f, y, bh)
                     check(i.check, cx + r * 0.42f, cy + r * 0.74f)
-                    i.gear?.let { put(it.text, cx - r * 0.42f, cy + r * 0.74f, r * 0.13f, st.value, bold) }
+                    i.gear?.let { put(it.text, cx - r * 0.42f, cy + r * 0.74f, r * 0.13f, st.value.aged(it.old), bold) }
                 }
             }
             GaugeDesign.HUD_BLUE -> {
@@ -693,7 +694,7 @@ internal class DesignArt(
                 hub(r * 0.11f, st.hub ?: Color(0xFF26282D))
                 if (parts.indicators) {
                     check(i.check, cx, cy + r * 0.75f)
-                    i.gear?.let { put(it.text, cx - r * 0.3f, cy + r * 0.75f, r * 0.12f, st.unit, bold) }
+                    i.gear?.let { put(it.text, cx - r * 0.3f, cy + r * 0.75f, r * 0.12f, st.unit.aged(it.old), bold) }
                     if (window == ClassicWindow.OTHER) i.trip?.takeIf { i.odo != null }?.let { put(it.text, cx + r * 0.32f, cy + r * 0.75f, r * 0.09f, st.unit) }
                 }
             }
@@ -739,7 +740,7 @@ internal class DesignArt(
                 }
                 if (parts.indicators) {
                     val gx = cx + r * 0.33f
-                    i.gear?.let { put(it.text, gx, cy - r * 0.04f, r * 0.18f, Color(0xFF7CFC9A), bold) }
+                    i.gear?.let { put(it.text, gx, cy - r * 0.04f, r * 0.18f, Color(0xFF7CFC9A).aged(it.old), bold) }
                     if (i.gear == null) i.selector?.let { put(it.text, gx, cy - r * 0.04f, r * 0.14f, Color(0xFF7CFC9A), bold) }
                     ind(glyphs.fuel, i.fuel, cx - r * 0.02f, cy + r * 0.42f, r * 0.075f)
                     check(i.check, cx, cy - r * 0.46f)

@@ -150,7 +150,7 @@ fun GMeterCard(info: String, m: Modifier, big: Boolean = false) {
             Column(Modifier.weight(1f)) {
                 FitText("бок $latText g", if (big) LocalCar.current.label else LocalCar.current.secondary, Modifier.fillMaxWidth())
                 FitText(if (speedingUp) "разгон $lonText g" else "тормоз $lonText g", if (big) LocalCar.current.label else LocalCar.current.secondary, Modifier.fillMaxWidth())
-                FitText(peaks, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
+                FitText(peaks, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3, min = (LocalCar.current.secondary.value * 0.75f).sp)
                 FitText(source, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub)
             }
         }
@@ -168,10 +168,20 @@ fun InclineCard(info: String, m: Modifier) {
             }
             st.gradePct?.let { T("уклон %+.0f %%".format(it), LocalCar.current.secondary, C.Sub, modifier = Modifier.align(Alignment.TopEnd), maxLines = 1) }
         } else {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                FitValue(st.gradePct?.let { "%+.0f".format(it) } ?: "—", "% уклон", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f), widest = "+88")
-                FitText(if (st.hasSensor) "Датчик есть: обнулите его в «Замеры» → «G-метр и крен» на ровном месте"
-                else "Уклон по GPS. Крена нет: в магнитоле нет датчика наклона", LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
+            val car = LocalCar.current
+            val grade = st.gradePct?.let { "%+.0f".format(it) } ?: "—"
+            val why = if (st.hasSensor) "Датчик есть: обнулите его в «Замеры» → «G-метр и крен» на ровном месте"
+            else "Уклон по GPS. Крена нет: в магнитоле нет датчика наклона"
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                // a low card: beside each other, or the words left the figure a line two millimetres high
+                if (maxHeight < car.secondary.lineDp() * 2 + car.value.lineDp()) Row(Modifier.fillMaxSize(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    FitValue(grade, "% уклон", car.value.value, Modifier.weight(1f).fillMaxHeight(), widest = "+88")
+                    FitText(why, car.secondary, Modifier.weight(1.6f), C.Sub, maxLines = 4, min = (car.secondary.value * 0.7f).sp)
+                }
+                else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                    FitValue(grade, "% уклон", car.value.value, Modifier.fillMaxWidth().weight(1f), widest = "+88")
+                    FitText(why, car.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
+                }
             }
         }
     }
@@ -237,7 +247,7 @@ fun IamCard(info: String, m: Modifier) {
                 FitText(listOfNotNull(
                     g.fbkc?.let { "FBKC %.1f°".format(it) }, g.flkc?.let { "FLKC %.1f°".format(it) },
                 ).joinToString(" · ").ifEmpty {
-                    if (iam == null) "IAM нет в определениях этой прошивки: пришлите ROM ID из Настроек, поищем адрес" else ""
+                    if (iam == null && g.noIam) "IAM нет в определениях этой прошивки: пришлите ROM ID из Настроек, поищем адрес" else ""
                 }, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 2)
             }
         }
@@ -257,7 +267,7 @@ fun BoostTargetCard(info: String, m: Modifier) {
             val top = maxOf(1.4f, boostTop, (target ?: 0f) + 0.1f)
             Bar("цель", target, top, C.Blue)
             Bar("факт", fact, top, if (target != null && fact != null && fact > target + 0.15f) C.Red else C.Green)
-            if (target == null) FitText("цели нет в определениях этой прошивки", LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub)
+            if (target == null && g.noTarget) FitText("цели нет в определениях этой прошивки", LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub)
         }
     }
 }
@@ -343,15 +353,14 @@ fun LapCard(info: String, m: Modifier) {
     // a preset's picture: a lap under way, as it looks on a track day
     val lap = if (LocalFrozen.current != null) kg.forester.sg.service.LapState(true, true, 63.42f,
         listOf(kg.forester.sg.service.Lap(98.71f, 0L), kg.forester.sg.service.Lap(97.36f, 1L))) else p.lap
-    fun time(sec: Float) = "%d:%05.2f".format((sec / 60).toInt(), sec % 60)
     Card(m, Lucide.Flag, "Круг", info) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-            FitValue(if (lap.running) time(lap.currentSec) else "—", "", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f),
+            FitValue(if (lap.running) lap.currentText else "—", "", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f),
                 C.Violet, widest = "8:88.88", everyMs = 0L)
             FitText(when {
                 !lap.lineSet -> "старт/финиш ставится в «Замеры» → «Круги»"
                 lap.laps.isEmpty() -> "первый круг"
-                else -> "последний ${time(lap.laps.last().sec)}" + (lap.best?.let { " · лучший ${time(it)}" } ?: "")
+                else -> "последний ${lap.laps.last().text}" + (lap.bestLap?.let { " · лучший ${it.text}" } ?: "")
             }, LocalCar.current.secondary, Modifier.fillMaxWidth(), if (lap.lineSet) C.Sub else C.Orange)
         }
     }
@@ -381,6 +390,10 @@ fun TyresCard(info: String, m: Modifier) {
     val t by Repo.tyres.collectAsState()
     val searching by kg.forester.sg.service.Tpms.status.collectAsState()
     val min = Repo.settings.tpmsMinBar
+    // a low or leaking tyre stays however long ago it was heard: how long, in minutes, beside it
+    val now by androidx.compose.runtime.produceState(kg.forester.sg.data.Mono.ms(), t) {
+        while (true) { value = kg.forester.sg.data.Mono.ms(); kotlinx.coroutines.delay(30_000) }
+    }
     Card(m, Lucide.Disc3, "Давление в шинах", info) {
         if (t.isEmpty()) {
             FitText(if (Repo.settings.tpms) searching.ifEmpty { "ищу датчики…" } else "включите в «Мониторинг» → «Шины»", LocalCar.current.secondary, Modifier.align(Alignment.Center), C.Sub, maxLines = 3)
@@ -389,7 +402,8 @@ fun TyresCard(info: String, m: Modifier) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     for (w in listOf(a, b)) {
                         val r = t[w]
-                        T(r?.let { "%.1f".format(it.bar) } ?: "—", LocalCar.current.label,
+                        val old = r != null && now - r.timeMs >= kg.forester.sg.service.TyreReading.STALE_MS
+                        T(r?.let { "%.1f".format(it.bar) + if (old) " · ${it.age(now)} мин" else "" } ?: "—", LocalCar.current.label,
                             if (r == null) C.Sub else if (r.bar < min || r.leak) C.Red else C.Text, FontWeight.SemiBold)
                     }
                 }
@@ -428,14 +442,19 @@ fun ServiceCard(info: String, m: Modifier) {
 fun SensorSlotCard(k: Int, info: String, m: Modifier) {
     val avail by Repo.rrAvailable.collectAsState()
     val values by Repo.rrValues.collectAsState()
+    val distrust by Repo.rrDistrust.collectAsState()
     Repo.watchVersion.collectAsState().value
     Repo.slotVersion.collectAsState().value
     val chosen = Repo.settings.slot(k)
     if (chosen.isNotEmpty()) {
         val ind = Metrics.of(chosen, avail)
-        val v by metricSlot(rememberMetricCtx(), chosen to avail) { ind?.read(it) }
-        Card(m, ind?.icon ?: Lucide.ListChecks, ind?.title ?: chosen.removePrefix("rr:"), info) {
+        val ctx = rememberMetricCtx()
+        val v by metricSlot(ctx, chosen to avail) { ind?.read(it) }
+        WantsTcu(chosen, "")
+        if (ind != null) saidOf(ctx, ind)
+        Card(m.dimOld(ind, ctx), ind?.icon ?: Lucide.ListChecks, ind?.title ?: chosen.removePrefix("rr:"), info) {
             if (ind == null) FitText("Параметр появится, когда приложение подключится к машине", LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3)
+            else if (v == null && chosen.removePrefix("rr:") in distrust) FitText("— " + ROM_WRONG, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3)
             else FitValue(ind.text(v), ind.unit, LocalCar.current.value.value, Modifier.fillMaxSize(), if (ind.warn(v)) C.Orange else C.Ink, widest = "888.8")
         }
         return
@@ -445,7 +464,8 @@ fun SensorSlotCard(k: Int, info: String, m: Modifier) {
     Card(m, Lucide.ListChecks, p?.name ?: "Датчик $k", info) {
         if (p == null) FitText("Выберите показатель кнопкой со списком в режиме редактирования (долгое нажатие) " +
             "или отметьте параметр на экране «Датчики» — $k-й по списку появится здесь", LocalCar.current.secondary, Modifier.fillMaxSize(), C.Sub, maxLines = 4)
-        else FitValue(p.text(values[p.id]), p.unitsRu, LocalCar.current.value.value, Modifier.fillMaxSize(), widest = "888.8")
+        else if (values[p.id] == null && p.id in distrust) FitText("— " + ROM_WRONG, LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3)
+        else FitValue(p.shownText(values[p.id]), p.shownUnit, LocalCar.current.value.value, Modifier.fillMaxSize(), widest = "888.8")
     }
 }
 

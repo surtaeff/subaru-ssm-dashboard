@@ -355,15 +355,17 @@ class LinkDropTest {
     }
 
     @Test fun partsAreEven() {
+        // from 0x40 on: no two-byte value among them to keep whole (see ReadSplitTest for those)
+        val addrs = IntArray(33) { 0x40 + it }
         val t = Sized()
         val c = SsmClient(t)
         c.presetReadLimit(12)
-        assertArrayEquals(ByteArray(33) { (it + 1).toByte() }, c.read(IntArray(33) { it + 1 }))
+        assertArrayEquals(ByteArray(33) { (0x40 + it).toByte() }, c.read(addrs))
         assertEquals(listOf(11, 11, 11), t.sizes)
         val t8 = Sized()
         val c8 = SsmClient(t8)
         c8.presetReadLimit(8)
-        assertArrayEquals(ByteArray(33) { (it + 1).toByte() }, c8.read(IntArray(33) { it + 1 }))
+        assertArrayEquals(ByteArray(33) { (0x40 + it).toByte() }, c8.read(addrs))
         assertEquals(listOf(6, 6, 7, 7, 7), t8.sizes)
         t8.sizes.clear()
         c8.read(IntArray(16) { it + 1 })!!

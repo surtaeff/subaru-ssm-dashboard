@@ -382,7 +382,7 @@ private fun TablePage(cfg: SportCfg, m: Modifier) {
 // ---- the values ----
 
 /** One value as the display prints it. */
-data class SportValue(val label: String, val unit: String, val text: String, val warn: Boolean)
+data class SportValue(val label: String, val unit: String, val text: String, val warn: Boolean, /** The last one read, drawn dimmed. */ val old: Boolean = false)
 
 /** Labels in the Defi's short capitals for the values it shows by default; the rest use the catalogue's short name. */
 private val SportLabels = mapOf(
@@ -397,7 +397,8 @@ fun sportLabel(id: String, avail: List<kg.forester.sg.ssm.RrParam>): String =
 /** The values as States, each changing on its own, read by its [Cell] alone: a reading doesn't recompose the page. */
 @Composable
 private fun sportValues(ids: List<String>): List<androidx.compose.runtime.State<SportValue>> {
-    if ("gear" in ids) WantsTcu(Repo.gearShown)
+    // these stand for three seconds: without the more frequent reads they would be a dash most of the time
+    if (ids.any { it in kg.forester.sg.service.TcuCalm.FAST }) WantsTcu() else if ("gear" in ids) WantsTcu(Repo.gearShown)
     val ctx = rememberMetricCtx()
     val avail = Repo.rrAvailable.collectAsState()
     return remember(ids, ctx, avail) {
@@ -412,7 +413,7 @@ private fun sportValue(id: String, ctx: MetricCtx, avail: List<kg.forester.sg.ss
     return when (id) {
         // gauge pressure in bar with its sign, vacuum included, as the Defi's IN-MF.P.
         "boost" -> SportValue("НАДДУВ", "бар", e.gaugeKpa?.let { "%.2f".format(it / 100f) } ?: "—", false)
-        "gear" -> SportValue("ПЕРЕДАЧА", "", gearText(e, ctx.t), false)
+        "gear" -> SportValue("ПЕРЕДАЧА", "", gearText(e, ctx.t?.let { it.copy(gear = kg.forester.sg.service.TcuAge.gearShown(it, e)) }), false, kg.forester.sg.service.TcuAge.gearOld(ctx.t, e))
         "coolant" -> SportValue("ОЖ", "°C", e.coolantC?.toString() ?: "—", e.coolantC?.let { it >= 105 } == true)
         "battery" -> SportValue("АКБ", "В", e.batteryV?.let { "%.1f".format(it) } ?: "—", e.batteryV?.let { it < 12.0f || it > 15.2f } == true)
         else -> {
@@ -442,7 +443,7 @@ private fun DrawScope.printCell(v: SportValue, p: SportTheme, l: Float, t: Float
     val up = android.graphics.Paint().apply { isAntiAlias = true; textSize = h * 0.18f; color = p.label.toArgb(); textAlign = android.graphics.Paint.Align.RIGHT }
     val uw = if (unit.isEmpty()) 0f else up.measureText(unit) + h * 0.06f
     while (paint.measureText(v.text) > w - uw && paint.textSize > 8f) paint.textSize *= 0.92f
-    paint.color = (if (v.warn) p.red else p.text).toArgb()
+    paint.color = (if (v.warn) p.red else p.text.aged(v.old)).toArgb()
     canvas.drawText(v.text, l + w - uw, t + h * 0.88f, paint)
     if (unit.isNotEmpty()) canvas.drawText(unit, l + w, t + h * 0.88f, up)
 }
@@ -647,7 +648,7 @@ private fun Cell(value: androidx.compose.runtime.State<SportValue>, m: Modifier)
                 Spacer(Modifier.weight(1f))
                 if (head.unit.isNotEmpty()) Text(head.unit, maxLines = 1, style = TextStyle(fontSize = small * 0.85f, color = p.label, fontStyle = FontStyle.Italic))
             }
-            BigNumber(text, if (head.warn) p.red else p.text, Modifier.fillMaxWidth().weight(1f))
+            BigNumber(text, if (head.warn) p.red else p.text.aged(head.old), Modifier.fillMaxWidth().weight(1f))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(listOf(p.line, p.label.copy(alpha = 0.6f), p.line))))
         }
     }
@@ -699,12 +700,12 @@ private val Slanted = GenericShape { s, _ ->
 }
 
 /**
- * The gear: from the automatic's TCU when it answers, otherwise from revs per km/h by [kg.forester.sg.service.Gears]
- * (this car's learned ratios, else the usual Subaru gearboxes). "—" with the clutch down or between gears.
- * «M3» in the SportShift manual gate.
+ * The gear: from the automatic's TCU when it answers, otherwise from revs per km/h ([LensMath.gear], the same rule as
+ * the other gear figures: this car's learned ratios, else the usual Subaru gearboxes, those on a Subaru only). "—" with
+ * the clutch down, between gears and standing: a car standing in gear read «N» here. «M3» in the SportShift manual gate.
  */
 private fun gearText(e: kg.forester.sg.ssm.EcuSnapshot, tcu: kg.forester.sg.ssm.TcuSnapshot?): String {
     tcu?.gear?.takeIf { it > 0 }?.let { return if (tcu.range == "M") "M$it" else "$it" }
-    return kg.forester.sg.service.Gears.text(e.rpm, e.speedKmh, Repo.settings.gearbox == "at",
-        kg.forester.sg.service.RulesHost.diag.value.gears)
+    return LensMath.gear(null, e.rpm, e.speedKmh, kg.forester.sg.service.Gears.automatic(Repo.settings.gearbox),
+        kg.forester.sg.service.RulesHost.diag.value.gears, kg.forester.sg.data.CarKind.other.value) ?: "—"
 }

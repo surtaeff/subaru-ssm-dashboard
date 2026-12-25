@@ -22,6 +22,10 @@ data class TcuSnapshot(
     /** Engine vs turbine speed, % (needs the engine rpm, filled in by the service). */
     val slipPct: Float? = null,
     val lock: LockState = LockState.UNKNOWN,
+    /** How long what changes by the second may stand for, ms (service.TcuAge). */
+    val holdMs: Long = kg.forester.sg.service.TcuAge.SHOWN_MS,
+    /** The engine's rpm per km/h at this read, 0 standing, null not known: while it stays the gear does (service.TcuAge). */
+    val ratio: Float? = null,
 ) {
     /**
      * The selector in P or N (true), in a driving range (false), or not known (null). The factory idle figures are

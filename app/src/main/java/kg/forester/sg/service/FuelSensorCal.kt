@@ -71,11 +71,11 @@ class FuelSensorCal(ctx: Context, name: String = "fuelcal", private val vRange: 
         smoothMs = now
         val sm = smooth?.let { it + (x - it) * (dt * 0.12).coerceAtMost(1.0) } ?: x
         smooth = sm
-        if (stopped && knownLitres != null && now - lastLearnMs > 5000) {
+        if (stopped && knownLitres != null && kotlin.math.abs(now - lastLearnMs) > 5000) {
             lastLearnMs = now
             val i = bin(sm, u)
             sum[i] += knownLitres; cnt[i]++
-            if (now - lastSaveMs > 60_000) save(now)
+            if (kotlin.math.abs(now - lastSaveMs) > 60_000) save(now)
         }
         return lookup(sm, u, tankL)
     }

@@ -1,6 +1,9 @@
 package kg.forester.sg.ui
 
 import kg.forester.sg.service.Gears
+import kg.forester.sg.service.TcuAge
+import kg.forester.sg.ssm.EcuSnapshot
+import kg.forester.sg.ssm.TcuSnapshot
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.round
@@ -12,6 +15,9 @@ data class LensLayout(
     val outer: Boolean, val drum: Boolean,
     val ring: Float, val lens: Float, val disk: Float, val arc: Float,
 )
+
+/** A gear as shown: [old] when it is the last one the gearbox unit gave and a shift since then is possible; drawn dimmed. */
+data class ShownGear(val text: String, val old: Boolean = false)
 
 /** The arithmetic of the gauge «Линза»; the drawing is in LensDial.kt. Angles: 0 = 3 o'clock, clockwise. */
 object LensMath {
@@ -110,4 +116,8 @@ object LensMath {
         if (rpm == null || kmh == null) return null
         return Gears.estimate(rpm, kmh, automatic, learned, table = !otherMake)?.toString()
     }
+
+    /** [gear] for the screens: with the gearbox unit answering, what its last reading still says (see [TcuAge.gear]). */
+    fun shownGear(t: TcuSnapshot?, e: EcuSnapshot, automatic: Boolean, learned: List<Float>, otherMake: Boolean): ShownGear? =
+        gear(TcuAge.gearShown(t, e), e.rpm, e.speedKmh, automatic, learned, otherMake)?.let { ShownGear(it, TcuAge.gearOld(t, e)) }
 }

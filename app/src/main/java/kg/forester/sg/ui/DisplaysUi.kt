@@ -216,7 +216,7 @@ fun DisplayDetails(board: BoxBoard, id: Int, onGone: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
         (0 until d.slots).forEach { i ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (d.slots > 1) T("${i + 1}.", 14.sp, C.Sub, modifier = Modifier.width(28.dp))
+                if (d.slots > 1) T("${i + 1}.", 14.sp, C.Sub, modifier = Modifier.width(roomFor(28.dp, 14f)))
                 ItemPicker(d.items.getOrNull(i), now) { src ->
                     val items = (0 until maxOf(d.slots, d.items.size)).map { j -> if (j == i) src else d.items.getOrNull(j) ?: "" }
                     Displays.put(d.copy(items = items.dropLastWhile { it.isEmpty() }))
@@ -235,7 +235,7 @@ fun DisplayDetails(board: BoxBoard, id: Int, onGone: () -> Unit) {
         else listOfNotNull(if (d.kind.cs) Triple("CS", d.cs) { p: String -> d.copy(cs = p) } else null, Triple("DC", d.dc) { p -> d.copy(dc = p) })
         picks.forEach { (what, cur, set) ->
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                T(what, 14.sp, C.Sub, modifier = Modifier.width(40.dp).align(Alignment.CenterVertically))
+                T(what, 14.sp, C.Sub, modifier = Modifier.width(roomFor(40.dp, 14f)).align(Alignment.CenterVertically))
                 val owners = SensorBox.pinOwners(board, "disp:${d.id}")
                 board.outPins.forEach { p ->
                     val busy = p !in free || picks.any { it.first != what && it.second == p }

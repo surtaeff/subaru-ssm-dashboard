@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +13,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,7 +69,7 @@ internal fun SoundDialog(onClose: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             // «Готово» stays in sight, the rest scrolls
             Column(Modifier.weight(1f, fill = false).cueScroll(null)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (AudioFx.PRESETS.keys + if (cfg.preset == "Свой") listOf("Свой") else emptyList()).forEach { name ->
                     Pill(name, null, cfg.preset == name, 40.dp) { if (name != "Свой") AudioFx.setPreset(name) }
                 }
@@ -122,12 +120,12 @@ private fun Bands(hz: List<Float>, bands: List<Float>) {
     val second = C.theme.second
     val border = C.Border
     Column {
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            // the scale
-            Column(Modifier.fillMaxHeight().width(34.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                T("+%.0f".format(hi), 11.sp, C.Sub); T("0", 11.sp, C.Sub); T("%.0f".format(lo), 11.sp, C.Sub)
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+        val scale = LocalCar.current.secondary
+        AxisPlot(
+            listOf(0f to "+%.0f".format(hi), (if (hi > lo) hi / (hi - lo) else 0.5f) to "0", 1f to "%.0f".format(lo)),
+            scale, scale.asDp() * 1.8f, Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            Box(Modifier.fillMaxSize()) {
                 // the curve behind the bars
                 Canvas(Modifier.fillMaxWidth().fillMaxHeight()) {
                     if (bands.isEmpty()) return@Canvas
@@ -175,7 +173,7 @@ private fun Bands(hz: List<Float>, bands: List<Float>) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 34.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = scale.asDp() * 1.8f + AxisGap)) {
             hz.forEachIndexed { i, f ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     T("%+.1f".format(bands.getOrElse(i) { 0f }), 11.sp, C.Text, FontWeight.SemiBold)

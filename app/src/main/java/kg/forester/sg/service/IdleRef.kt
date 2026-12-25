@@ -122,6 +122,13 @@ object IdleRef {
         else -> null
     }
 
+    /**
+     * Where the intake cams of [e]'s engine may stand at a warm idle: its table's row, up to 10° on an EJ257 («около 5°»).
+     * No table (another make, FA/FB/EZ, a sports ECU): no source either, so only what no phaser at rest gives.
+     */
+    fun avcs(e: EngineInfo?): ClosedFloatingPointRange<Float> =
+        e?.let { forEngine(it) }?.rows?.firstOrNull { it.key == "avcs" }?.let { it.lo..it.hi } ?: -10f..10f
+
     /** The factory range written in [norm] ("29,5–37 кПа", "−10…+10 %", "±5°"); null for "около 700". */
     fun factory(norm: String): Pair<Float, Float>? {
         if (norm.startsWith("около")) return null

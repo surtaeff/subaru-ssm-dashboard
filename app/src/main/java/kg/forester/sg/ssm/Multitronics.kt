@@ -178,6 +178,7 @@ object Multitronics {
         throttlePct = v["TPS"],
         timingDeg = v["IGN"],
         fuelLevelPct = v["TANK"]?.takeIf { tankL > 0 }?.let { (it / tankL * 100).toFloat().coerceIn(0f, 100f) },
+        fuelLitres = v["TANK"],
     )
 
     /** The values beyond the regular sample, for «Датчики», the cards and the log. */

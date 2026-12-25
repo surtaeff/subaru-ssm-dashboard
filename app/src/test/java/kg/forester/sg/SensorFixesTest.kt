@@ -6,11 +6,16 @@ import kg.forester.sg.data.BoxSlot
 import kg.forester.sg.data.CanProfiles
 import kg.forester.sg.data.Derived
 import kg.forester.sg.data.SensorBox
+import kg.forester.sg.data.TripState
+import kg.forester.sg.data.Unread
+import kg.forester.sg.service.EngineGuard
 import kg.forester.sg.service.Gears
+import kg.forester.sg.service.GuardState
 import kg.forester.sg.ssm.CanImport
 import kg.forester.sg.ssm.DeadValue
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.EcuParams
+import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.RealDashXml
 import kg.forester.sg.ssm.SsmP1Defs
 import org.junit.Assert.assertEquals
@@ -59,6 +64,39 @@ class SensorFixesTest {
         // it moves: alive at once
         assertEquals(12f, d.feed(12f, 2000, t)!!, 0f)
         assertFalse(d.dead)
+    }
+
+    /** «Генератор» stood at 0 % for five minutes on every car of the logs before it became a dash. */
+    @Test fun anAlternatorDutyOfZeroIsNoneUntilItMoves() {
+        val d = DeadValue(zeroIsNone = true)
+        for (i in 0 until 10) assertNull(d.feed(0f, 800, i * 500L))
+        assertFalse(d.seen)
+        assertEquals(31f, d.feed(31f, 800, 5000L)!!, 0f)
+        assertTrue(d.seen)
+        // one that reports: a 0 is a 0 then
+        assertEquals(0f, d.feed(0f, 800, 5500L)!!, 0f)
+        d.reset()
+        assertNull(d.feed(0f, 800, 6000L))
+    }
+
+    /** 746T4Z4J answers 150 kPa: the boost goes by the replacement, which is no reading of the ECU's to show or log. */
+    @Test fun aBarometerOutOfRangeIsNotShown() {
+        val e = EcuSnapshot(mapKpa = 140f, atmKpa = 100f)
+        assertEquals(100f, e.baroKpa!!, 0f)
+        val standIn = e.copy(atmStandIn = true)
+        assertNull(standIn.baroKpa)
+        assertEquals(40f, standIn.gaugeKpa!!, 0f)
+        assertNull(EngineGuard.rangeSample(standIn, null, TripState(), null, GuardState())["atm"])
+        assertEquals(40f, EngineGuard.rangeSample(standIn, null, TripState(), null, GuardState()).getValue("gaugeKpa")!!, 0f)
+        // the same two on «Датчики»
+        assertNull(Unread.clean("P24", "kPa", 150.0, emptyMap()))
+        assertEquals(99.0, Unread.clean("P24", "kPa", 99.0, emptyMap())!!, 0.0)
+        Unread.altReported = false
+        assertNull(Unread.clean("P46", "%", 0.0, emptyMap()))
+        assertEquals(31.0, Unread.clean("P46", "%", 31.0, emptyMap())!!, 0.0)
+        Unread.altReported = true
+        assertEquals(0.0, Unread.clean("P46", "%", 0.0, emptyMap())!!, 0.0)
+        Unread.altReported = false
     }
 
     @Test fun aSteadyIdleProvesNothing() {
