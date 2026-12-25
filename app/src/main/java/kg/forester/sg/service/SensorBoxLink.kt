@@ -210,7 +210,7 @@ object SensorBoxLink {
 
     /** Every few seconds: ask a device nobody holds whether it is the box, read it while it is. */
     suspend fun loop(scope: CoroutineScope, usb: UsbManager, list: () -> List<UsbSerialDriver>, isAdapter: (UsbSerialDriver) -> Boolean,
-                     askPermission: (android.hardware.usb.UsbDevice) -> Unit) {
+                     askPermission: (android.hardware.usb.UsbDevice) -> Boolean) {
         var demoT = 0f
         while (scope.isActive) {
             if (Repo.demoOn.value) {
@@ -407,7 +407,7 @@ object SensorBoxLink {
 
     /** Starts the box loop next to the ECU one. */
     fun start(scope: CoroutineScope, usb: UsbManager, list: () -> List<UsbSerialDriver>, isAdapter: (UsbSerialDriver) -> Boolean,
-              askPermission: (android.hardware.usb.UsbDevice) -> Unit) {
+              askPermission: (android.hardware.usb.UsbDevice) -> Boolean) {
         notBox = isAdapter
         // before the ECU loop's first look: it waits for this loop to ask the serial devices first
         synchronized(lock) { first.holdAll(System.currentTimeMillis()) }

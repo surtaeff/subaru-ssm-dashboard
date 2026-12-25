@@ -424,6 +424,11 @@ class Settings private constructor(
         get() = p.getString("usbScreen", "{}")!!
         set(v) = p.edit().putString("usbScreen", v).apply()
 
+    /** The car's screen over Android Auto (JSON, see AutoDisplay). */
+    var autoDisplay: String
+        get() = p.getString("autoDisplay", "{}")!!
+        set(v) = p.edit().putString("autoDisplay", v).apply()
+
     /** The SensorBox displays (JSON, see Displays). */
     var displays: String
         get() = p.getString("displays", "[]")!!
@@ -1490,6 +1495,7 @@ object Repo {
             Relays.load()
             Displays.load()
             UsbScreen.load()
+            AutoDisplay.load(settings.autoDisplay, settings.carTurbo)
             FuelLine.load()
             navPosition.value = settings.navPosition
             miniPlayer.value = settings.miniPlayer

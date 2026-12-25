@@ -16,8 +16,8 @@ android {
         applicationId = "kg.forester.sg"
         minSdk = 23
         targetSdk = 34
-        versionCode = 66
-        versionName = "1.0-beta26"
+        versionCode = 67
+        versionName = "1.0-beta27"
         // Yandex Music's code sign-in («Войти с телефона») needs the official app's OAuth client secret. It is not in this
         // public repo: put yandexClientSecret=… into ~/.gradle/gradle.properties; without it that way in isn't offered
         // (the sign-in on Yandex's page and a pasted token need no secret)
@@ -153,6 +153,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.5")
     // installs the baseline profile (src/main/baseline-prof.txt) on units without a store to do it
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    // the car's screen over Android Auto (AutoCarService); -projected is what talks to a phone's Android Auto
+    // (its jsr305 is already here, from libs)
+    implementation("androidx.car.app:app:1.4.0") { exclude(group = "com.google.code.findbugs", module = "jsr305") }
+    implementation("androidx.car.app:app-projected:1.4.0") { exclude(group = "com.google.code.findbugs", module = "jsr305") }
     debugImplementation("androidx.metrics:metrics-performance:1.0.0-beta01")
     implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
     implementation("com.composables:icons-lucide:1.1.0")

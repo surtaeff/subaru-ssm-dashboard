@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Flame
+import com.composables.icons.lucide.Car
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Monitor
 import com.composables.icons.lucide.Usb
@@ -35,7 +36,8 @@ fun ExtraSensorSettings() {
     // each part only with its add-on on (Настройки → «Дополнения»); the tab itself goes when all three are off
     val on = kg.forester.sg.addons.Addons.state.collectAsState().value.on
     val parts = listOf("box" to kg.forester.sg.addons.AddonCatalog.SENSORBOX, "wideband" to kg.forester.sg.addons.AddonCatalog.WIDEBAND,
-        "screen" to kg.forester.sg.addons.AddonCatalog.USB_SCREEN).filter { it.second in on }.map { it.first }
+        "screen" to kg.forester.sg.addons.AddonCatalog.USB_SCREEN).filter { it.second in on }.map { it.first } +
+        if (kg.forester.sg.data.AutoDisplay.installed.collectAsState().value) listOf("auto") else emptyList()
     var part by remember { mutableStateOf(parts.firstOrNull() ?: "box") }
     if (part !in parts && parts.isNotEmpty()) part = parts.first()
     Column {
@@ -43,12 +45,14 @@ fun ExtraSensorSettings() {
             if ("box" in parts) Chip("SensorBox", part == "box", { part = "box" })
             if ("wideband" in parts) Chip("ШДК по USB", part == "wideband", { part = "wideband" })
             if ("screen" in parts) Chip("Цветной экран", part == "screen", { part = "screen" }, Lucide.Monitor)
+            if ("auto" in parts) Chip("Android Auto", part == "auto", { part = "auto" }, Lucide.Car)
         }
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f)) {
             when (part) {
                 "wideband" -> WidebandSettings()
                 "screen" -> UsbScreenSettings()
+                "auto" -> AutoDisplaySettings()
                 else -> SensorBoxSettings()
             }
         }

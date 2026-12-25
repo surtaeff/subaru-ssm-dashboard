@@ -41,7 +41,7 @@ object ScreenLink {
     }
 
     /** Every screen on USB gets its own session: two or three can be on at once. */
-    fun start(scope: CoroutineScope, ctx: Context, usb: UsbManager, askPermission: (android.hardware.usb.UsbDevice) -> Unit) {
+    fun start(scope: CoroutineScope, ctx: Context, usb: UsbManager, askPermission: (android.hardware.usb.UsbDevice) -> Boolean) {
         scope.launch(Dispatchers.IO) {
             while (isActive) {
                 // L1 («Дополнения»): the serial drivers are looked for only when an Espressif board is plugged in at all

@@ -37,6 +37,8 @@ class CarPulseApp : Application() {
         // beta11 crashed that way at ignition off (BK7Y68V2 and Роман, 2026-11-18): «lateinit property settings has not
         // been initialized» in EcuService.<init>. Repo.init is idempotent, MainActivity and EcuService still call it.
         kg.forester.sg.data.Repo.init(this)
+        kg.forester.sg.data.AutoDisplay.installed.value =
+            runCatching { packageManager.getPackageInfo(kg.forester.sg.data.AutoDisplay.HOST, 0); true }.getOrDefault(false)
     }
 }
 

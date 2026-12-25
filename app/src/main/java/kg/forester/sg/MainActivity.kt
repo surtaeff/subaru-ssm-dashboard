@@ -426,7 +426,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         RunTrail.note("activity: stop")
-        if (!Repo.settings.backgroundWork && !isChangingConfigurations) {
+        // (the car's screen over Android Auto still shows them)
+        if (!Repo.settings.backgroundWork && !isChangingConfigurations && !kg.forester.sg.data.AutoDisplay.session) {
             stopService(android.content.Intent(this, EcuService::class.java))
         }
         // off the screen nothing composes and no frame clock runs: the values are read again when it comes back
@@ -453,6 +454,7 @@ class MainActivity : ComponentActivity() {
     // The head unit brings its bars back after dialogs/app switches; hide them again.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        kg.forester.sg.service.WakeWatch.appFocused = hasFocus
         if (hasFocus) hideSystemBars()
     }
 

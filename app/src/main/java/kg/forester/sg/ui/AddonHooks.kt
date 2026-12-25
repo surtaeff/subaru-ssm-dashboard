@@ -60,11 +60,12 @@ object AddonsNav {
     }
 }
 
-/** The settings' tabs as now: «Датчики и экраны» only with SensorBox, the wideband or the USB screen on. */
+/** The settings' tabs as now: «Датчики и экраны» only with SensorBox, the wideband or the USB screen on, or on a phone with Android Auto. */
 @Composable
 fun settingsTabs(): List<SettingsTab> {
     val on = Addons.state.collectAsState().value.on
-    val hardware = listOf(AddonCatalog.SENSORBOX, AddonCatalog.WIDEBAND, AddonCatalog.USB_SCREEN).any { it in on }
+    val hardware = listOf(AddonCatalog.SENSORBOX, AddonCatalog.WIDEBAND, AddonCatalog.USB_SCREEN).any { it in on } ||
+        kg.forester.sg.data.AutoDisplay.installed.collectAsState().value
     return SETTINGS_TABS.filter { it.id != "sensors" || hardware }
 }
 

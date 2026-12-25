@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
+import kg.forester.sg.data.PageStore
 import kg.forester.sg.data.SCREEN_FIRMWARE
 import kg.forester.sg.data.ScreenLayout
 import kg.forester.sg.data.ScreenModel
@@ -342,26 +343,26 @@ private fun ScreenLook(id: String) {
 }
 
 @Composable
-private fun PagesBar(id: String, sel: Int, onSel: (Int) -> Unit) {
-    val cfg = UsbScreen.screens.collectAsState().value[id] ?: UsbScreen.cfgOf(id)
-    val shown = UsbScreen.pages.collectAsState().value[id] ?: 0
+internal fun PagesBar(id: String, sel: Int, st: PageStore = UsbScreen, onSel: (Int) -> Unit) {
+    val cfg = st.screens.collectAsState().value[id] ?: st.cfgOf(id)
+    val shown = st.pages.collectAsState().value[id] ?: 0
     Row(verticalAlignment = Alignment.CenterVertically) {
         T("Страницы", 16.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.width(10.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             cfg.pages.forEachIndexed { i, p -> Chip("${i + 1}. ${p.layout.title}" + if (i == shown) " ·" else "", i == sel, { onSel(i) }) }
-            Chip("+ страница", false, { UsbScreen.addPage(id, ScreenLayout.TILES4); onSel(UsbScreen.cfgOf(id).pages.size - 1) }, Lucide.Plus)
+            Chip("+ страница", false, { st.addPage(id, ScreenLayout.TILES4); onSel(st.cfgOf(id).pages.size - 1) }, Lucide.Plus)
         }
     }
 }
 
 /** The page as the screen will show it: the very bitmap the board gets, upright, three times a second. */
 @Composable
-private fun PagePreview(id: String, page: ScreenPage) {
+internal fun PagePreview(id: String, page: ScreenPage, st: PageStore = UsbScreen, car: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val cfg = UsbScreen.screens.collectAsState().value[id] ?: UsbScreen.cfgOf(id)
-    val (w, h, round) = ScreenRenderer.canvas(cfg)
-    val big = ScreenModel.of(cfg.model)?.big == true
+    val cfg = st.screens.collectAsState().value[id] ?: st.cfgOf(id)
+    val (w, h, round) = if (car) Triple(800, 440, false) else ScreenRenderer.canvas(cfg)
+    val big = car || ScreenModel.of(cfg.model)?.big == true
     var bmp by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(page, w, h, round, cfg.theme, big) {
         while (true) {
@@ -376,21 +377,22 @@ private fun PagePreview(id: String, page: ScreenPage) {
             bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
         }
     }
-    T((if (ScreenModel.of(cfg.model) == null) "Пример на круглом 466×466: выберите свою плату слева. " else "") +
+    if (car) T("Примерно так будет на экране машины: размер и форму задаёт магнитола, значения вживую", 12.sp, C.Sub)
+    else T((if (ScreenModel.of(cfg.model) == null) "Пример на круглом 466×466: выберите свою плату слева. " else "") +
         "Так будет на экране ${w}×${h}: те же дизайны стрелок, что на карточках, значения вживую", 12.sp, C.Sub)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PageEditor(id: String, page: ScreenPage, onRemoved: () -> Unit) {
-    val cfg = UsbScreen.screens.collectAsState().value[id] ?: UsbScreen.cfgOf(id)
+internal fun PageEditor(id: String, page: ScreenPage, st: PageStore = UsbScreen, car: Boolean = false, onRemoved: () -> Unit) {
+    val cfg = st.screens.collectAsState().value[id] ?: st.cfgOf(id)
     var picking by remember { mutableStateOf(false) }
     T("Как расположить", 15.sp, weight = FontWeight.SemiBold)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ScreenLayout.forBoard(ScreenModel.of(cfg.model)?.big == true).forEach { l ->
+        ScreenLayout.forBoard(car || ScreenModel.of(cfg.model)?.big == true).forEach { l ->
             Chip(l.title, page.layout == l, {
                 val items = if (page.items.size >= l.slots) page.items else page.items + UsbScreen.defaultItems(8).filter { it !in page.items }
-                UsbScreen.putPage(id, page.copy(layout = l, items = items.take(maxOf(l.slots, page.items.size))))
+                st.putPage(id, page.copy(layout = l, items = items.take(maxOf(l.slots, page.items.size))))
             })
         }
     }
@@ -403,7 +405,7 @@ private fun PageEditor(id: String, page: ScreenPage, onRemoved: () -> Unit) {
                 T("${i + 1}.", 14.sp, C.Sub, modifier = Modifier.width(28.dp))
                 ValuePicker(page.items.getOrNull(i)) { id ->
                     val items = (0 until maxOf(page.layout.slots, page.items.size)).map { j -> if (j == i) id else page.items.getOrNull(j) ?: "" }
-                    UsbScreen.putPage(id, page.copy(items = items.dropLastWhile { it.isEmpty() }))
+                    st.putPage(id, page.copy(items = items.dropLastWhile { it.isEmpty() }))
                 }
             }
         }
@@ -420,16 +422,16 @@ private fun PageEditor(id: String, page: ScreenPage, onRemoved: () -> Unit) {
         val o = DialOptions.parse(page.style)
         val hidden = o.noNumber
         StylePicker(
-            "Дизайн стрелки на цветном экране", o.base, plain = null, Modifier, target = "usbscreen",
+            if (car) "Дизайн стрелки на экране машины" else "Дизайн стрелки на цветном экране", o.base, plain = null, Modifier, target = "usbscreen",
             preview = { st, m -> Dial(3600f, 7000f, 1000f, 1000f, "об/мин", null, 6000f, m, st.copy(hideValue = hidden)) },
-            onPick = { UsbScreen.putPage(id, page.copy(style = o.copy(base = it).format())) }, onClose = { picking = false },
-            numberShown = !hidden, onNumber = { show -> UsbScreen.putPage(id, page.copy(style = o.copy(noNumber = !show).format())) },
+            onPick = { st.putPage(id, page.copy(style = o.copy(base = it).format())) }, onClose = { picking = false },
+            numberShown = !hidden, onNumber = { show -> st.putPage(id, page.copy(style = o.copy(noNumber = !show).format())) },
         )
     }
     Spacer(Modifier.height(12.dp))
     if (cfg.pages.size > 1) Chip("Убрать страницу", false, {
-        UsbScreen.removePage(id, page.id)
-        offerUndo("Страница убрана") { UsbScreen.cfgOf(id).let { c -> UsbScreen.put(id, c.copy(pages = (c.pages + page).sortedBy { it.id })) } }
+        st.removePage(id, page.id)
+        offerUndo("Страница убрана") { st.cfgOf(id).let { c -> st.put(id, c.copy(pages = (c.pages + page).sortedBy { it.id })) } }
         onRemoved()
     }, Lucide.Trash2)
     Spacer(Modifier.height(6.dp))

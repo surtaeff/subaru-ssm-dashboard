@@ -174,6 +174,8 @@ class EcuService : Service() {
     private var writeTimeoutStreak = 0
     /** The order the serial devices are tried in (see [UsbPick]), and the ones the last pick had. */
     private val usbPick = UsbPick()
+    /** When a USB device may be asked for: the system's own window goes first. */
+    private val usbAsk = UsbAsk()
     private var pickedFrom: Map<String, Boolean> = emptyMap()
     /**
      * The USB device open now and those an ECU init came through in this run, by vid:pid (a device re-enumerated after
@@ -229,6 +231,7 @@ class EcuService : Service() {
         super.onCreate()
         val createdAt = android.os.SystemClock.uptimeMillis()
         kg.forester.sg.RunTrail.note("service: create")
+        up = true
         Repo.init(this)
         // first: the system gives a started service a few seconds for it, and a weak unit may spend them on what follows
         startInForeground()
@@ -343,6 +346,7 @@ class EcuService : Service() {
 
     override fun onDestroy() {
         kg.forester.sg.RunTrail.note("service: destroyed")
+        up = false
         SsmTrace.log("service: destroyed", keep = true)
         wakeWatch.stop()
         scope.launch { tracker.shutdown() }
@@ -401,6 +405,7 @@ class EcuService : Service() {
     }
 
     private fun reconnectAdapter() {
+        usbAsk.again()
         if (!Repo.adapterReleased.value) return
         Repo.adapterReleased.value = false
         Repo.autoBtPause.reset()
@@ -417,6 +422,8 @@ class EcuService : Service() {
 
     /** No adapter in this round of the search: idle or not (see [IdlePolicy]); true while idle. */
     private suspend fun idleRound(usb: UsbManager): Boolean {
+        // the phone is in a car (Android Auto): dark and in a pocket, the search goes on
+        if (kg.forester.sg.data.AutoDisplay.session) { adapterThere(); return false }
         val change = idle.round(android.os.SystemClock.elapsedRealtime(), HeadUnitSign.headUnit(this), DeviceNow.interactive(this),
             DeviceNow.charging(this), runCatching { usb.deviceList.isNotEmpty() }.getOrDefault(false))
         if (change == true) {
@@ -549,11 +556,14 @@ class EcuService : Service() {
             triedHostFix = false
             if (!usb.hasPermission(driver.device)) {
                 Repo.link.value = LinkState.NO_PERMISSION
-                Repo.linkMessage.value = "Нет разрешения на USB: нажмите «OK» в окне Android (лучше с галочкой «по умолчанию»). " +
-                    "Окна нет — отключите и снова подключите кабель"
+                Repo.linkMessage.value = "Нет доступа к USB-кабелю: в окне Android поставьте галочку и нажмите «ОК». " +
+                    "Окна нет: подождите полминуты или отключите и снова подключите кабель"
                 requestUsbPermission(usb, driver.device)
-                delay(3000)
+                delay(1000)
                 continue
+            }
+            usbAsk.granted(driver.device.deviceName, android.os.SystemClock.elapsedRealtime())?.let {
+                SsmTrace.log("usb: %04X:%04X $it".format(driver.device.vendorId, driver.device.productId), keep = true)
             }
             if (!SensorBoxLink.claimForEcu(driver)) { delay(500); continue }
             Repo.link.value = LinkState.CONNECTING
@@ -3529,10 +3539,16 @@ class EcuService : Service() {
         }
     }
 
-    private fun requestUsbPermission(usb: UsbManager, device: android.hardware.usb.UsbDevice) {
+    /** Asks Android for [device] when it is time to (see [UsbAsk]); false: not now, the caller comes back. */
+    private fun requestUsbPermission(usb: UsbManager, device: android.hardware.usb.UsbDevice): Boolean {
+        usbAsk.present(runCatching { usb.deviceList.keys.toSet() }.getOrDefault(setOf(device.deviceName)))
+        val inFront = WakeWatch.appOnScreen && WakeWatch.appFocused
+        if (!usbAsk.due(device.deviceName, android.os.SystemClock.elapsedRealtime(), inFront)) return false
+        SsmTrace.log("usb: asking for %04X:%04X, app in front $inFront".format(device.vendorId, device.productId), keep = true)
         val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         val pi = PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags)
         usb.requestPermission(device, pi)
+        return true
     }
 
     // ---- GPS ----
@@ -3881,6 +3897,9 @@ class EcuService : Service() {
         }
 
         const val CHANNEL = "ecu"
+        /** The service runs in this process now. */
+        @Volatile var up = false
+            private set
         const val ACTION_USB_PERMISSION = "kg.forester.sg.USB_PERMISSION"
         const val ACTION_RESET_TRIP = "kg.forester.sg.RESET_TRIP"
         const val ACTION_START_GPS = "kg.forester.sg.START_GPS"

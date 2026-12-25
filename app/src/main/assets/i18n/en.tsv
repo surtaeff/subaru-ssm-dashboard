@@ -7145,3 +7145,18 @@ LED-кольца и таблица	LED rings and a table
 Короткие запросы с паузами, без быстрого опроса, ошибок и проверок при подключении. Показания обновляются примерно раз в 1–2 секунды. Для машин, где после подключения загораются лампы ABS или DCCD: поможет ли, пока не проверено	Short requests with pauses, no fast poll, no trouble codes and no checks on connecting. Readings update about every 1–2 seconds. For cars where the ABS or DCCD lamps light after connecting: whether it helps is not verified yet
 Кабель забирает другое приложение. Закройте его, CarPulse подключится сам	Another app keeps taking the cable. Close it and CarPulse will connect by itself
 разрежение	vacuum
+Нет доступа к USB-кабелю: в окне Android поставьте галочку и нажмите «ОК». Окна нет: подождите полминуты или отключите и снова подключите кабель	No access to the USB cable: in Android's window tick the box and press OK. No window: wait half a minute or unplug the cable and plug it in again
+Откройте CarPulse на телефоне	Open CarPulse on the phone
+Подключаюсь к машине…	Connecting to the car…
+Адаптер не найден	Adapter not found
+Нет доступа к адаптеру: посмотрите на телефон	No access to the adapter: look at the phone
+Машина сейчас не показывает CarPulse	The car is not showing CarPulse now
+На экране машины: {}×{}, {} к/с	On the car's screen: {}×{}, {} fps
+Как включить	How to turn it on
+В настройках телефона откройте Приложения → Android Auto → «Дополнительные настройки в приложении». Нажмите «Версия» 10 раз, затем меню ⋮ → «Настройки для разработчиков» → включите «Неизвестные источники»	In the phone's settings open Apps → Android Auto → “Additional settings in the app”. Tap “Version” 10 times, then menu ⋮ → “Developer settings” → turn on “Unknown sources”
+Подключите телефон к машине и откройте CarPulse в списке приложений на её экране	Connect the phone to the car and open CarPulse in the app list on its screen
+Нет в списке: Android Auto пропускает не все приложения не из Google Play. По отзывам, помогает установка этого же APK через программу King Installer. После обновления CarPulse её повторяют	Not in the list: Android Auto does not let in every app from outside Google Play. People report that installing this same APK with the King Installer app helps. It is repeated after each CarPulse update
+Провод Android Auto занимает USB телефона: адаптер ЭБУ нужен по Bluetooth или Wi-Fi, либо беспроводной Android Auto	The Android Auto cable takes the phone's USB: use a Bluetooth or Wi-Fi ECU adapter, or wireless Android Auto
+касанием	by a tap
+Примерно так будет на экране машины: размер и форму задаёт магнитола, значения вживую	About how it will look on the car's screen: the head unit sets the size and shape, the values are live
+Дизайн стрелки на экране машины	Dial design on the car's screen

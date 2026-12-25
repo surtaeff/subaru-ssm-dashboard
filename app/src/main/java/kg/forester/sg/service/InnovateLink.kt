@@ -44,7 +44,7 @@ object InnovateLink {
     const val AMBIGUOUS = "ШДК: не понял, какой из двух одинаковых адаптеров ШДК, а какой кабель ЭБУ, и кабель ЭБУ не трогаю. " +
         "Включите зажигание, чтобы контроллер слал данные, или подключите ШДК через адаптер с другим чипом"
 
-    fun start(scope: CoroutineScope, usb: UsbManager, askPermission: (UsbDevice) -> Unit) = scope.launch(Dispatchers.IO) {
+    fun start(scope: CoroutineScope, usb: UsbManager, askPermission: (UsbDevice) -> Boolean) = scope.launch(Dispatchers.IO) {
         try {
             while (isActive) {
                 val cfg = Wideband.config.value
@@ -95,8 +95,8 @@ object InnovateLink {
                     is WidebandPick.Permission -> {
                         drop()
                         pick.names.firstOrNull { it !in asked }?.let { n ->
-                            asked += n
-                            all.firstOrNull { it.device.deviceName == n }?.let { askPermission(it.device) }
+                            // not yet its turn (UsbAsk): asked for in a later round
+                            if (all.firstOrNull { it.device.deviceName == n }?.let { askPermission(it.device) } != false) asked += n
                         }
                         state(WidebandLinkState.PERMISSION, "Разрешите доступ к USB-адаптеру ШДК в окне Android")
                         delay(1000)

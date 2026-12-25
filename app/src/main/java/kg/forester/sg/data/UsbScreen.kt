@@ -146,25 +146,56 @@ data class ScreenInfo(val board: String, val w: Int, val h: Int, val round: Bool
 /** The firmware version shipped in the app (FW_VERSION in hardware/usbscreen/usbscreen.ino; a unit test keeps them equal). */
 const val SCREEN_FIRMWARE = 1
 
+/** Where the pages of a screen are kept and changed: the USB screens ([UsbScreen]), the car's own over Android Auto ([AutoDisplay]). */
+interface PageStore {
+    val screens: kotlinx.coroutines.flow.StateFlow<Map<String, ScreenCfg>>
+    /** The page each screen shows now (an index into its pages). */
+    val pages: MutableStateFlow<Map<String, Int>>
+
+    fun cfgOf(id: String): ScreenCfg
+
+    fun put(id: String, c: ScreenCfg)
+
+    fun putPage(id: String, p: ScreenPage) = cfgOf(id).let { c -> put(id, c.copy(pages = c.pages.map { if (it.id == p.id) p else it })) }
+
+    fun addPage(id: String, layout: ScreenLayout): ScreenPage {
+        val c = cfgOf(id)
+        val p = ScreenPage((c.pages.maxOfOrNull { it.id } ?: 0) + 1, layout, UsbScreen.defaultItems(layout.slots))
+        put(id, c.copy(pages = c.pages + p))
+        return p
+    }
+
+    fun removePage(id: String, pageId: Int) {
+        val c = cfgOf(id)
+        if (c.pages.size <= 1) return
+        put(id, c.copy(pages = c.pages.filter { it.id != pageId }))
+        pages.value = pages.value + (id to pageOf(id).coerceAtMost(cfgOf(id).pages.size - 1))
+    }
+
+    fun pageOf(id: String) = pages.value[id] ?: 0
+
+    fun next(id: String, step: Int = 1) { pages.value = pages.value + (id to (pageOf(id) + step).mod(cfgOf(id).pages.size.coerceAtLeast(1))) }
+}
+
 /**
  * The colour screens: two or three can hang on one head unit (a hub), each with its own settings, found again by its
  * chip id. The settings under "" are a screen set up before it was ever plugged in: the first new screen takes them.
  */
-object UsbScreen {
-    val screens = MutableStateFlow<Map<String, ScreenCfg>>(mapOf("" to ScreenCfg()))
+object UsbScreen : PageStore {
+    override val screens = MutableStateFlow<Map<String, ScreenCfg>>(mapOf("" to ScreenCfg()))
     /** Screens on USB now, by id. */
     val online = MutableStateFlow<Map<String, ScreenInfo>>(emptyMap())
     /** The USB device each screen on line is on, by id. */
     val devices = java.util.concurrent.ConcurrentHashMap<String, String>()
     val status = MutableStateFlow("")
     /** The page each screen shows now (an index into its pages). */
-    val pages = MutableStateFlow<Map<String, Int>>(emptyMap())
+    override val pages = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Frames a second really reaching each screen, for the settings. */
     val fps = MutableStateFlow<Map<String, Float>>(emptyMap())
     /** The screen the settings show. */
     val selected = MutableStateFlow("")
 
-    fun cfgOf(id: String): ScreenCfg = screens.value[id] ?: screens.value[""] ?: ScreenCfg()
+    override fun cfgOf(id: String): ScreenCfg = screens.value[id] ?: screens.value[""] ?: ScreenCfg()
 
     fun load() {
         screens.value = runCatching {
@@ -184,27 +215,7 @@ object UsbScreen {
         runCatching { Repo.settings.usbScreen = JSONObject().put("screens", m).toString() } // (no settings in the unit tests)
     }
 
-    fun put(id: String, c: ScreenCfg) { screens.value = screens.value + (id to c); save() }
-
-    fun putPage(id: String, p: ScreenPage) = cfgOf(id).let { c -> put(id, c.copy(pages = c.pages.map { if (it.id == p.id) p else it })) }
-
-    fun addPage(id: String, layout: ScreenLayout): ScreenPage {
-        val c = cfgOf(id)
-        val p = ScreenPage((c.pages.maxOfOrNull { it.id } ?: 0) + 1, layout, defaultItems(layout.slots))
-        put(id, c.copy(pages = c.pages + p))
-        return p
-    }
-
-    fun removePage(id: String, pageId: Int) {
-        val c = cfgOf(id)
-        if (c.pages.size <= 1) return
-        put(id, c.copy(pages = c.pages.filter { it.id != pageId }))
-        pages.value = pages.value + (id to pageOf(id).coerceAtMost(cfgOf(id).pages.size - 1))
-    }
-
-    fun pageOf(id: String) = pages.value[id] ?: 0
-
-    fun next(id: String) { pages.value = pages.value + (id to (pageOf(id) + 1) % cfgOf(id).pages.size.coerceAtLeast(1)) }
+    override fun put(id: String, c: ScreenCfg) { screens.value = screens.value + (id to c); save() }
 
     /**
      * A screen answered on USB: its settings by its id, or the ones set up for a screen not yet seen, or new ones for

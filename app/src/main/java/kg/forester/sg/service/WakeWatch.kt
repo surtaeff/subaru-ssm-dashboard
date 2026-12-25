@@ -196,6 +196,9 @@ class WakeWatch(private val ctx: Context, private val onSleptWake: () -> Unit, p
         /** Set by [MainActivity] between onResume and onPause. */
         @Volatile var appOnScreen = false
 
+        /** Its window has the focus: no window of the system's over it. */
+        @Volatile var appFocused = false
+
         private val engineStart = EngineStartFront()
 
         /** A service started this soon after the unit booted: the boot was the wake. */
