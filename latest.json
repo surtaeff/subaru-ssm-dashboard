@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta25",
- "name": "1.0-beta25",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta25/subaru-ssm-dashboard.apk",
- "size": 90037706,
- "notes": "Меньше подвисаний показаний по K-Line, давление в барах, скорость с поправкой или по GPS, крупнее цифры в приборах, радио на Topway, «Щадящий обмен», номер на Forester SH.",
+ "tag": "v1.0-beta26",
+ "name": "1.0-beta26",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta26/subaru-ssm-dashboard.apk",
+ "size": 90047289,
+ "notes": "IAM: о сбросе ЭБУ только если он виден, Bluetooth-музыка на Topway, ночные сцены движутся на слабых магнитолах, короче паузы по K-Line.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "82b9f2d22a23b41fccad1436de03c0958928739547ef2bff37b8916e5ed9b92c"
+ "sha256": "d873a5759362ca306819dec54b95835c8986f881c41bc180622ea8b027651c14"
 }
