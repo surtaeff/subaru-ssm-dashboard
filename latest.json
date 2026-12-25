@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta27",
- "name": "1.0-beta27",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta27/subaru-ssm-dashboard.apk",
- "size": 90168207,
- "notes": "Приборы на экране машины через Android Auto (проба), USB-кабель больше не спрашивает доступ двумя окнами сразу.",
+ "tag": "v1.0-beta28",
+ "name": "1.0-beta28",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta28/subaru-ssm-dashboard.apk",
+ "size": 90378747,
+ "notes": "Большая проверка всех показаний: старые и непроверенные значения больше не выдаются за текущие, опрос быстрее, экраны плавнее. Важно для Impreza STI с лампами ABS и DCCD.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "098ea70c7af36f07fa1b29732f5845d32232a3bfb4c504f836b8877fb572fa41"
+ "sha256": "3d3d3ca96a90443744683697c5212adb15fc2fb2ae326c19d313fa18624391e8"
 }
