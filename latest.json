@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta28",
- "name": "1.0-beta28",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta28/subaru-ssm-dashboard.apk",
- "size": 90378747,
- "notes": "Большая проверка всех показаний: старые и непроверенные значения больше не выдаются за текущие, опрос быстрее, экраны плавнее. Важно для Impreza STI с лампами ABS и DCCD.",
+ "tag": "v1.0-beta29",
+ "name": "1.0-beta29",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta29/subaru-ssm-dashboard.apk",
+ "size": 90389097,
+ "notes": "Наддув больше не застывает на ЭБУ, которые не берут все датчики в быстрый опрос. Проверка на холостых начинается и показывает, чего ждёт. Для каждой карточки можно выбрать, как часто её опрашивать.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "3d3d3ca96a90443744683697c5212adb15fc2fb2ae326c19d313fa18624391e8"
+ "sha256": "ffa388032899629fde4ce62492cfc2fd28be3a03420fd1db89552ac08a0c713b"
 }
