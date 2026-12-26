@@ -432,6 +432,7 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
                         Lucide.ZoomIn, s < 0.99f) { edit.setStyle(cfg.id, "scale:%.1f".format(java.util.Locale.US, s + 0.1f)) }
                 }
                 if (gauge) MenuAction(Lucide.Gauge, "Вид прибора", if (cfg.style.isEmpty()) C.Text else C.Violet) { menu = false; picking = true }
+                PollRateRow(cfg.id)
                 if (map) MenuAction(Lucide.Palette, "Вид карты", C.Violet) { menu = false; picking = true }
                 if (slot) MenuAction(Lucide.ListChecks, "Что показывает", C.Violet) { menu = false; picking = true }
                 if (own) MenuAction(Lucide.Palette, "Настроить вид", C.Violet) { menu = false; picking = true }
@@ -799,6 +800,37 @@ private fun MenuAction(icon: ImageVector, text: String, tint: Color = C.Text, on
         Spacer(Modifier.width(14.dp))
         T(text, 17.sp, if (tint == C.Red) C.Red else C.Text, maxLines = 1)
     }
+}
+
+/** The metric a card shows, for its place in the poll ([kg.forester.sg.data.PollRates]): a «Датчик N» card's own choice, a card's under its other name. */
+internal fun cardMetric(id: String, slot: (Int) -> String = { Repo.settings.slot(it) }): String = when {
+    Regex("s[1-6]").matches(id) -> slot(id.drop(1).toInt())
+    id == "iam" -> "iamV"
+    id == "btarget" -> "targetBoost"
+    else -> id
+}
+
+/**
+ * «Опрос» in the card's menu: this value more or less often than the rest. Only where the values are asked by address (SSM)
+ * and only for one that isn't in every request anyway; the line under it says what the choice does on this connection.
+ */
+@Composable
+private fun PollRateRow(card: String) {
+    val rates = kg.forester.sg.data.PollRates
+    val id = cardMetric(card)
+    val can = rates.offered(id)
+    if (can.isEmpty() || Repo.obdMode.collectAsState().value || kg.forester.sg.data.CanEcu.active || kg.forester.sg.data.CarKind.other.collectAsState().value) return
+    val now = rates.chosen.collectAsState().value[id] ?: kg.forester.sg.data.PollRate.USUAL
+    val at = can.indexOf(now).coerceAtLeast(0)
+    fun set(i: Int) { can.getOrNull(i)?.let { Repo.settings.pollRates = rates.with(rates.chosen.value, id, it) } }
+    MenuStepper("Опрос", now.title, Lucide.Minus, at < can.lastIndex, { set(at + 1) }, Lucide.Plus, at > 0) { set(at - 1) }
+    T(when {
+        // (an ELM327 has no stream: its values are asked in turns whatever the switch says)
+        Repo.settings.streamOn && kg.forester.sg.data.RrAge.turnMs == 0L -> "Быстрый опрос и так присылает всё сразу"
+        now == kg.forester.sg.data.PollRate.FAST -> "В каждом запросе, остальное чуть реже"
+        now == kg.forester.sg.data.PollRate.RARE -> "Раз в 10 секунд, остальное чаще"
+        else -> "Как решит приложение"
+    }, 12.sp, C.Sub, maxLines = 1, modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 4.dp))
 }
 
 /** A line of the card's edit menu with a pair of 56 dp buttons (left/right, narrower/wider) and the [value] between. */

@@ -933,7 +933,10 @@ class EcuService : Service() {
         val ask = slow.plan(read, kg.forester.sg.data.Mono.ms(), standing = (Repo.live.value.rpm ?: 0) < TURNING_RPM)
         val got = EcuLink.mutex.withLock { client.read(ask) } ?: return null
         val now = kg.forester.sg.data.Mono.ms()
-        return PlainRound(slow.fill(read, ask, got, now), ask, got, if (ask.size < read.size) slow.ages(read, now) else null)
+        val whole = slow.fill(read, ask, got, now)
+        // only the plain cables' turns: a K-line's come round in a second or two
+        kg.forester.sg.data.RrAge.turnMs = if (ask.size < read.size) slow.turnMs(read).coerceAtMost(TURN_TOP_MS) else 0L
+        return PlainRound(whole, ask, got, if (ask.size < read.size) slow.ages(read, now) else null)
     }
 
     /** A head unit's own serial chip (see [UsbPick.isUnitChip]): never taken for a cable, never reset. */
@@ -1358,11 +1361,9 @@ class EcuService : Service() {
      */
     private suspend fun wifiSession(explicit: Boolean): Boolean {
         val (host, port) = Repo.settings.wifiHost.split(':').let { it[0].trim() to (it.getOrNull(1)?.trim()?.toIntOrNull() ?: 35000) }
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        @Suppress("DEPRECATION")
-        val wifi = cm.allNetworks.firstOrNull {
-            cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
+        // of two networks at once (a phone with a wireless Android Auto dongle) the one the adapter's address is in
+        val pick = kg.forester.sg.data.WifiPick.of(this, host)
+        val wifi = pick?.found
         if (wifi == null) {
             if (explicit) {
                 Repo.link.value = LinkState.NO_CABLE
@@ -1371,10 +1372,8 @@ class EcuService : Service() {
             return false
         }
         if (!explicit) {
-            val prefix = host.substringBeforeLast('.') + "."
-            val addrs = cm.getLinkProperties(wifi)?.linkAddresses
-            val sameNet = addrs?.any { it.address.hostAddress?.startsWith(prefix) == true } == true
-            if (!sameNet) return false
+            if (!pick.same) return false
+            val addrs = (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).getLinkProperties(wifi)?.linkAddresses
             // a home network on the adapter's 192.168.0.x with no ELM327 in it (F87H4RUJ: 892 failed connects, one every
             // pass of the loop): tried again after a growing pause, at once on another network
             val net = "$wifi $addrs"
@@ -1395,9 +1394,13 @@ class EcuService : Service() {
                 // picked by hand: tried every few seconds, told when the reason changes or every 5 minutes
                 val now = android.os.SystemClock.elapsedRealtime()
                 val why = e.javaClass.simpleName
-                if (why != wifiFailTold || now - wifiFailToldMs > 300_000) { wifiFailTold = why; wifiFailToldMs = now; SsmTrace.log("wifi connect: $e") }
+                if (why != wifiFailTold || now - wifiFailToldMs > 300_000) {
+                    wifiFailTold = why; wifiFailToldMs = now
+                    SsmTrace.log("wifi connect: $e${if (pick.same) "" else " (no network of the adapter's address: another Wi-Fi is on)"}")
+                }
                 Repo.link.value = LinkState.NO_CABLE
-                Repo.linkMessage.value = "Wi-Fi адаптер $host:$port не отвечает"
+                Repo.linkMessage.value = if (pick.same) "Wi-Fi адаптер $host:$port не отвечает"
+                    else "Включён другой Wi-Fi, не сеть адаптера (обычно WiFi_OBDII, V-LINK…). Беспроводной Android Auto тоже занимает Wi-Fi телефона"
             } else {
                 val now = android.os.SystemClock.elapsedRealtime()
                 wifiAutoPause.failed(now)
@@ -1674,6 +1677,10 @@ class EcuService : Service() {
         var guard = false
         /** The camshafts' other sides in it: 2 with the valves' currents, 1 the angles alone, 0 none (see StreamExtras.sides). */
         var sides = 0
+        /** How many addresses of the rest of the watched list (see StreamExtras.moreRoom). */
+        var more = 0
+        /** Something of the watched list is not in the stream and is read apart from it. */
+        var apart = false
         /** The last whole frame: its addresses, bytes and time (see [streamList]). */
         var frame: Triple<IntArray, ByteArray, Long>? = null
         /** The watched ones that are not in the stream: last read apart, and whether their list is a new one. */
@@ -1683,8 +1690,17 @@ class EcuService : Service() {
         var droppedAtMs = 0L
         var startMs = 0L
 
-        fun none() { watched = false; guard = false; sides = 0 }
+        fun none() { watched = false; guard = false; sides = 0; more = 0 }
+
+        /** A frame came on this stream. */
+        fun framed() = extras.framed(watched, guard, sides > 0, more)
+
+        /** It gave none and was stopped after [run] of them: whether that is put down to what goes beside the regular list. */
+        fun silent(run: Int): Boolean = extras.silent(watched, run, guard, sides, more)
     }
+
+    /** How many of a watched list streamed beside the guard's few and how many didn't, by [watchKey] (StreamExtras.moreKnown). */
+    private val streamMore = HashMap<String, Pair<Int, Int>>()
 
     /**
      * The addresses of the stream about to start on [rom]: the regular ones [addrs] and what goes with them (into [load]).
@@ -1695,7 +1711,12 @@ class EcuService : Service() {
         // a list already read on its own needs no second read after each transmission request: that
         // would leave the stream silent for one more request every N × 250 ms
         // (the ones left out of the stream are read here each time it starts)
-        load.extras.before = watchKey(rom, ecuWatch.addresses) in streamedWatch
+        // everything comes in each frame now, nothing waits for its turn
+        kg.forester.sg.data.RrAge.turnMs = 0L
+        val listKey = watchKey(rom, ecuWatch.addresses)
+        load.extras.before = listKey in streamedWatch
+        if (load.extras.moreOk > 0) streamMore[listKey] = load.extras.moreOk to load.extras.moreBad
+        else streamMore[listKey]?.let { (ok, bad) -> load.extras.moreKnown(ok, bad) }
         if (load.extras.backIn(if (fragile) 0L else android.os.SystemClock.elapsedRealtime() - load.droppedAtMs))
             SsmTrace.log("fast poll: the watched addresses back in the stream once: " +
                 if (load.extras.before) "they streamed in an earlier connection" else "a second try")
@@ -1724,12 +1745,21 @@ class EcuService : Service() {
         fun sidesOf(level: Int) = if (load.extras.guardIn() && sidesRoom > 0) ecuWatch.provenFor(addrs + guardExtra, guard.sideRoles(level), sidesRoom) else IntArray(0)
         val sidesExtra = sidesOf(load.extras.sides)
         load.sides = if (sidesExtra.isEmpty()) 0 else if (sidesExtra.size > sidesOf(1).size) 2 else 1
-        return addrs + extra + guardExtra + sidesExtra
+        val few = addrs + extra + guardExtra + sidesExtra
+        // and as many of the rest as this ECU turns out to stream, the most wanted first
+        val moreRoom = minOf(room - guardExtra.size - sidesExtra.size, load.extras.moreRoom(ecuWatch.addresses.count { it !in few }, fragile))
+        val moreExtra = if (moreRoom > 0) ecuWatch.provenFor(few, guard.streamMore(ecuWatch.params, ecuWatch.ticked), moreRoom) else IntArray(0)
+        load.more = moreExtra.size
+        if (moreExtra.size > load.extras.moreOk) SsmTrace.log("fast poll: ${moreExtra.size} more of the watched addresses tried in the stream (${few.size + moreExtra.size} in all)")
+        val all = few + moreExtra
+        load.apart = ecuWatch.addresses.any { it !in all }
+        return all
     }
 
     /** A stream of [inAll] addresses, [regular] of them the regular list, gave no frame: what is left out of the next one. */
     private fun logLeftOut(load: StreamLoad, inAll: Int, regular: Int) {
-        if (!load.watched && load.sides > 0) SsmTrace.log("fast poll: no frame with ${inAll} addresses, " +
+        if (load.more > load.extras.moreOk) SsmTrace.log("fast poll: no frame with $inAll addresses, back to ${inAll - load.more + load.extras.moreOk}", keep = true)
+        else if (!load.watched && load.sides > 0) SsmTrace.log("fast poll: no frame with ${inAll} addresses, " +
             if (load.extras.sides > 0) "the AVCS valves' currents read apart" else "the AVCS sides read apart", keep = true)
         else SsmTrace.log("fast poll: no frame with ${inAll - regular} ${if (load.watched) "watched" else "guard"} " +
             "addresses in the stream (${inAll} in all), streaming the regular ${regular}, " +
@@ -2321,7 +2351,7 @@ class EcuService : Service() {
                     // ticked ones that didn't answer get another try now and then, and those left out of the stream a
                     // fresh read (a manual gearbox never stops the stream)
                     // (on a fragile ECU only once a minute: each restart risks its silence, see StreamPlan.watchApartDue)
-                    if (dynoShort == null && client.streaming && StreamPlan.watchApartDue((!ecuWatch.answers || streamExtras.dropped) &&
+                    if (dynoShort == null && client.streaming && StreamPlan.watchApartDue((!ecuWatch.answers || load.apart) &&
                             ecuWatch.addresses.isNotEmpty(), System.currentTimeMillis() - maxOf(load.readMs, 0L), fragileNow(), restartPauseMs(),
                             withTcu = Repo.settings.gearbox != "mt" && Repo.tcu.value != null))
                         stopStream(client)
@@ -2336,6 +2366,8 @@ class EcuService : Service() {
                             load.watched = false
                             load.guard = few.isNotEmpty()
                             load.sides = 0
+                            load.more = 0
+                            load.apart = true
                             fastAddrs = addrs + few
                             fullAddrs = fastAddrs
                         }
@@ -2424,7 +2456,7 @@ class EcuService : Service() {
                         // not a frame with the ticked parameters in it: the request may be too long for this ECU. The
                         // regular list streams on without them, neither the ECU's mute nor an ECU that doesn't stream
                         // (nor from an ECU that loses requests: it has had its tries, the last ones without them)
-                        if (!fastShort && !lossyNow() && streamExtras.silent(load.watched, fastRun, load.guard, load.sides)) {
+                        if (!fastShort && !lossyNow() && load.silent(fastRun)) {
                             if (load.watched) load.droppedAtMs = android.os.SystemClock.elapsedRealtime()
                             logLeftOut(load, fastAddrs.size, addrs.size)
                             continue
@@ -2484,7 +2516,7 @@ class EcuService : Service() {
                             SsmTrace.log("fast poll: restarts after a ${restartPause.pauseMs(init.romId)} ms pause give frames on ROM ${init.romId}")
                         if (restarting) restartPause.relax(init.romId)?.let { SsmTrace.log("fast poll: the restarts hold on ROM ${init.romId}, a $it ms pause tried") }
                     }
-                    if (!fastShort) streamExtras.framed(load.watched, load.guard, load.sides > 0)
+                    if (!fastShort) load.framed()
                     if (!fastShort && load.watched && fastRun == 1) streamedWatch += watchKey(init.romId, ecuWatch.addresses)
                     streamInitAtMs = 0L
                     if (!fastFrameSeen) { fastFrameSeen = true; SsmTrace.log("fast poll: ${fastAddrs.size} addresses") }
@@ -4428,6 +4460,8 @@ class EcuService : Service() {
         private const val REFUSED = 3
         /** The engine turns, or the starter is on it: under this the battery's voltage is read every round (see [SlowPoll.plan]). */
         private const val TURNING_RPM = 500
+        /** The longest turn of values asked one after another that counts as their pace (RrAge.turnMs). */
+        private const val TURN_TOP_MS = 10_000L
         /** Watched addresses the ECU refuses in one request with the regular ones: how often they are read apart. */
         private const val WATCH_APART_MS = 1000L
         /** A frame of the stream is of now for the read right after its stop: the stop and the transmission's turn. */
@@ -4651,7 +4685,37 @@ internal class StreamExtras {
     /** The stream is about to start anew, not for another try. */
     fun freshStart() { if (shortRun) { shortRun = false; dropped = false } }
 
-    fun listChanged() { sides = SIDES_ALL; sidesProven = false; shortRun = false; shortOnly = 0; dropped = false; trial = false; proven = false; backed = false; guardOut = false; guardTrial = false; guardProven = false }
+    fun listChanged() {
+        sides = SIDES_ALL; sidesProven = false; shortRun = false; shortOnly = 0; dropped = false; trial = false; proven = false; backed = false
+        guardOut = false; guardTrial = false; guardProven = false; moreOk = 0; moreBad = 0; moreTries = 0
+    }
+
+    /**
+     * How many addresses of the rest of the watched list stream beside the guard's few, found by halves: with the whole
+     * list the stream of SVCDLGHS (58 addresses, 2026-12-26) was silent, with the guard's it ran (38), and what is in
+     * between was never tried: the boost the ECU asks for and the pressure of its own were read apart every 15 to 45 s.
+     * One try at a start that comes anyway (the transmission's turn, the list's own), [MORE_TRIES] silent ones at most;
+     * each costs the values about a second and a half. [moreBad]: the fewest known silent, 0 while none is.
+     */
+    var moreOk = 0
+        private set
+    var moreBad = 0
+        private set
+    private var moreTries = 0
+
+    /** How many more addresses the stream about to start may take, [left] of the list being out of it. Not on a [fragile] ECU. */
+    fun moreRoom(left: Int, fragile: Boolean): Int {
+        if (!guardIn() || !guardProven || left <= 0 || fragile) return 0
+        val top = if (moreBad in 1..left) moreBad else left
+        return if (moreTries >= MORE_TRIES || top - moreOk < MORE_STEP) minOf(moreOk, left) else moreOk + (top - moreOk + 1) / 2
+    }
+
+    /** What an earlier connection of this run found out about this list: the stream starts with it at once. */
+    fun moreKnown(ok: Int, bad: Int) {
+        if (dropped || proven || ok <= 0) return
+        dropped = true; guardProven = true
+        moreOk = ok; moreBad = bad; moreTries = if (bad - ok in 1 until MORE_STEP) MORE_TRIES else 0
+    }
 
     /**
      * The guard's few safety-critical values (the knock FBKC, FLKC and IAM, the boost pressure and the target AFR, see
@@ -4683,13 +4747,15 @@ internal class StreamExtras {
      * earlier run's was stopped may fall silent on its own, and the list was read apart for the whole drive.
      */
     fun backIn(droppedForMs: Long = 0L): Boolean {
-        if (!dropped || trial || backed || !(before || droppedForMs >= SECOND_TRY_MS)) return false
+        // (not once a part of it has been silent too: the whole is no less so)
+        if (!dropped || trial || backed || (moreBad > 0 && !before) || !(before || droppedForMs >= SECOND_TRY_MS)) return false
         backed = true; dropped = false
         return true
     }
 
     /** A frame came on a stream that had watched addresses in it ([withExtras]), or on the regular list alone. */
-    fun framed(withExtras: Boolean, withGuard: Boolean = false, withSides: Boolean = false) {
+    fun framed(withExtras: Boolean, withGuard: Boolean = false, withSides: Boolean = false, withMore: Int = 0) {
+        if (withMore > moreOk) moreOk = withMore
         if (withSides) sidesProven = true
         if (withGuard) guardProven = true
         if (withExtras) proven = true else if (trial) trial = false
@@ -4702,7 +4768,8 @@ internal class StreamExtras {
      * The regular list alone silent as well on that trial: the watched ones go back in ([takeCleared]) and false,
      * the silence is handled as the ECU's.
      */
-    fun silent(withExtras: Boolean, run: Int, withGuard: Boolean = false, withSides: Int = 0): Boolean {
+    fun silent(withExtras: Boolean, run: Int, withGuard: Boolean = false, withSides: Int = 0, withMore: Int = 0): Boolean {
+        if (withMore > moreOk && run == 0) { moreBad = withMore; moreTries++; return true }
         if (withExtras) {
             if (run > 0 || proven) return false
             dropped = true; trial = true
@@ -4734,6 +4801,9 @@ internal class StreamExtras {
         /** And of the camshafts' sides: three angles and four currents, a byte each ([sides]). */
         const val SIDES_ROOM = 7
         const val SIDES_ALL = 2
+        /** The search for more ([moreRoom]) ends this close, and after this many silent streams. */
+        const val MORE_STEP = 4
+        const val MORE_TRIES = 3
 
         /**
          * The Fast Poll switch turned on again ([retry] has moved on from [seen]) while this connection polls with

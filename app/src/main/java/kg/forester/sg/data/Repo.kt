@@ -628,6 +628,11 @@ class Settings private constructor(
         get() = p.getInt("tcuEvery", 3)
         set(v) = p.edit().putInt("tcuEvery", v).apply()
 
+    /** «Как часто читать» of the cards ([PollRates]). */
+    var pollRates: Map<String, PollRate>
+        get() = PollRates.parse(p.getString("pollRates", "")!!)
+        set(v) { p.edit().putString("pollRates", PollRates.format(v)).apply(); PollRates.chosen.value = v }
+
     /** Read only the ATF temperature (and gear selector) from the transmission unit. */
     var tcuAtfOnly: Boolean
         get() = p.getBoolean("tcuAtfOnly", false)
@@ -1698,6 +1703,7 @@ object Repo {
             Mixture.lambda = settings.mixtureLambda
             screenInches.value = settings.screenInches
             carTurbo.value = settings.carTurbo
+            PollRates.chosen.value = settings.pollRates
             car3d.value = settings.car3d
             car3dCustom.value = settings.car3dCustom
             carPaint.value = settings.carPaint

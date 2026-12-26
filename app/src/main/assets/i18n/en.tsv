@@ -7469,3 +7469,34 @@ Bluetooth выключен, жду…	Bluetooth is off, waiting…
 Расходомер	Air flow meter
 Распредвал	Camshaft
 Лямбда	Lambda
+// ui/HealthScreen.kt ui/HomeEditor.kt ui/IdleWait.kt ui/AutoDisplayUi.kt ui/RateUi.kt service/EcuService.kt data/PollRates.kt
+Прогрейте мотор до 80°, выключите кондиционер и обогревы, поставьте N или P и отпустите газ. Дальше приложение само за минуту снимет средние значения и сравнит с заводскими.	Warm the engine to 80°, turn off the A/C and the heaters, select N or P and release the gas. The app then takes the averages within a minute on its own and compares them with the factory ones.
+Опрос	Polling
+Быстрый опрос и так присылает всё сразу	Fast poll brings everything at once anyway
+В каждом запросе, остальное чуть реже	In every request, the rest a little less often
+Раз в 10 секунд, остальное чаще	Every 10 seconds, the rest more often
+Как решит приложение	As the app decides
+Мотор работает	Engine running
+Запустите мотор	Start the engine
+Нет температуры ОЖ от ЭБУ	No coolant temperature from the ECU
+Прогрет: {}°	Warm: {}°
+Прогрев: {}° из {}°	Warming up: {}° of {}°
+После запуска ещё {}	After the start, {} more
+Остановитесь	Stop the car
+Переведите селектор в N или P	Move the selector to N or P
+Газ отпущен	Gas released
+Отпустите газ, обороты должны упасть до холостых	Release the gas, the revs must drop to idle
+Замер начнётся сам, когда всё готово	The measurement starts on its own once everything is ready
+Холостые установятся: ещё {} с	Idle settling: {} s more
+Идёт замер: {} из {} с	Measuring: {} of {} s
+Кондиционер включён: с ним расход воздуха, впрыск и давление выше заводских. Выключите его на время замера	The A/C is on: airflow, injection and pressure are above the factory values with it. Turn it off for the measurement
+Нет в списке: Android Auto пропускает не все приложения не из Google Play. По отзывам, помогает установка этого же APK через программу King Installer. Старую копию сначала удалите, а настройки сохраните: Система → «Резервная копия». После обновления CarPulse это повторяют	Not in the list: Android Auto does not let in every app from outside Google Play. Users say installing this same APK through King Installer helps. Uninstall the old copy first and save the settings: System → “Backup”. Repeat this after a CarPulse update
+Провод Android Auto занимает USB телефона, тогда адаптер ЭБУ нужен по Bluetooth или Wi-Fi. Беспроводной занимает Wi-Fi: адаптер по Bluetooth или на кабеле	Wired Android Auto takes the phone's USB, so the ECU adapter has to be Bluetooth or Wi-Fi. Wireless takes the Wi-Fi: use a Bluetooth adapter or a cable
+Читать чаще или реже можно в меню «⋯» карточки. Кнопки «⋯» появляются, если удерживать палец на экране с карточками, нужная строка называется «Опрос». Действует без быстрого опроса	More or less often is chosen in a card's “⋯” menu. The “⋯” buttons appear when you hold a finger on a screen with cards, the line is called “Polling”. Works without fast poll
+Чаще	More often
+Реже	Less often
+вернуть обычный опрос	back to normal polling
+Включён другой Wi-Fi, не сеть адаптера (обычно WiFi_OBDII, V-LINK…). Беспроводной Android Auto тоже занимает Wi-Fi телефона	Another Wi-Fi is on, not the adapter's network (usually WiFi_OBDII, V-LINK…). Wireless Android Auto takes the phone's Wi-Fi too
+обычно	normal
+чаще	more often
+реже	less often

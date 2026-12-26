@@ -130,9 +130,7 @@ object CanLinks {
 
     /** A TCP connection to [host]:[port], over the Wi-Fi network when there is one (it has no internet: Android skips it otherwise). */
     fun tcp(ctx: Context, host: String, port: Int): ByteLink? {
-        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
-        @Suppress("DEPRECATION")
-        val wifi = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true }
+        val wifi = kg.forester.sg.data.WifiPick.of(ctx, host)?.found
         val sock = runCatching {
             (wifi?.socketFactory?.createSocket() ?: java.net.Socket()).also {
                 it.connect(java.net.InetSocketAddress(host, port), 3000)

@@ -2,6 +2,7 @@ package kg.forester.sg
 
 import kg.forester.sg.ssm.SsmTrace
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -55,5 +56,12 @@ class CrashLogTest {
         assertTrue(app.contains("Thread.setDefaultUncaughtExceptionHandler"))
         assertTrue(app.contains("prev.uncaughtException(th, e)"))
         assertTrue(app.contains("keep = true"))
+    }
+
+    /** The head unit's own Android dying at its boot takes the app along: the journal says whose failure it was. */
+    @Test fun theUnitsOwnFailureIsNamedAsSuch() {
+        class DeadSystemException : RuntimeException()
+        assertTrue("the unit's own system went down" in CrashLog.text("main", RuntimeException(DeadSystemException()), "1", 0L))
+        assertFalse("the unit's own system" in CrashLog.text("main", RuntimeException("x"), "1", 0L))
     }
 }

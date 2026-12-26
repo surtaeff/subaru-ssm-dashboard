@@ -62,7 +62,7 @@ class PumpDutyTest {
     @Test fun theGuardReadsP47OnTurboCarsOnly() {
         val guard = File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText()
         assertTrue(guard.contains("""pick("fpDuty", "P47")?.takeIf { Repo.carTurbo.value && !byHand(it) }"""))
-        assertTrue(guard.contains("""fuelPumpPct = v("fpDuty")?.takeIf { it in 0f..100.5f }"""))
+        assertTrue(guard.contains("""fuelPumpPct = side("fpDuty")?.takeIf { it in 0f..100.5f }"""))
         val kinds = File("src/main/java/kg/forester/sg/data/AlertKinds.kt").readText()
         assertTrue(kinds.contains("AlertKind(\"fuelPump\", BOOST"))
     }

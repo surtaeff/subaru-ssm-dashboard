@@ -16,6 +16,18 @@ object RulesHost {
     /** The ECU's A/F reading is a constant 14.7 (no sensor): the AFR card says «нет ШДК» instead. */
     val noWideband = MutableStateFlow(false)
 
+    /** What the idle measurement waits for, while «Проверка» is open ([watchIdle]); null = no sample from the engine yet. */
+    val idleCheck = MutableStateFlow<IdleCheck?>(null)
+
+    /** «Проверка» opened or closed. */
+    fun watchIdle(on: Boolean) {
+        idleWatched = on
+        analyzer?.checkOpen = on
+        if (!on) idleCheck.value = null
+    }
+
+    @Volatile private var idleWatched = false
+
     private var litresFor: Pair<String?, Float?>? = null
     private var profileFor: Pair<String, kg.forester.sg.ssm.EngineProfile>? = null
 
@@ -234,6 +246,8 @@ object RulesHost {
                 histPrefs(ctx).edit().putString("idle", toJson(sample).toString()).putString("idleHist", arr.toString()).apply()
             }
         }
+        a.checkOpen = idleWatched
+        a.onCheck = { idleCheck.value = it.takeIf { idleWatched } }
         analyzer = a
         return a
     }

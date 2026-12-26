@@ -314,31 +314,56 @@ class EngineGuard {
      */
     fun withDirectMap(e: EcuSnapshot): EcuSnapshot {
         val rr = Repo.rrValues.value
+        val mono = kg.forester.sg.data.Mono.ms()
+        val ages = kg.forester.sg.data.RrAge
         fun v(role: String) = roles[role]?.let { rr[it.id] }?.toFloat()
-        var from: String? = null
-        val abs = v("mapAbs")?.takeIf { it in 10f..450f }?.also { from = "mapAbs" }
+        // the driver's own address for a value: nothing once it has not been read for a while
+        fun own(role: String) = roles[role]?.takeIf { !ages.old(it.id, now = mono) }?.let { v(role) }
+        // which of the ROM's own pressures there is, and whether its number is of this moment. One that is left out of the
+        // stream is read apart every 15 to 45 s, and until 1.0-beta29 its last number stood over the live standard byte:
+        // the boost of SVCDLGHS (2026-12-26) froze at −0.34 and −0.54 bar with 2.1 g/rev at 4500 rpm
+        fun kpa(role: String): Float? = when (role) {
+            "mapAbs" -> v(role)
             // on the barometer the boost is counted from: an impossible 150 kPa here and its stand-in there made 0.5 bar of nothing
-            ?: v("mapRel")?.let { r -> atmOf(v("atm") ?: e.atmKpa, stillMapKpa, Repo.gps.value?.altitudeM)?.let { it + r } }?.takeIf { it in 10f..450f }?.also { from = "mapRel" }
-            ?: v("mapRelSea")?.let { it + 101.325f }?.takeIf { it in 10f..450f }?.also { from = "mapRelSea" }
-        directRole = from
+            "mapRel" -> v(role)?.let { r -> atmOf(v("atm") ?: e.atmKpa, stillMapKpa, Repo.gps.value?.altitudeM)?.let { it + r } }
+            else -> v(role)?.let { it + 101.325f }
+        }?.takeIf { it in 10f..450f }
+        val from = PRESSURE_ROLES.firstOrNull { kpa(it) != null }
+        val live = from != null && roles.getValue(from).id.let { id ->
+            val withSamples = directLive.sample(id, ages.at(id))
+            if (e.mapKpa == null) !ages.old(id, now = mono) else withSamples
+        }
+        if ((e.mapKpa ?: 0f) >= MAP_NEAR_TOP) mapHigh = true
+        // the standard byte is enough to its last kPa until it nears its top: in turns the four bytes of the ROM's own
+        // pressure in every round cost the needles a tenth of their pace
+        directRole = from.takeIf { mapHigh || e.mapKpa == null }
+        val abs = if (live) kpa(from!!) else null
         mapLimit(e, abs != null)
         // the live pull comes from the FBKC when there is one: the standard byte 0x22 is the knock correction advance
         // (with the base advance in it), so it hides a pull on some ROMs (a 16-bit 572 keeps it at 0) and shows one
         // from the learned FLKC alone on others
-        val fbkc = v("fbkc")?.takeIf { it in -16f..2f }
+        val fbkc = recent("fbkc", rr, mono)?.takeIf { it in -16f..2f }
         // plus the learned FLKC, as up to 0.9-beta32: a pull the ECU keeps holding is a pull too, and the FLKC alarms
         // fired while the widget sat at 0 (kubek19, Forester XT)
-        val flkc = v("flkc")?.takeIf { it in -16f..2f }
-        val knock = livePull(e.knockDeg, fbkc, !kg.forester.sg.ssm.RomRaider.borrowed(roles["fbkc"]), flkc)
+        val flkc = recent("flkc", rr, mono)?.takeIf { it in -16f..2f }
+        // (the ROM's own not read lately: of the standard byte only a pull, its plus is the advance)
+        val p23 = if (fbkc == null && "fbkc" in roles) e.knockDeg?.coerceAtMost(0f) else e.knockDeg
+        val knock = livePull(p23, fbkc, !kg.forester.sg.ssm.RomRaider.borrowed(roles["fbkc"]), flkc)
         // the driver's own values for what the ECU doesn't give or gives wrong (old JECS units); a reading out of
         // range is a wrong address or formula and leaves the ECU's value
-        val afr = v("afr")?.takeIf { it in 6f..25f }
+        val afr = own("afr")?.takeIf { it in 6f..25f }
             // a wideband on the SensorBox stands in for the ECU's own only where it has none (or sends a constant 14.7)
             ?: kg.forester.sg.data.SensorBox.roleHeld("afr", e.timeMs, 2000L)?.takeIf { (e.lambda == null || RulesHost.noWideband.value) && it in 6f..25f }
         val map = abs ?: e.mapKpa
         // the fine trims, where the ROM gives them and they agree with the standard bytes (a wrong address never moves one)
-        val afCorr = fineTrim(v("afCorrHi") ?: rr["E81"]?.toFloat(), e.afCorrPct, 3f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afCorrHi"]))
-        val afLearn = fineTrim(v("afLearnHi") ?: rr["E48"]?.toFloat(), e.afLearnPct, 1.6f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afLearnHi"]))
+        // (and read with it: a fine trim of half a minute ago within the 3 % kept the live one from moving at all)
+        fun fine(role: String, other: String, std: Int): Float? {
+            val id = roles[role]?.id ?: other
+            val at = ages.at(id)
+            return if (at != null && mono - at > e.ageMs(std) + FINE_MS) null else rr[id]?.toFloat()
+        }
+        val afCorr = fineTrim(fine("afCorrHi", "E81", EcuParams.AF_CORR), e.afCorrPct, 3f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afCorrHi"]))
+        val afLearn = fineTrim(fine("afLearnHi", "E48", EcuParams.AF_LEARN), e.afLearnPct, 1.6f, !kg.forester.sg.ssm.RomRaider.borrowed(roles["afLearnHi"]))
         // with the engine stopped the manifold sits at the atmosphere: the best stand-in for a missing barometer
         if ((e.rpm ?: 0) < 100 && map != null && map in ATM_OK) stillMapKpa = map
         atmRaw = v("atm") ?: e.atmKpa
@@ -348,18 +373,18 @@ class EngineGuard {
         val out = e.copy(
             mapKpa = map,
             knockDeg = knock,
-            mafGs = v("maf")?.takeIf { it in 0f..600f } ?: e.mafGs,
+            mafGs = own("maf")?.takeIf { it in 0f..600f } ?: e.mafGs,
             intakeC = v("iat")?.takeIf { it in -40f..150f }?.let { kotlin.math.round(it).toInt() } ?: e.intakeC,
             coolantC = v("coolant")?.takeIf { it in -40f..150f }?.let { kotlin.math.round(it).toInt() } ?: e.coolantC,
-            throttlePct = v("throttle")?.takeIf { it in 0f..100f } ?: e.throttlePct,
-            injPwMs = v("injPw")?.takeIf { it in 0f..50f } ?: e.injPwMs,
-            timingDeg = v("timing")?.takeIf { it in -30f..70f } ?: e.timingDeg,
+            throttlePct = own("throttle")?.takeIf { it in 0f..100f } ?: e.throttlePct,
+            injPwMs = own("injPw")?.takeIf { it in 0f..50f } ?: e.injPwMs,
+            timingDeg = own("timing")?.takeIf { it in -30f..70f } ?: e.timingDeg,
             atmKpa = atm,
             atmStandIn = e.atmStandIn || (baro != null && baro !in ATM_OK),
             lambda = afr?.let { it / 14.7f } ?: e.lambda.takeUnless { afrWaiting },
             afCorrPct = afCorr,
             afLearnPct = afLearn,
-            injQtyMm3 = v("injQty")?.takeIf { it in 0f..150f } ?: e.injQtyMm3,
+            injQtyMm3 = own("injQty")?.takeIf { it in 0f..150f } ?: e.injQtyMm3,
             altDutyPct = alive(deadAlt, e.altDutyPct, e, "alternator duty"),
             // a wastegate is dead only if it stays put under boost: at 0 % through a gentle drive it reads a real 0
             wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty", busy = (e.gaugeKpa ?: 0f) >= 30f),
@@ -368,6 +393,15 @@ class EngineGuard {
         )
         return if (out == e) e else out
     }
+
+    /** Whether the ROM's own pressure comes with the samples ([withDirectMap]). */
+    private val directLive = LiveWith()
+    /** The standard pressure byte has been near its top in this run: the ROM's own, wider one is read as fast from then on. */
+    private var mapHigh = false
+
+    /** [role]'s value while it is of about this moment: what an alarm judges, or is held against a live one. */
+    private fun recent(role: String, rr: Map<String, Double>, now: Long = kg.forester.sg.data.Mono.ms()): Float? =
+        roles[role]?.takeIf { !kg.forester.sg.data.RrAge.old(it.id, kg.forester.sg.data.RrAge.SIDES_MS, now) }?.let { rr[it.id] }?.toFloat()
 
     /** The misfire counters as read, 1st cylinder first; null where this ROM has none (or not the 1st and 2nd). */
     private fun misfireCounts(v: (String) -> Float?): List<Int?>? {
@@ -596,7 +630,7 @@ class EngineGuard {
         }
         // the real cam angles of the EJ20X addresses first, else the standard advance angles of both sides
         // of this moment only: a left side of half a minute ago beside the live right one is no difference between them
-        fun side(role: String) = roles[role]?.takeIf { !kg.forester.sg.data.RrAge.old(it.id, kg.forester.sg.data.RrAge.SIDES_MS) }?.let { v(role) }
+        fun side(role: String) = recent(role, rr)
         val avcsInL = stuckInL.feed(side("avcsInL")?.takeIf { it in AVCS_SANE }, e.rpm)
         val avcsExL = stuckExL.feed(side("avcsExL")?.takeIf { it in AVCS_SANE }, e.rpm)
         val avcsExR = stuckExR.feed(side("avcsExR")?.takeIf { it in AVCS_SANE }, e.rpm)
@@ -605,8 +639,8 @@ class EngineGuard {
         camCheck(side("camInL") ?: avcsInL, side("camInR") ?: e.avcsDeg?.takeIf { avcsInL != null && it in AVCS_SANE },
             side("camExL") ?: avcsExL, side("camExR") ?: avcsExR, e, dt, warmRulesC)
 
-        val fbkc = v("fbkc")?.takeIf { it in -16f..2f }
-        val flkc = v("flkc")?.takeIf { it in -16f..2f }
+        val fbkc = side("fbkc")?.takeIf { it in -16f..2f }
+        val flkc = side("flkc")?.takeIf { it in -16f..2f }
         val target = targetBoost(e)
 
         // --- turbo heat and cool-down
@@ -727,13 +761,13 @@ class EngineGuard {
                 diesel = kg.forester.sg.ssm.Fuel.current().kind == kg.forester.sg.ssm.FuelSpec.Kind.DIESEL, lpg = Repo.trip.value.lpg?.mode == FuelMode.GAS, other = kg.forester.sg.data.CarKind.other.value,
                 mods = s.carMods,
                 boostNormCar = if (otherState == kg.forester.sg.data.TurboState.TURBO) s.otherTurbo.car else null,
-                fanLow = v("fan1")?.let { it >= 0.5f }, fan = listOf("fan1", "fan2", "fan3").mapNotNull { v(it) }.takeIf { it.isNotEmpty() }?.any { it >= 0.5f } ?: v("fanPct")?.let { it > 5f },
-                ac = v("ac")?.let { it >= 0.5f }, knockSums = (1..4).map { v("ks$it") ?: return@map null }.takeIf { l -> l.all { it != null } }?.filterNotNull(),
-                ecuGear = v("gearEcu")?.toInt(), automatic = Gears.automatic(s.gearbox), displacementL = ctx?.let { RulesHost.displacement(it) },
+                fanLow = side("fan1")?.let { it >= 0.5f }, fan = listOf("fan1", "fan2", "fan3").mapNotNull { side(it) }.takeIf { it.isNotEmpty() }?.any { it >= 0.5f } ?: side("fanPct")?.let { it > 5f },
+                ac = side("ac")?.let { it >= 0.5f }, knockSums = (1..4).map { v("ks$it") ?: return@map null }.takeIf { l -> l.all { it != null } }?.filterNotNull(),
+                ecuGear = side("gearEcu")?.toInt(), automatic = Gears.automatic(s.gearbox), displacementL = ctx?.let { RulesHost.displacement(it) },
                 tripPer100 = Repo.trip.value.trip?.takeIf { it.fuelKm >= 20.0 }?.per100?.toFloat(),
                 profile = ctx?.let { RulesHost.profile(it) } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC, avcsIdle = RulesHost.avcsIdle, atmRawKpa = atmRaw, romId = Repo.ecuInit.value?.romId,
-                misfires = misfires, mafV = v("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = v("afCorr2"),
-                fuelPumpPct = v("fpDuty")?.takeIf { it in 0f..100.5f }))
+                misfires = misfires, mafV = side("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = side("afCorr2"),
+                fuelPumpPct = side("fpDuty")?.takeIf { it in 0f..100.5f }))
         }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
 
         // --- maintenance reminder once a day when driving off
@@ -791,10 +825,12 @@ class EngineGuard {
      * driver chose. The same object while nothing it is made from changes.
      */
     internal fun pollWants(kline: Boolean, watched: List<RrParam>, ticked: Set<String>): SlowPoll.Wants {
-        val key = listOf(kline, watched, ticked, roles, directRole)
+        val rates = kg.forester.sg.data.PollRates.chosen.value
+        val key = listOf(kline, watched, ticked, roles, directRole, rates)
         if (key != wantsKey) {
             wantsKey = key
-            wants = wantsOf(roles, watched, ticked, kline, directRole)
+            wants = wantsOf(roles, watched, ticked, kline, directRole, rates)
+            kg.forester.sg.data.RrAge.rare = watched.filter { p -> p.addresses.isNotEmpty() && p.addresses.all { it in wants.rare } }.map { it.id }.toSet()
         }
         return wants
     }
@@ -804,9 +840,24 @@ class EngineGuard {
 
     /**
      * The guard's few safety-critical values that stream on while the rest of the watched list is read apart (see
-     * StreamExtras.guardIn): the knock FBKC, FLKC and IAM, then the boost pressure (see [fastMap]) and the AFR it asks for.
+     * StreamExtras.guardIn): the knock FBKC, FLKC and IAM, then the boost and the AFR the ECU asks for (see [streamRolesOf]).
      */
-    fun streamRoles(): List<RrParam> = streamRolesOf(roles)
+    fun streamRoles(): List<RrParam> = streamRolesOf(roles, mapHigh)
+
+    /** The rest of [watched], the most wanted first: what a stream with room for some of them takes (StreamExtras.moreRoom). */
+    internal fun streamMore(watched: List<RrParam>, ticked: Set<String>): List<RrParam> {
+        val w = pollWants(true, watched, ticked)
+        fun rank(p: RrParam) = when {
+            p.addresses.any { it in w.every } -> 0
+            p.id == roles["target"]?.id || p.id == roles["afrTarget"]?.id -> 1
+            p.addresses.all { it in w.rare } -> 6
+            p.id in ticked -> 2
+            p.addresses.any { it in w.medium } -> 3
+            p.addresses.all { it in w.calm } -> 5
+            else -> 4
+        }
+        return watched.sortedBy { rank(it) }
+    }
 
     /** The camshafts beside the right intake, and with [level] 2 their valves' currents: they stream next to it (StreamExtras.sides). */
     fun sideRoles(level: Int): List<RrParam> = sideRolesOf(roles, level)
@@ -1003,8 +1054,10 @@ class EngineGuard {
          * How often each of [watched] is asked for when plain requests go in turns ([SlowPoll]): by its role in [roles],
          * a value the driver ticked ([ticked]) as what moves with the pedal unless it is a temperature. [pressureRole]:
          * the ROM's own manifold pressure the boost needle lives off now ([withDirectMap]), null while it is the standard byte.
+         * [rates]: the driver's own «чаще» and «реже» by metric, over all of that.
          */
-        internal fun wantsOf(roles: Map<String, RrParam>, watched: List<RrParam>, ticked: Set<String>, kline: Boolean, pressureRole: String?): SlowPoll.Wants {
+        internal fun wantsOf(roles: Map<String, RrParam>, watched: List<RrParam>, ticked: Set<String>, kline: Boolean, pressureRole: String?,
+            rates: Map<String, kg.forester.sg.data.PollRate> = emptyMap()): SlowPoll.Wants {
             val names = HashMap<String, MutableSet<String>>()
             for ((r, p) in roles) names.getOrPut(p.id) { HashSet() } += r
             fun of(role: String) = roles[role]?.takeIf { r -> watched.any { it.id == r.id } }
@@ -1013,13 +1066,15 @@ class EngineGuard {
             val every = HashSet<Int>()
             val medium = HashSet<Int>()
             val calm = HashSet<Int>()
+            val rare = HashSet<Int>()
             for (p in watched) {
                 val r = names[p.id].orEmpty()
                 val into = when {
                     r.any { it in EVERY_ROLES } || (!kline && "afrTarget" in r) -> every
                     p.units == "°C" || r.any { it in CALM_ROLES } -> calm
                     p.id in ticked || r.any { it in MEDIUM_ROLES } -> medium
-                    r.any { it in PRESSURE_ROLES } -> calm
+                    // only at hand while the standard byte is enough ([withDirectMap])
+                    r.any { it in PRESSURE_ROLES } -> rare
                     else -> continue
                 }
                 for (a in p.addresses) into += a
@@ -1039,13 +1094,36 @@ class EngineGuard {
             val sides = AVCS_ROLES.keys.mapNotNull { of(it) }.flatMap { it.addresses.toList() }
             if (sides.isNotEmpty()) together += (sides + EcuParams.AVCS).toIntArray()
             together += listOf("camInL", "camInR", "camExL", "camExR").mapNotNull { of(it) }.flatMap { it.addresses.toList() }.toIntArray()
+            // the driver's choice: the addresses behind the metric, with what is compared with them
+            for ((id, rate) in rates) {
+                if (rate !in kg.forester.sg.data.PollRates.offered(id)) continue
+                val mine = HashSet<Int>()
+                // (the standard knock byte only where it is the pull)
+                if (id != "knock" || fbkc == null) kg.forester.sg.data.PollRates.STANDARD[id]?.let { for (a in it) mine += a }
+                kg.forester.sg.data.PollRates.ROLES[id].orEmpty().mapNotNull { of(it) }.forEach { for (a in it.addresses) mine += a }
+                if (id.startsWith("rr:")) watched.firstOrNull { it.id == id.substring(3) }?.let { for (a in it.addresses) mine += a }
+                for (t in together) if (t.any { it in mine }) for (a in t) mine += a
+                if (rate == kg.forester.sg.data.PollRate.FAST) { every += mine; rare -= mine; continue }
+                // what a role of the guard needs stays at its pace, whatever a card with the same address is set to
+                mine.removeAll { it in knock || it in every || pressure?.addresses?.contains(it) == true }
+                rare += mine; medium -= mine; calm -= mine
+            }
             return SlowPoll.Wants(every = every, knock = knock, medium = medium, calm = calm, together = together,
-                pressure = pressure?.addresses?.toHashSet().orEmpty())
+                pressure = pressure?.addresses?.toHashSet().orEmpty(), rare = rare)
         }
 
-        /** [streamRoles] out of [roles], the knock ones first (a stream with little room takes them before the rest). */
-        fun <T> streamRolesOf(roles: Map<String, T>): List<T> =
-            (STREAM_KNOCK.mapNotNull { roles[it] } + listOfNotNull(fastMap(roles), roles["afrTarget"])).distinct()
+        /**
+         * [streamRoles] out of [roles], the knock ones first (a stream with little room takes them before the rest). The
+         * ROM's own pressure goes before the IAM, which moves over minutes, once the standard byte nears its top ([high]);
+         * until then that byte, which always streams, is enough, and the boost the ECU asks for is the one to have.
+         */
+        fun <T> streamRolesOf(roles: Map<String, T>, high: Boolean = false): List<T> {
+            val map = listOfNotNull(fastMap(roles))
+            val knock = STREAM_KNOCK.mapNotNull { roles[it] }
+            val asked = listOfNotNull(roles["target"], roles["afrTarget"])
+            val iam = listOfNotNull(roles["iam"])
+            return (if (high) knock - iam.toSet() + map + iam + asked else knock + asked + map).distinct()
+        }
 
         /** [sideRoles] out of [roles]. */
         fun <T> sideRolesOf(roles: Map<String, T>, level: Int): List<T> = when {
@@ -1173,6 +1251,10 @@ class EngineGuard {
         /** Roles that move over many seconds, and the counters whose rises MisfireWatch adds up over a minute. */
         private val CALM_ROLES = setOf("learned", "oil", "coolant", "iat", "atm", "afLearnHi", "egtEcu") + SLOW_ROLES
         private val PRESSURE_ROLES = setOf("mapAbs", "mapRel", "mapRelSea")
+        /** From here on (kPa absolute) the standard pressure byte, which ends at 255, may not be enough. */
+        const val MAP_NEAR_TOP = 225f
+        /** A fine trim read this much before the standard byte is still of the same moment ([withDirectMap]). */
+        private const val FINE_MS = 1_500L
 
         /** Left and right this many degrees apart for 15 s (in the steady states of [camSteady]): a fault, not a lag. */
         const val CAM_SKEW_DEG = 12f
@@ -1229,7 +1311,8 @@ class EngineGuard {
 
     private fun targetBoost(e: EcuSnapshot): Float? {
         val p = roles["target"] ?: return null
-        val raw = Repo.rrValues.value[p.id]?.toFloat() ?: return null
+        // held against the live boost (the error, the over- and underboost): one of half a minute ago says nothing of it
+        val raw = recent("target", Repo.rrValues.value) ?: return null
         return targetKpa(raw, p.units, e.atmKpa ?: 101.3f, kg.forester.sg.ssm.RomRaider.borrowed(p))
     }
 
@@ -1256,5 +1339,30 @@ class EngineGuard {
         arr.put(JSONObject().put("t", now).put("v", iam.toDouble()))
         while (arr.length() > 60) arr.remove(0)
         s.iamLog = arr.toString()
+    }
+}
+
+/**
+ * Whether a value read beside the samples comes with them: in the stream or in every round. One read apart now and then
+ * is not taken for a live one even right after its read, or the needle would go over to it for a moment each time.
+ */
+internal class LiveWith {
+    private var id = ""
+    private var at = Long.MIN_VALUE
+    private var hits = 0
+    private var misses = 0
+
+    /** At each sample: [readAt] when value [of] was last read (null: it isn't timed, another source keeps it fresh). */
+    fun sample(of: String, readAt: Long?): Boolean {
+        if (of != id) { id = of; at = Long.MIN_VALUE; hits = 0; misses = 0 }
+        if (readAt == null) return true
+        if (readAt != at) { at = readAt; hits++; misses = 0 } else if (++misses > MISSES) hits = 0
+        return hits >= HITS
+    }
+
+    companion object {
+        const val HITS = 2
+        /** One sample may go by without it: a round whose request for it was lost. */
+        const val MISSES = 1
     }
 }

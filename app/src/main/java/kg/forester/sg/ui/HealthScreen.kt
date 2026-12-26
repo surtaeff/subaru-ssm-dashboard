@@ -139,7 +139,8 @@ private fun CheckTab() {
             Spacer(Modifier.height(6.dp))
             NoteBox(sample?.let { (if (picked != null) "Замер из истории, ${fmt.format(Date(it.timeMs))}: " else "Замер ${fmt.format(Date(it.timeMs))}: ") +
                 "среднее за полминуты прогретого холостого хода. Обновляется сам, когда мотор прогрет до 80° и стоит на холостых." }
-                ?: "Прогрейте мотор до 80°, выключите кондиционер и обогревы и оставьте машину на холостых в N или P на минуту. Приложение само снимет средние значения и сравнит с заводскими.")
+                ?: "Прогрейте мотор до 80°, выключите кондиционер и обогревы, поставьте N или P и отпустите газ. Дальше приложение само за минуту снимет средние значения и сравнит с заводскими.")
+            if (picked == null) IdleWait()
             if (table != null) {
                 val lines = kg.forester.sg.service.IdleRef.judge(table, sample?.values.orEmpty())
                 // what the colours mean, above the table so it's seen without scrolling

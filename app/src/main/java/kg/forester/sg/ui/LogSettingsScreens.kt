@@ -1432,6 +1432,7 @@ private fun TcuRateSetting() {
         Spacer(Modifier.height(6.dp))
         // right under the two switches: what each of them does to the link of this car
         RateRows()
+        ValueRates()
         Spacer(Modifier.height(10.dp))
         // the standard AVCS value is the right intake; the left one and the exhausts cost bytes in every poll
         SettingTitle("AVCS")

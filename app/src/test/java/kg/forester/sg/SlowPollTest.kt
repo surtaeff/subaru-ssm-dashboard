@@ -43,7 +43,8 @@ class SlowPollTest {
             val ask = d.round()
             val hot = read.filter { d.p.everyRound(it) }
             assertTrue(hot.all { it in ask })
-            assertTrue("${ask.size}", ask.size - hot.size in 1..SlowPoll.SLICE)
+            // (none at all right after the whole list was read: nothing is due yet)
+            assertTrue("${ask.size}", ask.size - hot.size in 0..SlowPoll.SLICE)
             // in the list's own order: the answer's bytes come in the request's
             assertEquals(read.filter { it in ask }, ask.toList())
         }
@@ -80,7 +81,7 @@ class SlowPollTest {
         val list = intArrayOf(EcuParams.RPM_H, EcuParams.RPM_L, 0x100, 0x101, 0x200)
         val d = Drive(SlowPoll(slice = 1), list)
         d.round()
-        val asks = List(6) { d.round() }
+        val asks = List(20) { d.round() }
         assertTrue(asks.all { (0x100 in it) == (0x101 in it) })
         assertTrue(asks.any { 0x100 in it } && asks.any { 0x200 in it })
     }

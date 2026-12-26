@@ -107,7 +107,8 @@ class StreamExtrasTest {
     @Test fun knockRolesFirstInTheGuardsStream() {
         val roles = mapOf("iam" to "P90", "afrTarget" to "E123", "mapAbs" to "E51", "fbkc" to "E39", "flkc" to "E41",
             "target" to "E36", "mf1" to "P63")
-        org.junit.Assert.assertEquals(listOf("E39", "E41", "P90", "E51", "E123"),
+        // then what the ECU asks for; its own pressure last, the standard byte streams anyway (first once that nears its top)
+        org.junit.Assert.assertEquals(listOf("E39", "E41", "P90", "E36", "E123", "E51"),
             kg.forester.sg.service.EngineGuard.streamRolesOf(roles))
         org.junit.Assert.assertEquals(listOf("E39"), kg.forester.sg.service.EngineGuard.streamRolesOf(mapOf("fbkc" to "E39")))
         // a 4-byte float of each knock role fits the room: 12 addresses

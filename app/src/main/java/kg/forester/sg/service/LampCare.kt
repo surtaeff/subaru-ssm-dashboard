@@ -22,8 +22,8 @@ object LampCare {
 
 /**
  * The driver's mark «лампы горят» / «не горят» with what decides it: how long the engine has run and when the stream
- * started against it. In the three starts told so far the lamps lit with the stream 0 and 31 s after the engine's start
- * and not after 84 s: too few to conclude from, hence the marks.
+ * started against it. The first three starts looked like a matter of the first minute (lit with the stream 0 and 31 s
+ * after the engine's start, not after 84 s); the next ones lit after 82 to 87 s too (MM4VK3FK, 2026-12-26), so it isn't.
  */
 class LampLog(private val clock: () -> Long = { Mono.ms() }) {
     private var lastMs = 0L

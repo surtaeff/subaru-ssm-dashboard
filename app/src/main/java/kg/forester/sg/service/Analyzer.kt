@@ -253,6 +253,50 @@ fun interface RuleSink {
 data class IdleSample(val timeMs: Long, val values: Map<String, Float>)
 
 /**
+ * What the measurement of «Проверка» still waits for, at this sample. The screen said «a minute at idle» while five
+ * minutes of running, 80° and a shut throttle were needed, and named none of it (Alexander, 2026-12-26).
+ */
+data class IdleCheck(
+    val running: Boolean,
+    val coolantC: Int?,
+    /** The coolant it takes, °C. */
+    val needC: Int,
+    /** Seconds the engine still has to run after its start. */
+    val runLeftS: Int,
+    val standing: Boolean,
+    /** The gas released and the revs at idle. */
+    val released: Boolean,
+    /** An automatic in a driving range: the converter loads the engine. */
+    val inDrive: Boolean,
+    /** The compressor is on: no obstacle, but the air and the pressure are higher with it. */
+    val acOn: Boolean,
+    /** Seconds of a steady idle still to go before the averaging. */
+    val steadyLeftS: Int,
+    /** Seconds averaged, of [IDLE_AVERAGE_S]; 0 = not averaging yet. */
+    val averagedS: Int,
+) {
+    val ready: Boolean get() = running && coolantC != null && coolantC >= needC && runLeftS == 0 && standing && released && !inDrive
+
+    companion object {
+        const val IDLE_AVERAGE_S = 30
+        const val IDLE_STEADY_MS = 20_000L
+        /** The rules wait for five minutes of running; with «Проверка» open and the coolant hot already two are enough for the trims. */
+        const val RUN_MS = 5 * 60_000L
+        const val RUN_WATCHED_MS = 2 * 60_000L
+
+        /**
+         * The driver's foot is off the gas. By the pedal where the ECU gives it: a throttle by wire holds the idle itself and
+         * stands at 3 to 5 % (3.9 % on MM4VK3FK, whose idle was never seen by «under 3 %»); without a pedal by the throttle.
+         */
+        fun released(e: EcuSnapshot): Boolean {
+            val t = e.openingPct ?: e.throttlePct ?: 0f
+            val p = e.pedalPct
+            return t < 3f || (if (p == null) t < 5f else p < 2f && t < 10f)
+        }
+    }
+}
+
+/**
  * The rules from docs/knowledge (engine-ej.md, transmission-awd-electrical.md): knock and IAM with the ECU reset
  * and the low-load noise kept out, the knock map, mixture trims, air, boost against its target and the spool point,
  * idle, cooling and the fans, the SensorBox's fuel and oil pressure, the intercooler, ATF and lock-up, gear slip,
@@ -268,6 +312,10 @@ class Analyzer(
     private val onDiag: (DiagState) -> Unit = {},
     private val onIdle: (IdleSample) -> Unit = {},
 ) {
+    /** «Проверка» is open: how far its measurement is goes to [onCheck], and it starts sooner after the engine's start. */
+    @Volatile var checkOpen = false
+    var onCheck: (IdleCheck?) -> Unit = {}
+
     /** Milliseconds a condition has held; 0 when it doesn't. */
     private class Hold {
         private var since = Long.MIN_VALUE
@@ -544,9 +592,10 @@ class Analyzer(
         if (e.afCorrPct != null && e.afCorrPct != 0f) { corrNonZeroMs = now; corrEverNonZero = true }
         val closedLoop = warm && thr != null && thr < 60f && (e.mafGs ?: 0f) < 50f && (e.injPwMs ?: 1f) > 0.5f && !decel &&
             corrNonZeroMs != Long.MIN_VALUE && now - corrNonZeroMs < 5000
-        val idleNow = running && speed == 0 && (thr ?: 0f) < 3f && rpm < 1200
+        val released = IdleCheck.released(e) && rpm < 1200
+        val idleNow = running && speed == 0 && released
         val idleMs = idleHold.ms(idleNow, now)
-        val hotIdle = warm && c != null && c >= warmC && idleMs >= 20_000L
+        val hotIdle = warm && c != null && c >= warmC && idleMs >= IdleCheck.IDLE_STEADY_MS
         // the factory idle figures (manifold pressure, air, the IdleRef table) are for N/P: an automatic standing in D
         // loads the converter, MAP 46–47 kPa instead of 31–37 and 15 % more air (logs of a 4EAT EJ20T, 5EAT EZ30, A41009)
         // the selector as last read for up to [PN_HOLD_MS]: with fast poll the transmission comes every 3 s and more,
@@ -584,7 +633,12 @@ class Analyzer(
             if (x.turbo) pumpLimit(x, now, thr, gauge)
             if (on("atf")) slip(x, now, gearNow, rpm, speed, wotMs)
         }
-        if (factoryIdle) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
+        val runNeedMs = if (checkOpen) IdleCheck.RUN_WATCHED_MS else IdleCheck.RUN_MS
+        val inDrive = x.automatic && pn == false
+        val measure = c != null && c >= warmC && idleMs >= IdleCheck.IDLE_STEADY_MS && runMs >= runNeedMs && !inDrive
+        if (measure) collectIdle(e, x, now, dt) else { idleSums.clear(); idleSumS = 0.0 }
+        if (checkOpen) onCheck(IdleCheck(running, c, warmC, secondsLeft(runNeedMs - runMs), speed == 0, released, inDrive, x.ac == true,
+            secondsLeft(IdleCheck.IDLE_STEADY_MS - idleMs), if (measure) idleSumS.toInt() else 0))
         x.tRead?.let { t -> if (on("atf")) atf(t, wall - t.timeMs, now, speed, rpm, running) }
         x.t?.let { t -> if (on("awd")) tyres(t, now, dt, speed, thr) }
         if (runMs > 0) lastIamSeen = x.iam ?: lastIamSeen
@@ -1419,6 +1473,8 @@ class Analyzer(
         }
     }
 
+    private fun secondsLeft(ms: Long): Int = ((ms + 999) / 1000).coerceAtLeast(0L).toInt()
+
     private fun collectIdle(e: EcuSnapshot, x: RuleInput, now: Long, dt: Float) {
         if (dt <= 0f) return
         fun add(k: String, v: Float?) { if (v != null && !v.isNaN()) idleSums[k] = (idleSums[k] ?: 0.0) + v * dt }
@@ -1427,7 +1483,7 @@ class Analyzer(
         add("map", e.mapKpa); add("battery", e.batteryV); add("avcs", e.avcsDeg); add("intake", e.intakeC?.toFloat())
         add("knock", x.fbkc ?: e.knockDeg)
         idleSumS += dt
-        if (idleSumS >= 30.0) {
+        if (idleSumS >= IdleCheck.IDLE_AVERAGE_S) {
             onIdle(IdleSample(wall, idleSums.mapValues { (it.value / idleSumS).toFloat() }))
             idleSums.clear(); idleSumS = 0.0
         }

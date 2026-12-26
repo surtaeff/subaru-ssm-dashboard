@@ -49,8 +49,8 @@ fun AutoDisplaySettings() {
             T("Как включить", 14.sp, weight = FontWeight.SemiBold)
             Hint(Lucide.Settings, "В настройках телефона откройте Приложения → Android Auto → «Дополнительные настройки в приложении». Нажмите «Версия» 10 раз, затем меню ⋮ → «Настройки для разработчиков» → включите «Неизвестные источники»")
             Hint(Lucide.Car, "Подключите телефон к машине и откройте CarPulse в списке приложений на её экране")
-            Hint(Lucide.TriangleAlert, "Нет в списке: Android Auto пропускает не все приложения не из Google Play. По отзывам, помогает установка этого же APK через программу King Installer. После обновления CarPulse её повторяют")
-            Hint(Lucide.Usb, "Провод Android Auto занимает USB телефона: адаптер ЭБУ нужен по Bluetooth или Wi-Fi, либо беспроводной Android Auto")
+            Hint(Lucide.TriangleAlert, "Нет в списке: Android Auto пропускает не все приложения не из Google Play. По отзывам, помогает установка этого же APK через программу King Installer. Старую копию сначала удалите, а настройки сохраните: Система → «Резервная копия». После обновления CarPulse это повторяют")
+            Hint(Lucide.Usb, "Провод Android Auto занимает USB телефона, тогда адаптер ЭБУ нужен по Bluetooth или Wi-Fi. Беспроводной занимает Wi-Fi: адаптер по Bluetooth или на кабеле")
             Spacer(Modifier.height(10.dp))
             T("Страницы меняются", 13.sp, C.Sub)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

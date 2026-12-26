@@ -14,8 +14,10 @@ import kg.forester.sg.ssm.ReadAges
  *   with 1 GB, beta15 log of 2026-11-30). There [PRIORITY] goes every round and about [SLICE] of the rest.
  *
  * What is asked in turn is a value, not an address ([Wants.together]: a four-byte float is asked whole), the one longest
- * overdue against its own pace first ([MEDIUM_MS] … [CALM_MS]; the paces are a proportion, a long list slows them all
- * alike). The knock pair, FBKC and FLKC, is one value here: the pull shown is their sum, and the ECU moves a pull from
+ * overdue against its own pace first ([MEDIUM_MS] … [RARE_MS]; with a long list the paces are a proportion, it slows them
+ * all alike). One whose time has not come yet ([DUE]) is not asked to fill the round: a shorter round is over sooner, and
+ * the needles come more often (until 1.0-beta29 every round carried [KLINE_ROUND] addresses, needed or not). The knock
+ * pair, FBKC and FLKC, is one value here: the pull shown is their sum, and the ECU moves a pull from
  * one to the other, so a fresh one with an old one read as no pull at all or as twice the pull.
  */
 internal class SlowPoll(private val kline: Boolean = false, private val slice: Int = SLICE) {
@@ -31,8 +33,10 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
         val calm: Set<Int> = emptySet(),
         /** The addresses to ask in one round: the bytes of one value, or values compared with each other. */
         val together: List<IntArray> = emptyList(),
-        /** The ROM's own manifold pressure, trusted: the standard one-byte ones need no hurry then. */
+        /** The ROM's own manifold pressure, needed now: the standard one-byte ones need no hurry then. */
         val pressure: Set<Int> = emptySet(),
+        /** Asked about every [RARE_MS]: the driver's «реже» ([kg.forester.sg.data.PollRates]), and what is only kept at hand. */
+        val rare: Set<Int> = emptySet(),
     )
 
     /** The addresses a K-line round asks in all (see [roundFor]). */
@@ -54,8 +58,8 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
     private var pieces: List<Piece> = emptyList()
     /** The rounds since the knock pair was asked. */
     private var knockAgo = 1
-    /** How many addresses the last short round asked; how long a round takes, averaged. */
-    private var lastAsked = 0
+    /** How many addresses a short round asks and how long it takes, both averaged. */
+    private var askedAvg = 0.0
     private var roundMs = 0.0
     private var filledMs = 0L
     private var plannedMs = 0L
@@ -77,14 +81,22 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
         if (pieces.sumOf { it.addrs.size } <= room || now - filledMs !in 0..BREAK_MS || read.any { it !in at }) { knockAgo = 0; return read }
         val limit = limitMs(read)
         fun age(p: Piece) = p.addrs.maxOf { now - (at[it] ?: 0L) }
+        fun waits(p: Piece) = if (p.alternate) knockAgo < 1 else age(p) < p.paceMs * (if (p.paceMs in CALM_SLOW_CABLE_MS until RARE_MS) DUE_CALM else DUE)
         val take = HashSet<Int>()
         var n = 0
+        fun late(p: Piece) = age(p) > maxOf(limit, p.paceMs * 3L / 2)
         val order = pieces.sortedByDescending { p ->
-            if (p.alternate) (if (knockAgo >= 1) Double.MAX_VALUE else -1.0) else age(p).toDouble() / p.paceMs
+            when {
+                p.alternate -> if (knockAgo >= 1) Double.MAX_VALUE else -1.0
+                // on a link that keeps no pace at all a rare one never comes first by its share: its turn is due now, and it
+                // goes in the others' place, not on top of them («Щадящий обмен»: a fourth request for it, the needles 0.3 s later)
+                p.paceMs >= RARE_MS && late(p) -> 1e6 + age(p)
+                else -> age(p).toDouble() / p.paceMs
+            }
         }
         var knockTaken = false
         for (p in order) {
-            if (n > 0 && n + p.addrs.size > room && age(p) <= limit) continue
+            if (waits(p) || (n > 0 && n + p.addrs.size > room && (p.paceMs >= RARE_MS || !late(p)))) continue
             for (a in p.addrs) take += a
             n += p.addrs.size
             if (p.alternate) knockTaken = true
@@ -97,7 +109,7 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
     /** The bytes for all of [read] after a round answered at [now]: those of [asked] fresh from [got], the others as last read. */
     fun fill(read: IntArray, asked: IntArray, got: ByteArray, now: Long): ByteArray {
         if (asked.size < read.size) {
-            lastAsked = asked.size
+            askedAvg = if (askedAvg == 0.0) asked.size.toDouble() else askedAvg * 0.8 + asked.size * 0.2
             val d = (now - plannedMs).coerceAtLeast(0L).toDouble()
             roundMs = if (roundMs == 0.0) d else roundMs * 0.8 + d * 0.2
         }
@@ -116,8 +128,11 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
     /** Nothing read so far counts: the next round reads everything. */
     fun forget() { last.clear(); at.clear() }
 
-    /** No value is shown older than this: three turns of the rest, [LIMIT_MIN_MS] at least. */
-    fun limitMs(read: IntArray): Long = maxOf(LIMIT_MIN_MS, (3 * rounds(read) * roundMs).toLong())
+    /** No value but the rare ones is shown older than this: three turns of the rest, [LIMIT_MIN_MS] at least. */
+    fun limitMs(read: IntArray): Long = maxOf(LIMIT_MIN_MS, 3 * turnMs(read))
+
+    /** About how long the rest of [read] takes to come round once. */
+    fun turnMs(read: IntArray): Long = (rounds(read) * roundMs).toLong()
 
     /** Rounds it takes the rest of [read] to come round once, about: 1 when it is read whole. */
     fun rounds(read: IntArray): Int {
@@ -131,8 +146,8 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
 
     /** About how many short rounds take the time of one whole read of [read]: 1 when it is read whole. */
     fun shortRounds(read: IntArray): Int {
-        if (rounds(read) == 1 || lastAsked == 0) return 1
-        return maxOf(1, Math.round(read.distinct().size.toDouble() / lastAsked).toInt())
+        if (rounds(read) == 1 || askedAvg == 0.0) return 1
+        return maxOf(1, Math.round(read.distinct().size / askedAvg).toInt())
     }
 
     private fun use(read: IntArray) {
@@ -157,7 +172,8 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
         if (wants.knock.isNotEmpty()) out -= EcuParams.KNOCK else out += EcuParams.KNOCK
         out += wants.pressure
         out += wants.every
-        if (!kline) out += wants.knock
+        // the pair is a byte each on some ROMs, or the driver wants it faster: no turns then
+        if (!kline || wants.knock.size <= 2 || wants.knock.any { it in wants.every }) out += wants.knock
         // a value is asked whole, whichever of its bytes is wanted at once
         for (t in wants.together) if (t.any { it in out }) for (a in t) out += a
         out.retainAll(read)
@@ -186,6 +202,7 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
 
     private fun paceOf(a: Int): Int = when (a) {
         in wants.knock -> 0
+        in wants.rare -> RARE_MS
         in wants.medium, in MEDIUM -> MEDIUM_MS
         in wants.calm, in CALM -> if (kline) CALM_MS else CALM_SLOW_CABLE_MS
         else -> SLOW_MS
@@ -202,6 +219,14 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
         const val MEDIUM_MS = 700
         const val SLOW_MS = 1500
         const val CALM_MS = 3000
+        const val RARE_MS = 10_000
+        /** A value is asked for again from this share of its pace on: it is there by its time, not a round after. */
+        const val DUE = 0.8
+        /**
+         * The slow ones may come sooner: all of them due in the same moment stood in a line behind the pedal's, and the
+         * last one waited 4.0 s (3.2 s this way, at 0.1 of a round a second less).
+         */
+        const val DUE_CALM = 0.6
         /** The same on a cable of one address per request: its turns take 6-9 s, and the coolant must not wait for two of them. */
         const val CALM_SLOW_CABLE_MS = 2000
         const val LIMIT_MIN_MS = 5000L

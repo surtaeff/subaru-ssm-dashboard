@@ -85,7 +85,16 @@ class Beta28StreamTurnsTest {
         val pedal = intArrayOf(0x11, 0x29, 0x20, 0x0D, 0x1D, 0x3B, 0xFF6965) + roles.getValue("target").addresses + roles.getValue("afrTarget").addresses
         assertTrue("pedal ${d.worstOf(*pedal)}", d.worstOf(*pedal) <= 1_300)
         assertTrue("slow ${d.worstOf(0x30, 0x3C, 0x09, 0xF9, 0x65)}", d.worstOf(0x30, 0x3C, 0x09, 0xF9, 0x65) <= 2_000)
-        assertTrue("all ${d.worstOf(*read)}", d.worstOf(*read) <= 3_300)
+        val spare = spare()
+        assertTrue("all ${d.worstOf(*spare.second)}", d.worstOf(*spare.second) <= 3_300)
+        // the two pressures the one in use stands for are only kept at hand (beta29)
+        assertTrue("spare ${d.worstOf(*spare.first)}", d.worstOf(*spare.first) in 7_000L..11_000L)
+    }
+
+    /** The ROM's pressures nobody uses while its absolute one is there, and all the other addresses. */
+    private fun spare(): Pair<IntArray, IntArray> {
+        val out = (roles.getValue("mapRel").addresses + roles.getValue("mapRelSea").addresses).toSet()
+        return read.filter { it in out }.toIntArray() to read.filter { it !in out }.toIntArray()
     }
 
     /** The knock card shows FBKC + FLKC: the ECU moves a pull from one to the other, so both are always of the same round. */
@@ -154,10 +163,12 @@ class Beta28StreamTurnsTest {
         val d = drive()
         d.run(10)
         val before = d.p.ages(read, d.now)
-        assertTrue("${before.oldest}", before.oldest <= 3_300)
+        assertTrue("${before.oldest}", before.oldest <= SlowPoll.RARE_MS)
         d.now += 4_000
         d.round()
-        assertTrue("${d.p.ages(read, d.now).oldest}", d.p.ages(read, d.now).oldest <= SlowPoll.LIMIT_MIN_MS + 600)
+        val rest = spare().second
+        val ages = d.p.ages(read, d.now)
+        assertTrue(rest.all { ages.of(it) <= SlowPoll.LIMIT_MIN_MS + 600 })
         d.now += SlowPoll.BREAK_MS + 100
         assertArrayEquals(read, d.round())
         assertEquals(0, d.p.ages(read, d.now).oldest)
@@ -181,7 +192,10 @@ class Beta28StreamTurnsTest {
         val d = drive(round = SlowPoll.roundFor(8, gentle = true), msFor = ::gentleMs)
         d.run(60)
         assertTrue("${d.worstOf(0x0E, 0x15, 0xFF64C8)}", d.worstOf(0x0E, 0x15, 0xFF64C8) <= 1_100)
-        assertTrue("${d.worstOf(*read)}", d.worstOf(*read) <= 9_500)
+        assertTrue("${d.asks.drop(1).maxOf { it.size }}", d.asks.drop(1).all { it.size <= SlowPoll.GENTLE_ROUND })
+        val (spare, rest) = spare()
+        assertTrue("${d.worstOf(*rest)}", d.worstOf(*rest) <= 9_500)
+        assertTrue("${d.worstOf(*spare)}", d.worstOf(*spare) <= 20_000)
     }
 
     @Test fun aRoundFitsWhatTheEcuTakesInOneRequest() {
@@ -234,7 +248,7 @@ class Beta28StreamTurnsTest {
         h.setup(EcuInit("A41009", "2F04207006", caps(*own)), EcuInit("A41009", "2F04207006", caps(*own, 12 to 5)), base, emptyList(), emptyList())
         val d = drive(SlowPoll.Wants(), base)
         var fresh = 0
-        repeat(40) {
+        repeat(200) {
             val ask = d.round()
             if (EcuParams.FUEL_LEVEL_V in ask) fresh++
             h.see(ask, ByteArray(ask.size) { -1 }, d.now)

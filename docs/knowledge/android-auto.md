@@ -10,6 +10,8 @@
 - «Неизвестные источники» в настройках разработчика Android Auto. Документация Google (developer.android.com/training/cars/testing) пишет, что на приложения Car App Library она не действует; часть пользователей видит с ней CoMaps и OsmAnd.
 - Запись об установке: `installerPackageName = com.android.vending` и `initiatingPackageName` установщика Android. `adb install -i` ставит инициатором `com.android.shell`, и это, по отзывам, не проходит. Такую запись делает King Installer (github.com/fcaronte/KingInstaller).
 - Обычное обновление поверх перезаписывает запись: приложение может пропасть из списка.
+- King Installer не ставит поверх копии, установленной иначе: её сначала удаляют (2026-12-26). Настройки перед этим сохраняют в резервную копию.
+- Беспроводная приставка держит связь с телефоном по Wi-Fi, а Wi-Fi адаптер ELM327 поднимает свою сеть: вместе они обычно не работают, нужен адаптер по Bluetooth или кабель. Из двух сетей приложение берёт ту, где адрес адаптера (`WifiPick`).
 - Имитатор экрана машины (Desktop Head Unit) проверку не делает: работа в нём не доказывает, что машина покажет приложение.
 
 Смотреть у себя: `adb shell dumpsys package kg.forester.sg | grep -iE "installer|initiating"`.
