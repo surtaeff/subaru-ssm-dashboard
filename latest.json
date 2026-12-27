@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta31",
- "name": "1.0-beta31",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta31/subaru-ssm-dashboard.apk",
- "size": 90417013,
- "notes": "Таблица лога: свой набор параметров, цвет от зелёного к красному, минимум и максимум на любом экране. На магнитолах NWD радио и музыка с телефона больше не должны выключаться при переходе между разделами. После запуска двигателя связь должна возвращаться быстрее.",
+ "tag": "v1.0-beta32",
+ "name": "1.0-beta32",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta32/subaru-ssm-dashboard.apk",
+ "size": 90437762,
+ "notes": "Сравнение разгонов в логе: второй ложится на те же графики по одинаковым оборотам, его можно двигать пальцем. «Радио» помнит, что выбрали последним: после обновления один раз нажмите FM. AFR больше не пишет «датчик ещё не прогрет» после нажатия на газ. На экранах 800×480 в «Медиа» видны все кнопки.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "b4eded7152edbe0bd9843de9a7914e149f3b6e5ede8b06f4311748e403bcb164"
+ "sha256": "3325fca0056a9432cd96dd7bc0d3ab21399c5566e35002e6cb71efb717d6b498"
 }
