@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta29",
- "name": "1.0-beta29",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta29/subaru-ssm-dashboard.apk",
- "size": 90389097,
- "notes": "Наддув больше не застывает на ЭБУ, которые не берут все датчики в быстрый опрос. Проверка на холостых начинается и показывает, чего ждёт. Для каждой карточки можно выбрать, как часто её опрашивать.",
+ "tag": "v1.0-beta30",
+ "name": "1.0-beta30",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta30/subaru-ssm-dashboard.apk",
+ "size": 90416901,
+ "notes": "Просмотр лога: до восьми графиков сразу, таблица со всеми параметрами, больше места на экране. AFR 25 после пуска на прогретом моторе больше не показывается. Естественный голос не занимает слабые магнитолы.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "ffa388032899629fde4ce62492cfc2fd28be3a03420fd1db89552ac08a0c713b"
+ "sha256": "d12d4f5f1bd36d50f2c3ad8014ed9973e13ff39bc6bab9c0c2882fbdb3f4fd12"
 }
