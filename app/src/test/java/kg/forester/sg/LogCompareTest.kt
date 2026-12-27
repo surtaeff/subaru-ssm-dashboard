@@ -1,6 +1,7 @@
 package kg.forester.sg
 
 import kg.forester.sg.data.I18n
+import kg.forester.sg.data.LogRole
 import kg.forester.sg.data.tr
 import kg.forester.sg.service.LogCompare
 import kg.forester.sg.service.PullFinder
@@ -103,12 +104,39 @@ class LogCompareTest {
         assertTrue(a == 0.0 && b == 8.0)
     }
 
-    @Test fun `the same parameter is found by its column, then by its name, never in another unit`() {
-        val mine = LogCompare.Name("c4 Boost (bar)", "Boost", "бар")
-        assertEquals(1, LogCompare.twin(mine, listOf(LogCompare.Name("c1 RPM", "RPM", ""), LogCompare.Name("c4 Boost (bar)", "Boost", "бар"))))
-        assertEquals("another place in the file", 0, LogCompare.twin(mine, listOf(LogCompare.Name("c9 boost (bar)", "boost", "бар"))))
-        assertEquals(-1, LogCompare.twin(mine, listOf(LogCompare.Name("c4 Boost (psi)", "Boost", "psi"))))
-        assertEquals(-1, LogCompare.twin(mine, emptyList()))
+    @Test fun `the same parameter is found by its column, then by its name, then by what it is`() {
+        fun n(key: String, title: String, unit: String, role: LogRole? = null) = LogCompare.Name(key, title, unit, role)
+        val mine = n("c4 Boost (bar)", "Boost", "бар", LogRole.BOOST)
+        assertEquals(LogCompare.Twin(1, 1f), LogCompare.twin(mine, listOf(n("c1 RPM", "RPM", ""), mine)))
+        assertEquals("another place in the file", LogCompare.Twin(0, 1f), LogCompare.twin(mine, listOf(n("c9 boost (bar)", "boost", "бар"))))
+        assertEquals("RomRaider's own two ways to write it", 0, LogCompare.twin(n("c3", "A/F Sensor #1", "AFR"), listOf(n("c1", "AF Sensor #1", "AFR")))!!.at)
+        assertEquals("g/s and gs", 0, LogCompare.twin(n("c3", "Mass Airflow", "g/s"), listOf(n("c1", "Mass Airflow", "gs")))!!.at)
+        val psi = LogCompare.twin(mine, listOf(n("c4 Boost (psi)", "Boost", "psi")))!!
+        assertEquals("14,5 psi are a bar", 1f, 14.5038f * psi.times, 0.001f)
+        val ours = LogCompare.twin(mine, listOf(n("rpm", "Обороты", "об/мин", LogRole.RPM), n("boost_kpa", "Наддув (отн.)", "кПа", LogRole.BOOST)))!!
+        assertEquals(1, ours.at)
+        assertEquals(0.95f, 95f * ours.times, 0.001f)
+        assertEquals("our revs in RomRaider's log", 0, LogCompare.twin(n("rpm", "Обороты", "об/мин", LogRole.RPM), listOf(n("c7", "Engine Speed", "", LogRole.RPM)))!!.at)
+        val lambda = LogCompare.twin(n("afr", "AFR", "", LogRole.AFR), listOf(n("c7", "Wideband", "lambda", LogRole.AFR)))!!
+        assertEquals("λ 0,8 is an AFR of 11,8", 11.76f, 0.8f * lambda.times, 0.01f)
+        val mph = LogCompare.twin(n("speed_kmh", "Скорость", "км/ч", LogRole.SPEED), listOf(n("c7", "Vehicle Speed", "mph", LogRole.SPEED)))!!
+        assertEquals("60 mph", 96.56f, 60f * mph.times, 0.01f)
+        assertNull("°F are not °C times something", LogCompare.twin(n("c1", "Coolant Temperature", "C"), listOf(n("c7", "Coolant Temperature", "F"))))
+        val sensors = listOf(n("c1", "A/F Sensor #1", "AFR", LogRole.AFR), n("c9", "Innovate Wideband AFR", "AFR Gasoline", LogRole.WIDEBAND))
+        assertEquals("a gauge with a gauge, not with the ECU's sensor", 1, LogCompare.twin(n("wideband_afr", "AFR ШДК USB", "", LogRole.WIDEBAND), sensors)!!.at)
+        assertEquals(0, LogCompare.twin(n("afr", "AFR", "", LogRole.AFR), sensors)!!.at)
+        assertNull(LogCompare.twin(mine, emptyList()))
+        // JDMScan names no units: its numbers are taken for what ours are in
+        val ours2 = listOf(n("speed_kmh", "Скорость", "миль/ч", LogRole.SPEED), n("maf_gs", "MAF", "г/с", LogRole.MAF), n("coolant_c", "Темп. ОЖ", "°C", LogRole.COOLANT))
+        assertEquals("shown in miles, its km/h are taken over", 1.609f, LogCompare.twin(n("c6", "Vehicle Speed", "", LogRole.SPEED), ours2)!!.times, 0.001f)
+        assertEquals(LogCompare.Twin(1, 1f), LogCompare.twin(n("c8", "Mass Air Flow", "", LogRole.MAF), ours2))
+        assertEquals(LogCompare.Twin(2, 1f), LogCompare.twin(n("c1", "Coolant Temperature", "", LogRole.COOLANT), ours2))
+        // the same program with its units and without
+        val named = listOf(n("c2", "Engine Speed", "об/мин", LogRole.RPM), n("c3", "Fuel Injection #1 Pulse", "мс"), n("c4", "Tank Pressure", "кПа"))
+        assertEquals(LogCompare.Twin(0, 1f), LogCompare.twin(n("c4", "Engine Speed", "", LogRole.RPM), named))
+        assertEquals(LogCompare.Twin(1, 1f), LogCompare.twin(n("c13", "Fuel Injection #1 Pulse", ""), named))
+        assertNull("of what?", LogCompare.twin(n("c13", "Tank Pressure", ""), named))
+        assertNull("°F", LogCompare.twin(n("c1", "Coolant Temperature", "F", LogRole.COOLANT), ours2))
     }
 
     @Test fun `the shift in words`() {

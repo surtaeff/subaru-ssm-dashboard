@@ -91,7 +91,7 @@ object CsvRead {
             val vals = plain.filterNotNull()
             val big = vals.firstOrNull()?.let { it > 1e12 } == true
             val avgStep = if (vals.size > 1) (vals.last() - vals.first()) / (vals.size - 1) else 0.0
-            val ms = big || n.endsWith("ms") || n == "millis" || u == "ms" || u == "мс" ||
+            val ms = big || n.endsWith("ms") || n == "millis" || u == "ms" || u == "msec" || u == "мс" ||
                 (u != "s" && u != "с" && u != "sec" && !n.startsWith("sec") && avgStep >= 20 && vals.all { it == Math.floor(it) })
             var last = 0L
             for (i in raw.indices) {
@@ -141,11 +141,13 @@ object CsvRead {
         "kpa" -> "кПа"
         "km/h", "kmh", "kph" -> "км/ч"
         "rpm", "1/min" -> "об/мин"
-        "g/s" -> "г/с"
-        "ms" -> "мс"
+        "g/s", "gs" -> "г/с"
+        "g/rev", "grev" -> "г/об"
+        "bar" -> "бар"
+        "ms", "msec" -> "мс"
         "s", "sec" -> "с"
         "l/h" -> "л/ч"
-        "deg", "°" -> "°"
+        "deg", "degrees", "°" -> "°"
         else -> u
     }
 }

@@ -1,6 +1,7 @@
 package kg.forester.sg.service
 
 import kg.forester.sg.data.I18n
+import kg.forester.sg.data.LogRole
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -10,7 +11,7 @@ import java.util.Locale
  * run, it is found afterwards.
  *
  * A pull starts where the gas reaches full, as in the runs ([PerfCalc.fullGas]: the pedal, with the throttle beside it,
- * without that column the throttle alone). It ends where the gas falls [GAS_BACK] below that, where the revs fall
+ * without that column the throttle alone, from [FULL_THROTTLE]). It ends where the gas falls [GAS_BACK] below that, where the revs fall
  * [RPM_BACK] under their peak (a shift: every gear is its own pull), or at a pause in the data ([Pauses]): what was not
  * recorded is not guessed. The piece told is from the lowest revs to the highest. Shorter than [MIN_S], fewer than
  * [MIN_ROWS] rows or less than [MIN_RPM] of rise is no pull.
@@ -21,6 +22,8 @@ import java.util.Locale
  */
 object PullFinder {
     const val GAS_BACK = 5f
+    /** Full by the throttle alone, %. Lower than in the runs: a car's own log in first gear on the floor says 86–91 (ecutunr's, JDMScan, 2025-10-03). */
+    const val FULL_THROTTLE = 85f
     const val RPM_BACK = 300f
     const val MIN_S = 1.0
     const val MIN_ROWS = 5
@@ -55,7 +58,7 @@ object PullFinder {
         if (rpm == null || rpm.none { !it.isNaN() }) return null
         val byPedal = pedal != null && pedal.any { !it.isNaN() }
         val gas = (if (byPedal) pedal else throttle?.takeIf { c -> c.any { !it.isNaN() } }) ?: return null
-        val limit = if (byPedal) PerfCalc.WOT_PEDAL else PerfCalc.WOT_THROTTLE
+        val limit = if (byPedal) PerfCalc.WOT_PEDAL else FULL_THROTTLE
         val gap = Pauses.of(t)?.limitS ?: (Pauses.MIN_MS / 1000.0)
         val out = ArrayList<Pull>()
         var max = 0f
@@ -81,7 +84,7 @@ object PullFinder {
             if (start >= 0 && t[i] - t[prev] > gap) close()
             prev = i
             val open = throttle?.getOrNull(i)?.takeIf { !it.isNaN() }
-            fun full(slack: Float) = if (byPedal) PerfCalc.fullGas(g, open, slack) else PerfCalc.fullGas(null, g, slack)
+            fun full(slack: Float) = if (byPedal) PerfCalc.fullGas(g, open, slack) else g >= FULL_THROTTLE - slack
             if (start < 0) {
                 if (full(0f)) { start = i; peak = i }
                 continue
@@ -119,6 +122,22 @@ object PullFinder {
         var r = Float.NaN
         for (i in a..minOf(b, v.size - 1)) if (!v[i].isNaN() && (r.isNaN() || better(v[i], r))) r = v[i]
         return r.takeIf { !it.isNaN() }
+    }
+
+    /** The numbers of a column and the unit they are in, as the viewer shows them. */
+    class Column(val v: FloatArray, val unit: String)
+
+    /**
+     * The same by what the columns are, in whatever unit: a log of the app's shows its boost in the driver's bars and other
+     * programs write bar or psi, some λ. (Up to beta32 a boost shown in bars was taken for kPa and never told.)
+     */
+    fun find(t: DoubleArray, columns: Map<LogRole, Column>): Found? {
+        fun plain(r: LogRole) = columns[r]?.v
+        fun FloatArray.times(k: Float) = if (k == 1f) this else FloatArray(size) { this[it] * k }
+        val boost = columns[LogRole.BOOST]?.let { c -> LogRole.kpa(c.unit)?.let { c.v.times(it) } }
+        // a gauge of its own knows better than the ECU's sensor, which stops at 11,1 on many cars
+        val afr = (columns[LogRole.WIDEBAND] ?: columns[LogRole.AFR])?.let { c -> c.v.times(if (LogRole.isLambda(c.unit)) LogRole.STOICH else 1f) }
+        return find(t, plain(LogRole.RPM), plain(LogRole.PEDAL), plain(LogRole.THROTTLE), boost, plain(LogRole.FBKC), afr, plain(LogRole.GEAR))
     }
 
     private fun atEnd(v: FloatArray, a: Int, b: Int): Float? {

@@ -9,7 +9,7 @@ import kg.forester.sg.ssm.SendPace
  * of four cars): a processor that is late to take a byte before the next one has overwritten it would look like that,
  * and so would noise on the line. If it is the first, a pause between the bytes helps; nothing in the logs says which.
  * So each way of [SendPace] gets [TRIAL] starts by turns, then the one with the most answered is used, every
- * [RECHECK]th start going to the one tried least. Kept over drives ([load]/[save]: "ROM=way:answered/sent,…;…").
+ * [RECHECK]th start going to the one tried least of those not [FAR] behind. Kept over drives ([load]/[save]: "ROM=way:answered/sent,…;…").
  */
 internal class StartPace(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
     private class Score(var ok: Int = 0, var sent: Int = 0)
@@ -39,8 +39,11 @@ internal class StartPace(load: () -> String = { "" }, private val save: (String)
         starts++
         // by turns, the least tried first; one that has given nothing at all is not tried to the end
         s.entries.filter { (_, v) -> v.sent < TRIAL && !hopeless(v) }.minByOrNull { it.value.sent }?.let { return it.key }
-        if (starts % RECHECK == 0) s.entries.filter { !hopeless(it.value) }.minByOrNull { it.value.sent }?.let { return it.key }
-        return best(rom)
+        val best = best(rom)
+        // not to a way far behind: it would cost a start in two each time (Z259PJUQ, 2026-12-27: 7 of 14 against 13 of 13).
+        // Once the best one does worse the others are near it again, and tried again
+        if (starts % RECHECK == 0) s.entries.filter { !hopeless(it.value) && share(it.value) > share(s.getValue(best)) - FAR }.minByOrNull { it.value.sent }?.let { return it.key }
+        return best
     }
 
     /** The way with the most of its starts answered; the usual one unless another is clearly better ([MARGIN]). */
@@ -80,6 +83,7 @@ internal class StartPace(load: () -> String = { "" }, private val save: (String)
         const val RECHECK = 10
         const val KEPT = 120
         const val MARGIN = 0.08
+        const val FAR = 0.25
         const val TELL_EVERY = 10
     }
 }

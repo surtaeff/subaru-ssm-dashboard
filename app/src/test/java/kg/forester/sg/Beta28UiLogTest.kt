@@ -2,6 +2,7 @@ package kg.forester.sg
 
 import kg.forester.sg.data.LogBlocks
 import kg.forester.sg.data.LogReader
+import kg.forester.sg.data.LogRole
 import kg.forester.sg.data.logHoles
 import kg.forester.sg.service.Housekeeping
 import kg.forester.sg.service.LogClock
@@ -119,6 +120,26 @@ class Beta28UiLogTest {
         assertArrayEquals(longArrayOf(86_399_000, 86_401_000), read("time;a\n23:59:59;1\n00:00:01;2\n")!!.ms)
     }
 
+    @Test fun aRomRaiderLogIsNotOneOfOurs() {
+        // both ways it writes them: with commas its first column looked like our clock, and the units stayed in the names
+        val a = read("Time (msec),Engine Speed (rpm),Throttle Opening Angle (%),Manifold Relative Pressure (bar)\n0,804,2.7,-0.7\n12,2900,100,0.4\n24,3100,100,0.9\n")!!
+        assertFalse(a.own)
+        assertArrayEquals("steps under 20 ms are still ms", longArrayOf(0, 12, 24), a.ms)
+        assertArrayEquals(floatArrayOf(-0.7f, 0.4f, 0.9f), a.column(3), 0f)
+        val b = read("Time;Engine Speed (rpm);Mass Airflow (g/s)\n0;804;2,97\n102;810;3,1\n")!!
+        assertFalse(b.own)
+        assertArrayEquals(longArrayOf(0, 102), b.ms)
+        val c = read("Time,Coolant Temperature,Engine Speed,Manifold Relative Pressure,AET Signal,\n0,84,777,-0.64,0,\n312,84,778,-0.64,0,\n")!!
+        assertFalse("JDMScan: no units at all", c.own)
+        assertArrayEquals(longArrayOf(0, 312), c.ms)
+        assertFalse("a word of everybody's", read("Time,IAM,Coolant Temperature (°C),Engine Speed (rpm),Manifold Relative Pressure (Bar),\n0,14,91,731,-0.64,\n388,14,91,735,-0.64,\n")!!.own)
+        assertFalse(read("Time,AFR,RPM\n0,14.7,800\n100,14.6,810\n")!!.own)
+        // ours, by any one column: short names, full ones, an old clock, a ticked parameter only
+        for (h in listOf("Time,rpm,boost_bar", "Time,something (new),epoch_ms", "Time,Engine Speed (rpm),t_ms", "Time,P12 Engine Speed (rpm)",
+            "Time," + kg.forester.sg.service.LogColumns.fullName(kg.forester.sg.service.LogColumns.all.first { it.key == "rpm" })))
+            assertTrue(h, read(h + "\n0,800,1\n100,900,2\n")!!.own)
+    }
+
     @Test fun nothingToRead() {
         for (x in listOf("", "\n\n", "Time,rpm\n", "Time,rpm\n12\n")) assertNull("«$x»", read(x))
     }
@@ -182,6 +203,31 @@ class Beta28UiLogTest {
         assertEquals(p.seconds + 4, b - a, 1e-6)
         // a log without revs or gas has no button
         assertNull(PullFinder.find(t, null, col("pedal_pct"), null))
+    }
+
+    @Test fun aPullIsToldTheSameInAnyUnit() {
+        val n = 100
+        val t = DoubleArray(n) { it / 10.0 }
+        val rpm = FloatArray(n) { if (it in 30..70) 2500f + (it - 30) * 80 else 2000f }
+        val gas = FloatArray(n) { if (it in 30..70) 100f else 12f }
+        fun pull(boost: Float, unit: String, afr: Float, afrUnit: String, wide: Float? = null) = PullFinder.find(t, buildMap {
+            put(LogRole.RPM, PullFinder.Column(rpm, "об/мин")); put(LogRole.PEDAL, PullFinder.Column(gas, "%"))
+            put(LogRole.BOOST, PullFinder.Column(FloatArray(n) { boost }, unit)); put(LogRole.AFR, PullFinder.Column(FloatArray(n) { afr }, afrUnit))
+            wide?.let { put(LogRole.WIDEBAND, PullFinder.Column(FloatArray(n) { wide }, "AFR Gasoline")) }
+        })!!.pulls.single()
+        for (p in listOf(pull(95f, "кПа", 11.76f, ""), pull(0.95f, "бар", 0.8f, "lambda"), pull(0.95f, "bar", 11.76f, "AFR"), pull(13.7786f, "psi", 0.8f, "λ"))) {
+            assertEquals(95f, p.boostKpa!!, 0.01f); assertEquals(11.76f, p.afr!!, 0.01f)
+        }
+        assertEquals("the gauge, not the sensor that stops at 11,14", 10.7f, pull(0.95f, "bar", 11.14f, "AFR", wide = 10.7f).afr!!, 0f)
+    }
+
+    /** ecutunr's first gear by JDMScan, 2025-10-03: no pedal in the file, and the throttle on the floor stands at 87. */
+    @Test fun aPullByTheThrottleAlone() {
+        val rpm = floatArrayOf(2465f, 2421f, 2832f, 3450f, 4072f, 4845f, 5660f, 6286f, 6830f, 6532f, 5915f, 5140f)
+        val gas = floatArrayOf(40.39f, 74.12f, 86.27f, 87.06f, 87.06f, 87.06f, 87.06f, 89.41f, 90.98f, 0f, 0f, 46.67f)
+        val f = PullFinder.find(DoubleArray(12) { it * 0.336 }, mapOf(LogRole.RPM to PullFinder.Column(rpm, ""), LogRole.THROTTLE to PullFinder.Column(gas, "")))!!
+        val p = f.pulls.single()
+        assertEquals(2832f, p.rpmFrom, 0f); assertEquals(6830f, p.rpmTo, 0f); assertFalse(f.byPedal)
     }
 
     /** The viewer asks the app's one rule and goes in far enough for a pull; both by the source, as it is a screen. */

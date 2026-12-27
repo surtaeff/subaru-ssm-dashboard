@@ -1,5 +1,6 @@
 package kg.forester.sg.data
 
+import kg.forester.sg.service.LogColumns
 import java.io.BufferedReader
 import java.io.Writer
 import java.text.SimpleDateFormat
@@ -48,6 +49,7 @@ object LogReader {
         if (sep != ',') return Own.Not
         val head = CsvRead.split(first, sep)
         val type = if ("volts" in head) head.indexOf("type") else -1
+        if (type < 0 && others(head)) return Own.Not
         val b = Builder(head.size, bytes)
         val words = if (type >= 0) ArrayList<String?>() else null
         val known = HashMap<String, String>()
@@ -66,6 +68,23 @@ object LogReader {
         if (b.rows == 0) return Own.Empty
         return Own.Table(LogTable(head, sep, true, 0, forward(b.times()), b.columns(), words?.toTypedArray()))
     }
+
+    /**
+     * Another program's header, though its first column counts ms as ours does: no column of ours in it, and names with
+     * their units. RomRaider writes such files; read as ours they had neither units nor pulls (up to 1.0-beta32).
+     */
+    private fun others(head: List<String>): Boolean {
+        val cells = head.map { it.trim() }
+        // our short names, and our full ones in Russian: «IAM» and «AFR» are everybody's words (a JDMScan log with the column
+        // «IAM» was taken for ours, ecutunr, 2026-12-28)
+        fun our(c: String) = c in ours || c.any { it in 'а'..'я' || it in 'А'..'Я' } && LogColumns.keyOf(c) in ours
+        if (cells.any { it == LogColumns.EPOCH_MS || it == LogColumns.T_MS || our(it) || TICKED.containsMatchIn(it) }) return false
+        return cells.drop(1).any { c -> CsvRead.nameAndUnit(c).let { (name, unit) -> unit.isNotEmpty() || LogRole.of(name, unit) != null } }
+    }
+
+    private val ours by lazy { LogColumns.all.mapTo(HashSet()) { it.key } }
+    /** A parameter ticked on «Датчики»: "P12 Name units". */
+    private val TICKED = Regex("^[PE]\\d+ ")
 
     private fun foreign(r: BufferedReader, bytes: Long): LogTable? {
         val first = firstLine(r) ?: return null

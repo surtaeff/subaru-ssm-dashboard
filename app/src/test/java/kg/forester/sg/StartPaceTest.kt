@@ -67,6 +67,17 @@ class StartPaceTest {
         assertEquals(SendPace.USUAL, StartPace(load = { "x;=;$rom=u:9/3,q:1/2,g:/" }).best(rom))
     }
 
+    /** Z259PJUQ, 2026-12-27: 7 of 14 as usual, 13 of 13 and 13 of 13 the others. */
+    @Test fun aWayFarBehindIsLeftAlone() {
+        val p = StartPace(load = { "$rom=u:8/16,s:16/16,g:16/16" })
+        val used = drive(p, 100, Random(1)) { if (it == SendPace.USUAL) 0.5 else 1.0 }
+        assertEquals(null, used[SendPace.USUAL])
+        assertEquals("the two good ones are both kept in sight", 2, used.size)
+        // the good one goes bad (another cable): the usual one gets its turns again
+        val later = drive(p, 400, Random(2)) { if (it == SendPace.USUAL) 0.5 else 0.4 }
+        assertTrue("$later", (later[SendPace.USUAL] ?: 0) > 20)
+    }
+
     @Test fun theCountsStayFresh() {
         val p = StartPace()
         repeat(StartPace.KEPT) { p.result(rom, SendPace.SPACED, true) }

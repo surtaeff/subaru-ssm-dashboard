@@ -1,6 +1,7 @@
 package kg.forester.sg.service
 
 import kg.forester.sg.data.I18n
+import kg.forester.sg.data.LogRole
 import java.util.Locale
 
 /**
@@ -99,17 +100,53 @@ object LogCompare {
         return maxOf(t.first(), from) to minOf(t.last(), to)
     }
 
-    /** What a parameter is known by: its column, its name, its unit. */
-    data class Name(val key: String, val title: String, val unit: String)
+    /** What a parameter is known by: its column, its name, its unit, and what it is when that is known ([LogRole]). */
+    data class Name(val key: String, val title: String, val unit: String, val role: LogRole? = null)
+
+    private fun metric(role: LogRole): String = when (role) {
+        LogRole.SPEED -> "км/ч"
+        LogRole.COOLANT, LogRole.INTAKE -> "°C"
+        LogRole.BATTERY -> "В"
+        LogRole.LOAD -> "г/об"
+        LogRole.MAF -> "г/с"
+        LogRole.AF_CORR, LogRole.AF_LEARN, LogRole.WGDC -> "%"
+        LogRole.TIMING, LogRole.KCA -> "°"
+        else -> ""
+    }
+
+    /** The place of the same parameter in the other log, and what its numbers are multiplied by to be in the same unit. */
+    data class Twin(val at: Int, val times: Float)
 
     /**
-     * The same parameter in the other log, by its place in [among]: the same column, else the same name. In another unit it
-     * is not the same: bars and kilopascals on one scale would tell a difference there is none of. -1: the log has not got it.
+     * The same parameter in the other log: the same column, else the same name («A/F Sensor #1» of one program is
+     * «AF Sensor #1» of another), else the same thing by [LogRole]: revs are revs whoever wrote them. Pressures and speeds are
+     * brought to one unit; other parameters in another unit are not the same, as on one scale they would tell a difference there is
+     * none of. Null: the log has not got it.
      */
-    fun twin(of: Name, among: List<Name>): Int {
-        fun same(u: String) = u.trim().equals(of.unit.trim(), ignoreCase = true)
-        val byKey = among.indexOfFirst { it.key == of.key && same(it.unit) }
-        return if (byKey >= 0) byKey else among.indexOfFirst { it.title.trim().equals(of.title.trim(), ignoreCase = true) && same(it.unit) }
+    fun twin(of: Name, among: List<Name>): Twin? {
+        fun times(n: Name): Float? {
+            LogRole.factor(n.unit, of.unit)?.let { return it }
+            if (of.role == n.role && (of.role == LogRole.AFR || of.role == LogRole.WIDEBAND)) return when (LogRole.isLambda(n.unit) to LogRole.isLambda(of.unit)) {
+                true to false -> LogRole.STOICH
+                false to true -> 1 / LogRole.STOICH
+                else -> 1f
+            }
+            val blank = n.unit.isBlank() || of.unit.isBlank()
+            // JDMScan writes the units or leaves them out, the names are the same (ecutunr's logs of October and November 2026);
+            // a pressure is left out then: 1 of what, bar or kPa?
+            if (of.role == null || of.role != n.role) return 1f.takeIf {
+                blank && of.role == null && n.role == null && LogRole.plain(n.title) == LogRole.plain(of.title) && LogRole.kpa(n.unit + of.unit) == null
+            }
+            if (LogRole.oneScale(of.role)) return 1f
+            // one of them has no unit written (JDMScan writes none): what the app's own logs are in
+            return if (blank) metric(of.role).let { m -> LogRole.factor(n.unit.ifBlank { m }, of.unit.ifBlank { m }) } else null
+        }
+        fun by(same: (Name) -> Boolean): Twin? {
+            among.forEachIndexed { i, n -> if (same(n)) times(n)?.let { return Twin(i, it) } }
+            return null
+        }
+        val name = LogRole.plain(of.title)
+        return by { it.key == of.key } ?: by { name.isNotEmpty() && LogRole.plain(it.title) == name } ?: by { of.role != null && it.role == of.role }
     }
 
     /** One step of the arrows, s: a twentieth of a second on a pull, more where minutes are shown. */

@@ -69,6 +69,7 @@ import com.composables.icons.lucide.*
 import kg.forester.sg.data.LogBlocks
 import kg.forester.sg.data.LogGrid
 import kg.forester.sg.data.LogReader
+import kg.forester.sg.data.LogRole
 import kg.forester.sg.data.logHoles
 import kg.forester.sg.service.LogColumns
 import kg.forester.sg.service.LogCompare
@@ -87,7 +88,13 @@ import java.util.Date
 import java.util.Locale
 
 /** One numeric column of a CSV log; NaN where the cell was empty; [holes]: before which rows the line breaks (see logHoles). */
-private class LogSeries(val key: String, val title: String, val unit: String, val group: String, val v: FloatArray, holes: java.util.BitSet) {
+private class LogSeries(
+    val key: String, val title: String, val unit: String, val group: String, val v: FloatArray, private val holes: java.util.BitSet,
+    /** What it is, on the first column of the log that is that. */
+    val role: LogRole? = null,
+) {
+    /** The same in another unit. */
+    fun times(k: Float, unit: String) = LogSeries(key, title, unit, group, FloatArray(v.size) { v[it] * k }, holes, role)
     // worked out off the main thread for the table, which needs all of them at once
     val blocks by lazy(LazyThreadSafetyMode.PUBLICATION) { LogBlocks(v, holes) }
     val decimals by lazy(LazyThreadSafetyMode.PUBLICATION) { LogGrid.decimals(v) }
@@ -112,7 +119,8 @@ private class LogData(
     val rate: LogRate? = null, val pulls: PullFinder.Found? = null,
 ) {
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
-    val rpm get() = series.firstOrNull { it.key == "rpm" }?.v
+    val rpm get() = of(LogRole.RPM)?.v
+    fun of(role: LogRole) = series.firstOrNull { it.role == role }
 
     /**
      * How far in the charts go: 256 times, and down to [SHORTEST_S] whatever the length of the drive: on an hour's log 256
@@ -151,6 +159,9 @@ private object LogLook {
     /** The table's rows; null: every parameter of the log. */
     var rows: Set<String>? = null
 }
+
+private fun pullsOf(t: DoubleArray, series: List<LogSeries>): PullFinder.Found? =
+    PullFinder.find(t, series.filter { it.role != null }.associate { it.role!! to PullFinder.Column(it.v, it.unit) })
 
 /**
  * Reads a log the app wrote (or battery.csv), or a CSV from elsewhere: the time column, then the numeric ones
@@ -199,12 +210,17 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
     }
     if (!tb.own) {
         // a file from another program: every numeric column but the time, the unit from its header
+        val taken = HashSet<LogRole>()
         val list = head.indices.filter { it != tb.timeCol }.mapNotNull { c ->
             val v = tb.column(c) ?: return@mapNotNull null
             val (name, unit) = kg.forester.sg.data.CsvRead.nameAndUnit(head[c])
-            LogSeries("c$c ${head[c]}", name.ifEmpty { "#${c + 1}" }, kg.forester.sg.data.CsvRead.unitRu(unit), "Из файла", v, holes)
+            val told = unit.ifBlank { LogRole.pressureUnit(name, unit, v) ?: "" }
+            LogSeries("c$c ${head[c]}", name.replace('_', ' ').trim().ifEmpty { "#${c + 1}" }, kg.forester.sg.data.CsvRead.unitRu(told), "Из файла", v, holes,
+                LogRole.of(name, told)?.takeIf { taken.add(it) })
         }
-        return LogData(t, wall, list, tb.sep, rate)
+        // the pulls of a RomRaider log are found as well as ours (up to beta32 only a log of ours had the button)
+        val pulls = if (rate == null) null else pullsOf(t, list)
+        return LogData(t, wall, list, tb.sep, rate, pulls)
     }
     val known = LogColumns.all.associateBy { it.key }
     // a log written with «Полные названия столбцов» reads as one with the short ones
@@ -225,17 +241,14 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             return v
         }
         when {
-            col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes)
+            col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes, LogRole.ofKey(key))
             // a RomRaider parameter ticked on «Датчики»: "P12 Name units"
             param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) TICKED_TCU else TICKED_ECU, shownValues(param.unitsRu), holes)
             Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", TICKED_ECU, v, holes)
             else -> LogSeries(key, key, "", "Прочее", v, holes)
         }
     }
-    // found here, off the main thread, with the file; the columns as the log names them (the units of these are never changed)
-    fun col(key: String) = series.firstOrNull { it.key == key }?.v
-    val pulls = PullFinder.find(t, col("rpm"), col("pedal_pct"), col("throttle_pct"), col("boost_kpa"), col("fbkc_deg"),
-        col("wideband_afr") ?: col("afr"), col("gear"))
+    val pulls = pullsOf(t, series)
     return LogData(t, wall, series, tb.sep, rate, pulls)
 }
 
@@ -405,8 +418,9 @@ private class SecondLog(val name: String, val d: LogData, val pull: Int?) {
     private val twins = HashMap<LogSeries, LogSeries?>()
     /** The parameter [s] of the first log in this one. */
     fun twin(s: LogSeries): LogSeries? = twins.getOrPut(s) {
-        fun LogSeries.name() = LogCompare.Name(key, title, unit)
-        if (s in d.series) s else d.series.getOrNull(LogCompare.twin(s.name(), d.series.map { it.name() }))
+        fun LogSeries.name() = LogCompare.Name(key, title, unit, role)
+        if (s in d.series) s
+        else LogCompare.twin(s.name(), d.series.map { it.name() })?.let { w -> d.series[w.at].let { if (w.times == 1f) it else it.times(w.times, s.unit) } }
     }
     val theirs get() = pull?.let { d.pulls?.pulls?.getOrNull(it) }
     /** The same with its clock bent to the revs of the pull [mine] of [first]; null when they have no revs in common. */
@@ -494,7 +508,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var started by remember(file) { mutableStateOf(false) }
     if (d != null && !started) {
         fun List<String>.here() = filter { k -> d.series.any { it.key == k } }
-        val pref = listOf("rpm", "speed_kmh", "boost_kpa", "coolant_c", "resting", "crank", "charging", "atf_c")
+        val pref = listOf("rpm", "speed_kmh", "boost_kpa", "coolant_c", "resting", "crank", "charging", "atf_c") +
+            listOf(LogRole.RPM, LogRole.SPEED, LogRole.BOOST).mapNotNull { d.of(it)?.key }
         picked = LogLook.picked.here().take(lanes).ifEmpty { (pref.here() + d.series.map { it.key }).distinct().take(3) }
         rows = LogGrid.kept(LogLook.rows, d.series.mapTo(HashSet()) { it.key })
         started = true
@@ -641,7 +656,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
         }
         second?.takeIf { win != null && !table }?.let { o ->
             Spacer(Modifier.height(4.dp))
-            SecondBar(o, shift - laidAt, sliding, byRpm.takeIf { laid?.bent != null }, laid?.times, narrow, fine, empty = win2 == null || shown.none { s -> o.twin(s) != null },
+            SecondBar(o, shift - laidAt, sliding, byRpm.takeIf { laid?.bent != null }, laid?.times, narrow, fine,
+                wrong = when { shown.isNotEmpty() && shown.none { s -> o.twin(s) != null } -> "в нём нет параметров с этих графиков"; win2 == null -> "здесь второго лога нет, подвиньте его"; else -> null },
                 onRpm = { byRpm = !byRpm; sliding = false }, onSlide = { sliding = !sliding }, onStep = { k -> shift += k * LogCompare.step(w1 - w0) },
                 onPick = { compare = true }) { second = null; laid = null; sliding = false }
         }
@@ -1197,7 +1213,7 @@ private fun SecondAt(win: LogWindow, s: LogSeries, win2: LogWindow, s2: LogSerie
 /** The line under the bar while two logs are compared: which one is the second, how far it is moved, and what moves it. */
 @Composable
 private fun SecondBar(
-    o: SecondLog, moved: Double, sliding: Boolean, byRpm: Boolean?, times: LogCompare.Common?, narrow: Boolean, fine: androidx.compose.ui.unit.TextUnit, empty: Boolean,
+    o: SecondLog, moved: Double, sliding: Boolean, byRpm: Boolean?, times: LogCompare.Common?, narrow: Boolean, fine: androidx.compose.ui.unit.TextUnit, wrong: String?,
     onRpm: () -> Unit, onSlide: () -> Unit, onStep: (Int) -> Unit, onPick: () -> Unit, onClose: () -> Unit,
 ) = androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null, LocalMinTap provides BAR_TAP) {
     Row(Modifier.fillMaxWidth().clip(Rounded).panelFill().border(1.dp, C.Border, Rounded).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1206,8 +1222,8 @@ private fun SecondBar(
         Column(Modifier.weight(1f).clickable(onClick = onPick).padding(vertical = 4.dp)) {
             T(if (o.pull == null) logLabel(o.name) else "Разгон ${o.pull + 1} · ${logLabel(o.name)}", fine, weight = FontWeight.SemiBold, maxLines = 1)
             val how = if (byRpm == true) "по одинаковым оборотам" else "сдвиг ${LogCompare.shiftText(moved)}"
-            T(when { empty -> "здесь второго лога нет, подвиньте его"; times != null -> LogCompare.commonText(times) + " · " + kg.forester.sg.data.tr(how); else -> how },
-                (fine.value - 1f).sp, if (empty) C.Orange else C.Sub, maxLines = if (narrow) 2 else 1)
+            T(when { wrong != null -> wrong; times != null -> LogCompare.commonText(times) + " · " + kg.forester.sg.data.tr(how); else -> how },
+                (fine.value - 1f).sp, if (wrong != null) C.Orange else C.Sub, maxLines = if (narrow) 2 else 1)
         }
         // at the same revs instead of the same moment: there is nothing to move then
         if (byRpm != null) {
