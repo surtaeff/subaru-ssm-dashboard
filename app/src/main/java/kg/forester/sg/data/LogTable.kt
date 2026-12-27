@@ -335,9 +335,10 @@ class LogBlocks(private val v: FloatArray, private val holes: BitSet) {
 
     /**
      * The line of the rows from [i0] to [i1] with the times [t], as [columns] columns from [w0] to [w1]: pieces without a
-     * hole or an empty cell, each of them triples of column, lowest, highest.
+     * hole or an empty cell, each of them triples of column, lowest, highest. [bridge]: empty cells don't end a piece, only
+     * the holes do (a value read now and then: the line between its reads).
      */
-    fun pieces(t: DoubleArray, i0: Int, i1: Int, w0: Double, w1: Double, columns: Float): List<FloatArray> {
+    fun pieces(t: DoubleArray, i0: Int, i1: Int, w0: Double, w1: Double, columns: Float, bridge: Boolean = false): List<FloatArray> {
         val out = ArrayList<FloatArray>()
         var piece = FloatArray(96)
         var k = 0
@@ -355,14 +356,15 @@ class LogBlocks(private val v: FloatArray, private val holes: BitSet) {
             if (c != col) { flush(); col = c; l = low; h = high } else { if (low < l) l = low; if (high > h) h = high }
         }
         fun row(i: Int) {
-            if (v[i].isNaN()) { end(); return }
             if (holes[i]) end()
+            if (v[i].isNaN()) { if (!bridge) end(); return }
             take(columnOf(i), v[i], v[i])
         }
         fun block(b: Int) {
             val from = b * SIZE
-            if (count[b] == 0) { end(); return }
-            val whole = count[b] == SIZE && holes.nextSetBit(from).let { it < 0 || it >= from + SIZE }
+            val unbroken = holes.nextSetBit(from).let { it < 0 || it >= from + SIZE }
+            if (count[b] == 0) { if (!bridge || !unbroken) end(); return }
+            val whole = count[b] == SIZE && unbroken
             if (whole && columnOf(from) == columnOf(from + SIZE - 1)) { take(columnOf(from), lo[b], hi[b]); return }
             for (i in from until from + SIZE) row(i)
         }

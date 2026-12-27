@@ -95,7 +95,7 @@ internal fun CodeJournalSheet(onClose: () -> Unit) {
     }
     viewing?.let { f ->
         CarDialog({ viewing = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) { LogViewer(f) { viewing = null } }
+            Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) { LogViewer(f, bare = false) { viewing = null } }
         }
     }
 }

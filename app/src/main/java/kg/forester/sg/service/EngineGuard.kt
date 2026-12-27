@@ -369,7 +369,9 @@ class EngineGuard {
         atmRaw = v("atm") ?: e.atmKpa
         val baro = atmRaw
         val atm = atmOf(atmRaw, stillMapKpa, Repo.gps.value?.altitudeM)
-        afrWaiting = afr == null && sensorCold(e)
+        // asked with every sample, wanted or not: it follows the engine's starts. A diesel does idle at λ 3 and leaner
+        val asleep = sensorWake.asleep(e.lambda, e.rpm, mono) && !kg.forester.sg.ssm.Fuel.diesel
+        afrWaiting = afr == null && (asleep || sensorCold(e))
         val out = e.copy(
             mapKpa = map,
             knockDeg = knock,
@@ -419,8 +421,9 @@ class EngineGuard {
     /** The watched parameters [ids] have just been read from the engine unit. */
     fun paramsRead(ids: Set<String>) { roles["afrTarget"]?.let { if (it.id in ids) targetAfrMs = kg.forester.sg.data.Mono.ms() } }
 
-    /** The A/F sensor is not up to temperature yet ([sensorCold]). */
+    /** The A/F sensor is not up to temperature yet ([SensorWake], [sensorCold]). */
     private var afrWaiting = false
+    private val sensorWake = SensorWake()
 
     /** The barometer as read, before a stand-in takes the place of an impossible one ([atmOf]), kPa. */
     private var atmRaw: Float? = null
@@ -555,6 +558,7 @@ class EngineGuard {
         deadAlt.reset(); deadWgdc.reset(); deadPedal.reset()
         kg.forester.sg.data.Unread.altReported = false
         stuckInR.reset(); stuckInL.reset(); stuckExL.reset(); stuckExR.reset()
+        sensorWake.reset()
         analyzer?.reset()
     }
 

@@ -50,8 +50,9 @@ fun canvasScreen(): CanvasScreen {
 @Composable
 fun speechColor(): Color {
     val failed = kg.forester.sg.service.Speech.failed.collectAsState().value
-    val ready = kg.forester.sg.service.Speech.status.collectAsState().value.startsWith("готов")
-    return if (failed) C.Orange else if (ready) C.Green else C.Sub
+    val status = kg.forester.sg.service.Speech.status.collectAsState().value
+    val ready = status.startsWith("готов")
+    return if (failed || status == kg.forester.sg.service.Speech.TOO_HEAVY) C.Orange else if (ready) C.Green else C.Sub
 }
 
 /** The bar's place in the room of a list, as parts of the room: the start and the length; null when all of it is seen. */

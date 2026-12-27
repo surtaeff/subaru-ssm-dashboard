@@ -28,6 +28,8 @@ object LogColumns {
     /** The transmission's values in the rows of their own read only: the engine's stream leaves up to 45 s between two (see [TcuAge]). */
     private fun own(r: LogRow) = TcuAge.logged(r.t, r.s)
 
+    /** The transmission's columns. */
+    const val GEARBOX = "АКПП"
     const val WIDEBAND = "ШДК USB"
     /** The gas system's columns: offered only with it turned on, after all the others. */
     const val LPG = "ГБО"
@@ -73,16 +75,16 @@ object LogColumns {
         LogColumn("gps_alt_m", "Высота GPS", "GPS") { it.g?.altitudeM?.let { a -> "%.0f".format(Locale.US, a) } ?: "" },
         LogColumn("gps_lat", "Широта", "GPS") { it.g?.lat?.let { a -> "%.6f".format(Locale.US, a) } ?: "" },
         LogColumn("gps_lon", "Долгота", "GPS") { it.g?.lon?.let { a -> "%.6f".format(Locale.US, a) } ?: "" },
-        LogColumn("gear", "Передача", "АКПП") { i(own(it)?.gear) },
-        LogColumn("atf_c", "Темп. ATF", "АКПП") { i(it.t?.atfC) },
-        LogColumn("turbine_rpm", "Турбинное колесо", "АКПП") { i(own(it)?.turbineRpm) },
-        LogColumn("lockup_pct", "Блокировка ГДТ", "АКПП") { f(own(it)?.lockUpPct) },
-        LogColumn("converter_slip_pct", "Проскальзывание ГДТ", "АКПП") { f(own(it)?.slipPct) },
-        LogColumn("lockup_state", "Состояние ГДТ", "АКПП") { own(it)?.lock?.name?.lowercase() ?: "" },
-        LogColumn("fwd_fuse", "Предохранитель FWD", "АКПП") { it.t?.fwdFuse?.let { b -> if (b) "1" else "0" } ?: "" },
-        LogColumn("transfer_pct", "Муфта полного привода", "АКПП") { f(own(it)?.transferPct) },
-        LogColumn("front_wheel_kmh", "Скорость передних колёс", "АКПП") { i(own(it)?.frontWheelKmh) },
-        LogColumn("rear_wheel_kmh", "Скорость задних колёс", "АКПП") { i(own(it)?.rearWheelKmh) },
+        LogColumn("gear", "Передача", GEARBOX) { i(own(it)?.gear) },
+        LogColumn("atf_c", "Темп. ATF", GEARBOX) { i(it.t?.atfC) },
+        LogColumn("turbine_rpm", "Турбинное колесо", GEARBOX) { i(own(it)?.turbineRpm) },
+        LogColumn("lockup_pct", "Блокировка ГДТ", GEARBOX) { f(own(it)?.lockUpPct) },
+        LogColumn("converter_slip_pct", "Проскальзывание ГДТ", GEARBOX) { f(own(it)?.slipPct) },
+        LogColumn("lockup_state", "Состояние ГДТ", GEARBOX) { own(it)?.lock?.name?.lowercase() ?: "" },
+        LogColumn("fwd_fuse", "Предохранитель FWD", GEARBOX) { it.t?.fwdFuse?.let { b -> if (b) "1" else "0" } ?: "" },
+        LogColumn("transfer_pct", "Муфта полного привода", GEARBOX) { f(own(it)?.transferPct) },
+        LogColumn("front_wheel_kmh", "Скорость передних колёс", GEARBOX) { i(own(it)?.frontWheelKmh) },
+        LogColumn("rear_wheel_kmh", "Скорость задних колёс", GEARBOX) { i(own(it)?.rearWheelKmh) },
         LogColumn("fuel_sensor_v", "Датчик топлива, В", "Уровень топлива") { f(it.s.fuelSensorV) },
         LogColumn("fuel_sensor_ohm", "Датчик топлива, Ом", "Уровень топлива") { f(it.s.fuelSensorOhm) },
         // added in 0.9-beta21: after all the old ones, so the columns of everybody's files stay where they were

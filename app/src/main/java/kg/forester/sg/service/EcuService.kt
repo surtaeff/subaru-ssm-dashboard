@@ -1524,6 +1524,8 @@ class EcuService : Service() {
     private val restartPause = RestartPause(load = { Repo.settings.streamPauses }, save = { Repo.settings.streamPauses = it })
     /** ECUs that let a request pass now and then, by ROM (see [LostRequests]). */
     private val lostRequests = LostRequests { android.os.SystemClock.elapsedRealtime() }
+    /** How the bytes of the stream's starts go out to an ECU that loses some (see [StartPace]). */
+    private val pacedStart by lazy { PacedStart(StartPace(load = { Repo.settings.startPace }, save = { Repo.settings.startPace = it })) { SsmTrace.log(it, keep = true) } }
     /** What the stream and plain requests have each given per ROM (see [ModeScore]). */
     private val modeScore = ModeScore(load = { Repo.settings.streamModeScores }, save = { Repo.settings.streamModeScores = it })
     /**
@@ -1653,6 +1655,13 @@ class EcuService : Service() {
     }
 
     private suspend fun stopStream(client: SsmClient) = EcuLink.mutex.withLock { client.stopStream() }
+
+    /** Starts the stream of [addrs] for ROM [rom], its bytes sent the way [pacedStart] says; [whole]: the full list, not the dyno's or the last tries' short one. */
+    private suspend fun startStream(client: SsmClient, rom: String, addrs: IntArray, whole: Boolean, frames: Channel<ByteArray>): Boolean {
+        val pace = pacedStart.begin(rom, lostRequests.lossy(rom), (client.transport as? kg.forester.sg.ssm.KLineTransport)?.paces == true,
+            engineRanBefore(silentForMs(client.transport)), whole)
+        return EcuLink.mutex.withLock { client.startStream(addrs, pace) { frames.trySend(it) } }
+    }
 
     /** What follows from a stream that fell silent on [rom] (see StreamPlan.afterSilent), in the trace. */
     private fun logAfterSilent(rom: String, verdict: StreamPlan.AfterSilent, prefer: Boolean?, pause: Long, tcuGapMs: () -> Long) {
@@ -2118,6 +2127,7 @@ class EcuService : Service() {
             /** An ECU that lets a request pass now and then (see [LostRequests]): its starts are sent again, with no pause before them. */
             fun lossyNow() = lostRequests.lossy(init.romId)
             fun restartPauseMs() = if (lossyNow()) 0L else restartPause.pauseMs(init.romId)
+            pacedStart.forget()
             client.onAnswered = { passed ->
                 if (lostRequests.answered(init.romId, passed)) SsmTrace.log("K-line: ROM ${init.romId} lets single requests pass and answers the next, " +
                     "taken as lost bytes: its stream's starts are sent again up to ${StreamPlan.RESENDS_LOSSY} times", keep = true)
@@ -2373,7 +2383,7 @@ class EcuService : Service() {
                         }
                         while (fastFrames.tryReceive().isSuccess) Unit
                         fastRun = 0
-                        if (!EcuLink.mutex.withLock { client.startStream(fastAddrs) { fastFrames.trySend(it) } }) {
+                        if (!startStream(client, init.romId, fastAddrs, !fastShort && !StreamPlan.shortStart(startTries), fastFrames)) {
                             fast = false
                             SsmTrace.log("fast poll: stream not started, plain requests")
                             continue
@@ -2421,7 +2431,7 @@ class EcuService : Service() {
                         // refused (another tester took the line, a list too long): plain requests for this connection,
                         // or the wait below would go round forever with nothing coming
                         startedAtMs = System.currentTimeMillis()
-                        if (!EcuLink.mutex.withLock { client.startStream(read) { fastFrames.trySend(it) } }) {
+                        if (!startStream(client, init.romId, read, !fastShort, fastFrames)) {
                             fast = false
                             SsmTrace.log("fast poll: stream not started, plain requests")
                             continue
@@ -2441,6 +2451,7 @@ class EcuService : Service() {
                         // a lost start: asked before the stop, whose own echo would count
                         val again = fastRun == 0 && !UnitPower.state.keyOff(silentForMs(transport)) &&
                             StreamPlan.startAgain(startTries, lossyNow(), (transport as? kg.forester.sg.ssm.KLineTransport)?.carriedLately() == true)
+                        if (again) pacedStart.end(answered = false)
                         stopStream(client)
                         streamInitAtMs = 0L
                         if (again) { startTries++; continue }
@@ -2501,6 +2512,7 @@ class EcuService : Service() {
                     }
                     failures = 0
                     if (++fastRun == 1) {
+                        pacedStart.end(answered = true)
                         if (startTries > 0) {
                             SsmTrace.log("fast poll: the ECU let $startTries of the stream's starts pass, frames on the next (${fastAddrs.size} addresses)")
                             client.onAnswered(startTries)

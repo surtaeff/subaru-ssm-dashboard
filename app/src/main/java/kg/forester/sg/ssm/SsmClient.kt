@@ -361,7 +361,7 @@ abstract class KLineTransport : SsmTransport {
      * body (E8 …) goes to [sink] until [stopStream] or any other request.
      */
     @Synchronized
-    fun startStream(dest: Int, body: ByteArray, sink: (ByteArray) -> Unit): Boolean {
+    fun startStream(dest: Int, body: ByteArray, pace: SendPace = SendPace.USUAL, sink: (ByteArray) -> Unit): Boolean {
         if (passive) return false
         ioError?.let { throw IOException(it) }
         val packet = packet(dest, body)
@@ -369,9 +369,9 @@ abstract class KLineTransport : SsmTransport {
         keepGap(dest)
         if (passive) return false
         synchronized(lock) { inbox.reset() }
-        SsmTrace.log("TX stream", packet)
+        SsmTrace.log(if (pace == SendPace.USUAL) "TX stream" else "TX stream (${pace.told})", packet)
         streamSink = sink
-        send(packet)
+        send(packet, pace)
         kg.forester.sg.service.LampLog.state.streamOn()
         return true
     }
@@ -397,7 +397,8 @@ abstract class KLineTransport : SsmTransport {
             // quiet already (a start the ECU let pass, a stream that ended by itself): only the stop's own bytes to wait
             // for, with a gap behind them, or the next start would come on their heels
             val quiet = System.currentTimeMillis() - lastRxMs > streamQuietMs
-            send(stop)
+            // the chip's stop bits stay as they are: setting them takes longer than the pause it has to fall into
+            send(stop, null)
             val deadline = tick() + 600
             while (tick() < deadline) {
                 val now = System.currentTimeMillis()
@@ -453,7 +454,13 @@ abstract class KLineTransport : SsmTransport {
         }
     }
 
-    private fun send(packet: ByteArray) {
+    /** The cable can send its bytes further apart (see [SendPace]); others only as usual. */
+    open val paces: Boolean get() = false
+
+    /** One packet with its bytes [pace] apart; null: however the last one was, nothing of the chip's is touched. */
+    protected open fun writePaced(packet: ByteArray, pace: SendPace?) = writeRaw(packet)
+
+    private fun send(packet: ByteArray, pace: SendPace? = SendPace.USUAL) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
             if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) { unechoed++; unheard++ }
@@ -461,7 +468,7 @@ abstract class KLineTransport : SsmTransport {
             while (sent.size > SENT_KEPT) sent.removeFirst()
             rememberOwn(packet, now)
         }
-        writeRaw(packet)
+        if (paces) writePaced(packet, pace) else writeRaw(packet)
         lastTxMs = System.currentTimeMillis()
     }
 
@@ -757,7 +764,11 @@ object OpenPort13 {
  * while the ECU stays silent, both off being what Windows programs leave them at. [fixedLines]: the driver picked the
  * levels (Settings.kklLevels), nothing changes them.
  */
-class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val fixedLines: Boolean = false) : KLineTransport(), SsmP1Client.Feed {
+class KklTransport(
+    val port: UsbSerialPort, val openPort13: Boolean = false, val fixedLines: Boolean = false,
+    /** An FTDI only: it sends each byte as it gets it and takes new stop bits without a reset. */
+    override val paces: Boolean = port is com.hoho.android.usbserial.driver.FtdiSerialDriver.FtdiSerialPort,
+) : KLineTransport(), SsmP1Client.Feed {
     private val modes = if (openPort13) listOf(true to false, true to true, false to false, false to true)
     else listOf(true to true, false to false, true to false, false to true)
     /** The levels this cable answered on before (see [open]): [setLineMode] counts from them. */
@@ -794,6 +805,7 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val
         lentTo = sink
         if (sink == null) {
             port.setParameters(4800, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            twoStop = false
             applyMode(mode)
         }
     }
@@ -829,6 +841,28 @@ class KklTransport(val port: UsbSerialPort, val openPort13: Boolean = false, val
     }
 
     override fun writeRaw(packet: ByteArray) = port.write(packet, 1000)
+
+    /** The chip adds a second stop bit now (see [SendPace.TWO_STOP]). */
+    @Volatile private var twoStop = false
+
+    override fun writePaced(packet: ByteArray, pace: SendPace?) {
+        val two = if (pace == null) twoStop else pace == SendPace.TWO_STOP
+        if (two != twoStop) {
+            port.setParameters(4800, 8, if (two) UsbSerialPort.STOPBITS_2 else UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            twoStop = two
+        }
+        if (pace != SendPace.SPACED) return writeRaw(packet)
+        for (i in packet.indices) {
+            val at = System.nanoTime()
+            port.write(byteArrayOf(packet[i]), 1000)
+            // from this byte's own time: a late one doesn't make the next ones hurry
+            if (i < packet.lastIndex) while (true) {
+                val left = SendPace.BYTE_MS * 1_000_000L - (System.nanoTime() - at)
+                if (left <= 0) break
+                Thread.sleep(left / 1_000_000L, (left % 1_000_000L).toInt())
+            }
+        }
+    }
 
     override fun breakLine(ms: Long): Boolean = runCatching {
         port.setBreak(true)
@@ -1060,10 +1094,10 @@ class SsmClient(val transport: SsmTransport) {
      * [onValues] gets the bytes of each answer in their order. False when the cable can't or the list is too long
      * for one request.
      */
-    fun startStream(addresses: IntArray, onValues: (ByteArray) -> Unit): Boolean {
+    fun startStream(addresses: IntArray, pace: SendPace = SendPace.USUAL, onValues: (ByteArray) -> Unit): Boolean {
         val kt = transport as? KLineTransport ?: return false
         if (addresses.isEmpty() || addresses.size > kt.maxReadAddrs) return false
-        return kt.startStream(ECU, readBody(addresses, 0x01)) { b ->
+        return kt.startStream(ECU, readBody(addresses, 0x01), pace) { b ->
             if (b.size == 1 + addresses.size && b[0] == 0xE8.toByte()) {
                 proven(addresses.size)
                 onValues(b.copyOfRange(1, 1 + addresses.size))

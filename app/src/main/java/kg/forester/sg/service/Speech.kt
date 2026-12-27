@@ -80,7 +80,11 @@ object Speech {
 
     /** "", "скачиваю 45 %", "готов", or what went wrong — for the settings. */
     val status = MutableStateFlow("")
-    private val worker = Executors.newSingleThreadExecutor()
+    /** A step below the screen and the polling: the model takes a whole core for as long as it loads or speaks. Not the background group, whose little cores make it several times slower. */
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread({ runCatching { android.os.Process.setThreadPriority(WORKER_NICE) }; r.run() }, "speech")
+    }
+    private const val WORKER_NICE = 4
     private val phrases = PhraseQueue<Phrase>()
     @Volatile private var tts: OfflineTts? = null
     @Volatile private var downloading = false
@@ -106,6 +110,15 @@ object Speech {
     /** The voices already told in the log as too slow for the warnings. */
     private val toldSlow = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private fun now() = android.os.SystemClock.elapsedRealtime()
+    /** For how long the model takes: without the unit's sleep, a night in the middle of a loading is not a slow unit. */
+    private fun awake() = android.os.SystemClock.uptimeMillis()
+
+    /** "готов (…)", or that this unit can't carry the voice and what speaks in its place. */
+    private fun readyText(v: TtsVoice) = if (v.engine == Engine.SYSTEM || !rtf.heavy(v.id)) "готов (${title(v)})" else TOO_HEAVY
+
+    /** The status of a voice that is not used here (see [SpeechRtf.heavy]). */
+    const val TOO_HEAVY = "слишком тяжёлый для этого устройства. Предупреждает голос Android, а если его нет, звучит сигнал. " +
+        "Можно выбрать обычное качество"
 
     /** The status is a failure: see the row's colour in the settings. */
     val failed = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -169,7 +182,7 @@ object Speech {
                 if (!installed(app, w)) download(app, w)
                 // the voice used before is not needed any more (20–123 MB each)
                 File(app.filesDir, "tts").listFiles()?.filter { it.name != w.pack }?.forEach { it.deleteRecursively() }
-                if (current.pack == w.pack) { status.value = "готов (${title(current)})"; failed.value = false; noRetry(app) }
+                if (current.pack == w.pack) { status.value = readyText(current); failed.value = false; noRetry(app) }
             }.onFailure {
                 SsmTrace.log("speech: $it")
                 status.value = kg.forester.sg.data.Failure.waitingText(it, "голос")
@@ -193,7 +206,7 @@ object Speech {
     fun switchVoice(ctx: Context) {
         val v = current
         if (v.engine != Engine.SYSTEM) system?.let { s -> synchronized(systemLock) { system = null; systemReady = false }; runCatching { s.shutdown() } }
-        if (v.engine != Engine.SYSTEM && tts != null && loaded == v.pack) { status.value = "готов (${title(v)})"; return }
+        if (v.engine != Engine.SYSTEM && tts != null && loaded == v.pack) { status.value = readyText(v); return }
         worker.execute { unload() }
         status.value = ""
         prepare(ctx)
@@ -298,13 +311,22 @@ object Speech {
         }
         // one voice that finished downloading after another was picked may still be loaded
         unload()
-        val t0 = now()
+        val t0 = awake()
         kg.forester.sg.RunTrail.note("speech: loading ${v.id}")
         tts = OfflineTts(assetManager = null, config = OfflineTtsConfig(model = model))
         loaded = v.pack
-        SsmTrace.log("speech: ${v.id} loaded in ${now() - t0} ms")
+        val took = awake() - t0
+        rtf.loaded(v.id, took)
+        SsmTrace.log("speech: ${v.id} loaded in $took ms; ${memoryLeft(ctx)}")
         scheduleUnload()
     }
+
+    /** For the journal: what the unit has left with the model in memory. */
+    private fun memoryLeft(ctx: Context): String = runCatching {
+        val m = android.app.ActivityManager.MemoryInfo()
+        (ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(m)
+        "${m.availMem shr 20} of ${m.totalMem shr 20} MB free" + if (m.lowMemory) ", low" else ""
+    }.getOrDefault("memory not told")
 
     private fun download(ctx: Context, v: TtsVoice) {
         downloading = true
@@ -367,7 +389,7 @@ object Speech {
         if (kg.forester.sg.data.I18n.english) return Alerts.systemReady && bySystem(Phrase(spoken, level == Alerts.Level.DANGER, level != Alerts.Level.INFO))
         val danger = level == Alerts.Level.DANGER
         val beeps = level != Alerts.Level.INFO
-        val p = Phrase(spoken, danger, beeps)
+        val p = Phrase(spoken, danger, beeps, askedMs = now(), preview = preview)
         if (v.engine == Engine.SYSTEM) {
             if (Alerts.systemReady) return bySystem(p)
             val s = system?.takeIf { systemReady } ?: return false
@@ -375,6 +397,12 @@ object Speech {
             return runCatching { s.speak(spoken, TextToSpeech.QUEUE_ADD, loud, "speech${said++}") == TextToSpeech.SUCCESS }.getOrDefault(false)
         }
         val app = appCtx ?: return false
+        // a voice this unit can't carry (see SpeechRtf.heavy) is not loaded again but to be tried in the settings: the head
+        // unit's voice, or the caller's beep
+        if (!preview && rtf.heavy(v.id)) {
+            tellHeavy(v)
+            return Alerts.systemReady && bySystem(p)
+        }
         idle.touch(now())
         // a voice slower than real time here (see SpeechRtf): a warning goes by the head unit's voice, which starts at
         // once, or a beep first; the model keeps what can wait (answers, previews)
@@ -387,7 +415,7 @@ object Speech {
             SayRoute.BEEP_THEN_MODEL -> { Alerts.beep(); enqueue(app, p) }
             SayRoute.MODEL -> enqueue(app, p)
             SayRoute.MODEL_OR_SYSTEM_AFTER_WAIT -> {
-                val waiting = Phrase(spoken, danger, beeps, systemWaiting = true)
+                val waiting = Phrase(spoken, danger, beeps, systemWaiting = true, askedMs = now())
                 enqueue(app, waiting)
                 main.postDelayed({
                     if (Alerts.systemReady && waiting.claim() && !bySystem(waiting)) sayAnotherWay(waiting)
@@ -396,6 +424,15 @@ object Speech {
         }
         return true
     }
+
+    /** Once a run: the journal and the settings say why the chosen voice is silent. */
+    private fun tellHeavy(v: TtsVoice) {
+        if (!toldHeavy.add(v.id)) return
+        status.value = readyText(v)
+        SsmTrace.log("speech: ${v.id} is too heavy for this unit (${rtf.of(v.id)?.let { "%.1f".format(Locale.ROOT, it) + " of real time" } ?: "slow to load"}): " +
+            if (Alerts.systemReady) "the head unit's voice speaks" else "a beep in its place", keep = true)
+    }
+    private val toldHeavy = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     /** The language the head unit's voice is asked for. */
     fun locale(): Locale = if (kg.forester.sg.data.I18n.english) Locale.ENGLISH else Locale("ru", "RU")
@@ -415,7 +452,8 @@ object Speech {
     /** The head unit's voice didn't say it: the model, if there is one, else a beep. */
     private fun sayAnotherWay(p: Phrase) {
         val app = appCtx
-        if (app != null && !kg.forester.sg.data.I18n.english && current.engine != Engine.SYSTEM && installed(app)) enqueue(app, Phrase(p.spoken, p.urgent, p.beepIfLost))
+        if (app != null && !kg.forester.sg.data.I18n.english && current.engine != Engine.SYSTEM && installed(app) && !rtf.heavy(current.id))
+            enqueue(app, Phrase(p.spoken, p.urgent, p.beepIfLost, askedMs = p.askedMs))
         else if (p.beepIfLost) Alerts.beep()
     }
 
@@ -435,9 +473,14 @@ object Speech {
         var mine = false
         runCatching {
             if (p.taken) return
+            // turned out too heavy while this phrase waited, or it waited too long: nobody needs it a minute after its event
+            if (!p.preview && rtf.heavy(v.id)) { mine = p.claim(); if (mine) withoutModel(p); return }
+            if (p.stale(now())) { if (p.claim()) SsmTrace.log("speech: a phrase dropped, ${(now() - p.askedMs) / 1000} s old"); return }
             load(app, v)
             mine = p.claim()
             if (!mine) return
+            // that loading itself showed it
+            if (!p.preview && rtf.heavy(v.id)) { withoutModel(p); return }
             val t = tts ?: return
             // sentence by sentence: the first one plays while the next is made (see SpeechSplit)
             val parts = SpeechSplit.parts(p.spoken)
@@ -447,13 +490,13 @@ object Speech {
             var first = -1L
             // the music steps back when the first part is ready to play, not while it is being made (see SpeechPipeline)
             SpeechPipeline.run(parts, make = { part ->
-                val m0 = now()
+                val m0 = awake()
                 val audio = if (v.engine == Engine.SUPERTONIC)
                     t.generateWithConfig(part, GenerationConfig(sid = v.sid, speed = 1.05f, numSteps = 5, extra = mapOf("lang" to "ru")))
                 else t.generate(text = part, sid = 0, speed = 1.0f)
-                val made = now() - m0
+                val made = awake() - m0
                 val sound = audio.samples.size * 1000L / audio.sampleRate.coerceAtLeast(1)
-                rtf.add(v.id, made, sound)
+                rtf.add(v.id, made, sound, anew = p.preview)
                 madeMs += made; soundMs += sound
                 audio
             }, play = { audio ->
@@ -465,6 +508,8 @@ object Speech {
             }, give = ::endTurn)
             SsmTrace.log("speech: ${p.spoken.length} chars in ${parts.size} part(s), made in $madeMs ms for $soundMs ms of sound, " +
                 "the first heard after $first ms")
+            if (p.preview) toldHeavy.remove(v.id)
+            if (rtf.heavy(v.id)) { tellHeavy(v); unload() } else if (p.preview) status.value = readyText(v)
         }.onFailure {
             SsmTrace.log("speech say: $it")
             status.value = kg.forester.sg.data.Failure.text(it, "Голос не запустился")
@@ -474,6 +519,14 @@ object Speech {
         }
         idle.touch(now())
         scheduleUnload()
+    }
+
+    /** The model is not for this unit: its memory goes, and the phrase is the head unit's voice's, or a beep, if it isn't too late for it. */
+    private fun withoutModel(p: Phrase) {
+        tellHeavy(current)
+        unload()
+        if (p.stale(now())) return
+        if (!(Alerts.systemReady && bySystem(p)) && p.beepIfLost) Alerts.beep()
     }
 
     /** The two voices must not talk over each other: the phrase Android's said while the model loaded is let finish. */

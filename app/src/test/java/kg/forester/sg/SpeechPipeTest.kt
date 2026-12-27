@@ -1,5 +1,6 @@
 package kg.forester.sg
 
+import kg.forester.sg.service.Phrase
 import kg.forester.sg.service.SayRoute
 import kg.forester.sg.service.SpeechPipeline
 import kg.forester.sg.service.SpeechRtf
@@ -155,5 +156,55 @@ class SpeechPipeTest {
         assertEquals(SayRoute.BEEP_THEN_MODEL, sayRoute(false, true, false, false, danger = slowWarning))
         // a fast voice keeps it
         assertEquals(SayRoute.MODEL, sayRoute(true, true, true, false, danger = false))
+    }
+
+    /**
+     * 8N9TN2Y8 (Allwinner K2401), the journals of 2026-12-26: the model 57 s and 48 s on its way to memory, 114 chars
+     * made in 91 s for 7.7 s of sound, the screen at 1-1.6 s a frame meanwhile, and Android itself died twice.
+     */
+    @Test fun aVoiceTheUnitCantCarryIsKnownByItsLoadingOrItsMaking() {
+        var saved = ""
+        val byLoad = SpeechRtf(save = { saved = it })
+        assertFalse(byLoad.heavy("irina-hq"))
+        byLoad.loaded("irina-hq", 56_865)
+        assertTrue(byLoad.heavy("irina-hq"))
+        assertFalse("another voice hasn't been tried", byLoad.heavy("irina"))
+        assertTrue("kept over runs", SpeechRtf(load = { saved }).heavy("irina-hq"))
+        assertNull("the loading time is no speed", SpeechRtf(load = { saved }).of("irina-hq"))
+
+        val byMaking = SpeechRtf(load = { "irina-hq=11.80" })
+        assertTrue("known from what beta29 saved", byMaking.heavy("irina-hq"))
+    }
+
+    @Test fun theUnisocUnitsKeepTheirVoice() {
+        val r = SpeechRtf()
+        // loaded in 4.6-5.5 s, made at 1.07-1.26: slow, not hopeless
+        r.loaded("irina-hq", 5_500)
+        r.add("irina-hq", 12_600, 10_000)
+        assertTrue(r.slow("irina-hq"))
+        assertFalse(r.heavy("irina-hq"))
+    }
+
+    @Test fun aLaterGoodLoadingClearsIt() {
+        val r = SpeechRtf()
+        r.loaded("irina-hq", 48_000)
+        assertTrue(r.heavy("irina-hq"))
+        // «Прослушать» in the settings loads it all the same: the unit was busy the first time
+        r.loaded("irina-hq", 4_000)
+        assertFalse(r.heavy("irina-hq"))
+        r.add("irina-hq", 90_000, 8_000)
+        assertTrue(r.heavy("irina-hq"))
+        r.add("irina-hq", 8_000, 8_000)
+        assertTrue("one good phrase of the usual ones doesn't outweigh it", r.heavy("irina-hq"))
+        r.add("irina-hq", 8_000, 8_000, anew = true)
+        assertFalse(r.heavy("irina-hq"))
+    }
+
+    @Test fun anOrdinaryPhraseThatWaitedTooLongIsNotSaid() {
+        val p = Phrase("Масло прогрето", urgent = false, askedMs = 1_000)
+        assertFalse(p.stale(1_000 + Phrase.STALE_MS))
+        assertTrue(p.stale(1_001 + Phrase.STALE_MS))
+        assertFalse("a danger is said however late", Phrase("Перегрев", urgent = true, askedMs = 1_000).stale(500_000))
+        assertFalse("the driver asked to hear it", Phrase("Проба", urgent = false, askedMs = 1_000, preview = true).stale(500_000))
     }
 }

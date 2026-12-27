@@ -153,7 +153,7 @@ fun LogScreen() {
                         }
                         Spacer(Modifier.width(2.dp))
                         // no «›» after the buttons: the whole row opens the charts, and the room goes to the date
-                        LogFileActions(f, small = true) { listScope.launch { listFiles() } }
+                        LogFileActions(f) { listScope.launch { listFiles() } }
                     }
                 }
             }

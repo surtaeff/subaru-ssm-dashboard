@@ -721,15 +721,16 @@ fun App() {
         val playerCard = kg.forester.sg.ui.playerCardOnScreen(screen.name)
         val slot = kg.forester.sg.service.miniSlot(miniWhere, screen == Screen.Media, freeEditing, mini.known, playerCard = playerCard)
         val openMedia = { screen = Screen.Media }
+        val logOpen by Repo.logOpen.collectAsState()
+        val logBare = rememberLogBare()
         when (navPos) {
-            "top", "bottom" -> Column(Modifier.fillMaxSize().topPanel(true).padding(10.dp)) {
-                TopBar(screen, logo = true)
-                Spacer(Modifier.height(8.dp))
+            "top", "bottom" -> Column(Modifier.fillMaxSize().topPanel(!logBare).padding(10.dp)) {
+                if (!logBare) { TopBar(screen, logo = true); Spacer(Modifier.height(8.dp)) }
                 if (navPos == "top") { NavBar(screen) { screen = it }; Spacer(Modifier.height(8.dp)) }
                 if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 8.dp, above = false, openMedia)
                 content(Modifier.weight(1f))
                 if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 8.dp, above = true, openMedia)
-                if (!freeEditing) { Spacer(Modifier.height(8.dp)); BottomBar() }
+                if (logOpen) LogAlert(8.dp) else if (!freeEditing) { Spacer(Modifier.height(8.dp)); BottomBar() }
                 if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) { screen = it } }
             }
             // a slanted rail's straight edge lies against the screen's side, so on that side there's no margin
@@ -741,7 +742,7 @@ fun App() {
                     if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = false, openMedia)
                     content(Modifier.weight(1f))
                     if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = true, openMedia)
-                    if (!freeEditing) { Spacer(Modifier.height(10.dp)); BottomBar() }
+                    if (logOpen) LogAlert(10.dp) else if (!freeEditing) { Spacer(Modifier.height(10.dp)); BottomBar() }
                 }
                 if (navPos == "right") { Spacer(Modifier.width(10.dp)); NavRail(screen) { screen = it } }
             }
@@ -793,7 +794,24 @@ internal fun headerHidden(screen: Screen, navPos: String) =
 /** [headerHidden], and «Check Engine» off: while the units report codes the header is back, with its amber engine. */
 @Composable
 private fun rememberHeaderHidden(screen: Screen, navPos: String): Boolean =
-    headerHidden(screen, navPos) && !kg.forester.sg.ui.rememberCheckEngineShown()
+    rememberLogBare() || headerHidden(screen, navPos) && !kg.forester.sg.ui.rememberCheckEngineShown()
+
+/** No header over an open log, whatever the menu's place; the turbo cooling down brings it back, its countdown is there. */
+@Composable
+private fun rememberLogBare(): Boolean {
+    val open by Repo.logOpen.collectAsState()
+    if (!open) return false
+    val guard = Repo.guard.collectAsState()
+    val cooling by remember { androidx.compose.runtime.derivedStateOf { guard.value.cooldownSec > 0 } }
+    return !cooling
+}
+
+/** Under an open log there is no bottom bar, but a warning still takes its place while it lasts. */
+@Composable
+private fun LogAlert(gap: androidx.compose.ui.unit.Dp) {
+    val alert by kg.forester.sg.service.Alerts.current.collectAsState()
+    alert?.let { Spacer(Modifier.height(gap)); kg.forester.sg.ui.AlertInBottomBar(it) }
+}
 
 /** The board whose look ([kg.forester.sg.data.BoardLook]) [s] is drawn in; null for the screens of their own. */
 private fun lookBoard(s: Screen): String? = when (s) {

@@ -657,6 +657,11 @@ class Settings private constructor(
         }
         set(v) = p.edit().putString("streamPauses", v).apply()
 
+    /** How the starts of the stream fared by the way their bytes were sent, per ROM (see service/StartPace). */
+    var startPace: String
+        get() = p.getString("startPace", "")!!
+        set(v) = p.edit().putString("startPace", v).apply()
+
     /** Another tester was heard on the K-line once: a new connection listens a full second before its first request. */
     var testerHeard: Boolean
         get() = p.getBoolean("testerHeard", false)
@@ -1629,6 +1634,8 @@ object Repo {
 
     /** A free layout is being edited: the bottom bar steps aside for it (see FreeFrame). */
     val freeEditing = MutableStateFlow(false)
+    /** A log is open on a screen of its own: the header and the bottom bar leave their room to its charts (see LogViewer). */
+    val logOpen = MutableStateFlow(false)
 
     /**
      * The adapter was let go for another app (BTSSM and the like): no polling, the cable or socket closed, until

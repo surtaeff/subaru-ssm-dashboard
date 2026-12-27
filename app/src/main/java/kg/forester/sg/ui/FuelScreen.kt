@@ -1037,7 +1037,7 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
                         T(f.name, 12.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
                         Chip("Графики", false, { viewing = f }, Lucide.ChartLine)
                         Spacer(Modifier.width(4.dp))
-                        LogFileActions(f, small = true)
+                        LogFileActions(f)
                     }
                 }
             }
@@ -1046,7 +1046,7 @@ private fun TripDialog(t: Trip, onClose: () -> Unit) {
     )
     viewing?.let { f ->
         CarDialog({ viewing = null }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) { LogViewer(f) { viewing = null } }
+            Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) { LogViewer(f, bare = false) { viewing = null } }
         }
     }
 }

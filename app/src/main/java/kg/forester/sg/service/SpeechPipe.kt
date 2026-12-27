@@ -65,25 +65,47 @@ object SpeechSplit {
  * How fast a voice makes its sound, per voice: the time to make it over the time it plays (RTF), an exponential
  * average kept over runs ([load]/[save]: "voice=rtf;…"). F87H4RUJ's tablet makes it at 0.47, the Unisoc units at
  * 1.07-1.26. Over [SLOW] the warnings go by the head unit's own voice when it can speak (see [Speech.say]).
+ *
+ * And whether the unit can carry the voice at all ([heavy]). On 8N9TN2Y8 (Allwinner K2401) Irina took 57 s to load and
+ * 91 s for 7.7 s of sound, the screen drew a frame in 1-1.6 s meanwhile, and Android's own system process died twice
+ * that morning, once 85 s after such a loading had begun. Such a voice is not loaded again by itself.
  */
 class SpeechRtf(load: () -> String = { "" }, private val save: (String) -> Unit = { }) {
-    private val rtf = HashMap<String, Double>().also { m ->
+    private val rtf = HashMap<String, Double>()
+    /** Seconds each voice last took to get into memory, "voice@load" in what is kept. */
+    private val loadS = HashMap<String, Double>()
+
+    init {
         load().split(';').forEach { e ->
             val v = e.substringAfter('=', "").toDoubleOrNull() ?: return@forEach
             val id = e.substringBefore('=').trim()
-            if (id.isNotEmpty() && v > 0) m[id] = v
+            if (id.isEmpty() || v <= 0) return@forEach
+            if (id.endsWith(LOAD_MARK)) loadS[id.removeSuffix(LOAD_MARK)] = v else rtf[id] = v
         }
     }
 
-    /** [voice] made [soundMs] of sound in [madeMs]. Short pieces (under [MIN_SOUND_MS]) say little and are not counted. */
+    /**
+     * [voice] made [soundMs] of sound in [madeMs]. Short pieces (under [MIN_SOUND_MS]) say little and are not counted.
+     * [anew]: the driver tried the voice in the settings, what was known of it goes.
+     */
     @Synchronized
-    fun add(voice: String, madeMs: Long, soundMs: Long) {
+    fun add(voice: String, madeMs: Long, soundMs: Long, anew: Boolean = false) {
         if (soundMs < MIN_SOUND_MS || madeMs < 0) return
         val r = madeMs.toDouble() / soundMs
-        val old = rtf[voice]
+        val old = rtf[voice].takeIf { !anew }
         rtf[voice] = if (old == null) r else old * (1 - WEIGHT) + r * WEIGHT
-        save(rtf.entries.joinToString(";") { "${it.key}=${"%.2f".format(java.util.Locale.ROOT, it.value)}" })
+        keep()
     }
+
+    /** [voice] took [ms] to get into memory. */
+    @Synchronized
+    fun loaded(voice: String, ms: Long) {
+        loadS[voice] = ms.coerceAtLeast(1L) / 1000.0
+        keep()
+    }
+
+    private fun keep() = save((rtf.entries.map { it.key to it.value } + loadS.entries.map { it.key + LOAD_MARK to it.value })
+        .joinToString(";") { (k, v) -> "$k=${"%.2f".format(java.util.Locale.ROOT, v)}" })
 
     @Synchronized
     fun of(voice: String): Double? = rtf[voice]
@@ -91,10 +113,19 @@ class SpeechRtf(load: () -> String = { "" }, private val save: (String) -> Unit 
     /** The voice is known to make its sound slower than [SLOW] of real time. */
     fun slow(voice: String): Boolean = (of(voice) ?: 0.0) > SLOW
 
+    /** The unit can't carry this voice: seconds of the whole processor for each second of sound, or half a minute to load. */
+    @Synchronized
+    fun heavy(voice: String): Boolean = (rtf[voice] ?: 0.0) > HEAVY || (loadS[voice] ?: 0.0) > HEAVY_LOAD_S
+
     companion object {
         const val SLOW = 0.6
         const val WEIGHT = 0.3
         const val MIN_SOUND_MS = 800L
+        /** The slowest unit where the voice is of use makes it at 1.26. */
+        const val HEAVY = 3.0
+        /** Unisoc units load it in 4.6-5.5 s. */
+        const val HEAVY_LOAD_S = 30.0
+        private const val LOAD_MARK = "@load"
     }
 }
 

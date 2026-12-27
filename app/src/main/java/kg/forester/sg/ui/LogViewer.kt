@@ -8,6 +8,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -34,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +54,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.composables.icons.lucide.*
 import kg.forester.sg.data.LogBlocks
+import kg.forester.sg.data.LogGrid
 import kg.forester.sg.data.LogReader
 import kg.forester.sg.data.logHoles
 import kg.forester.sg.service.LogColumns
@@ -80,7 +87,13 @@ import java.util.Locale
 
 /** One numeric column of a CSV log; NaN where the cell was empty; [holes]: before which rows the line breaks (see logHoles). */
 private class LogSeries(val key: String, val title: String, val unit: String, val group: String, val v: FloatArray, holes: java.util.BitSet) {
-    val blocks by lazy(LazyThreadSafetyMode.NONE) { LogBlocks(v, holes) }
+    // worked out off the main thread for the table, which needs all of them at once
+    val blocks by lazy(LazyThreadSafetyMode.PUBLICATION) { LogBlocks(v, holes) }
+    val decimals by lazy(LazyThreadSafetyMode.PUBLICATION) { LogGrid.decimals(v) }
+    /** Timing taken away for knock: below zero is what a tuner looks for in the table. */
+    val knock = KNOCK.containsMatchIn(key) || KNOCK.containsMatchIn(title)
+    /** Read now and then, with empty cells between (the gearbox's, the ones ticked on «Датчики»): a thin line joins the reads. */
+    val nowAndThen get() = group == LogColumns.GEARBOX || group == TICKED_ECU || group == TICKED_TCU
 }
 
 /**
@@ -107,7 +120,25 @@ private class LogData(
     }
 }
 
-private val COLORS get() = listOf(C.Blue, C.Orange, C.Green, C.Violet)
+/** The groups of the parameters ticked on «Датчики». */
+private const val TICKED_ECU = "Датчики ЭБУ"
+private const val TICKED_TCU = "Датчики АКПП"
+
+private val KNOCK = Regex("(?i)fbkc|flkc|knock_deg|knock corr|knock learn|детонац")
+
+/** The colour of the chart in place [i] of up to [LogGrid.MOST_CHARTS]. Red is kept for what is wrong. */
+private fun laneColor(i: Int): Color = when (i.coerceAtLeast(0) % LogGrid.MOST_CHARTS) {
+    0 -> C.Blue; 1 -> C.Orange; 2 -> C.Green; 3 -> C.Violet
+    4 -> Color(0xFF15AABF); 5 -> Color(0xFFE64980); 6 -> C.Yellow; else -> Color(0xFFB08968)
+}
+
+/** How the viewer was left, for the next log opened in this run of the app: several drives are gone through one by one. */
+private object LogLook {
+    var picked = emptyList<String>()
+    var overview: String? = null
+    var side = true
+    var table = false
+}
 
 /**
  * Reads a log the app wrote (or battery.csv), or a CSV from elsewhere: the time column, then the numeric ones
@@ -184,8 +215,8 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         when {
             col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes)
             // a RomRaider parameter ticked on «Датчики»: "P12 Name units"
-            param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) "Датчики АКПП" else "Датчики ЭБУ", shownValues(param.unitsRu), holes)
-            Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", "Датчики ЭБУ", v, holes)
+            param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) TICKED_TCU else TICKED_ECU, shownValues(param.unitsRu), holes)
+            Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", TICKED_ECU, v, holes)
             else -> LogSeries(key, key, "", "Прочее", v, holes)
         }
     }
@@ -263,33 +294,34 @@ fun logLabel(name: String): String {
     return "$d.$mo.$y $h:$mi" + rest.trim('_', '-', ' ').let { if (it.isEmpty()) "" else " · $it" }
 }
 
+/** The log being written right now, which cannot be deleted. */
+@Composable
+private fun beingWritten(file: File) = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name ||
+    kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name
+
+private fun CoroutineScope.saveWhole(ctx: Context, file: File) { askMemory(ctx)?.let { say(ctx, it) } ?: fileWork(ctx) { saveLog(ctx, file) } }
+
 /**
  * Saves the file to «Загрузки/CarPulse», shares it, and (with [onDeleted]) deletes it after a confirmation;
  * the log being written right now cannot be deleted.
  */
 @Composable
-fun LogFileActions(file: File, small: Boolean = false, onDeleted: (() -> Unit)? = null) {
+fun LogFileActions(file: File, onDeleted: (() -> Unit)? = null) {
     val ctx = LocalContext.current
-    val writing = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name ||
-        kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name
+    val writing = beingWritten(file)
     var ask by remember(file) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val save = { askMemory(ctx)?.let { say(ctx, it) } ?: scope.fileWork(ctx) { saveLog(ctx, file) } }
-    if (small) {
-        IconTap(Lucide.Download, "Скачать", { save() }, tint = C.Text)
-        IconTap(Lucide.Share2, "Поделиться", { scope.shareLog(ctx, file) }, tint = C.Text)
-        if (onDeleted != null) IconTap(Lucide.Trash2, "Удалить", { ask = true }, tint = C.Text, enabled = !writing)
-    } else {
-        Chip("Скачать", false, { save() }, Lucide.Download)
-        Spacer(Modifier.width(6.dp))
-        Chip("Поделиться", false, { scope.shareLog(ctx, file) }, Lucide.Share2)
-        if (onDeleted != null && !writing) {
-            Spacer(Modifier.width(6.dp))
-            Chip("Удалить", false, { ask = true }, Lucide.Trash2)
-        }
-    }
-    if (ask) CarAlertDialog(
-        onDismissRequest = { ask = false },
+    IconTap(Lucide.Download, "Скачать", { scope.saveWhole(ctx, file) }, tint = C.Text)
+    IconTap(Lucide.Share2, "Поделиться", { scope.shareLog(ctx, file) }, tint = C.Text)
+    if (onDeleted != null) IconTap(Lucide.Trash2, "Удалить", { ask = true }, tint = C.Text, enabled = !writing)
+    if (ask) DeleteLogDialog(file, { ask = false }, onDeleted)
+}
+
+@Composable
+private fun DeleteLogDialog(file: File, onClose: () -> Unit, onDeleted: (() -> Unit)?) {
+    val ctx = LocalContext.current
+    CarAlertDialog(
+        onDismissRequest = onClose,
         containerColor = C.Card, titleContentColor = C.Text, textContentColor = C.Text,
         icon = { Icon(Lucide.Trash2, null, tint = C.Red, modifier = Modifier.size(26.dp)) },
         title = { T("Удалить лог?", 19.sp, weight = FontWeight.SemiBold) },
@@ -299,13 +331,13 @@ fun LogFileActions(file: File, small: Boolean = false, onDeleted: (() -> Unit)? 
         },
         confirmButton = {
             androidx.compose.material3.TextButton({
-                ask = false
+                onClose()
                 val ok = file.delete()
                 android.widget.Toast.makeText(ctx, kg.forester.sg.data.tr(if (ok) "Удалено: ${file.name}" else "Не удалось удалить"), android.widget.Toast.LENGTH_SHORT).show()
                 if (ok) onDeleted?.invoke()
             }) { Text("Удалить", color = C.Red) }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text("Отмена", color = C.Sub) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClose) { Text("Отмена", color = C.Sub) } },
     )
 }
 
@@ -355,16 +387,21 @@ private class LogWindow(val d: LogData, val i0: Int, val i1: Int, val w0: Double
 }
 
 /**
- * The log viewer of the «Лог» screen: up to four parameters on stacked charts over the time of the drive, a
- * cursor that shows the values at one moment (drag over the charts), and an overview strip of the whole file to
- * move the zoomed window.
+ * The log viewer of the «Лог» screen: up to [LogGrid.MOST_CHARTS] parameters on stacked charts over the time of the drive,
+ * a cursor that shows the values at one moment (drag over the charts), and an overview strip of the whole file to move the
+ * zoomed window. «Таблица» shows the same file in numbers. One thin bar on top and the rest in its menu: on a car screen
+ * the bars took what the charts needed. [bare]: the app's header and bottom bar step aside too (not from a dialog, which
+ * covers them itself).
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun LogViewer(file: File, onClose: () -> Unit) {
+fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     val ctx = LocalContext.current
     // Back closes the log and returns to the screen it was opened from, not to Home
     androidx.activity.compose.BackHandler(onBack = onClose)
+    if (bare) androidx.compose.runtime.DisposableEffect(Unit) {
+        kg.forester.sg.data.Repo.logOpen.value = true
+        onDispose { kg.forester.sg.data.Repo.logOpen.value = false }
+    }
     var data by remember(file) { mutableStateOf<LogData?>(null) }
     var error by remember(file) { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
@@ -380,65 +417,137 @@ fun LogViewer(file: File, onClose: () -> Unit) {
     // all picked lines on one tall chart (each in its own scale), and a value scale over the whole file
     var together by remember { mutableStateOf(false) }
     var wholeScale by remember { mutableStateOf(false) }
+    var table by remember { mutableStateOf(LogLook.table) }
+    var side by remember { mutableStateOf(LogLook.side) }
+    var overviewKey by remember { mutableStateOf(LogLook.overview) }
+    val grid = remember(file) { TableView() }
+    var pickAll by remember(file) { mutableStateOf(false) }
+    var delete by remember(file) { mutableStateOf(false) }
     val d = data
-    LaunchedEffect(d) {
-        if (d != null && picked.isEmpty()) {
-            val pref = listOf("rpm", "speed_kmh", "boost_kpa", "coolant_c", "resting", "crank", "charging", "atf_c")
-            picked = (pref.filter { k -> d.series.any { it.key == k } } + d.series.map { it.key }).distinct().take(3)
+    if (delete) DeleteLogDialog(file, { delete = false }, onClose)
+
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val lanes = LogGrid.charts(maxHeight.value)
+    val narrow = maxWidth < 860.dp
+    // beside a navigator: two fingers zoom, the buttons for it have no room
+    val tiny = maxWidth < 620.dp
+    val fine = fineSp()
+    val tall = maxHeight - 130.dp
+    // together with the data, not in an effect after it: that showed «Выберите параметры» for a moment at every opening
+    var started by remember(file) { mutableStateOf(false) }
+    if (d != null && !started) {
+        fun List<String>.here() = filter { k -> d.series.any { it.key == k } }
+        val pref = listOf("rpm", "speed_kmh", "boost_kpa", "coolant_c", "resting", "crank", "charging", "atf_c")
+        picked = LogLook.picked.here().take(lanes).ifEmpty { (pref.here() + d.series.map { it.key }).distinct().take(3) }
+        started = true
+    }
+    val shown = picked.mapNotNull { k -> d?.series?.firstOrNull { it.key == k } }
+
+    // the window shown and the moment under the cursor, for the bar, the charts and the map
+    val n = d?.t?.size ?: 0
+    val total = (d?.duration ?: 0.0).coerceAtLeast(1.0)
+    val t0 = if (n > 0) d!!.t.first() else 0.0
+    val half = 0.5f / zoom
+    val c = centre.coerceIn(half, 1f - half)
+    val w0 = t0 + (c - half) * total
+    val w1 = t0 + (c + half) * total
+    val win = if (d == null || n == 0) null else {
+        val i0 = lowerBound(d.t, w0).coerceIn(0, n - 1)
+        val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0 + 1, n)
+        remember(d, i0, i1, w0, w1) { LogWindow(d, i0, i1, w0, w1, cursor) }
+    }
+    // the cursor at a moment of the log; a moment outside the zoomed window: the window moves to it
+    fun seek(t: Double) {
+        val cc = ((t - t0) / total).toFloat().coerceIn(half, 1f - half)
+        val out = t < w0 || t > w1
+        if (out) centre = cc
+        val a = if (out) t0 + (cc - half) * total else w0
+        val b = if (out) t0 + (cc + half) * total else w1
+        cursor.floatValue = ((t - a) / (b - a)).toFloat().coerceIn(0f, 1f)
+    }
+    val flip = {
+        // back on the charts: the moment picked in the table, or the middle of what was in it
+        if (table && win != null && n > 0) {
+            val from = grid.first.toInt()
+            if (win.row < from || win.row > from + grid.columns) seek(win.d.t[(from + (grid.columns / 2).toInt()).coerceIn(0, n - 1)])
         }
+        table = !table; LogLook.table = table
     }
 
     Column(Modifier.fillMaxSize()) {
-        // top bar
-        Row(Modifier.fillMaxWidth().clip(Rounded).panelFill().border(1.dp, C.Border, Rounded)
-            .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
-                Icon(Lucide.ArrowLeft, null, tint = C.Text, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(6.dp))
-            Icon(Lucide.FileSpreadsheet, null, tint = C.Violet, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                T(file.name, 15.sp, weight = FontWeight.SemiBold, maxLines = 1)
-                val bytes = remember(file, d) { file.length() }
-                val info = d?.let {
-                    val start = it.startMs?.let { ms -> SimpleDateFormat("d MMM, HH:mm", Locale("ru")).format(Date(ms)) + " · " } ?: ""
-                    // how often it was read and where it was not: the peaks between two rows are not in the file
-                    val rate = it.rate?.let { r -> " · " + RateText.log(r) } ?: ""
-                    "$start${clock(it.duration)} · ${it.t.size} строк · ${fileSize(bytes)}$rate"
-                } ?: (error?.let { "не удалось прочитать: $it" } ?: "читаю…")
-                T(info, 12.sp, C.Sub, maxLines = 2)
-            }
-            IconTap(Lucide.ZoomOut, "Уменьшить", { zoom = (zoom / 2f).coerceAtLeast(1f) }, tint = C.Text, enabled = zoom > 1f)
-            IconTap(Lucide.ZoomIn, "Увеличить", { centre = windowAt(centre, zoom, cursor.floatValue); zoom = (zoom * 2f).coerceAtMost(d?.maxZoom ?: 1f); cursor.floatValue = 0.5f }, tint = C.Text, enabled = d != null && zoom < d.maxZoom)
-            IconTap(Lucide.Maximize2, "Весь график", { zoom = 1f; centre = 0.5f }, tint = C.Text, enabled = zoom > 1f)
-            // the piece on screen as its own file: easier to send than the whole drive
-            IconTap(Lucide.Scissors, "Сохранить показанный отрезок", {
-                d?.let { dd ->
-                    val half = 0.5f / zoom
-                    val cc = centre.coerceIn(half, 1f - half)
-                    val total = dd.duration.coerceAtLeast(1.0)
-                    askMemory(ctx)?.let { say(ctx, it) }
-                        ?: scope.fileWork(ctx) { saveWindow(ctx, file, dd, dd.t.first() + (cc - half) * total, dd.t.first() + (cc + half) * total) }
+        // small print and 48 dp targets: this screen is read parked, and what it is opened for is the charts
+        androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null, LocalMinTap provides BAR_TAP) {
+            Row(Modifier.fillMaxWidth().clip(Rounded).panelFill().border(1.dp, C.Border, Rounded).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconTap(Lucide.ArrowLeft, "Назад", onClose, tint = C.Text, side = BAR_TAP)
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    T(file.name, fine, weight = FontWeight.SemiBold, maxLines = 1)
+                    val bytes = remember(file, d) { file.length() }
+                    val info = if (d == null) error?.let { "не удалось прочитать: $it" } ?: "читаю…"
+                    else if (zoom > 1f && !table) "показано ${clock(w1 - w0)} из ${clock(total)}"
+                    else {
+                        val start = d.startMs?.let { ms -> SimpleDateFormat("d MMM, HH:mm", Locale("ru")).format(Date(ms)) + " · " } ?: ""
+                        // how often it was read and where it was not: the peaks between two rows are not in the file
+                        val rate = d.rate?.let { r -> " · " + RateText.log(r) } ?: ""
+                        "$start${clock(d.duration)} · ${d.t.size} строк · ${fileSize(bytes)}$rate"
+                    }
+                    T(info, (fine.value - 1f).sp, C.Sub, maxLines = 1)
                 }
-            }, tint = C.Text, enabled = d != null && zoom > 1f)
-            Spacer(Modifier.width(6.dp))
-            LogFileActions(file, onDeleted = onClose)
+                if (win != null) {
+                    // the moment under the cursor
+                    MomentText(win, if (table) null else shown.firstOrNull(), fine, wall = !narrow)
+                    Spacer(Modifier.width(6.dp))
+                    win.d.pulls?.let { found ->
+                        PullsChip(found, win.d.startMs, short = narrow) { p ->
+                            val (a, b) = PullFinder.window(p, win.d.t)
+                            zoom = (total / (b - a)).toFloat().coerceIn(1f, win.d.maxZoom)
+                            centre = (((a + b) / 2 - t0) / total).toFloat()
+                            // the cursor at the start of the pull
+                            cursor.floatValue = ((p.startS - a) / (b - a)).toFloat().coerceIn(0f, 1f)
+                            grid.first = LogGrid.centred(lowerBound(win.d.t, p.startS).coerceIn(0, n - 1), grid.columns, n)
+                        }
+                    }
+                    if (!table) {
+                        if (!tiny) {
+                            IconTap(Lucide.ZoomOut, "Уменьшить", { zoom = (zoom / 2f).coerceAtLeast(1f) }, tint = C.Text, enabled = zoom > 1f, side = BAR_TAP)
+                            IconTap(Lucide.ZoomIn, "Увеличить", { centre = windowAt(centre, zoom, cursor.floatValue); zoom = (zoom * 2f).coerceAtMost(win.d.maxZoom); cursor.floatValue = 0.5f },
+                                tint = C.Text, enabled = zoom < win.d.maxZoom, side = BAR_TAP)
+                        }
+                        IconTap(Lucide.Maximize2, "Весь график", { zoom = 1f; centre = 0.5f }, tint = C.Text, enabled = zoom > 1f, side = BAR_TAP)
+                        // the list of parameters folded away: the charts on the whole width
+                        IconTap(if (side) Lucide.PanelLeftClose else Lucide.PanelLeftOpen, if (side) "Скрыть список параметров" else "Показать список параметров",
+                            { side = !side; LogLook.side = side }, tint = C.Text, side = BAR_TAP)
+                    }
+                    if (narrow) IconTap(if (table) Lucide.ChartLine else Lucide.Table2, if (table) "Графики" else "Таблица", flip, tint = C.Text, side = BAR_TAP)
+                    else Chip(if (table) "Графики" else "Таблица", false, flip, if (table) Lucide.ChartLine else Lucide.Table2)
+                }
+                Box {
+                    var menu by remember(file) { mutableStateOf(false) }
+                    fun tap(act: () -> Unit) = { menu = false; act() }
+                    IconTap(Lucide.EllipsisVertical, "Ещё", { menu = true }, tint = C.Text, side = BAR_TAP)
+                    CarDropdownMenu(menu, { menu = false }) {
+                        if (win != null && !table) {
+                            MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
+                            if (shown.size > 1) MenuRow("Вместе", Lucide.Layers, on = together, onClick = tap { together = !together })
+                            MenuRow("Шкала по всему логу", Lucide.MoveVertical, on = wholeScale, onClick = tap { wholeScale = !wholeScale })
+                            // the piece on screen as its own file: easier to send than the whole drive
+                            MenuRow("Сохранить показанный отрезок", Lucide.Scissors, enabled = zoom > 1f, onClick = tap {
+                                askMemory(ctx)?.let { say(ctx, it) } ?: scope.fileWork(ctx) { saveWindow(ctx, file, win.d, w0, w1) }
+                            })
+                        }
+                        MenuRow("Скачать", Lucide.Download, onClick = tap { scope.saveWhole(ctx, file) })
+                        MenuRow("Поделиться", Lucide.Share2, onClick = tap { scope.shareLog(ctx, file) })
+                        MenuRow("Удалить", Lucide.Trash2, enabled = !beingWritten(file), onClick = tap { delete = true })
+                        if (win != null) T(if (table) "нажмите на имя: параметр появится на графике" else "палец: курсор, два пальца: масштаб", 12.sp, C.Sub,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                    }
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        if (d == null) return@Column
-        if (d.series.isEmpty()) { T("В файле нет данных.", 14.sp, C.Sub); return@Column }
+        Spacer(Modifier.height(6.dp))
+        if (d != null && (win == null || d.series.isEmpty())) T("В файле нет данных.", 14.sp, C.Sub)
+        if (d == null || win == null || d.series.isEmpty()) return@Column
 
-        // the window shown and the moment under the cursor, for the charts and the map
-        val n = d.t.size
-        val total = d.duration.coerceAtLeast(1.0)
-        val half = 0.5f / zoom
-        val c = centre.coerceIn(half, 1f - half)
-        val w0 = d.t.first() + (c - half) * total
-        val w1 = d.t.first() + (c + half) * total
-        val i0 = lowerBound(d.t, w0).coerceIn(0, n - 1)
-        val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0 + 1, n)
-        val win = remember(d, i0, i1, w0, w1) { LogWindow(d, i0, i1, w0, w1, cursor) }
         // a log with GPS: where the car was, the dot follows the cursor
         val track = remember(d) {
             val la = d.series.firstOrNull { it.key == "gps_lat" }
@@ -447,102 +556,71 @@ fun LogViewer(file: File, onClose: () -> Unit) {
             else Track(DoubleArray(n) { la.v[it].toDouble() }, DoubleArray(n) { lo.v[it].toDouble() }).takeIf { it.any }
         }
 
-        var pickAll by remember(file) { mutableStateOf(false) }
         // one lambda for the life of the file: the list of parameters is not composed again on every step of the cursor
-        val toggle = remember(file) {
-            { key: String -> picked = if (key in picked) picked - key else (picked + key).takeLast(4) }
+        val toggle = remember(file, lanes) {
+            { key: String -> picked = if (key in picked) picked - key else (picked + key).takeLast(lanes); LogLook.picked = picked }
         }
         val caches = remember(d) { HashMap<String, CurveCache>() }
         val cacheOf = remember(d) { { key: String -> caches.getOrPut(key) { CurveCache() } } }
         val overview = remember(d) { CurveCache() }
-        if (pickAll) SeriesDialog(d.series, picked, toggle) { pickAll = false }
+        if (pickAll) SeriesDialog(d.series, picked, lanes, toggle) { pickAll = false }
 
         Row(Modifier.fillMaxSize()) {
             // on a 600-high screen the 250 dp map left the parameters a strip of two rows: it gives way on low screens
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(300.dp).fillMaxHeight()) {
-            val mapHeight = (maxHeight * 0.42f).coerceIn(150.dp, 250.dp)
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (track != null) Panel(Modifier.fillMaxWidth().height(mapHeight), padding = 8.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Lucide.Map, null, tint = C.Violet, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        T("Траектория", 13.sp, C.Sub, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        T("нажмите на точку", 11.sp, C.Sub)
-                    }
-                    // a tap (or a finger moved) on the track puts the charts' cursor at that moment
-                    fun seek(size: androidx.compose.ui.unit.IntSize, p: Offset) {
-                        val fit = TrackFit.of(listOf(track), null, size.width.toFloat(), size.height.toFloat()) ?: return
-                        val i = fit.nearest(track, p) ?: return
-                        val t = d.t[i]
-                        // a moment outside the zoomed window: the window moves to it
-                        val cc = ((t - d.t.first()) / total).toFloat().coerceIn(half, 1f - half)
-                        if (t < w0 || t > w1) centre = cc
-                        val a = if (t < w0 || t > w1) d.t.first() + (cc - half) * total else w0
-                        val b = if (t < w0 || t > w1) d.t.first() + (cc + half) * total else w1
-                        cursor.floatValue = ((t - a) / (b - a)).toFloat().coerceIn(0f, 1f)
-                    }
-                    Canvas(
-                        Modifier.fillMaxWidth().weight(1f)
-                            .pointerInput(track, zoom, centre) { detectTapGestures { p -> seek(size, p) } }
-                            .pointerInput(track, zoom, centre) { detectDragGestures { ch, _ -> seek(size, ch.position) } },
-                    ) {
-                        drawTracks(listOf(TrackLine(track, C.Violet, 3.5f, hi = if (zoom > 1f) i0 until i1 else null, mark = win.row, start = true, finish = true)))
-                    }
-                }
-                // parameters to show
-                Panel(Modifier.fillMaxWidth().weight(1f), padding = 12.dp) {
-                    // a driver did not notice the list scrolls: the whole list opens wide on a tap, a bar and «ещё ниже» mark the rest
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            T("Параметры", 15.sp, weight = FontWeight.SemiBold)
-                            T("на графике ${picked.size} из 4", 12.sp, if (picked.size >= 4) C.Orange else C.Sub)
+            if (side && !table) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(if (narrow) 220.dp else 270.dp).fillMaxHeight()) {
+                val mapHeight = (maxHeight * 0.38f).coerceIn(130.dp, 250.dp)
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (track != null) Panel(Modifier.fillMaxWidth().height(mapHeight), padding = 8.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Lucide.Map, null, tint = C.Violet, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            T("Траектория", 13.sp, C.Sub, weight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            T("нажмите на точку", 11.sp, C.Sub)
                         }
-                        Chip("Все ${d.series.size}", false, { pickAll = true }, Lucide.LayoutGrid)
+                        // a tap (or a finger moved) on the track puts the charts' cursor at that moment
+                        fun near(size: androidx.compose.ui.unit.IntSize, p: Offset) {
+                            val fit = TrackFit.of(listOf(track), null, size.width.toFloat(), size.height.toFloat()) ?: return
+                            seek(d.t[fit.nearest(track, p) ?: return])
+                        }
+                        Canvas(
+                            Modifier.fillMaxWidth().weight(1f)
+                                .pointerInput(track, zoom, centre) { detectTapGestures { p -> near(size, p) } }
+                                .pointerInput(track, zoom, centre) { detectDragGestures { ch, _ -> near(size, ch.position) } },
+                        ) {
+                            drawTracks(listOf(TrackLine(track, C.Violet, 3.5f, hi = if (zoom > 1f) win.i0 until win.i1 else null, mark = win.row, start = true, finish = true)))
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    val list = rememberScrollState()
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        Column(Modifier.fillMaxSize().cueScroll(null, list), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SeriesGroups(d.series, picked, toggle)
+                    // parameters to show
+                    androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null, LocalMinTap provides BAR_TAP) {
+                    Panel(Modifier.fillMaxWidth().weight(1f), padding = 10.dp) {
+                        // a driver did not notice the list scrolls: the whole list opens wide on a tap, a bar and «ещё ниже» mark the rest
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                T("Параметры", (fine.value + 2f).sp, weight = FontWeight.SemiBold)
+                                T("на графике ${picked.size} из $lanes", fine, if (picked.size >= lanes) C.Orange else C.Sub)
+                            }
+                            Chip("Все ${d.series.size}", false, { pickAll = true }, Lucide.LayoutGrid)
                         }
-                        // gone at the end of the list, so it never hides the last chips
-                        if (list.value < list.maxValue) MoreBelow(Modifier.align(Alignment.BottomCenter)) {
-                            scope.launch { list.animateScrollTo(list.value + (list.viewportSize * 0.7f).toInt()) }
+                        Spacer(Modifier.height(8.dp))
+                        val list = rememberScrollState()
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            Column(Modifier.fillMaxSize().cueScroll(null, list), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SeriesGroups(d.series, picked, toggle, (fine.value + 1.5f).sp)
+                            }
+                            // gone at the end of the list, so it never hides the last chips
+                            // (not measured yet, its end is Int.MAX_VALUE)
+                            if (list.value < list.maxValue && list.maxValue != Int.MAX_VALUE) MoreBelow(Modifier.align(Alignment.BottomCenter)) {
+                                scope.launch { list.animateScrollTo(list.value + (list.viewportSize * 0.7f).toInt()) }
+                            }
                         }
+                    }
                     }
                 }
             }
-            }
-            Spacer(Modifier.width(12.dp))
-            Panel(Modifier.weight(1f).fillMaxHeight(), padding = 12.dp) {
-                val shown = picked.mapNotNull { k -> d.series.firstOrNull { it.key == k } }
-
-                // the moment under the cursor
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Lucide.Clock, null, tint = C.Sub, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
-                    MomentText(win, shown.firstOrNull())
-                    Spacer(Modifier.width(12.dp))
-                    // the hint is what gives way: the time squeezed to nothing broke by the letter, a row as tall as the charts
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        if (maxWidth >= 96.dp) FitText(if (zoom > 1f) "показано ${clock(w1 - w0)} из ${clock(total)}" else "палец: курсор, два пальца: масштаб", 12.sp, Modifier.fillMaxWidth(), C.Sub, textAlign = androidx.compose.ui.text.style.TextAlign.End)
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    d.pulls?.let { found ->
-                        PullsChip(found, d.startMs) { p ->
-                            val (a, b) = PullFinder.window(p, d.t)
-                            zoom = (total / (b - a)).toFloat().coerceIn(1f, d.maxZoom)
-                            centre = (((a + b) / 2 - d.t.first()) / total).toFloat()
-                            // the cursor at the start of the pull
-                            cursor.floatValue = ((p.startS - a) / (b - a)).toFloat().coerceIn(0f, 1f)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    if (shown.size > 1) { Chip("Вместе", together, { together = !together }, Lucide.Layers); Spacer(Modifier.width(6.dp)) }
-                    Chip("Шкала по всему логу", wholeScale, { wholeScale = !wholeScale }, Lucide.MoveVertical)
-                }
-                Spacer(Modifier.height(8.dp))
-                Column(
+            if (side && !table) Spacer(Modifier.width(8.dp))
+            Panel(Modifier.weight(1f).fillMaxHeight(), padding = 8.dp) {
+                if (table) LogTableView(win, picked, grid, fine, Modifier.weight(1f).fillMaxWidth(), toggle) { i -> seek(d.t[i]) }
+                else Column(
                     Modifier.weight(1f).fillMaxWidth()
                         .pointerInput(file) {
                             // the plot starts after the lane padding and the value scale
@@ -575,38 +653,43 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                                 }
                             }
                         },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (shown.isEmpty()) T("Выберите параметры слева.", 14.sp, C.Sub)
+                    if (shown.isEmpty()) T(if (side) "Выберите параметры слева." else "Выберите параметры в меню.", 14.sp, C.Sub)
                     if (together && shown.size > 1) {
                         OverlayLane(win, shown, picked, wholeScale, cacheOf)
                         TimeAxis(w0, w1, d.startMs)
                         return@Column
                     }
+                    // low lanes: the names' lines no higher than their text, what is left goes to the curves
+                    val dense = tall / shown.size.coerceAtLeast(1) < 90.dp
                     shown.forEachIndexed { idx, s ->
-                        val color = COLORS[picked.indexOf(s.key).coerceIn(0, 3)]
-                        val stats = remember(s, i0, i1) { s.blocks.stats(i0, i1) }
+                        val color = laneColor(picked.indexOf(s.key))
+                        val stats = remember(s, win.i0, win.i1) { s.blocks.stats(win.i0, win.i1) }
                         val scaleStats = if (wholeScale) remember(s) { s.blocks.stats(0, n) } else stats
                         val range = axis(scaleStats)
                         Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
-                            .padding(horizontal = LANE_PAD, vertical = 6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(9.dp).clip(CircleShape).background(color))
-                                Spacer(Modifier.width(6.dp))
-                                T(s.title, 13.sp, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
-                                ValueAt(win, s, color)
-                                Spacer(Modifier.width(6.dp))
-                                MarkChip(kg.forester.sg.data.I18n.pick("мин", "min"), stats[0]) { win.toExtreme(s, highest = false) }
-                                T("· ${kg.forester.sg.data.I18n.pick("ср", "avg")} ${num(stats[1])} ·", 11.sp, C.Sub, maxLines = 1)
-                                MarkChip(kg.forester.sg.data.I18n.pick("макс", "max"), stats[2]) { win.toExtreme(s, highest = true) }
+                            .padding(horizontal = LANE_PAD, vertical = if (dense) 2.dp else 5.dp)) {
+                            androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(9.dp).clip(CircleShape).background(color))
+                                    Spacer(Modifier.width(6.dp))
+                                    T(s.title, fine, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
+                                    ValueAt(win, s, color, if (dense) (fine.value + 1f).sp else 16.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    val small = (fine.value - 1f).sp
+                                    MarkChip(kg.forester.sg.data.I18n.pick("мин", "min"), stats[0], small, dense) { win.toExtreme(s, highest = false) }
+                                    T("· ${kg.forester.sg.data.I18n.pick("ср", "avg")} ${num(stats[1])} ·", small, C.Sub, maxLines = 1)
+                                    MarkChip(kg.forester.sg.data.I18n.pick("макс", "max"), stats[2], small, dense) { win.toExtreme(s, highest = true) }
+                                }
                             }
-                            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (dense) 1.dp else 4.dp)) {
                                 // a layer of its own: the cursor over it moves without the curve being drawn again
                                 Canvas(Modifier.fillMaxSize().graphicsLayer { }) {
                                     val g = GUTTER.toPx()
                                     drawScale(range.first, range.second, g)
                                     inset(left = g, top = 0f, right = 0f, bottom = 0f) {
-                                        drawSeries(cacheOf(s.key), d.t, s, i0, i1, w0, w1, range.first, range.second, color, fill = idx == 0)
+                                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, w0, w1, range.first, range.second, color, fill = idx == 0)
                                     }
                                 }
                                 Canvas(Modifier.fillMaxSize()) { drawCursor(win, listOf(Triple(s, color, range))) }
@@ -615,31 +698,258 @@ fun LogViewer(file: File, onClose: () -> Unit) {
                     }
                     if (shown.isNotEmpty()) TimeAxis(w0, w1, d.startMs)
                 }
-                // the whole file, with the zoomed window marked; tap or drag to move it
-                Spacer(Modifier.height(8.dp))
-                val first = shown.firstOrNull() ?: d.series.first()
+                // the whole file by one parameter of the driver's choice, with the window marked; tap or drag to move it
+                Spacer(Modifier.height(6.dp))
+                val first = d.series.firstOrNull { it.key == overviewKey } ?: shown.firstOrNull() ?: d.series.first()
                 val all = remember(first) { first.blocks.stats(0, n) }
-                Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(8.dp)).background(C.Card)
-                    .border(1.dp, C.Border, RoundedCornerShape(8.dp))
-                    .pointerInput(file) { detectTapGestures { p -> centre = (p.x / size.width).coerceIn(0f, 1f) } }
-                    .pointerInput(file) { detectDragGestures { ch, _ -> centre = (ch.position.x / size.width).coerceIn(0f, 1f) } }) {
-                    Canvas(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
-                        val (alo, ahi) = axis(all)
-                        drawSeries(overview, d.t, first, 0, n, d.t.first(), d.t.first() + total, alo, ahi, C.Gray, fill = false)
-                        if (zoom > 1f) {
-                            val l = (c - half) * size.width
-                            drawRect(C.Violet.copy(alpha = 0.22f), Offset(l, -4f), Size(size.width / zoom, size.height + 8f))
-                            drawRect(C.Violet, Offset(l, -4f), Size(size.width / zoom, size.height + 8f), style = Stroke(2f))
+                fun go(x: Float) {
+                    val f = x.coerceIn(0f, 1f)
+                    if (table) grid.first = LogGrid.centred(lowerBound(d.t, t0 + f * total).coerceIn(0, n - 1), grid.columns, n) else centre = f
+                }
+                Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OverviewPick(d.series, first, auto = d.series.none { it.key == overviewKey }, fine) { overviewKey = it; LogLook.overview = it }
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(C.Card)
+                        .border(1.dp, C.Border, RoundedCornerShape(8.dp))
+                        .pointerInput(d, table) { detectTapGestures { p -> go(p.x / size.width) } }
+                        .pointerInput(d, table) { detectDragGestures { ch, _ -> go(ch.position.x / size.width) } }) {
+                        Canvas(Modifier.fillMaxSize().padding(vertical = 4.dp).graphicsLayer { }) {
+                            val (alo, ahi) = axis(all)
+                            drawSeries(overview, d.t, first, 0, n, t0, t0 + total, alo, ahi, C.Gray, fill = false)
+                        }
+                        Canvas(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
+                            val (l, w) = if (table) {
+                                val a = grid.first.toInt().coerceIn(0, n - 1)
+                                val b = (a + grid.columns.toInt()).coerceIn(0, n - 1)
+                                val x = ((d.t[a] - t0) / total * size.width).toFloat()
+                                // a dozen records of an hour is less than a pixel: still to be seen
+                                val wide = ((d.t[b] - d.t[a]) / total * size.width).toFloat().coerceAtLeast(6.dp.toPx())
+                                x.coerceAtMost(size.width - wide) to wide
+                            } else (c - half) * size.width to size.width / zoom
+                            if (table || zoom > 1f) {
+                                drawRect(C.Violet.copy(alpha = 0.22f), Offset(l, -4f), Size(w, size.height + 8f))
+                                drawRect(C.Violet, Offset(l, -4f), Size(w, size.height + 8f), style = Stroke(2f))
+                            }
+                        }
+                        val hm = SimpleDateFormat("HH:mm", Locale.US)
+                        androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
+                        T(d.startMs?.let { hm.format(Date(it)) } ?: clock(0.0), 10.sp, C.Sub,
+                            modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp))
+                        T(d.startMs?.let { hm.format(Date(it + (total * 1000).toLong())) } ?: clock(total), 10.sp, C.Sub,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 2.dp))
                         }
                     }
-                    val hm = SimpleDateFormat("HH:mm", Locale.US)
-                    T(d.startMs?.let { hm.format(Date(it)) } ?: clock(0.0), 10.sp, C.Sub,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 2.dp))
-                    T(d.startMs?.let { hm.format(Date(it + (total * 1000).toLong())) } ?: clock(total), 10.sp, C.Sub,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 2.dp))
                 }
             }
         }
+    }
+    }
+}
+
+/** The bar's targets: the app's own 64 dp made it a third of a chart taller. */
+private val BAR_TAP = 48.dp
+
+/** The viewer's text: smaller than what the app has on parked screens, larger in dp where a dp is smaller. */
+@Composable
+private fun fineSp() = (LocalCar.current.secondary.value * 0.7f).coerceIn(11.5f, 14f).sp
+
+/** One line of the viewer's menu; [on] for what is switched there. */
+@Composable
+private fun MenuRow(text: String, icon: ImageVector, on: Boolean? = null, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).tapClickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = if (!enabled) C.Border else if (on == true) C.Violet else C.Sub, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        T(text, 15.sp, if (enabled) C.Text else C.Sub, maxLines = 1)
+        if (on == true) { Spacer(Modifier.width(12.dp)); Icon(Lucide.Check, null, tint = C.Violet, modifier = Modifier.size(20.dp)) }
+    }
+}
+
+/** What the strip of the whole file is drawn by: a tap opens the list, as in the tuners' programs. */
+@Composable
+private fun OverviewPick(series: List<LogSeries>, now: LogSeries, auto: Boolean, size: androidx.compose.ui.unit.TextUnit, onPick: (String?) -> Unit) {
+    var open by remember(series) { mutableStateOf(false) }
+    Box {
+        Row(Modifier.width(150.dp).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(C.CardHi).tapClickable { open = true }.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
+                T(now.title, size, C.Text, modifier = Modifier.weight(1f), maxLines = 2)
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(Lucide.ChevronDown, "Параметр полоски внизу", tint = C.Sub, modifier = Modifier.size(16.dp))
+        }
+        CarDropdownMenu(open, { open = false }) {
+            MenuRow("Как первый график", Lucide.ChartLine, on = auto) { open = false; onPick(null) }
+            series.forEach { s -> MenuRow(s.title, groupIcon(s.group), on = !auto && s === now) { open = false; onPick(s.key) } }
+        }
+    }
+}
+
+/** Where the table stands. Read by what draws it, so a finger over it composes nothing again. */
+private class TableView {
+    /** The leftmost record shown, with the part of its column that is already off the edge. */
+    var first by mutableDoubleStateOf(0.0)
+    /** How far the rows are scrolled, px. */
+    var top by mutableFloatStateOf(0f)
+    /** How many records fit. */
+    var columns by mutableFloatStateOf(1f)
+}
+
+/**
+ * The log in numbers, as tuners read it: a row a parameter, a column a record, the names and the least, mean and most of the
+ * whole file stay on the left. A cell is tinted by where its value is between those two; timing taken away for knock is red.
+ * Drawn on one canvas, only what is on screen: an hour's log is 40 000 columns. A tap on a name puts it on the charts, a tap
+ * on a cell picks the moment ([onRow]).
+ */
+@Composable
+private fun LogTableView(
+    win: LogWindow, picked: List<String>, view: TableView, fine: androidx.compose.ui.unit.TextUnit, modifier: Modifier,
+    onName: (String) -> Unit, onRow: (Int) -> Unit,
+) {
+    val d = win.d
+    val n = d.t.size
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val wide = maxWidth >= 640.dp
+        val m = remember(density, fine, maxWidth) {
+            with(density) {
+                val text = fine.toPx()
+                TableSizes(text = text, name = (maxWidth * 0.24f).coerceIn(130.dp, 250.dp).toPx(), stat = if (wide) text * 3.6f else 0f,
+                    column = text * 4.2f, row = text * 2f, head = text * 2.7f)
+            }
+        }
+        val columns = ((constraints.maxWidth - m.left) / m.column).coerceAtLeast(1f)
+        // the numbers of every parameter over the whole file, off the main thread; then the table opens at the charts' moment
+        var ready by remember(d) { mutableStateOf(false) }
+        LaunchedEffect(d) {
+            withContext(Dispatchers.Default) { d.series.forEach { it.blocks; it.decimals } }
+            view.first = LogGrid.centred(win.row, columns, n)
+            ready = true
+        }
+        LaunchedEffect(columns, n) { view.columns = columns; view.first = LogGrid.inside(view.first, columns, n) }
+        if (!ready) { T("читаю…", 14.sp, C.Sub); return@BoxWithConstraints }
+        val names = remember(d, m, kg.forester.sg.data.I18n.english) {
+            val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = m.text }
+            d.series.map { s ->
+                val unit = if (s.unit.isEmpty()) "" else ", " + kg.forester.sg.data.tr(s.unit)
+                android.text.TextUtils.ellipsize(kg.forester.sg.data.tr(s.title) + unit, p, m.name - m.text * 1.6f, android.text.TextUtils.TruncateAt.END).toString()
+            }
+        }
+        val stats = remember(d) { d.series.map { it.blocks.stats(0, n) } }
+        val most = (m.head + m.row * d.series.size - constraints.maxHeight).coerceAtLeast(0f)
+        val across = rememberScrollableState { dx ->
+            val was = view.first
+            view.first = LogGrid.inside(was - dx / m.column, columns, n)
+            ((was - view.first) * m.column).toFloat()
+        }
+        val down = rememberScrollableState { dy ->
+            val was = view.top
+            view.top = (was - dy).coerceIn(0f, most)
+            was - view.top
+        }
+        LaunchedEffect(most) { view.top = view.top.coerceIn(0f, most) }
+        val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+        // the hour of a record and, for the battery's weeks, its day
+        val clocks = remember(d) { SimpleDateFormat(if (d.rate == null) "HH:mm" else "HH:mm:ss", Locale.US) to SimpleDateFormat("dd.MM", Locale.US) }
+        // the last one given: it goes by the charts' window, which a tap before this one may have moved
+        val pickRow by androidx.compose.runtime.rememberUpdatedState(onRow)
+        val labels = listOf(kg.forester.sg.data.I18n.pick("мин", "min"), kg.forester.sg.data.I18n.pick("ср", "avg"), kg.forester.sg.data.I18n.pick("макс", "max"))
+        Canvas(Modifier.fillMaxSize().scrollable(across, Orientation.Horizontal).scrollable(down, Orientation.Vertical)
+            .pointerInput(d, m, onName) {
+                detectTapGestures { p ->
+                    val r = ((p.y - m.head + view.top) / m.row).toInt()
+                    if (p.x >= m.left) pickRow((view.first + (p.x - m.left) / m.column).toInt().coerceIn(0, n - 1))
+                    else if (p.y >= m.head) d.series.getOrNull(r)?.let { onName(it.key) }
+                }
+            }) {
+            drawTable(win, picked, view, m, names, stats, labels, clocks, paint)
+        }
+    }
+}
+
+/** The table's measures, px: [left] is where the records begin. */
+private class TableSizes(val text: Float, val name: Float, val stat: Float, val column: Float, val row: Float, val head: Float) {
+    val left get() = name + stat * 3
+}
+
+private fun DrawScope.drawTable(
+    win: LogWindow, picked: List<String>, view: TableView, m: TableSizes, names: List<String>, stats: List<FloatArray>, labels: List<String>,
+    clocks: Pair<SimpleDateFormat, SimpleDateFormat>, paint: android.graphics.Paint,
+) {
+    val d = win.d
+    val n = d.t.size
+    val text = C.Text.toArgb(); val sub = C.Sub.toArgb()
+    val line = C.Border.copy(alpha = 0.5f)
+    val from = view.first.toInt()
+    val off = ((view.first - from) * m.column).toFloat()
+    val last = minOf(n - 1, from + ((size.width - m.left + off) / m.column).toInt())
+    val r0 = (view.top / m.row).toInt().coerceAtLeast(0)
+    val r1 = minOf(d.series.size - 1, ((view.top + size.height - m.head) / m.row).toInt())
+    val now = win.row
+    val canvas = drawContext.canvas.nativeCanvas
+    fun say(s: String, x: Float, y: Float, colour: Int, size: Float = m.text, align: android.graphics.Paint.Align = android.graphics.Paint.Align.CENTER) {
+        if (s.isEmpty()) return
+        paint.color = colour; paint.textSize = size; paint.textAlign = align
+        canvas.drawText(s, x, y, paint)
+    }
+    fun x(i: Int) = m.left + (i - from) * m.column - off
+    fun y(r: Int) = m.head + r * m.row - view.top
+    val base = m.row / 2 + m.text * 0.35f
+    clipRect(left = 0f, top = m.head, right = size.width, bottom = size.height) {
+        for (r in r0..r1) {
+            val s = d.series[r]; val st = stats[r]; val top = y(r)
+            if (r % 2 == 1) drawRect(C.CardHi.copy(alpha = C.CardHi.alpha * 0.6f), Offset(0f, top), Size(m.left, m.row))
+            val lane = picked.indexOf(s.key)
+            if (lane >= 0) drawCircle(laneColor(lane), m.text * 0.34f, Offset(m.text * 0.7f, top + m.row / 2))
+            say(names[r], m.text * 1.4f, top + base, text, align = android.graphics.Paint.Align.LEFT)
+            if (m.stat > 0f) for (k in 0..2) say(LogGrid.text(st[k], s.decimals), m.name + m.stat * (k + 0.5f), top + base, sub, m.text * 0.92f)
+        }
+        clipRect(left = m.left, top = m.head, right = size.width, bottom = size.height) {
+            for (r in r0..r1) {
+                val s = d.series[r]; val st = stats[r]; val top = y(r)
+                val span = st[2] - st[0]
+                for (i in from..last) {
+                    val v = s.v[i]
+                    if (v.isNaN()) continue
+                    val tint = when {
+                        // a degree taken away here and there is pale, four and more stand out; nothing taken away, nothing to see
+                        s.knock -> if (v < 0f) C.Red.copy(alpha = 0.2f + 0.5f * (v / minOf(st[0], -4f)).coerceIn(0f, 1f)) else null
+                        span > 0f -> C.Blue.copy(alpha = 0.05f + 0.4f * ((v - st[0]) / span).coerceIn(0f, 1f))
+                        else -> null
+                    }
+                    if (tint != null) drawRect(tint, Offset(x(i) + 0.5f, top + 0.5f), Size(m.column - 1f, m.row - 1f))
+                    say(LogGrid.text(v, s.decimals), x(i) + m.column / 2, top + base, text)
+                }
+            }
+        }
+        for (r in r0..r1 + 1) drawLine(line, Offset(0f, y(r)), Offset(size.width, y(r)), 1f)
+    }
+    // the head: the names of the three numbers, and when each record was made
+    val (hour, day) = clocks
+    if (m.stat > 0f) for (k in 0..2) say(labels[k], m.name + m.stat * (k + 0.5f), m.head / 2 + m.text * 0.35f, sub, m.text * 0.92f)
+    clipRect(left = m.left, top = 0f, right = size.width, bottom = size.height) {
+        for (i in from..last) {
+            val at = x(i) + m.column / 2
+            // the battery's journal is weeks of records: the day over the hour, not hours from its start
+            val date = d.startMs?.let { Date(it + (d.t[i] * 1000).toLong()) }
+            val upper = date?.let(hour::format)
+            val lower = if (d.rate == null && date != null) day.format(date) else LogGrid.moment(d.t[i])
+            if (upper == null) say(lower, at, m.head / 2 + m.text * 0.35f, text, m.text * 0.9f)
+            else { say(upper, at, m.head * 0.42f, text, m.text * 0.86f); say(lower, at, m.head * 0.84f, sub, m.text * 0.8f) }
+            // where the log was silent
+            if (i > 0 && d.rate != null && d.t[i] - d.t[i - 1] > d.rate.limitS) drawLine(C.Orange, Offset(x(i), 0f), Offset(x(i), size.height), 3f)
+        }
+        // the moment picked
+        if (now in from..last) drawRect(C.Violet, Offset(x(now), 1f), Size(m.column, size.height - 2f), style = Stroke(2.5f))
+    }
+    drawLine(C.Border, Offset(0f, m.head), Offset(size.width, m.head), 1.5f)
+    drawLine(C.Border, Offset(m.left, 0f), Offset(m.left, size.height), 1.5f)
+    // more rows than fit: how far down
+    val room = size.height - m.head
+    val whole = m.row * d.series.size
+    if (whole > room) {
+        val bar = room * room / whole
+        drawRoundRect(C.Sub.copy(alpha = 0.6f), Offset(size.width - 5f, m.head + (room - bar) * (view.top / (whole - room))), Size(4f, bar), androidx.compose.ui.geometry.CornerRadius(2f))
     }
 }
 
@@ -657,7 +967,7 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
     val to = if (wholeScale) d.t.size else win.i1
     val ranges = remember(d, picked, from, to) { shown.map { axis(it.blocks.stats(from, to)) } }
     val lanes = shown.mapIndexed { k, s ->
-        val color = COLORS[picked.indexOf(s.key).coerceIn(0, 3)]
+        val color = laneColor(picked.indexOf(s.key))
         Triple(s, color, ranges[k])
     }
     Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
@@ -691,10 +1001,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
 
 /** «Разгоны: 3»: the full-throttle pulls of the log, one a line; a tap on one shows that piece of the drive. */
 @Composable
-private fun PullsChip(found: PullFinder.Found, startMs: Long?, onPick: (PullFinder.Pull) -> Unit) {
+private fun PullsChip(found: PullFinder.Found, startMs: Long?, short: Boolean = false, onPick: (PullFinder.Pull) -> Unit) {
     var open by remember(found) { mutableStateOf(false) }
     Box {
-        Chip("Разгоны: ${found.pulls.size}", false, { open = true }, Lucide.Gauge)
+        Chip(if (short) "${found.pulls.size}" else "Разгоны: ${found.pulls.size}", false, { open = true }, Lucide.Gauge)
         CarDropdownMenu(open, { open = false }) {
             if (found.pulls.isEmpty()) T(PullFinder.nothing(found), 15.sp, C.Sub, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
             found.pulls.forEachIndexed { i, p ->
@@ -707,23 +1017,23 @@ private fun PullsChip(found: PullFinder.Found, startMs: Long?, onPick: (PullFind
 
 /** When the record under the cursor was made (the one the values below are from), by the drive's clock and the wall's. */
 @Composable
-private fun MomentText(win: LogWindow, first: LogSeries?) {
+private fun MomentText(win: LogWindow, first: LogSeries?, size: androidx.compose.ui.unit.TextUnit, wall: Boolean) {
     val t = win.d.t[first?.let(win::nearest) ?: win.row]
-    val wall = win.d.startMs?.let { "  ·  " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it + (t * 1000).toLong())) } ?: ""
-    T("${clock(t)}$wall", 13.sp, C.Text, weight = FontWeight.Medium, maxLines = 1)
+    val hour = win.d.startMs?.takeIf { wall }?.let { "  ·  " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it + (t * 1000).toLong())) } ?: ""
+    T("${clock(t)}$hour", size, C.Text, weight = FontWeight.Medium, maxLines = 1)
 }
 
 /** What [s] was under the cursor, with its unit. */
 @Composable
-private fun ValueAt(win: LogWindow, s: LogSeries, color: Color) {
-    T(win.nearest(s)?.let { num(s.v[it]) } ?: "—", 16.sp, color, weight = FontWeight.Bold)
+private fun ValueAt(win: LogWindow, s: LogSeries, color: Color, size: androidx.compose.ui.unit.TextUnit = 16.sp) {
+    T(win.nearest(s)?.let { num(s.v[it]) } ?: "—", size, color, weight = FontWeight.Bold)
     if (s.unit.isNotEmpty()) { Spacer(Modifier.width(3.dp)); T(s.unit, 11.sp, C.Sub) }
 }
 
 /** «мин 12.4», «макс 14.6»: a tap brings the cursor to it. */
 @Composable
-private fun MarkChip(name: String, v: Float, onClick: () -> Unit) = T("$name ${num(v)}", 11.sp, C.Text, maxLines = 1,
-    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !v.isNaN(), onClick = onClick).padding(horizontal = 6.dp, vertical = 4.dp))
+private fun MarkChip(name: String, v: Float, size: androidx.compose.ui.unit.TextUnit, low: Boolean, onClick: () -> Unit) = T("$name ${num(v)}", size, C.Text, maxLines = 1,
+    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !v.isNaN(), onClick = onClick).padding(horizontal = 6.dp, vertical = if (low) 0.dp else 4.dp))
 
 /** The cursor's line and a dot on each of [lanes] at the record nearest to it. */
 private fun DrawScope.drawCursor(win: LogWindow, lanes: List<Triple<LogSeries, Color, Pair<Float, Float>>>) {
@@ -815,7 +1125,10 @@ private fun DrawScope.drawScale(lo: Float, hi: Float, gutter: Float) {
         color = android.graphics.Color.argb(200, 0x8E, 0x95, 0xAB); textSize = 10.dp.toPx(); textAlign = android.graphics.Paint.Align.RIGHT
     }
     val h = size.height
-    for ((frac, v) in listOf(0.25f to hi - (hi - lo) * 0.25f, 0.5f to (lo + hi) / 2, 0.75f to lo + (hi - lo) * 0.25f)) {
+    val marks = listOf(0.25f to hi - (hi - lo) * 0.25f, 0.5f to (lo + hi) / 2, 0.75f to lo + (hi - lo) * 0.25f)
+    // a low lane has room for two of them, the lowest for none
+    if (h < 22.dp.toPx()) return
+    for ((frac, v) in if (h < 48.dp.toPx()) listOf(marks[0], marks[2]) else marks) {
         val label = num(v).let { s -> if ('.' in s) s.trimEnd('0').trimEnd('.') else s }.let { if (it == "-0") "0" else it }
         drawContext.canvas.nativeCanvas.drawText(label, gutter - 6.dp.toPx(), h * frac + 4.dp.toPx(), paint)
     }
@@ -852,7 +1165,10 @@ private fun lowerBound(t: DoubleArray, x: Double): Int {
     return lo
 }
 
-/** The line of a series as drawn: [area] under it when filled; a sparse log has a [trend] and a dot per record instead. */
+/**
+ * The line of a series as drawn: [area] under it when filled; a sparse log has a [trend] and a dot per record instead, a
+ * value read now and then a [trend] from read to read under its [line].
+ */
 private class Curve(val line: Path, val area: Path?, val trend: Path?, val dots: List<Offset>)
 
 /**
@@ -909,34 +1225,45 @@ private fun curveOf(
     val line = Path()
     // each piece closed to the bottom by itself: as one, the fill of all but the last was cut off along a slant
     val area = if (fill) Path() else null
-    for (p in s.blocks.pieces(t, i0, i1, w0, w1, w / 2f)) {
-        if (p.size == 3 && p[1] == p[2]) { dots += Offset(p[0] * 2f, y(p[1])); continue }
-        val piece = Path()
+    fun pathOf(p: FloatArray) = Path().apply {
         for (k in p.indices step 3) {
             val x = p[k] * 2f
-            if (k == 0) piece.moveTo(x, y(p[1])) else piece.lineTo(x, y(p[k + 1]))
-            if (p[k + 2] != p[k + 1]) piece.lineTo(x, y(p[k + 2]))
+            // a gear is one or another: a step, no slope from the third to the fourth
+            if (k > 0 && s.key == "gear") lineTo(x, y(p[k - 1]))
+            if (k == 0) moveTo(x, y(p[1])) else lineTo(x, y(p[k + 1]))
+            if (p[k + 2] != p[k + 1]) lineTo(x, y(p[k + 2]))
         }
-        line.addPath(piece)
-        area?.addPath(Path().apply { addPath(piece); lineTo(p[p.size - 3] * 2f, h); lineTo(p[0] * 2f, h); close() })
     }
-    return Curve(line, area, null, dots)
+    fun under(p: FloatArray, path: Path) = Path().apply { addPath(path); lineTo(p[p.size - 3] * 2f, h); lineTo(p[0] * 2f, h); close() }
+    val pieces = s.blocks.pieces(t, i0, i1, w0, w1, w / 2f)
+    val joined = if (s.nowAndThen) s.blocks.pieces(t, i0, i1, w0, w1, w / 2f, bridge = true) else pieces
+    val gaps = joined.size < pieces.size
+    // reads this close together are one line; further apart it is thin between them, and each read stands out
+    val close = gaps && w / pieces.size <= DOT_EVERY
+    val trend = if (gaps && !close) Path() else null
+    for (p in joined) { val path = pathOf(p); (trend ?: line).addPath(path); area?.addPath(under(p, path)) }
+    if (trend != null) for (p in pieces) if (p.size > 3 || p[1] != p[2]) line.addPath(pathOf(p))
+    if (!close) for (p in pieces) if (p.size == 3 && p[1] == p[2]) dots += Offset(p[0] * 2f, y(p[1]))
+    return Curve(line, area, trend, dots)
 }
+
+/** Reads joined by a line are shown one by one with more than this much room for each, px. */
+private const val DOT_EVERY = 14f
 
 /** The log's parameters by group, a chip each; a picked one in the colour of its chart. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesGroups(series: List<LogSeries>, picked: List<String>, onToggle: (String) -> Unit) {
+private fun SeriesGroups(series: List<LogSeries>, picked: List<String>, onToggle: (String) -> Unit, size: androidx.compose.ui.unit.TextUnit = 13.sp) {
     series.groupBy { it.group }.forEach { (g, list) ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(groupIcon(g), null, tint = C.Violet, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            T(g, 13.sp, C.Sub, weight = FontWeight.Medium)
+            T(g, size, C.Sub, weight = FontWeight.Medium)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             list.forEach { s ->
                 val i = picked.indexOf(s.key)
-                SeriesChip(s.title, if (i >= 0) COLORS[i] else null) { onToggle(s.key) }
+                SeriesChip(s.title, if (i >= 0) laneColor(i) else null, size) { onToggle(s.key) }
             }
         }
     }
@@ -944,7 +1271,7 @@ private fun SeriesGroups(series: List<LogSeries>, picked: List<String>, onToggle
 
 /** All the parameters on the width of the screen, where most logs fit without scrolling. */
 @Composable
-private fun SeriesDialog(series: List<LogSeries>, picked: List<String>, onToggle: (String) -> Unit, onClose: () -> Unit) {
+private fun SeriesDialog(series: List<LogSeries>, picked: List<String>, lanes: Int, onToggle: (String) -> Unit, onClose: () -> Unit) {
     CarAlertDialog(
         onDismissRequest = onClose, textScrolls = false,
         title = {
@@ -952,12 +1279,12 @@ private fun SeriesDialog(series: List<LogSeries>, picked: List<String>, onToggle
                 Icon(Lucide.ChartLine, null, tint = C.Violet, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(10.dp))
                 T("Параметры", 20.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                T("на графике ${picked.size} из 4", 13.sp, if (picked.size >= 4) C.Orange else C.Sub)
+                T("на графике ${picked.size} из $lanes", 13.sp, if (picked.size >= lanes) C.Orange else C.Sub)
             }
         },
         text = {
             Column(Modifier.cueScroll(C.Card), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                T("Нажмите, чтобы показать или убрать. Сразу видно до четырёх графиков; пятый заменит первый.", 13.sp, C.Sub)
+                T("Нажмите, чтобы показать или убрать. Сразу видно до $lanes графиков; следующий заменит первый.", 13.sp, C.Sub)
                 SeriesGroups(series, picked, onToggle)
             }
         },
@@ -982,7 +1309,7 @@ private fun MoreBelow(modifier: Modifier = Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SeriesChip(text: String, color: Color?, onClick: () -> Unit) {
+private fun SeriesChip(text: String, color: Color?, size: androidx.compose.ui.unit.TextUnit, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         // a finger's target on a car screen: 48 dp high at least (it was about 30)
@@ -992,6 +1319,6 @@ private fun SeriesChip(text: String, color: Color?, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (color != null) { Box(Modifier.size(8.dp).clip(CircleShape).background(color)); Spacer(Modifier.width(6.dp)) }
-        T(text, 13.sp, if (color != null) C.Text else C.Sub)
+        T(text, size, if (color != null) C.Text else C.Sub)
     }
 }

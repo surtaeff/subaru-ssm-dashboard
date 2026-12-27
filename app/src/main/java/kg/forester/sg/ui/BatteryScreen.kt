@@ -179,7 +179,7 @@ fun BatteryScreen() {
                 if (csvTick >= 0 && csv.isFile) {
                     Chip("Открыть", false, { viewing = true }, Lucide.ChartLine)
                     Spacer(Modifier.width(6.dp))
-                    LogFileActions(csv, small = true) { csvTick++ }
+                    LogFileActions(csv) { csvTick++ }
                 }
                 InfoButton("Журнал аккумулятора")
             }

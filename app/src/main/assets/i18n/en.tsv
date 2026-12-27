@@ -1425,8 +1425,15 @@ AFR ШДК	Wideband AFR
 В файле нет данных.	No data in the file.
 нажмите на точку	tap a point
 Параметры	Parameters
-на графике {} из #	on chart {} of #
-Нажмите, чтобы показать или убрать. Сразу видно до четырёх графиков; пятый заменит первый.	Tap to show or hide. Up to four charts show at once; a fifth replaces the first.
+на графике {} из {}	on chart {} of {}
+Нажмите, чтобы показать или убрать. Сразу видно до {} графиков; следующий заменит первый.	Tap to show or hide. Up to {} charts show at once; the next replaces the first.
+Скрыть список параметров	Hide the parameter list
+Показать список параметров	Show the parameter list
+Все параметры	All parameters
+Выберите параметры в меню.	Choose parameters in the menu.
+Параметр полоски внизу	Parameter of the bottom strip
+Как первый график	Same as the first chart
+нажмите на имя: параметр появится на графике	tap a name to put it on the charts
 показано {} из {}  ·  ведите пальцем	showing {} of {}  ·  drag with a finger
 ведите пальцем по графику	drag a finger along the chart
 Выберите параметры слева.	Choose parameters on the left.
@@ -3510,6 +3517,7 @@ ATF в АКПП (частичная замена)	Automatic ATF (partial change)
 на магнитоле нет синтеза речи Android	the head unit has no Android speech synthesis
 в голосе Android нет русского: установите Google TTS или RHVoice	the Android voice has no Russian: install Google TTS or RHVoice
 готов (голос Android{})	ready (Android voice{})
+слишком тяжёлый для этого устройства. Предупреждает голос Android, а если его нет, звучит сигнал. Можно выбрать обычное качество	too heavy for this device. The Android voice warns instead, or a beep if there is none. You can pick the usual quality
 скачиваю голос…	downloading the voice…
 скачиваю голос: {} %	downloading the voice: {} %
 распаковываю голос…	unpacking the voice…

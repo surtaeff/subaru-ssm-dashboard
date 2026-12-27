@@ -71,7 +71,18 @@ class Phrase(
     val beepIfLost: Boolean = false,
     /** The head unit's voice takes it if the model hasn't by the end of the wait. */
     val systemWaiting: Boolean = false,
+    /** When it was asked for ([android.os.SystemClock.elapsedRealtime]). */
+    val askedMs: Long = 0L,
+    /** The driver is trying this very voice: said however long it takes. */
+    val preview: Boolean = false,
 ) {
+    /** An ordinary phrase that has waited [STALE_MS] for the model is not said any more: the banner told of it long ago. */
+    fun stale(nowMs: Long): Boolean = !urgent && !preview && nowMs - askedMs > STALE_MS
+
+    companion object {
+        const val STALE_MS = 30_000L
+    }
+
     private val claimed = java.util.concurrent.atomic.AtomicBoolean(false)
     val taken get() = claimed.get()
     fun claim() = claimed.compareAndSet(false, true)
