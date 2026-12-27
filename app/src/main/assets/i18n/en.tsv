@@ -1433,7 +1433,11 @@ AFR ШДК	Wideband AFR
 Выберите параметры в меню.	Choose parameters in the menu.
 Параметр полоски внизу	Parameter of the bottom strip
 Как первый график	Same as the first chart
-нажмите на имя: параметр появится на графике	tap a name to put it on the charts
+нажмите на клетку: этот момент будет на графиках	tap a cell: the charts open at that moment
+в таблице {} из {}	in the table {} of {}
+Снять все	Clear all
+Отметить все	Select all
+Нажмите, чтобы добавить строку в таблицу или убрать её.	Tap to add a row to the table or take it off.
 показано {} из {}  ·  ведите пальцем	showing {} of {}  ·  drag with a finger
 ведите пальцем по графику	drag a finger along the chart
 Выберите параметры слева.	Choose parameters on the left.
@@ -7508,3 +7512,4 @@ Bluetooth выключен, жду…	Bluetooth is off, waiting…
 обычно	normal
 чаще	more often
 реже	less often
+На этой магнитоле любой звук приложения останавливает её радио и музыку с телефона. Поэтому, пока они играют, кнопки не щёлкают	On this unit any sound of an app stops its radio and the phone's music, so the buttons stay silent while those play

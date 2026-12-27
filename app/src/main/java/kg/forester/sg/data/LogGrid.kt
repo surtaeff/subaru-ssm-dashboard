@@ -54,4 +54,34 @@ object LogGrid {
     const val MOST_CHARTS = 8
     private val TENS = doubleArrayOf(1.0, 10.0, 100.0, 1000.0)
     private val COMMA get() = DecimalFormatSymbols.getInstance().decimalSeparator
+
+    /** The table's rows after a tap on [key]; null stands for all of [every], so a log with other parameters opens whole. */
+    fun toggled(rows: Set<String>?, every: Set<String>, key: String): Set<String>? {
+        val now = rows ?: every
+        return (if (key in now) now - key else now + key).takeIf { it.size < every.size }
+    }
+
+    /** The rows kept from another log, as far as this one has them; null (all) when it has none of them. */
+    fun kept(rows: Set<String>?, every: Set<String>): Set<String>? =
+        rows?.filterTo(LinkedHashSet()) { it in every }?.takeIf { it.isNotEmpty() && it.size < every.size }
+
+    /** What a high number says of a row: nothing by itself, or that less of it is worse. */
+    enum class Kind { PLAIN, KNOCK, IAM }
+
+    /**
+     * How red a cell is, from 0 (green) to 1 (red), as tuners' tables show it: by where [v] is between the row's [min] and
+     * [max]. Timing taken away for knock and a fallen IAM are the other way round, the less the redder, and by scales of their
+     * own: an IAM of 0,5 through the whole log is red, one of 0,95 is not. Null: no colour, the row does not change.
+     */
+    fun heat(v: Float, min: Float, max: Float, kind: Kind = Kind.PLAIN): Float? = when {
+        v.isNaN() || min.isNaN() || max.isNaN() -> null
+        // a degree here and there is seen, four and more are red; nothing taken away is green
+        kind == Kind.KNOCK -> if (v < 0f) (0.3f + 0.7f * v / minOf(min, KNOCK_RED)).coerceIn(0f, 1f) else 0f
+        // whole is 1, or 16 as some tables have it; yellow at 0,75, where the app warns, red at a half
+        kind == Kind.IAM -> (2f - 2f * v / (if (max > 1.5f) 16f else 1f)).coerceIn(0f, 1f)
+        max <= min -> null
+        else -> ((v - min) / (max - min)).coerceIn(0f, 1f)
+    }
+
+    private const val KNOCK_RED = -4f
 }

@@ -90,8 +90,12 @@ private class LogSeries(val key: String, val title: String, val unit: String, va
     // worked out off the main thread for the table, which needs all of them at once
     val blocks by lazy(LazyThreadSafetyMode.PUBLICATION) { LogBlocks(v, holes) }
     val decimals by lazy(LazyThreadSafetyMode.PUBLICATION) { LogGrid.decimals(v) }
-    /** Timing taken away for knock: below zero is what a tuner looks for in the table. */
-    val knock = KNOCK.containsMatchIn(key) || KNOCK.containsMatchIn(title)
+    /** Timing taken away for knock, or the IAM: in the table less of it is redder. */
+    val kind = when {
+        KNOCK.containsMatchIn(key) || KNOCK.containsMatchIn(title) -> LogGrid.Kind.KNOCK
+        IAM.containsMatchIn(key) || IAM.containsMatchIn(title) -> LogGrid.Kind.IAM
+        else -> LogGrid.Kind.PLAIN
+    }
     /** Read now and then, with empty cells between (the gearbox's, the ones ticked on «Датчики»): a thin line joins the reads. */
     val nowAndThen get() = group == LogColumns.GEARBOX || group == TICKED_ECU || group == TICKED_TCU
 }
@@ -125,6 +129,10 @@ private const val TICKED_ECU = "Датчики ЭБУ"
 private const val TICKED_TCU = "Датчики АКПП"
 
 private val KNOCK = Regex("(?i)fbkc|flkc|knock_deg|knock corr|knock learn|детонац")
+private val IAM = Regex("(?i)\\b[id]am\\b|advance multiplier")
+
+/** From green through yellow to red, see-through: the number stays readable on the dark themes and on the light ones. */
+private val HEAT = Array(33) { i -> Color.hsv(120f * (1f - i / 32f), 0.85f, 0.85f, 0.4f) }
 
 /** The colour of the chart in place [i] of up to [LogGrid.MOST_CHARTS]. Red is kept for what is wrong. */
 private fun laneColor(i: Int): Color = when (i.coerceAtLeast(0) % LogGrid.MOST_CHARTS) {
@@ -138,6 +146,8 @@ private object LogLook {
     var overview: String? = null
     var side = true
     var table = false
+    /** The table's rows; null: every parameter of the log. */
+    var rows: Set<String>? = null
 }
 
 /**
@@ -422,6 +432,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var overviewKey by remember { mutableStateOf(LogLook.overview) }
     val grid = remember(file) { TableView() }
     var pickAll by remember(file) { mutableStateOf(false) }
+    // the table has a choice of its own: a chart is one of eight, a row one of all
+    var rows by remember(file) { mutableStateOf<Set<String>?>(null) }
     var delete by remember(file) { mutableStateOf(false) }
     val d = data
     if (delete) DeleteLogDialog(file, { delete = false }, onClose)
@@ -431,6 +443,9 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     val narrow = maxWidth < 860.dp
     // beside a navigator: two fingers zoom, the buttons for it have no room
     val tiny = maxWidth < 620.dp
+    // a phone held upright: beside the list the table would be one column wide, so there the list opens over it
+    val overTable = table && maxWidth < 520.dp
+    val beside = side && !overTable
     val fine = fineSp()
     val tall = maxHeight - 130.dp
     // together with the data, not in an effect after it: that showed «Выберите параметры» for a moment at every opening
@@ -439,6 +454,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
         fun List<String>.here() = filter { k -> d.series.any { it.key == k } }
         val pref = listOf("rpm", "speed_kmh", "boost_kpa", "coolant_c", "resting", "crank", "charging", "atf_c")
         picked = LogLook.picked.here().take(lanes).ifEmpty { (pref.here() + d.series.map { it.key }).distinct().take(3) }
+        rows = LogGrid.kept(LogLook.rows, d.series.mapTo(HashSet()) { it.key })
         started = true
     }
     val shown = picked.mapNotNull { k -> d?.series?.firstOrNull { it.key == k } }
@@ -514,10 +530,10 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                                 tint = C.Text, enabled = zoom < win.d.maxZoom, side = BAR_TAP)
                         }
                         IconTap(Lucide.Maximize2, "Весь график", { zoom = 1f; centre = 0.5f }, tint = C.Text, enabled = zoom > 1f, side = BAR_TAP)
-                        // the list of parameters folded away: the charts on the whole width
-                        IconTap(if (side) Lucide.PanelLeftClose else Lucide.PanelLeftOpen, if (side) "Скрыть список параметров" else "Показать список параметров",
-                            { side = !side; LogLook.side = side }, tint = C.Text, side = BAR_TAP)
                     }
+                    // the list of parameters folded away: the charts or the table on the whole width
+                    IconTap(if (beside) Lucide.PanelLeftClose else Lucide.PanelLeftOpen, if (beside) "Скрыть список параметров" else "Показать список параметров",
+                        { if (overTable) pickAll = true else { side = !side; LogLook.side = side } }, tint = C.Text, side = BAR_TAP)
                     if (narrow) IconTap(if (table) Lucide.ChartLine else Lucide.Table2, if (table) "Графики" else "Таблица", flip, tint = C.Text, side = BAR_TAP)
                     else Chip(if (table) "Графики" else "Таблица", false, flip, if (table) Lucide.ChartLine else Lucide.Table2)
                 }
@@ -526,8 +542,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     fun tap(act: () -> Unit) = { menu = false; act() }
                     IconTap(Lucide.EllipsisVertical, "Ещё", { menu = true }, tint = C.Text, side = BAR_TAP)
                     CarDropdownMenu(menu, { menu = false }) {
+                        if (win != null) MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
                         if (win != null && !table) {
-                            MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
                             if (shown.size > 1) MenuRow("Вместе", Lucide.Layers, on = together, onClick = tap { together = !together })
                             MenuRow("Шкала по всему логу", Lucide.MoveVertical, on = wholeScale, onClick = tap { wholeScale = !wholeScale })
                             // the piece on screen as its own file: easier to send than the whole drive
@@ -538,7 +554,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                         MenuRow("Скачать", Lucide.Download, onClick = tap { scope.saveWhole(ctx, file) })
                         MenuRow("Поделиться", Lucide.Share2, onClick = tap { scope.shareLog(ctx, file) })
                         MenuRow("Удалить", Lucide.Trash2, enabled = !beingWritten(file), onClick = tap { delete = true })
-                        if (win != null) T(if (table) "нажмите на имя: параметр появится на графике" else "палец: курсор, два пальца: масштаб", 12.sp, C.Sub,
+                        if (win != null) T(if (table) "нажмите на клетку: этот момент будет на графиках" else "палец: курсор, два пальца: масштаб", 12.sp, C.Sub,
                             modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
                     }
                 }
@@ -563,14 +579,24 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
         val caches = remember(d) { HashMap<String, CurveCache>() }
         val cacheOf = remember(d) { { key: String -> caches.getOrPut(key) { CurveCache() } } }
         val overview = remember(d) { CurveCache() }
-        if (pickAll) SeriesDialog(d.series, picked, lanes, toggle) { pickAll = false }
+        val every = remember(d) { d.series.mapTo(HashSet()) { it.key } }
+        val setRows = remember(file, d) { { keys: Set<String>? -> rows = keys; LogLook.rows = keys } }
+        val toggleRow = remember(file, d) { { key: String -> setRows(LogGrid.toggled(rows, every, key)) } }
+        val inTable = rows ?: every
+        val tableRows = remember(d, inTable) { d.series.filter { it.key in inTable } }
+        if (pickAll) {
+            if (table) SeriesDialog(d.series, { if (it in inTable) C.Violet else null }, "в таблице ${tableRows.size} из ${d.series.size}", false,
+                "Нажмите, чтобы добавить строку в таблицу или убрать её.", toggleRow, { AllRows(inTable.size == every.size, Modifier.fillMaxWidth()) { setRows(if (it) null else emptySet()) } }) { pickAll = false }
+            else SeriesDialog(d.series, { chartColor(picked, it) }, "на графике ${picked.size} из $lanes", picked.size >= lanes,
+                "Нажмите, чтобы показать или убрать. Сразу видно до $lanes графиков; следующий заменит первый.", toggle) { pickAll = false }
+        }
 
         Row(Modifier.fillMaxSize()) {
             // on a 600-high screen the 250 dp map left the parameters a strip of two rows: it gives way on low screens
-            if (side && !table) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(if (narrow) 220.dp else 270.dp).fillMaxHeight()) {
+            if (beside) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.width(if (narrow) 220.dp else 270.dp).fillMaxHeight()) {
                 val mapHeight = (maxHeight * 0.38f).coerceIn(130.dp, 250.dp)
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (track != null) Panel(Modifier.fillMaxWidth().height(mapHeight), padding = 8.dp) {
+                    if (track != null && !table) Panel(Modifier.fillMaxWidth().height(mapHeight), padding = 8.dp) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lucide.Map, null, tint = C.Violet, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -597,15 +623,21 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 T("Параметры", (fine.value + 2f).sp, weight = FontWeight.SemiBold)
-                                T("на графике ${picked.size} из $lanes", fine, if (picked.size >= lanes) C.Orange else C.Sub)
+                                if (table) T("в таблице ${tableRows.size} из ${d.series.size}", fine, C.Sub)
+                                else T("на графике ${picked.size} из $lanes", fine, if (picked.size >= lanes) C.Orange else C.Sub)
                             }
-                            Chip("Все ${d.series.size}", false, { pickAll = true }, Lucide.LayoutGrid)
+                            if (!table) Chip("Все ${d.series.size}", false, { pickAll = true }, Lucide.LayoutGrid)
+                        }
+                        if (table) {
+                            Spacer(Modifier.height(8.dp))
+                            AllRows(inTable.size == every.size, Modifier.fillMaxWidth()) { setRows(if (it) null else emptySet()) }
                         }
                         Spacer(Modifier.height(8.dp))
                         val list = rememberScrollState()
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             Column(Modifier.fillMaxSize().cueScroll(null, list), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SeriesGroups(d.series, picked, toggle, (fine.value + 1.5f).sp)
+                                if (table) SeriesGroups(d.series, { if (it in inTable) C.Violet else null }, toggleRow, (fine.value + 1.5f).sp)
+                                else SeriesGroups(d.series, { chartColor(picked, it) }, toggle, (fine.value + 1.5f).sp)
                             }
                             // gone at the end of the list, so it never hides the last chips
                             // (not measured yet, its end is Int.MAX_VALUE)
@@ -617,9 +649,10 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     }
                 }
             }
-            if (side && !table) Spacer(Modifier.width(8.dp))
+            if (beside) Spacer(Modifier.width(8.dp))
             Panel(Modifier.weight(1f).fillMaxHeight(), padding = 8.dp) {
-                if (table) LogTableView(win, picked, grid, fine, Modifier.weight(1f).fillMaxWidth(), toggle) { i -> seek(d.t[i]) }
+                val none = if (beside) "Выберите параметры слева." else "Выберите параметры в меню."
+                if (table) LogTableView(win, tableRows, none, grid, fine, Modifier.weight(1f).fillMaxWidth()) { i -> seek(d.t[i]) }
                 else Column(
                     Modifier.weight(1f).fillMaxWidth()
                         .pointerInput(file) {
@@ -655,7 +688,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                         },
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    if (shown.isEmpty()) T(if (side) "Выберите параметры слева." else "Выберите параметры в меню.", 14.sp, C.Sub)
+                    if (shown.isEmpty()) T(none, 14.sp, C.Sub)
                     if (together && shown.size > 1) {
                         OverlayLane(win, shown, picked, wholeScale, cacheOf)
                         TimeAxis(w0, w1, d.startMs)
@@ -797,46 +830,50 @@ private class TableView {
 
 /**
  * The log in numbers, as tuners read it: a row a parameter, a column a record, the names and the least, mean and most of the
- * whole file stay on the left. A cell is tinted by where its value is between those two; timing taken away for knock is red.
- * Drawn on one canvas, only what is on screen: an hour's log is 40 000 columns. A tap on a name puts it on the charts, a tap
- * on a cell picks the moment ([onRow]).
+ * whole file stay on the left. A cell goes from green to red by where its value is between those two ([LogGrid.heat]).
+ * Drawn on one canvas, only what is on screen: an hour's log is 40 000 columns. The rows are the driver's choice ([series]);
+ * a tap on a cell picks the moment ([onRow]).
  */
 @Composable
 private fun LogTableView(
-    win: LogWindow, picked: List<String>, view: TableView, fine: androidx.compose.ui.unit.TextUnit, modifier: Modifier,
-    onName: (String) -> Unit, onRow: (Int) -> Unit,
+    win: LogWindow, series: List<LogSeries>, none: String, view: TableView, fine: androidx.compose.ui.unit.TextUnit, modifier: Modifier,
+    onRow: (Int) -> Unit,
 ) {
     val d = win.d
     val n = d.t.size
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val wide = maxWidth >= 640.dp
+        // the least and the most stay beside every name, on a phone as well; what gives way is the mean
+        val roomy = maxWidth >= 500.dp
         val m = remember(density, fine, maxWidth) {
             with(density) {
                 val text = fine.toPx()
-                TableSizes(text = text, name = (maxWidth * 0.24f).coerceIn(130.dp, 250.dp).toPx(), stat = if (wide) text * 3.6f else 0f,
+                TableSizes(text = text, name = (maxWidth * 0.24f).coerceIn(if (roomy) 130.dp else 100.dp, 250.dp).toPx(), stat = text * 3.6f, shown = if (roomy) listOf(0, 1, 2) else listOf(0, 2),
                     column = text * 4.2f, row = text * 2f, head = text * 2.7f)
             }
         }
         val columns = ((constraints.maxWidth - m.left) / m.column).coerceAtLeast(1f)
-        // the numbers of every parameter over the whole file, off the main thread; then the table opens at the charts' moment
+        // the table opens at the charts' moment, set before the numbers are ready: a tap on the strip meanwhile is not lost.
+        // Then the numbers of every parameter over the whole file, off the main thread
         var ready by remember(d) { mutableStateOf(false) }
         LaunchedEffect(d) {
-            withContext(Dispatchers.Default) { d.series.forEach { it.blocks; it.decimals } }
             view.first = LogGrid.centred(win.row, columns, n)
+            withContext(Dispatchers.Default) { d.series.forEach { it.blocks; it.decimals } }
             ready = true
         }
         LaunchedEffect(columns, n) { view.columns = columns; view.first = LogGrid.inside(view.first, columns, n) }
         if (!ready) { T("читаю…", 14.sp, C.Sub); return@BoxWithConstraints }
-        val names = remember(d, m, kg.forester.sg.data.I18n.english) {
+        // no row picked yet: the table stays, so it does not lose its place between «Снять все» and the first row
+        if (series.isEmpty()) { T(none, 14.sp, C.Sub); return@BoxWithConstraints }
+        val names = remember(series, m, kg.forester.sg.data.I18n.english) {
             val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = m.text }
-            d.series.map { s ->
+            series.map { s ->
                 val unit = if (s.unit.isEmpty()) "" else ", " + kg.forester.sg.data.tr(s.unit)
-                android.text.TextUtils.ellipsize(kg.forester.sg.data.tr(s.title) + unit, p, m.name - m.text * 1.6f, android.text.TextUtils.TruncateAt.END).toString()
+                fitName(kg.forester.sg.data.tr(s.title), unit, m.name - m.text * 0.9f, p::measureText)
             }
         }
-        val stats = remember(d) { d.series.map { it.blocks.stats(0, n) } }
-        val most = (m.head + m.row * d.series.size - constraints.maxHeight).coerceAtLeast(0f)
+        val stats = remember(series) { series.map { it.blocks.stats(0, n) } }
+        val most = (m.head + m.row * series.size - constraints.maxHeight).coerceAtLeast(0f)
         val across = rememberScrollableState { dx ->
             val was = view.first
             view.first = LogGrid.inside(was - dx / m.column, columns, n)
@@ -855,25 +892,30 @@ private fun LogTableView(
         val pickRow by androidx.compose.runtime.rememberUpdatedState(onRow)
         val labels = listOf(kg.forester.sg.data.I18n.pick("мин", "min"), kg.forester.sg.data.I18n.pick("ср", "avg"), kg.forester.sg.data.I18n.pick("макс", "max"))
         Canvas(Modifier.fillMaxSize().scrollable(across, Orientation.Horizontal).scrollable(down, Orientation.Vertical)
-            .pointerInput(d, m, onName) {
-                detectTapGestures { p ->
-                    val r = ((p.y - m.head + view.top) / m.row).toInt()
-                    if (p.x >= m.left) pickRow((view.first + (p.x - m.left) / m.column).toInt().coerceIn(0, n - 1))
-                    else if (p.y >= m.head) d.series.getOrNull(r)?.let { onName(it.key) }
-                }
+            .pointerInput(d, m) {
+                detectTapGestures { p -> if (p.x >= m.left) pickRow((view.first + (p.x - m.left) / m.column).toInt().coerceIn(0, n - 1)) }
             }) {
-            drawTable(win, picked, view, m, names, stats, labels, clocks, paint)
+            drawTable(win, series, view, m, names, stats, labels, clocks, paint)
         }
     }
 }
 
 /** The table's measures, px: [left] is where the records begin. */
-private class TableSizes(val text: Float, val name: Float, val stat: Float, val column: Float, val row: Float, val head: Float) {
-    val left get() = name + stat * 3
+/** [name] with its [unit] in [width]: the unit goes first, then the end of the name. */
+internal fun fitName(name: String, unit: String, width: Float, measure: (String) -> Float): String {
+    if (measure(name + unit) <= width) return name + unit
+    if (measure(name) <= width) return name
+    for (n in name.length - 1 downTo 1) name.take(n).trimEnd().let { if (measure("$it…") <= width) return "$it…" }
+    return "…"
+}
+
+/** [shown]: which of the least, the mean and the most have a column. */
+private class TableSizes(val text: Float, val name: Float, val stat: Float, val shown: List<Int>, val column: Float, val row: Float, val head: Float) {
+    val left get() = name + stat * shown.size
 }
 
 private fun DrawScope.drawTable(
-    win: LogWindow, picked: List<String>, view: TableView, m: TableSizes, names: List<String>, stats: List<FloatArray>, labels: List<String>,
+    win: LogWindow, series: List<LogSeries>, view: TableView, m: TableSizes, names: List<String>, stats: List<FloatArray>, labels: List<String>,
     clocks: Pair<SimpleDateFormat, SimpleDateFormat>, paint: android.graphics.Paint,
 ) {
     val d = win.d
@@ -884,7 +926,7 @@ private fun DrawScope.drawTable(
     val off = ((view.first - from) * m.column).toFloat()
     val last = minOf(n - 1, from + ((size.width - m.left + off) / m.column).toInt())
     val r0 = (view.top / m.row).toInt().coerceAtLeast(0)
-    val r1 = minOf(d.series.size - 1, ((view.top + size.height - m.head) / m.row).toInt())
+    val r1 = minOf(series.size - 1, ((view.top + size.height - m.head) / m.row).toInt())
     val now = win.row
     val canvas = drawContext.canvas.nativeCanvas
     fun say(s: String, x: Float, y: Float, colour: Int, size: Float = m.text, align: android.graphics.Paint.Align = android.graphics.Paint.Align.CENTER) {
@@ -897,27 +939,19 @@ private fun DrawScope.drawTable(
     val base = m.row / 2 + m.text * 0.35f
     clipRect(left = 0f, top = m.head, right = size.width, bottom = size.height) {
         for (r in r0..r1) {
-            val s = d.series[r]; val st = stats[r]; val top = y(r)
+            val s = series[r]; val st = stats[r]; val top = y(r)
             if (r % 2 == 1) drawRect(C.CardHi.copy(alpha = C.CardHi.alpha * 0.6f), Offset(0f, top), Size(m.left, m.row))
-            val lane = picked.indexOf(s.key)
-            if (lane >= 0) drawCircle(laneColor(lane), m.text * 0.34f, Offset(m.text * 0.7f, top + m.row / 2))
-            say(names[r], m.text * 1.4f, top + base, text, align = android.graphics.Paint.Align.LEFT)
-            if (m.stat > 0f) for (k in 0..2) say(LogGrid.text(st[k], s.decimals), m.name + m.stat * (k + 0.5f), top + base, sub, m.text * 0.92f)
+            say(names[r], m.text * 0.5f, top + base, text, align = android.graphics.Paint.Align.LEFT)
+            m.shown.forEachIndexed { at, k -> say(LogGrid.text(st[k], s.decimals), m.name + m.stat * (at + 0.5f), top + base, sub, m.text * 0.92f) }
         }
         clipRect(left = m.left, top = m.head, right = size.width, bottom = size.height) {
             for (r in r0..r1) {
-                val s = d.series[r]; val st = stats[r]; val top = y(r)
-                val span = st[2] - st[0]
+                val s = series[r]; val st = stats[r]; val top = y(r)
                 for (i in from..last) {
                     val v = s.v[i]
                     if (v.isNaN()) continue
-                    val tint = when {
-                        // a degree taken away here and there is pale, four and more stand out; nothing taken away, nothing to see
-                        s.knock -> if (v < 0f) C.Red.copy(alpha = 0.2f + 0.5f * (v / minOf(st[0], -4f)).coerceIn(0f, 1f)) else null
-                        span > 0f -> C.Blue.copy(alpha = 0.05f + 0.4f * ((v - st[0]) / span).coerceIn(0f, 1f))
-                        else -> null
-                    }
-                    if (tint != null) drawRect(tint, Offset(x(i) + 0.5f, top + 0.5f), Size(m.column - 1f, m.row - 1f))
+                    val heat = LogGrid.heat(v, st[0], st[2], s.kind)
+                    if (heat != null) drawRect(HEAT[(heat * 32).toInt()], Offset(x(i) + 0.5f, top + 0.5f), Size(m.column - 1f, m.row - 1f))
                     say(LogGrid.text(v, s.decimals), x(i) + m.column / 2, top + base, text)
                 }
             }
@@ -926,7 +960,7 @@ private fun DrawScope.drawTable(
     }
     // the head: the names of the three numbers, and when each record was made
     val (hour, day) = clocks
-    if (m.stat > 0f) for (k in 0..2) say(labels[k], m.name + m.stat * (k + 0.5f), m.head / 2 + m.text * 0.35f, sub, m.text * 0.92f)
+    m.shown.forEachIndexed { at, k -> say(labels[k], m.name + m.stat * (at + 0.5f), m.head / 2 + m.text * 0.35f, sub, m.text * 0.92f) }
     clipRect(left = m.left, top = 0f, right = size.width, bottom = size.height) {
         for (i in from..last) {
             val at = x(i) + m.column / 2
@@ -946,7 +980,7 @@ private fun DrawScope.drawTable(
     drawLine(C.Border, Offset(m.left, 0f), Offset(m.left, size.height), 1.5f)
     // more rows than fit: how far down
     val room = size.height - m.head
-    val whole = m.row * d.series.size
+    val whole = m.row * series.size
     if (whole > room) {
         val bar = room * room / whole
         drawRoundRect(C.Sub.copy(alpha = 0.6f), Offset(size.width - 5f, m.head + (room - bar) * (view.top / (whole - room))), Size(4f, bar), androidx.compose.ui.geometry.CornerRadius(2f))
@@ -1250,10 +1284,19 @@ private fun curveOf(
 /** Reads joined by a line are shown one by one with more than this much room for each, px. */
 private const val DOT_EVERY = 14f
 
-/** The log's parameters by group, a chip each; a picked one in the colour of its chart. */
+/** The colour of a parameter's chart; null while it is not on the charts. */
+private fun chartColor(picked: List<String>, key: String): Color? = picked.indexOf(key).let { if (it >= 0) laneColor(it) else null }
+
+/** Every row of the table at once: from twenty rows to three is four taps, not seventeen. */
+@Composable
+private fun AllRows(all: Boolean, modifier: Modifier = Modifier, onSet: (Boolean) -> Unit) {
+    Chip(if (all) "Снять все" else "Отметить все", false, { onSet(!all) }, if (all) Lucide.X else Lucide.ListChecks, modifier = modifier)
+}
+
+/** The log's parameters by group, a chip each; a picked one in the [colour] of its chart or of the table. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesGroups(series: List<LogSeries>, picked: List<String>, onToggle: (String) -> Unit, size: androidx.compose.ui.unit.TextUnit = 13.sp) {
+private fun SeriesGroups(series: List<LogSeries>, colour: (String) -> Color?, onToggle: (String) -> Unit, size: androidx.compose.ui.unit.TextUnit = 13.sp) {
     series.groupBy { it.group }.forEach { (g, list) ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(groupIcon(g), null, tint = C.Violet, modifier = Modifier.size(16.dp))
@@ -1262,30 +1305,37 @@ private fun SeriesGroups(series: List<LogSeries>, picked: List<String>, onToggle
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             list.forEach { s ->
-                val i = picked.indexOf(s.key)
-                SeriesChip(s.title, if (i >= 0) laneColor(i) else null, size) { onToggle(s.key) }
+                SeriesChip(s.title, colour(s.key), size) { onToggle(s.key) }
             }
         }
     }
 }
 
 /** All the parameters on the width of the screen, where most logs fit without scrolling. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun SeriesDialog(series: List<LogSeries>, picked: List<String>, lanes: Int, onToggle: (String) -> Unit, onClose: () -> Unit) {
+private fun SeriesDialog(
+    series: List<LogSeries>, colour: (String) -> Color?, count: String, full: Boolean, hint: String, onToggle: (String) -> Unit,
+    above: (@Composable () -> Unit)? = null, onClose: () -> Unit,
+) {
     CarAlertDialog(
         onDismissRequest = onClose, textScrolls = false,
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Lucide.ChartLine, null, tint = C.Violet, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(10.dp))
-                T("Параметры", 20.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                T("на графике ${picked.size} из $lanes", 13.sp, if (picked.size >= lanes) C.Orange else C.Sub)
+            // the count goes under the title where both have no room in a line
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lucide.ChartLine, null, tint = C.Violet, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    T("Параметры", 20.sp, weight = FontWeight.SemiBold)
+                }
+                T(count, 13.sp, if (full) C.Orange else C.Sub, modifier = Modifier.align(Alignment.CenterVertically))
             }
         },
         text = {
             Column(Modifier.cueScroll(C.Card), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                T("Нажмите, чтобы показать или убрать. Сразу видно до $lanes графиков; следующий заменит первый.", 13.sp, C.Sub)
-                SeriesGroups(series, picked, onToggle)
+                T(hint, 13.sp, C.Sub)
+                above?.invoke()
+                SeriesGroups(series, colour, onToggle)
             }
         },
         confirmButton = { androidx.compose.material3.TextButton(onClose) { Text("Готово", color = C.Violet) } },

@@ -103,6 +103,15 @@ internal fun nwdHeard(f: NwdFacts): Boolean = f.playing == true && f.muted != tr
  */
 internal fun nwdHeldBack(f: NwdFacts): Boolean = f.muted == true || f.arm != null && f.arm and NWD_ARM_BT == 0 && !f.sounds
 
+/**
+ * What the unit plays itself may be in the speakers: the radio or another source of its own, or the phone's music (its bit,
+ * see [NWD_ARM_BT]). NWD's audio service takes the speakers from them for any sound of an app: on 8N9TN2Y8 (logs of
+ * 2026-12-26 and 27) the phone's music was muted after five clicks of six and after the one phrase, and the radio's source
+ * went from 4 to 0 within a second of a click. The driver heard it as the radio going off with every change of page.
+ */
+internal fun nwdOwnPlays(source: Int?, arm: Int?): Boolean =
+    source != null && source != NWD_ANDROID || arm != null && arm and NWD_ARM_BT != 0
+
 /** Who asks for the phone's music, which decides how far the tries go. */
 internal enum class NwdWhy {
     /** The play button. */
@@ -609,6 +618,10 @@ class NwdBt(ctx: Context, private val radio: RadioBackend) : GenericBt(ctx) {
 
     /** Its answers come over binder: [resume] is called off the main thread. */
     override val offMain get() = true
+
+    override val yieldsToSounds get() = true
+
+    override fun ownPlays() = nwdOwnPlays(NwdKernel.source(ctx), NwdKernel.arm(ctx))
 
     override fun playingNow(): Boolean {
         val fresh = { nwdHeard(last) && now() - lastAt < 3000 }

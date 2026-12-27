@@ -1225,6 +1225,10 @@ private fun ButtonSoundLevel(on: Boolean) {
             }
         }
     }
+    if (on && (kg.forester.sg.service.audio.AudioPlatforms.known()?.bt as? kg.forester.sg.service.audio.BtVoicePath)?.yieldsToSounds == true) {
+        Spacer(Modifier.height(6.dp))
+        SettingHint("На этой магнитоле любой звук приложения останавливает её радио и музыку с телефона. Поэтому, пока они играют, кнопки не щёлкают")
+    }
     Spacer(Modifier.height(6.dp))
     SettingHint("Системный щелчок магнитолы громкий и не зависит от CarPulse: выключите его в настройках магнитолы (Звук → Звук нажатия / Touch sounds), а здесь оставьте свой, тихий")
     // read again on the way back from the system's settings

@@ -106,10 +106,7 @@ class KnockWatch internal constructor(
         val deg = Repo.settings.knockBeepDeg
         if (deg >= 0f || k > deg || rpm < Repo.settings.knockBeepRpm || e.startMs == beepedStart || now - beepMs < 2000L) return
         beepedStart = e.startMs; beepMs = now
-        runCatching {
-            val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 90)
-            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 250)
-        }
+        Alerts.beep(90, 250)
     }
 
     /** A new trip: keep the old trip's pulls in knock.csv only. */

@@ -358,7 +358,9 @@ object CallGuard {
             mcuMs = now
             val v = runCatching { android.provider.Settings.System.getString(ctx.contentResolver, "mcu_current_source") }.getOrNull()
             if (v != null && v != mcuSaid) {
-                if (mcuSaid != null) line("call guard: mcu_current_source $mcuSaid -> $v")
+                if (mcuSaid != null) line("call guard: mcu_current_source $mcuSaid -> $v" +
+                    // the unit's radio went off: whether something of ours did it (8N9TN2Y8, 2026-12-27)
+                    if (mcuSaid == "4") " (by us: ${AudioWatch.recent()})" else "")
                 mcuSaid = v
             }
         }

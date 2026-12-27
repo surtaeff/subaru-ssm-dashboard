@@ -32,10 +32,30 @@ class UsbOpenFailuresTest {
 
     @Test fun pauseGrowsAndIsCapped() {
         val f = UsbOpenFailures()
-        val pauses = (1..12).map { f.pauseMs(f.failed()) }
-        assertEquals(listOf(1000L, 3000L, 4000L, 8000L, 16_000L, 30_000L), pauses.take(6))
+        val pauses = (1..16).map { f.pauseMs(f.failed()) }
+        // three resets, each tried soon after; then no more of them and the pauses grow to the cap
+        assertEquals(listOf(1000L, 3000L, 1000L, 2000L, 3000L, 1000L, 2000L, 3000L, 1000L, 2000L, 4000L, 8000L, 16_000L, 30_000L), pauses.take(14))
         assertTrue(pauses.all { it <= UsbOpenFailures.MAX_PAUSE_MS })
         assertEquals(UsbOpenFailures.MAX_PAUSE_MS, pauses.last())
+    }
+
+    /** АМИго's CH340 after the engine was started at a stop, beta30 log of 2026-12-27: 33 s without readings. */
+    @Test fun aResetHeldBackForANewDeviceComesAtTheNextFailureNotTheFifth() {
+        val f = UsbOpenFailures()
+        val path = "/dev/bus/usb/004/004"
+        var now = 0L
+        var reset = -1L
+        var tries = 0
+        while (reset < 0 && tries < 10) {
+            val step = f.failed(path, now); tries++
+            if (step == Step.BUS_RESET) reset = now
+            now += f.pauseMs(step) + 100
+        }
+        assertTrue("not while the device is new: $reset", reset >= UsbOpenFailures.FRESH_MS)
+        assertTrue("reset within 8 s, was at 15: $reset", reset <= 8000L)
+        assertTrue("tried again within 12 s, was at 31: $now", now <= 12_000L)
+        // the reset did not help: again soon, not in half a minute
+        assertEquals(1000L, f.pauseMs(f.failed(path, now)))
     }
 
     @Test fun anOpenStartsOver() {

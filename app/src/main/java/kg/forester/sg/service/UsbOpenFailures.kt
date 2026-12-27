@@ -13,6 +13,11 @@ package kg.forester.sg.service
  * with a bus reset on a fresh connection (usb-serial's failed open() has closed ours), and the pause between attempts
  * grows to [MAX_PAUSE_MS] instead of a tight loop. [opened] starts over.
  *
+ * A reset held back because the device is new is made at the first failure after that, and after a reset the pauses grow
+ * from the start again. АМИго's CH340 (8N9TN2Y8, beta30 log of 2026-12-27) would not open after the engine was started
+ * at a stop: the reset due at the second failure fell on a new device, so it came at the fifth, 15 s later, and the
+ * attempt after it, the one that worked, waited 16 s more. 33 s without readings in all.
+ *
  * The streak belongs to one device path. Cranking drops the USB on many head units: the cable goes away ([gone]) and
  * comes back under a new /dev/bus/usb name, and its first opens right after enumeration may fail by themselves. That
  * new device starts from 0, and one seen less than [FRESH_MS] ago is retried, never reset: a reset then only drops it
@@ -24,6 +29,9 @@ class UsbOpenFailures {
     /** Failed opens in a row. */
     var streak = 0
         private set
+    /** Of them, those since the last bus reset of this device: what the next reset and the pause go by. */
+    private var since = 0
+    private var resetHere = false
     private var device: String? = null
     private var seenAtMs = 0L
     /** Bus resets since the last open that worked: a reset that re-enumerates the chip looks like a new device ([gone], a new path), so the streak alone never ends them. */
@@ -32,26 +40,26 @@ class UsbOpenFailures {
     /** A failed open of [device] (its deviceName) at [nowMs] (elapsedRealtime); without them the same device, not new. */
     fun failed(device: String? = null, nowMs: Long? = null): Step {
         if (device != null && device != this.device) {
-            this.device = device; streak = 0; seenAtMs = nowMs ?: 0L
+            this.device = device; startOver(); seenAtMs = nowMs ?: 0L
         }
-        streak++
+        streak++; since++
         val fresh = nowMs != null && nowMs - seenAtMs < FRESH_MS
-        val due = streak >= BUS_RESET_FROM && (streak - BUS_RESET_FROM) % BUS_RESET_EVERY == 0
+        val due = since >= if (resetHere) BUS_RESET_EVERY else BUS_RESET_FROM
         if (!due || fresh || resets >= MAX_RESETS) return Step.RETRY
-        resets++
+        resets++; since = 0; resetHere = true
         return Step.BUS_RESET
     }
 
-    fun opened() { streak = 0; resets = 0 }
+    private fun startOver() { streak = 0; since = 0; resetHere = false }
+
+    fun opened() { startOver(); resets = 0 }
 
     /** Nothing on USB: whatever comes next is a new device. */
-    fun gone() { streak = 0; device = null }
+    fun gone() { startOver(); device = null }
 
-    /** The pause before the next attempt; after a bus reset at least the time a device takes to come back. */
-    fun pauseMs(step: Step): Long {
-        val grown = minOf(MAX_PAUSE_MS, 1000L shl (streak - 1).coerceIn(0, 15))
-        return if (step == Step.BUS_RESET) maxOf(grown, BUS_RESET_PAUSE_MS) else grown
-    }
+    /** The pause before the next attempt; after a bus reset the time a device takes to come back, no longer. */
+    fun pauseMs(step: Step): Long =
+        if (step == Step.BUS_RESET) BUS_RESET_PAUSE_MS else minOf(MAX_PAUSE_MS, 1000L shl (since - 1).coerceIn(0, 15))
 
     companion object {
         const val BUS_RESET_FROM = 2

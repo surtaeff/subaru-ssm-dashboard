@@ -75,4 +75,57 @@ class LogGridTest {
         assertTrue(LogGrid.charts(500f) in 5..7)
         assertEquals(LogGrid.MOST_CHARTS, LogGrid.charts(2000f))
     }
+
+    @Test fun `the table's rows are the driver's choice, all until one is taken off`() {
+        val every = setOf("rpm", "map", "afr")
+        assertEquals(setOf("rpm", "afr"), LogGrid.toggled(null, every, "map"))
+        assertEquals(setOf("map"), LogGrid.toggled(emptySet(), every, "map"))
+        assertEquals("all marked one by one is all again", null, LogGrid.toggled(setOf("rpm", "afr"), every, "map"))
+        assertEquals(emptySet<String>(), LogGrid.toggled(setOf("map"), every, "map"))
+    }
+
+    @Test fun `the next log keeps the rows it has, and opens whole when it has none`() {
+        val every = setOf("rpm", "map", "afr")
+        assertEquals(setOf("rpm"), LogGrid.kept(setOf("rpm", "gear"), every))
+        assertEquals(null, LogGrid.kept(setOf("gear"), every))
+        assertEquals(null, LogGrid.kept(emptySet(), every))
+        assertEquals(null, LogGrid.kept(null, every))
+        assertEquals(null, LogGrid.kept(every, every))
+    }
+
+    @Test fun `a cell goes from green to red with its value`() {
+        assertEquals(0f, LogGrid.heat(650f, 650f, 6450f)!!, 0f)
+        assertEquals(1f, LogGrid.heat(6450f, 650f, 6450f)!!, 0f)
+        assertEquals(0.5f, LogGrid.heat(3550f, 650f, 6450f)!!, 1e-6f)
+        assertEquals("a row that does not change has no colour", null, LogGrid.heat(1.6f, 1.6f, 1.6f))
+        assertEquals(null, LogGrid.heat(Float.NaN, 0f, 1f))
+        assertEquals(null, LogGrid.heat(1f, Float.NaN, Float.NaN))
+    }
+
+    @Test fun `timing taken away and a fallen IAM are the redder the less`() {
+        val knock = LogGrid.Kind.KNOCK
+        assertEquals("nothing taken away", 0f, LogGrid.heat(0f, -4.29f, 0f, knock)!!, 0f)
+        assertEquals("timing added", 0f, LogGrid.heat(1.4f, -1.4f, 1.4f, knock)!!, 0f)
+        assertEquals("green although it is the only number there", 0f, LogGrid.heat(0f, 0f, 0f, knock)!!, 0f)
+        val little = LogGrid.heat(-0.35f, -0.35f, 0f, knock)!!
+        val much = LogGrid.heat(-4.29f, -4.29f, 0f, knock)!!
+        assertTrue("a third of a degree is seen but not red: $little", little in 0.3f..0.45f)
+        assertEquals(1f, much, 0f)
+        val iam = LogGrid.Kind.IAM
+        assertEquals(0f, LogGrid.heat(1f, 0.5f, 1f, iam)!!, 0f)
+        assertEquals("whole through the log is green", 0f, LogGrid.heat(1f, 1f, 1f, iam)!!, 0f)
+        assertEquals("a half through the log is red", 1f, LogGrid.heat(0.5f, 0.5f, 0.5f, iam)!!, 0f)
+        assertEquals("yellow where the app warns", 0.5f, LogGrid.heat(0.75f, 0.75f, 1f, iam)!!, 1e-6f)
+        assertTrue("one step down is not red", LogGrid.heat(0.95f, 0.95f, 1f, iam)!! < 0.15f)
+        assertEquals("counted to sixteen", 0f, LogGrid.heat(16f, 8f, 16f, iam)!!, 0f)
+        assertEquals(1f, LogGrid.heat(8f, 8f, 16f, iam)!!, 0f)
+    }
+
+    @Test fun `a long name gives up its unit first, then its end`() {
+        val wide: (String) -> Float = { it.length.toFloat() }
+        assertEquals("MAF, г/с", kg.forester.sg.ui.fitName("MAF", ", г/с", 8f, wide))
+        assertEquals("Напряжение", kg.forester.sg.ui.fitName("Напряжение", ", В", 11f, wide))
+        assertEquals("Загрузка…", kg.forester.sg.ui.fitName("Загрузка форсунок", ", %", 10f, wide))
+        assertEquals("…", kg.forester.sg.ui.fitName("Загрузка", "", 0f, wide))
+    }
 }

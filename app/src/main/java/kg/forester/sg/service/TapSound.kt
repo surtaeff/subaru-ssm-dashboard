@@ -112,15 +112,22 @@ object TapSound {
         var pool: SoundPool? = null
         var id = 0
         var logged = 0
+        var silent = false
         val p = TapPlayer(object : TapPlayer.Out {
             override fun play(gain: Float): Int {
+                val unit = kg.forester.sg.service.audio.AudioPlatforms.known()?.bt as? kg.forester.sg.service.audio.BtVoicePath
+                // a unit that gives up its radio or the phone's music for any sound of an app: a silent button is the lesser loss
+                if (unit?.yieldsToSounds == true && runCatching { unit.ownPlays() }.getOrDefault(false)) {
+                    if (!silent) { silent = true; kg.forester.sg.ssm.SsmTrace.log("tap: no clicks while the unit's own source plays", keep = true) }
+                    return 0
+                }
                 // the first clicks of a run in a sent log: a unit source ("fyt: source …") changing right after one
                 // would say the head unit reacts to any Android sound, focus or not
                 if (logged < 3) { logged++; kg.forester.sg.ssm.SsmTrace.log("tap: click, no focus (unit source ${Fyt.appId.value})", keep = true) }
                 AudioWatch.act("tap click")
                 val stream = pool?.play(id, gain, gain, 1, 0, 1f) ?: 0
                 // only the log: on NWD units any sound of ours may stop the phone's music
-                if (stream != 0) runCatching { (kg.forester.sg.service.audio.AudioPlatforms.known()?.bt as? kg.forester.sg.service.audio.BtVoicePath)?.ourSound("click") }
+                if (stream != 0) runCatching { unit?.ourSound("click") }
                 return stream
             }
             override fun stop(stream: Int) { pool?.stop(stream) }

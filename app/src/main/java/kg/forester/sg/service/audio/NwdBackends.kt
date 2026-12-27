@@ -54,6 +54,14 @@ internal fun nwdRadioStep(source: Int?): NwdRadioStep = when (source) {
 }
 
 /**
+ * The radio goes back on after a sound of ours: only from Android's source, where NWD puts the unit for that sound, and not
+ * when the driver has meanwhile switched off the radio that was [ours] ([opened] no more) or turned on the phone's music
+ * ([arm]).
+ */
+internal fun nwdRadioBack(source: Int?, arm: Int?, ours: Boolean, opened: Boolean): Boolean =
+    nwdRadioStep(source) == NwdRadioStep.SWITCH && (opened || !ours) && (arm == null || arm and NWD_ARM_BT == 0)
+
+/**
  * NWD's radio: its source, the frequency shown, and the search for the next station. [caps] stay empty until the driver
  * has pressed FM and the tuner has told a frequency, so opening the screen changes nothing on the unit.
  */
@@ -157,6 +165,15 @@ class NwdRadio(private val ctx: Context) : RadioBackend {
             source.value = false
             tuner.close()
         }
+    }
+
+    override suspend fun back(ours: Boolean) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (!nwdRadioBack(NwdKernel.source(ctx), NwdKernel.arm(ctx), ours, opened)) return@withLock
+            // the unit's own radio app had it: its tuner is running, only the source is asked for
+            if (opened) open() else NwdKernel.request(ctx, radio = true, why = "radio back after our sound")
+        }
+        Unit
     }
 
     override suspend fun tune(f: Int) = false

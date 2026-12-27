@@ -150,6 +150,11 @@ object Alerts {
 
     /** A short beep; the tone generator (a native audio session) is released when it has sounded. */
     fun beep(volume: Int = 80, ms: Int = 300) {
+        AudioWatch.act("beep")
+        if (!Speech.aroundBeep(ms) { tone(volume, ms) }) tone(volume, ms)
+    }
+
+    private fun tone(volume: Int, ms: Int) {
         runCatching {
             val g = ToneGenerator(AudioManager.STREAM_NOTIFICATION, volume)
             g.startTone(ToneGenerator.TONE_PROP_BEEP2, ms)

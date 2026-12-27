@@ -589,6 +589,7 @@ object Speech {
         val am = ctx?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         val bt = btPath()
         if (bt?.playingNow() == true) resumeBt = true
+        noteRadio(bt)
         bt?.ourSound("phrase")
         turns.begin()
         val legacy = android.media.AudioManager.OnAudioFocusChangeListener { }
@@ -631,8 +632,37 @@ object Speech {
 
     private fun btPath() = appCtx?.let { kg.forester.sg.service.audio.AudioPlatforms.current(it).bt as? kg.forester.sg.service.audio.BtVoicePath }
 
+    /**
+     * A beep on a unit that gives up its own source for it (see BtVoicePath.yieldsToSounds): [play] in a turn of its own, so
+     * that the radio or the phone's music comes back after it. False: nothing of the unit's to look after, beep as usual.
+     */
+    internal fun aroundBeep(ms: Int, play: () -> Unit): Boolean {
+        val bt = runCatching { btPath() }.getOrNull() ?: return false
+        if (!bt.yieldsToSounds || !runCatching { bt.ownPlays() }.getOrDefault(false)) return false
+        turns.begin()
+        // whether the phone plays is asked of the unit and waited for, under a second
+        Thread({
+            try {
+                if (runCatching { bt.playingNow() }.getOrDefault(false)) resumeBt = true
+                noteRadio(bt)
+                play()
+                Thread.sleep(ms + 100L)
+            } finally { leaveTurn(bt) }
+        }, "beep").apply { isDaemon = true; start() }
+        return true
+    }
+
+    /** The radio that a phrase or a beep of ours found on: null when none, else whether it was on through the app. */
+    @Volatile private var radioWas: Boolean? = null
+
+    private fun noteRadio(bt: kg.forester.sg.service.audio.BtVoicePath?) {
+        if (bt?.yieldsToSounds != true) return
+        val radio = appCtx?.let { kg.forester.sg.service.audio.AudioPlatforms.current(it).radio } ?: return
+        if (radio.playsNow == true) radioWas = radio.active.value
+    }
+
     private fun leaveTurn(bt: kg.forester.sg.service.audio.BtVoicePath?) {
-        if (turns.end() && resumeBt && bt != null) main.postDelayed({
+        if (turns.end() && (resumeBt || radioWas != null) && bt != null) main.postDelayed({
             // a unit's module is asked over binder and waited for
             if (bt.offMain) Thread({ resumeBtMusic(bt) }, "bt-resume").apply { isDaemon = true; start() } else resumeBtMusic(bt)
         }, 1500)
@@ -645,9 +675,18 @@ object Speech {
     val speaking: Boolean get() = turns.busy
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** After the last phrase in a row: if the BT music it found playing is paused now, plays it again. */
+    /** After the last phrase or beep in a row: the radio or the BT music it found playing, if silent now, plays again. */
     private fun resumeBtMusic(bt: kg.forester.sg.service.audio.BtVoicePath) {
-        if (!resumeBt || turns.busy) return
+        if (turns.busy) return
+        radioWas?.let { ours ->
+            radioWas = null
+            val radio = appCtx?.let { kg.forester.sg.service.audio.AudioPlatforms.current(it).radio }
+            if (radio?.playsNow == false) {
+                SsmTrace.log("speech: the radio left off by our sound, on again", keep = true)
+                runCatching { kotlinx.coroutines.runBlocking { radio.back(ours) } }
+            }
+        }
+        if (!resumeBt) return
         resumeBt = false
         if (bt.playingNow()) return
         SsmTrace.log("speech: bt music left paused by the voice, play", keep = true)

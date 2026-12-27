@@ -92,6 +92,8 @@ interface RadioBackend {
     suspend fun on()
     /** Gives the tuner back (closes what [on] opened); the FYT's is a no-op. */
     suspend fun off()
+    /** The speakers back to the radio that a sound of ours has silenced. [ours]: it was on through [on] when the sound began. */
+    suspend fun back(ours: Boolean) {}
     /** To [f] (FM in 10 kHz units, AM in kHz); true when the tuner got there. */
     suspend fun tune(f: Int): Boolean
     fun seek(up: Boolean)
@@ -141,6 +143,13 @@ interface BtVoicePath {
     val offMain: Boolean get() = false
     /** A phrase or a click of ours sounds now: where that may stop the phone's music, the log learns whether it did. */
     fun ourSound(what: String) {}
+    /**
+     * Any sound of an app takes the speakers from what the unit plays itself, its radio and the phone's music: no clicks
+     * over them, and after a phrase or a beep they are put back.
+     */
+    val yieldsToSounds: Boolean get() = false
+    /** With [yieldsToSounds]: something of the unit's own may have the speakers now. Asks nobody and doesn't wait. */
+    fun ownPlays(): Boolean = false
 }
 
 object AudioPlatforms {

@@ -9,6 +9,7 @@ import kg.forester.sg.service.audio.BtTrack
 import kg.forester.sg.service.audio.FAMILY_PREFIXES
 import kg.forester.sg.service.audio.LOG_PREFIXES
 import kg.forester.sg.service.audio.NWD_ANDROID
+import kg.forester.sg.service.audio.NWD_ARM_BT
 import kg.forester.sg.service.audio.NWD_BT
 import kg.forester.sg.service.audio.NWD_CHANGE_SOURCE
 import kg.forester.sg.service.audio.NWD_EXTRA_SOURCE
@@ -29,8 +30,10 @@ import kg.forester.sg.service.audio.nwdKeyNo
 import kg.forester.sg.service.audio.nwdModule
 import kg.forester.sg.service.audio.nwdNote
 import kg.forester.sg.service.audio.nwdNo
+import kg.forester.sg.service.audio.nwdOwnPlays
 import kg.forester.sg.service.audio.nwdPlayPlan
 import kg.forester.sg.service.audio.nwdPressPlays
+import kg.forester.sg.service.audio.nwdRadioBack
 import kg.forester.sg.service.audio.nwdRadioState
 import kg.forester.sg.service.audio.nwdRadioStep
 import kg.forester.sg.service.audio.nwdRetry
@@ -420,5 +423,24 @@ class NwdBtTest {
         assertTrue("LOG_PREFIXES" in source("service/BtAudio.kt").substringAfter("fun logPick("))
         // Android 11+ hides a package that isn't asked for
         assertTrue("<package android:name=\"com.bt.bc03\" />" in File("src/main/AndroidManifest.xml").readText())
+    }
+
+    /** 8N9TN2Y8, 2026-12-27: a page's click stopped the radio and the phone's music. */
+    @Test fun `our sounds take the speakers from what the unit plays itself`() {
+        assertTrue("the radio", nwdOwnPlays(NWD_RADIO, 0))
+        assertTrue("the phone's music", nwdOwnPlays(NWD_ANDROID, NWD_ARM_BT))
+        assertTrue("another source of the unit's", nwdOwnPlays(7, null))
+        assertFalse("an app of Android's", nwdOwnPlays(NWD_ANDROID, 0))
+        assertFalse("a unit that tells nothing clicks as before", nwdOwnPlays(null, null))
+    }
+
+    @Test fun `the radio goes back on after our sound, not against the driver`() {
+        assertTrue(nwdRadioBack(NWD_ANDROID, 0, ours = true, opened = true))
+        assertTrue("the unit's own radio app had it", nwdRadioBack(NWD_ANDROID, 0, ours = false, opened = false))
+        assertFalse("switched off meanwhile", nwdRadioBack(NWD_ANDROID, 0, ours = true, opened = false))
+        assertFalse("still on", nwdRadioBack(NWD_RADIO, 0, ours = true, opened = true))
+        assertFalse("the phone's music turned on meanwhile", nwdRadioBack(NWD_ANDROID, NWD_ARM_BT, ours = true, opened = true))
+        assertFalse("a call", nwdRadioBack(-125, 0, ours = true, opened = true))
+        assertFalse("not told", nwdRadioBack(null, null, ours = true, opened = true))
     }
 }
