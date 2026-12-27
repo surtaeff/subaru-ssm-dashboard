@@ -70,6 +70,7 @@ import kg.forester.sg.service.audio.RadioCap
 import kg.forester.sg.service.audio.drives
 import kg.forester.sg.service.audio.StockRadio
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -101,20 +102,52 @@ private fun rememberLogo(url: String?): Bitmap? {
     return bmp
 }
 
-/** A tuner that has to be asked first ([RadioBackend.tryable]): asked now, or it kept silent and the unit's own radio app opened, or not. */
-internal enum class FmAsk { NONE, ASKING, STOCK_OPENED, NO_RADIO }
+/**
+ * A tuner that has to be asked first ([RadioBackend.tryable]): asked now, or it kept silent and the unit's own radio app
+ * opened, or not. SILENT: it was asked by the source picked again, not by its own button, and no app is opened for that.
+ */
+internal enum class FmAsk { NONE, ASKING, STOCK_OPENED, NO_RADIO, SILENT }
+
+/**
+ * Whether the radio shows internet stations: by the driver's last pick [chosen] (true: internet, null: none yet) on a unit
+ * whose tuner is there ([drives]) or opens when asked ([tryable]). One that is closed keeps the pick: up to beta31 the page
+ * went to the internet as soon as NWD's tuner was let go for the Bluetooth, and that was kept as the driver's own wish
+ * (АМИго, 8N9TN2Y8, 2026-12-27: FM had to be pressed after every return).
+ */
+internal fun radioInternet(chosen: Boolean?, drives: Boolean, tryable: Boolean): Boolean = when {
+    !drives && !tryable -> true
+    else -> chosen ?: !drives
+}
+
+/**
+ * What to keep as the pick when the page shows [internet], null: nothing. The driver's own press ([pressed]) always; what the
+ * page came to by itself only as the first one, and a station that plays from it: on a unit whose family is not told yet, or
+ * without a tuner, the page shows the internet whatever was picked. [demo]: the made-up tuner says nothing of the driver.
+ */
+internal fun radioPick(internet: Boolean, chosen: Boolean?, pressed: Boolean, streams: Boolean, demo: Boolean): Boolean? = when {
+    demo && !internet -> null
+    pressed || chosen == null || internet && streams -> internet.takeIf { it != chosen }
+    else -> null
+}
 
 /**
  * The radio's state shared by the player and its panel: FM (the FYT tuner, or the demo one) or internet radio
  * (always there; the only radio on a unit without a tuner), the country, the stations named on frequencies.
  */
-internal class RadioUi(val radio: RadioBackend, internet: Boolean, cc: String, named: Map<String, RadioLogos.Station>) {
+internal class RadioUi(
+    val radio: RadioBackend, internet: Boolean, cc: String, named: Map<String, RadioLogos.Station>,
+    private val demo: () -> Boolean = { Repo.settings.demo },
+) {
+    /** What the tuner can do now, told to everything drawn from it: opened by the player, it has to be seen by the panel too. */
+    var seen by mutableStateOf(radio.caps)
     /** A tuner of the platform's; without one only internet radio (and the demo tuner). */
-    val tuner get() = radio.drives
+    val tuner get() = seen.let { radio.drives }
     /** It goes to a given frequency; one that doesn't (NWD's) only searches for the next station. */
     val tunes get() = RadioCap.TUNE in radio.caps
+    /** FM is picked and its tuner isn't open: one that opens when asked and is let go for another source. */
+    val closed get() = !internet && !tuner && !demoFm
     /** The FM1, FM2, AM buttons do something. */
-    val bands get() = !tuner || RadioCap.BAND in radio.caps
+    val bands get() = demoFm || RadioCap.BAND in radio.caps
     /** The tuner has preset slots of its own (FYT); others get no made-up ones. */
     val presets get() = RadioCap.PRESET in radio.caps
     /** How asking an experimental tuner went: said under the FM / internet pills. */
@@ -135,21 +168,56 @@ internal class RadioUi(val radio: RadioBackend, internet: Boolean, cc: String, n
     fun removeMine(freq: Int) = FmRadio.remove(freq)
 
     /** To [target]: exactly in the demo; on FYT by frequency (see [FmRadio.tune]). */
-    fun tune(target: Int) { if (tunes) FmRadio.tune(target) else if (!tuner) DemoRadio.set(target) }
+    fun tune(target: Int) { if (tunes) FmRadio.tune(target) else if (demoFm) DemoRadio.set(target) }
 
     /** To the tuner's preset [p] (1..6) by its slot. */
-    fun toPreset(p: Int) { if (tuner) { if (presets) FmRadio.toPreset(p) } else DemoRadio.set(DemoRadio.presets[p - 1]) }
+    fun toPreset(p: Int) { if (tuner) { if (presets) FmRadio.toPreset(p) } else if (demoFm) DemoRadio.set(DemoRadio.presets[p - 1]) }
 
     /** ⏮ ⏭: through the own stations when there are any, else the tuner's presets. */
     fun step(cur: Int, next: Boolean, tunerPreset: (Boolean) -> Unit) {
+        if (closed) return
         val s = (if (tuner && !tunes) null else FmRadio.neighbour(cur, next)) ?: run { tunerPreset(next); return }
         tune(s.freq)
     }
 
-    val demoFm get() = !tuner && Repo.settings.demo
+    val demoFm get() = !tuner && demo()
     /** FM is there with a tuner (and in the demo), or offered to a tuner that has to be asked first. */
     val hasFm get() = tuner || demoFm || radio.tryable
     fun coverBitmap(): Bitmap? = if (internet) netLogo else fmLogo
+
+    /** The radio is the source now: the driver may leave while a slow tuner is still being asked. */
+    private var wanted = false
+
+    /**
+     * The tuner brought on: there already, or asked first, which tells it's there only once it has been heard from. The page
+     * goes to FM when it is. [byButton]: the driver pressed FM or the power, so a silent tuner is no dead end: the radio
+     * asked for is in the unit's own app.
+     */
+    suspend fun turnOn(ctx: Context, byButton: Boolean) {
+        if (ask == FmAsk.ASKING) { wanted = true; return }
+        wanted = true
+        if (tuner) { LocalMusic.pause(); internet = false; radio.on(); return }
+        ask = FmAsk.ASKING
+        var went = FmAsk.NONE
+        try {
+            // to the end even when the screen is left meanwhile: stopped halfway, NWD's radio would play with nobody following it
+            withContext(NonCancellable) { radio.on(); if (!wanted) radio.off() }
+            if (!wanted) return
+            if (tuner) { internet = false; LocalMusic.pause() }
+            else if (!byButton) went = FmAsk.SILENT
+            else if (StockRadio.openInstead(ctx, radio)) { LocalMusic.pause(); went = FmAsk.STOCK_OPENED }
+            else went = FmAsk.NO_RADIO
+        } finally {
+            ask = went
+        }
+    }
+
+    /** Another source, or internet radio: the tuner is given back (an opened one is closed; the FYT's is left as it is). */
+    suspend fun turnOff() {
+        wanted = false
+        if (ask != FmAsk.ASKING) ask = FmAsk.NONE
+        radio.off()
+    }
 }
 
 /** A tuner's next preset; without slots the seek takes the preset step's place. For the player and the mini player. */
@@ -163,19 +231,19 @@ internal fun rememberRadioUi(radio: RadioBackend): RadioUi {
     val sp = remember { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     val ui = remember(radio) {
         val cc = RadioLogos.country(ctx)
-        val fm = radio.drives || Repo.settings.demo
-        RadioUi(radio, sp.getBoolean("internet", !fm) || !fm, cc, RadioLogos.allNamed(ctx, cc))
+        RadioUi(radio, radioInternet(sp.radioChosen(), radio.drives || Repo.settings.demo, radio.tryable), cc, RadioLogos.allNamed(ctx, cc))
             .also { FmRadio.load(ctx) }
     }
     val real by ui.radio.state.collectAsState()
     val fake by DemoRadio.state.collectAsState()
-    // the tuner may come and go (opened on demand, the unit's service gone): the screen follows, internet radio when it's gone
+    // the tuner may come and go (opened on demand, the unit's service gone): one that opens when asked stays on its page, closed
     val caps by ui.radio.capsFlow.collectAsState()
     LaunchedEffect(caps) {
+        ui.seen = caps
         if (RadioCap.TUNE in caps || RadioCap.SEEK in caps) ui.ask = FmAsk.NONE
-        else if (!Repo.settings.demo && !ui.internet) ui.internet = true
+        else if (!Repo.settings.demo && !ui.radio.tryable) ui.internet = true
     }
-    val r = if (ui.tuner) real else fake
+    val r = if (ui.demoFm) fake else real
     // the station's name from the tuner (RDS, the unit's own list) or a preset: find its logo and remember it
     LaunchedEffect(r.name, r.freq, ui.cc) {
         if (r.freq > 0 && ui.named[r.freqText] == null) {
@@ -189,8 +257,20 @@ internal fun rememberRadioUi(radio: RadioBackend): RadioUi {
     LaunchedEffect(fmUrl, r.logo) { ui.fmLogo = r.logo ?: fmUrl?.let { withContext(Dispatchers.IO) { RadioLogos.bitmap(ctx, it) } } }
     val st by LocalMusic.state.collectAsState()
     LaunchedEffect(st.artUrl, st.stream) { ui.netLogo = if (st.stream && st.artUrl.isNotEmpty()) withContext(Dispatchers.IO) { RadioLogos.bitmap(ctx, st.artUrl) } else null }
-    LaunchedEffect(ui.internet) { sp.edit().putBoolean("internet", ui.internet).apply() }
+    LaunchedEffect(ui, ui.internet, st.stream && st.playing) { sp.keepPick(ui, pressed = false, streams = st.stream && st.playing) }
     return ui
+}
+
+/** The pick changed past the page (a voice command turned the radio on): the page goes by it. */
+internal fun RadioUi.followPick(ctx: Context) {
+    internet = radioInternet(ctx.getSharedPreferences("radio", Context.MODE_PRIVATE).radioChosen(), tuner || demoFm, radio.tryable)
+}
+
+/** The driver's last pick between FM and internet radio; Media, the mini player and the music on start go by it. */
+private fun android.content.SharedPreferences.radioChosen(): Boolean? = if (contains("internet")) getBoolean("internet", false) else null
+
+private fun android.content.SharedPreferences.keepPick(ui: RadioUi, pressed: Boolean, streams: Boolean = false) {
+    radioPick(ui.internet, radioChosen(), pressed, streams, ui.demoFm)?.let { edit().putBoolean("internet", it).apply() }
 }
 
 @Composable
@@ -205,27 +285,19 @@ private fun ColumnScope.RadioKind(ui: RadioUi) {
     if (!ui.hasFm) return
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sp = remember { ctx.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Pill("FM", Lucide.Radio, !ui.internet, 38.dp) {
-            if (!ui.internet || ui.ask == FmAsk.ASKING) return@Pill
-            if (ui.tuner || ui.demoFm) { ui.internet = false; LocalMusic.pause(); if (ui.tuner) scope.launch(start = CoroutineStart.UNDISPATCHED) { ui.radio.on() } }
+            if (!ui.internet && !ui.closed || ui.ask == FmAsk.ASKING) return@Pill
+            if (ui.demoFm) { ui.internet = false; LocalMusic.pause() }
             else scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                // the tuner is opened by this and tells it's there only once it has been heard from
-                ui.ask = FmAsk.ASKING
-                var went = FmAsk.NONE
-                try {
-                    ui.radio.on()
-                    if (ui.tuner) { ui.internet = false; LocalMusic.pause() }
-                    // no dead end: the radio the driver asked for is in the unit's own app
-                    else if (StockRadio.openInstead(ctx, ui.radio)) { LocalMusic.pause(); went = FmAsk.STOCK_OPENED }
-                    else { went = FmAsk.NO_RADIO }
-                } finally {
-                    ui.ask = went
-                }
+                ui.turnOn(ctx, byButton = true)
+                // a tuner that didn't answer is no pick: the page stays where it was
+                if (!ui.internet) sp.keepPick(ui, pressed = true)
             }
         }
         Pill("Интернет", Lucide.Globe, ui.internet, 38.dp) {
-            if (!ui.internet) { ui.internet = true; scope.launch { ui.radio.off() } }
+            if (!ui.internet) { ui.internet = true; sp.keepPick(ui, pressed = true); scope.launch { ui.turnOff() } }
         }
     }
     val said = when (ui.ask) {
@@ -233,8 +305,9 @@ private fun ColumnScope.RadioKind(ui: RadioUi) {
         FmAsk.ASKING -> "Включаю радио магнитолы…"
         FmAsk.STOCK_OPENED -> "Отсюда радио магнитолы не включилось, открыто её собственное приложение"
         FmAsk.NO_RADIO -> "Радио магнитолы не ответило, и её приложение радио не нашлось"
+        FmAsk.SILENT -> "Радио магнитолы не ответило. Нажмите FM, чтобы попробовать ещё раз"
     }
-    if (said != null && ui.internet) { Spacer(Modifier.height(6.dp)); T(said, 12.sp, C.Sub) }
+    if (said != null && (ui.internet || ui.closed)) { Spacer(Modifier.height(6.dp)); T(said, 12.sp, C.Sub) }
     Spacer(Modifier.height(14.dp))
 }
 
@@ -253,19 +326,21 @@ private fun FmHero(ui: RadioUi) {
     val fake by DemoRadio.state.collectAsState()
     val active by ui.radio.active.collectAsState()
     val tuner = ui.tuner
-    val r = if (tuner) real else fake
-    val on = !tuner || active
+    val closed = ui.closed
+    val r = if (ui.demoFm) fake else real
+    val on = ui.demoFm || tuner && active
     val fm = r.isFm || r.band == -1
     val station = ui.named[r.freqText]
-    fun seek(up: Boolean) = if (tuner) ui.radio.seek(up) else DemoRadio.set((r.freq + if (up) 30 else -30).coerceIn(8750, 10800))
+    fun open() { scope.launch(start = CoroutineStart.UNDISPATCHED) { ui.turnOn(ctx, byButton = true) } }
+    fun seek(up: Boolean) = if (closed) Unit else if (tuner) ui.radio.seek(up) else DemoRadio.set((r.freq + if (up) 30 else -30).coerceIn(8750, 10800))
     // a tuner without slots: the seek takes the place of the preset step
-    fun preset(next: Boolean) = if (tuner) tunerPreset(ui.radio, next) else {
+    fun preset(next: Boolean) = if (closed) Unit else if (tuner) tunerPreset(ui.radio, next) else {
         val p = ((r.preset.coerceAtLeast(1) - 1 + if (next) 1 else -1) + 6) % 6
         DemoRadio.set(DemoRadio.presets[p])
     }
     fun band(b: Int) = if (tuner) ui.radio.band(b) else DemoRadio.state.value = r.copy(band = b)
     Hero(
-        cover = { GlowCover(ui.fmLogo, Lucide.Radio, on, it, whiteBack = true, onTap = { ui.picking = true }) },
+        cover = { GlowCover(ui.fmLogo, Lucide.Radio, on, it, whiteBack = true, onTap = { if (closed) open() else ui.picking = true }) },
         onNext = { ui.step(r.freq, true, ::preset) }, onPrev = { ui.step(r.freq, false, ::preset) },
         info = {
             RadioKind(ui)
@@ -278,10 +353,11 @@ private fun FmHero(ui: RadioUi) {
             val p = ui.preview
             Row(verticalAlignment = Alignment.Bottom) {
                 T(if (p != null) (if (fm) fmText(p) else "$p") else r.freqText, 58.sp, if (p != null) C.Violet else C.Text, FontWeight.Bold, maxLines = 1)
-                T(if (fm) " МГц" else " кГц", 18.sp, C.Sub, modifier = Modifier.padding(bottom = 11.dp))
+                T(if (fm) " МГц" else " кГц", 18.sp, C.Sub, maxLines = 1, modifier = Modifier.padding(bottom = 11.dp))
             }
             val previewName = p?.let { pv -> ui.named.entries.firstOrNull { abs((it.key.toDoubleOrNull() ?: 0.0) * 100 - pv) < 16 }?.value?.name }
             T(when {
+                closed -> if (ui.ask == FmAsk.ASKING) "" else "Радио выключено"
                 p != null -> previewName ?: "отпустите, найду станцию рядом"
                 ui.tuning -> "ищу станцию…"
                 ui.tuneFailed -> "не удалось настроить"
@@ -289,11 +365,11 @@ private fun FmHero(ui: RadioUi) {
             }, 19.sp, if (r.name.isBlank() && station == null && p == null) C.Sub else C.Text.copy(alpha = 0.8f), FontWeight.Medium, maxLines = 1)
             if (r.preset > 0) { Spacer(Modifier.height(4.dp)); T("${r.bandText} · пресет ${r.preset}", 13.sp, C.Sub) }
         },
-        middle = { Dial(r, (ui.named.keys.mapNotNull { k -> k.toDoubleOrNull()?.let { (it * 100).toInt() } } + ui.mine.map { it.freq }).distinct(), { ui.preview = it }, ui::tune, !tuner || ui.tunes) },
+        middle = { if (!closed) Dial(r, (ui.named.keys.mapNotNull { k -> k.toDoubleOrNull()?.let { (it * 100).toInt() } } + ui.mine.map { it.freq }).distinct(), { ui.preview = it }, ui::tune, !tuner || ui.tunes) },
         controls = {
             Control(Lucide.SkipBack, 60.dp) { ui.step(r.freq, false, ::preset) }
             Control(Lucide.ChevronsLeft, 68.dp) { seek(false) }
-            Control(if (on) Lucide.Radio else Lucide.Power, 96.dp, primary = true) { if (tuner) scope.launch(start = CoroutineStart.UNDISPATCHED) { ui.radio.on() } }
+            Control(if (on) Lucide.Radio else Lucide.Power, 96.dp, primary = true) { if (tuner || closed) open() }
             Control(Lucide.ChevronsRight, 68.dp) { seek(true) }
             Control(Lucide.SkipForward, 60.dp) { ui.step(r.freq, true, ::preset) }
         },
@@ -379,8 +455,23 @@ private fun SeekOnlyPanel() {
     }
 }
 
+/** The tuner is not open: how to bring it on, and the unit's own radio for the rest. */
+@Composable
+private fun ClosedPanel(ui: RadioUi) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    PanelBox(Lucide.Radio, "Радио магнитолы") {
+        T(if (ui.ask == FmAsk.ASKING) "Включаю радио магнитолы…" else "Радио выключено", 14.sp, C.Sub)
+        Spacer(Modifier.height(12.dp))
+        Pill("Включить радио", Lucide.Power, true) { scope.launch(start = CoroutineStart.UNDISPATCHED) { ui.turnOn(ctx, byButton = true) } }
+        Spacer(Modifier.height(8.dp))
+        Pill("Открыть радио магнитолы", Lucide.Radio) { scope.launch { StockRadio.open(ctx) } }
+    }
+}
+
 @Composable
 private fun FmPanel(ui: RadioUi) {
+    if (ui.closed) { ClosedPanel(ui); return }
     if (ui.tuner && !ui.tunes) { SeekOnlyPanel(); return }
     val ctx = LocalContext.current
     val real by ui.radio.state.collectAsState()

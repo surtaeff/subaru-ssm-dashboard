@@ -10,7 +10,6 @@ import kg.forester.sg.data.Shortcut
 import kg.forester.sg.data.Shortcuts
 import kg.forester.sg.data.tr
 import kg.forester.sg.service.audio.AudioPlatforms
-import kg.forester.sg.service.audio.NWD
 import kg.forester.sg.service.audio.RadioCap
 import kg.forester.sg.service.audio.VolumeSet
 import kg.forester.sg.service.audio.drives
@@ -71,6 +70,8 @@ object Voice {
     val lastHeard = MutableStateFlow("")
     val toast = MutableStateFlow<Pair<Long, String>?>(null)
     val navigate = MutableStateFlow<Pair<Long, VoiceTarget>?>(null)
+    /** Counts the sources picked by voice ([source]); 0: none in this run. */
+    val sourcePicked = MutableStateFlow(0)
     /** True from the moment the name is heard until the command is done: the screen shows the listening orb. */
     val listening = MutableStateFlow(false)
     /** Loudness of the microphone, 0..1, for the orb to move with the voice. */
@@ -610,13 +611,20 @@ object Voice {
             VoiceIntent.MEDIA_APP -> when {
                 // «включи яндекс музыку» when signed in here: the own player goes on with it, Media shows it
                 c.app == YANDEX_MUSIC && YaAuth.signedIn(app) -> {
-                    kg.forester.sg.data.Repo.settings.mediaSource = "yandex"
+                    source("yandex")
                     YaMusic.resume(app)
                     go(VoiceTarget.MEDIA, "Яндекс Музыка")
                 }
                 else -> c.app?.let { openApp(it) } ?: say("Не нашёл приложение")
             }
-            VoiceIntent.SOURCE_BT -> { scope.launch(start = CoroutineStart.UNDISPATCHED) { audio.bt.enter(byUser = true) }; say("Bluetooth") }
+            VoiceIntent.SOURCE_BT -> {
+                // as Media's own button does it: the tuner given back, the own player silent
+                val opened = audio.radio.takeIf { it.tryable && it.drives }
+                source("bt")
+                quietPlayer()
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { opened?.off(); audio.bt.enter(byUser = true) }
+                say("Bluetooth")
+            }
             VoiceIntent.SOURCE_USB -> { Fyt.source(8); Fyt.openMusic(); say("Музыка") }
             // --- volume
             VoiceIntent.VOLUME_UP -> volume(c.number ?: 2)
@@ -625,12 +633,13 @@ object Voice {
             VoiceIntent.MUTE, VoiceIntent.UNMUTE -> muteMusic(c.intent == VoiceIntent.MUTE)
             // --- head unit radio
             VoiceIntent.RADIO -> when {
-                // NWD's tuner tells what it can only once it has been asked for
-                audio.id == NWD && !audio.radio.drives && audio.radio.tryable -> scope.launch {
+                // a tuner that tells what it can only once it has been asked for (NWD, TS, Topway)
+                !audio.radio.drives && audio.radio.tryable -> scope.launch {
+                    leaveBt()
                     audio.radio.on()
-                    if (audio.radio.drives) go(VoiceTarget.MEDIA, "Радио") else say(NO_TUNER)
+                    if (audio.radio.drives) { fmPicked(); go(VoiceTarget.MEDIA, "Радио") } else say(NO_TUNER)
                 }
-                tunerThere(search = true) -> { radioOn(); go(VoiceTarget.MEDIA, "Радио") }
+                tunerThere(search = true) -> { leaveBt(); fmPicked(); radioOn(); go(VoiceTarget.MEDIA, "Радио") }
             }
             // the driver's own stations (FmRadio) first, tuned by frequency; the stock presets only without them
             VoiceIntent.RADIO_NEXT, VoiceIntent.RADIO_PREV -> if (tunerThere(search = true)) {
@@ -766,7 +775,7 @@ object Voice {
 
     private fun playOnYandex(c: VoiceCommand) {
         val q = c.query.orEmpty()
-        kg.forester.sg.data.Repo.settings.mediaSource = "yandex"
+        source("yandex")
         when {
             q == "Моя волна" -> { YaMusic.playWave(app); say("Моя волна") }
             q == "Мне нравится" && c.focus == MediaFocus.FAVORITES -> scope.launch(Dispatchers.Main) { say(YaMusic.playLiked(app)) }
@@ -939,6 +948,24 @@ object Voice {
     }
 
     private val NO_TUNER = "Радио магнитолы недоступно, включите интернет-радио в Медиа"
+
+    /** Media's source as picked by voice; its page follows when it is open. */
+    private fun source(s: String) {
+        kg.forester.sg.data.Repo.settings.mediaSource = s
+        sourcePicked.value++
+    }
+
+    private fun quietPlayer() { scope.launch(Dispatchers.Main) { LocalMusic.pause() } }
+
+    /** The radio after the phone's music: the Bluetooth part left first, as Media's own button does it. */
+    private fun leaveBt() { if (kg.forester.sg.data.Repo.settings.mediaSource == "bt") audio.bt.leave() }
+
+    /** The unit's radio is what the driver listens to now, on Media's page and at the next start. */
+    private fun fmPicked() {
+        app.getSharedPreferences("radio", Context.MODE_PRIVATE).edit().putBoolean("internet", false).apply()
+        source("radio")
+        quietPlayer()
+    }
 
     private fun radioOn() { scope.launch(start = CoroutineStart.UNDISPATCHED) { audio.radio.on() } }
 

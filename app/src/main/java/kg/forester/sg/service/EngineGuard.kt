@@ -370,8 +370,8 @@ class EngineGuard {
         val baro = atmRaw
         val atm = atmOf(atmRaw, stillMapKpa, Repo.gps.value?.altitudeM)
         // asked with every sample, wanted or not: it follows the engine's starts. A diesel does idle at λ 3 and leaner
-        val asleep = sensorWake.asleep(e.lambda, e.rpm, mono) && !kg.forester.sg.ssm.Fuel.diesel
-        afrWaiting = afr == null && (asleep || sensorCold(e))
+        val waits = sensorWake.waits(e, mono, kg.forester.sg.ssm.Fuel.diesel)
+        afrWaiting = afr == null && waits
         val out = e.copy(
             mapKpa = map,
             knockDeg = knock,
@@ -1024,7 +1024,8 @@ class EngineGuard {
         /**
          * The A/F byte stands at the lean end of its scale (λ 1.7, AFR 25) while the sensor warms up: A41009 does so in half
          * the samples under 60 °C, with the injectors open and no correction yet. An engine that lean would not run. With the
-         * injectors shut (coasting) the same number is real, so it is left alone, and so it is on a warm engine.
+         * injectors shut (coasting) the same number is real, so it is left alone, and so it is on a warm engine. Asked only
+         * until the sensor's first real number ([SensorWake.waits]).
          */
         fun sensorCold(e: EcuSnapshot): Boolean = (e.lambda ?: 0f) >= 1.69f && (e.afCorrPct ?: 1f) == 0f &&
             (e.injPwMs ?: 0f) >= 0.5f && (e.rpm ?: 0) >= 400 && (e.coolantC ?: 100) < 70

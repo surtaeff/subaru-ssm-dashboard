@@ -27,6 +27,17 @@ class SensorWake {
         return !awake && nowMs - startMs < WARMING_MS
     }
 
+    /**
+     * Whether the mixture of [e] is no reading yet. Once the sensor has told a real one in this run it is up to temperature
+     * whatever the coolant is: the lean end after it is the air of a fuel cut. On Z259PJUQ (69°, 2026-12-27) every touch of
+     * the gas at a standstill said «not warmed up yet» while the revs fell, as the correction stands at 0 there. In the logs
+     * of the A41009 all 95 samples of a cold sensor came before its first real number, none after.
+     */
+    @Synchronized fun waits(e: kg.forester.sg.ssm.EcuSnapshot, nowMs: Long, diesel: Boolean): Boolean {
+        val sleeps = asleep(e.lambda, e.rpm, nowMs)
+        return sleeps && !diesel || !(running && awake) && EngineGuard.sensorCold(e)
+    }
+
     @Synchronized fun reset() { running = false; awake = false; seenMs = Long.MIN_VALUE / 2 }
 
     companion object {

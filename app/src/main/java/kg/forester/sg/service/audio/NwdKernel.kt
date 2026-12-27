@@ -8,6 +8,7 @@ import android.provider.Settings
 import kg.forester.sg.service.AudioWatch
 import kg.forester.sg.ssm.SsmTrace
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +50,8 @@ internal fun nwdSourceExtra(source: Int): Byte = source.toByte()
 internal object NwdKernel {
     private val lock = Mutex()
     @Volatile private var lastMs = -10_000L
+    /** The Bluetooth part pausing the phone as it is left ([NwdBt.leave]): the radio is asked for only after that. */
+    @Volatile var leaving: Job? = null
 
     private fun setting(ctx: Context, name: String): Int? =
         runCatching { Settings.System.getString(ctx.contentResolver, name)?.trim()?.toIntOrNull() }.getOrNull()

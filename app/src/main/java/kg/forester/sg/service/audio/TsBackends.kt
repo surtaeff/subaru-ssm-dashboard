@@ -123,7 +123,7 @@ class TsRadio(private val ctx: Context) : RadioBackend {
         poll = audioScope.launch(Dispatchers.IO) { while (isActive && link?.alive == true) { read(); delay(500) } }
     }
 
-    /** The service went away or never answered: the tuner is let go and the screen falls back to internet radio. */
+    /** The service went away or never answered: the tuner is let go and the page shows the radio off. */
     private fun drop() {
         link = null
         running.value = false

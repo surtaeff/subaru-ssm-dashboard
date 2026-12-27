@@ -52,7 +52,7 @@ internal class StartPace(load: () -> String = { "" }, private val save: (String)
         return if (share(top.value) >= usual + MARGIN) top.key else SendPace.USUAL
     }
 
-    /** A start sent the [way] was [answered] with frames, or let pass. True when it is time to write the counts down ([describe]). */
+    /** A start sent the [way] was [answered] with frames, or let pass. True each [TELL_EVERY]th time, to write the counts down ([describe]). */
     @Synchronized
     fun result(rom: String, way: SendPace, answered: Boolean): Boolean {
         val s = of(rom).getValue(way)
@@ -116,7 +116,8 @@ internal class PacedStart(private val pace: StartPace, private val log: (String)
         val all = passed.map { it to false } + listOfNotNull(n).map { it to true }
         passed.clear()
         var tell: String? = null
-        for ((s, ok) in all) if (pace.result(s.first, s.second, ok)) tell = s.first
+        // and after each one let pass: a drive has few starts, and the last ones were never told of (Z259PJUQ, 2026-12-27)
+        for ((s, ok) in all) if (pace.result(s.first, s.second, ok) || !ok) tell = s.first
         tell?.let { log("fast poll: starts answered on ROM $it: ${pace.describe(it)}") }
     }
 

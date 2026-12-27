@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * The tuner of NWD's firmware, a service of its own ("RadioFeature"). EXPERIMENTAL, never run on a unit by us. The numbers
@@ -86,7 +87,11 @@ class NwdRadio(private val ctx: Context) : RadioBackend {
     private var watch: Job? = null
     @Volatile private var seeking = false
 
-    override suspend fun on() = withContext(Dispatchers.IO) { lock.withLock { open() } }
+    override suspend fun on() = withContext(Dispatchers.IO) {
+        // the phone paused first, as when the driver pressed FM by hand: that order is known to work
+        withTimeoutOrNull(1500) { NwdKernel.leaving?.join() }
+        lock.withLock { open() }
+    }
 
     private suspend fun open() {
         lastTry = ""

@@ -109,6 +109,18 @@ class StartPaceTest {
         assertEquals("fast poll: starts answered on ROM $rom: as usual 10 of 10, 2 stop bits 10 of 10, a gap after each byte 10 of 10; used: as usual", told.last())
     }
 
+    /** A drive has few starts: up to beta31 the ones let pass at its end were in no line of the log. */
+    @Test fun aStartLetPassIsToldAtOnce() {
+        val told = mutableListOf<String>()
+        val p = PacedStart(StartPace()) { told += it }
+        p.begin(); p.end(true)
+        assertEquals("answered at once: nothing to tell", 0, told.size)
+        // the one let pass is counted with the next answered, which goes the same way
+        p.begin(); p.end(false); p.begin(); p.end(true)
+        assertEquals(1, told.size)
+        assertTrue(told[0], told[0].contains("as usual 1 of 1, 2 stop bits 1 of 2, a gap after each byte 0 of 0"))
+    }
+
     /** What the cable is told and given: [writes] with the time of each, [stops] the stop bits as they were set. */
     private class Cable {
         val writes = mutableListOf<Pair<Long, ByteArray>>()

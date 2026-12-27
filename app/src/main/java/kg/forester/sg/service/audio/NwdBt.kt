@@ -515,7 +515,7 @@ class NwdBt(ctx: Context, private val radio: RadioBackend) : GenericBt(ctx) {
         picked = false
         asked = null
         if (!was || onModule != true || !service.bound) return
-        audioScope.launch(Dispatchers.IO) {
+        NwdKernel.leaving = audioScope.launch(Dispatchers.IO) {
             val f = look(full = false)
             if (f.playing == true && nwdKeyNo(service.link, f) == null) command(NWD_PAUSE, null)
         }

@@ -45,6 +45,21 @@ import kg.forester.sg.data.EcuCaps
 import kotlinx.coroutines.delay
 import java.io.File
 
+/** A CSV picked by the driver, copied into the cache's folder [to] (emptied first): what another app gave may be gone later. Null: it can't be read. */
+internal suspend fun copyCsv(ctx: android.content.Context, uri: android.net.Uri, to: String): File? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "import.csv"
+        val dir = File(ctx.cacheDir, to).apply { deleteRecursively(); mkdirs() }
+        File(dir, name.replace('/', '_')).also { out ->
+            ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { i.copyTo(it) } }
+        }
+    }.onFailure { kg.forester.sg.ssm.SsmTrace.log("csv open: $it") }.getOrNull()
+}
+
+internal fun FilePicker.openCsv() =
+    open(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"), setOf("csv", "txt"))
+
 @Composable
 fun LogScreen() {
     val ctx = LocalContext.current
@@ -105,16 +120,7 @@ fun LogScreen() {
             // a CSV from elsewhere (a laptop logger, a spreadsheet, a friend's log) opens in the same charts
             val openCsv = rememberFilePicker { uri ->
                 if (uri != null) listScope.launch {
-                    val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        runCatching {
-                            val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "import.csv"
-                            val dir = File(ctx.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
-                            File(dir, name.replace('/', '_')).also { out ->
-                                ctx.contentResolver.openInputStream(uri)!!.use { i -> out.outputStream().use { i.copyTo(it) } }
-                            }
-                        }.onFailure { kg.forester.sg.ssm.SsmTrace.log("csv open: $it") }.getOrNull()
-                    }
+                    val f = copyCsv(ctx, uri, "import")
                     if (f != null) viewing = f
                     else android.widget.Toast.makeText(ctx, kg.forester.sg.data.tr("Не удалось открыть файл"), android.widget.Toast.LENGTH_SHORT).show()
                 }
@@ -122,7 +128,7 @@ fun LogScreen() {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Chip("Что писать в лог…", false, { pick = true })
                 Spacer(Modifier.width(6.dp))
-                Chip("Открыть CSV…", false, { openCsv.open(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"), setOf("csv", "txt")) }, Lucide.FolderOpen)
+                Chip("Открыть CSV…", false, { openCsv.openCsv() }, Lucide.FolderOpen)
             }
             if (pick) LogColumnsDialog { pick = false }
             Spacer(Modifier.height(12.dp))

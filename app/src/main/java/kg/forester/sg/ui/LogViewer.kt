@@ -71,6 +71,7 @@ import kg.forester.sg.data.LogGrid
 import kg.forester.sg.data.LogReader
 import kg.forester.sg.data.logHoles
 import kg.forester.sg.service.LogColumns
+import kg.forester.sg.service.LogCompare
 import kg.forester.sg.service.LogRate
 import kg.forester.sg.service.Pauses
 import kg.forester.sg.service.PullFinder
@@ -111,6 +112,7 @@ private class LogData(
     val rate: LogRate? = null, val pulls: PullFinder.Found? = null,
 ) {
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
+    val rpm get() = series.firstOrNull { it.key == "rpm" }?.v
 
     /**
      * How far in the charts go: 256 times, and down to [SHORTEST_S] whatever the length of the drive: on an hour's log 256
@@ -389,11 +391,42 @@ private class LogWindow(val d: LogData, val i0: Int, val i1: Int, val w0: Double
     val row get() = lowerBound(d.t, at).coerceIn(0, d.t.size - 1)
     /** The sample of [s] nearest to the cursor (the battery journal has one every few minutes). */
     fun nearest(s: LogSeries): Int? = nearestRow(s.v, d.t, at, row)
+    /** The same for a second log laid on the first: nothing past its ends or in a pause of it. */
+    fun near(s: LogSeries): Int? = nearest(s)?.takeIf { kotlin.math.abs(d.t[it] - at) <= LogCompare.NEAR_S }
     /** The cursor to where [s] is the highest or the lowest of the window. */
     fun toExtreme(s: LogSeries, highest: Boolean) {
         val i = s.blocks.extreme(i0, i1, highest) ?: return
         cursor.floatValue = ((d.t[i] - w0) / (w1 - w0)).toFloat().coerceIn(0f, 1f)
     }
+}
+
+/** The log laid on the one opened: [pull] is its number when a pull was picked, null: the whole of it. */
+private class SecondLog(val name: String, val d: LogData, val pull: Int?) {
+    private val twins = HashMap<LogSeries, LogSeries?>()
+    /** The parameter [s] of the first log in this one. */
+    fun twin(s: LogSeries): LogSeries? = twins.getOrPut(s) {
+        fun LogSeries.name() = LogCompare.Name(key, title, unit)
+        if (s in d.series) s else d.series.getOrNull(LogCompare.twin(s.name(), d.series.map { it.name() }))
+    }
+    val theirs get() = pull?.let { d.pulls?.pulls?.getOrNull(it) }
+    /** The same with its clock bent to the revs of the pull [mine] of [first]; null when they have no revs in common. */
+    fun byRpm(first: LogData, mine: PullFinder.Pull): SecondLog? {
+        val t = LogCompare.byRpm(first.t, first.rpm ?: return null, mine, d.t, d.rpm ?: return null, theirs ?: return null) ?: return null
+        return SecondLog(name, LogData(t, d.startMs, d.series, d.sep, d.rate, d.pulls), pull)
+    }
+}
+
+/** What two pulls laid together have to tell: [mine] of the log opened, the second's own clock bent to its revs, their times. */
+private class Laid(val mine: PullFinder.Pull, val bent: SecondLog?, val times: LogCompare.Common?)
+
+/** The second log's lines and numbers beside the coloured ones of the first. */
+private val SECOND get() = C.Text.copy(alpha = 0.72f)
+
+/** The range of both logs, so that one scale fits the two lines. */
+private fun bothStats(a: FloatArray, b: FloatArray?): FloatArray = when {
+    b == null || b[0].isNaN() -> a
+    a[0].isNaN() -> b
+    else -> floatArrayOf(minOf(a[0], b[0]), a[1], maxOf(a[2], b[2]), a[3])
 }
 
 /**
@@ -435,6 +468,15 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     // the table has a choice of its own: a chart is one of eight, a row one of all
     var rows by remember(file) { mutableStateOf<Set<String>?>(null) }
     var delete by remember(file) { mutableStateOf(false) }
+    // another log, or another pull of this one, laid on the charts: its time is moved by [shift] s, by a finger while [sliding]
+    var second by remember(file) { mutableStateOf<SecondLog?>(null) }
+    var shift by remember(file) { mutableDoubleStateOf(0.0) }
+    // where it was laid by itself: what is told is how far it was moved from there
+    var laidAt by remember(file) { mutableDoubleStateOf(0.0) }
+    var laid by remember(file) { mutableStateOf<Laid?>(null) }
+    var byRpm by remember(file) { mutableStateOf(false) }
+    var sliding by remember(file) { mutableStateOf(false) }
+    var compare by remember(file) { mutableStateOf(false) }
     val d = data
     if (delete) DeleteLogDialog(file, { delete = false }, onClose)
 
@@ -471,6 +513,34 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
         val i0 = lowerBound(d.t, w0).coerceIn(0, n - 1)
         val i1 = (lowerBound(d.t, w1) + 1).coerceIn(i0 + 1, n)
         remember(d, i0, i1, w0, w1) { LogWindow(d, i0, i1, w0, w1, cursor) }
+    }
+    // the piece of the second log under this window; null where it has nothing there
+    val bent = laid?.bent?.takeIf { byRpm }
+    val moved = if (bent != null) 0.0 else shift
+    val over = (bent ?: second)?.takeIf { !table && win != null && it.d.t.isNotEmpty() && it.d.t.last() >= w0 - moved && it.d.t.first() <= w1 - moved }
+    val win2 = if (over == null) null else {
+        val t2 = over.d.t
+        val a = w0 - moved; val b = w1 - moved
+        val j0 = lowerBound(t2, a).coerceIn(0, t2.size - 1)
+        val j1 = (lowerBound(t2, b) + 1).coerceIn(j0 + 1, t2.size)
+        remember(over, j0, j1, a, b) { LogWindow(over.d, j0, j1, a, b, cursor) }
+    }
+    fun show(from: Double, to: Double, cursorAt: Double) {
+        if (d == null || to <= from) return
+        zoom = (total / (to - from)).toFloat().coerceIn(1f, d.maxZoom)
+        centre = (((from + to) / 2 - t0) / total).toFloat()
+        cursor.floatValue = ((cursorAt - from) / (to - from)).toFloat().coerceIn(0f, 1f)
+    }
+    // the second log's pull on the pull [mine] of this one, both whole in the window
+    fun lay(o: SecondLog, mine: PullFinder.Pull) {
+        val p = o.theirs ?: return
+        val ra = d!!.rpm
+        val rb = o.d.rpm
+        shift = LogCompare.shift(d.t, ra, mine, o.d.t, rb, p)
+        laidAt = shift
+        laid = Laid(mine, o.byRpm(d, mine), if (ra == null || rb == null) null else LogCompare.common(d.t, ra, mine, o.d.t, rb, p))
+        val (a, b) = LogCompare.window(mine, p, shift, d.t)
+        show(a, b, mine.startS)
     }
     // the cursor at a moment of the log; a moment outside the zoomed window: the window moves to it
     fun seek(t: Double) {
@@ -515,6 +585,13 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     Spacer(Modifier.width(6.dp))
                     win.d.pulls?.let { found ->
                         PullsChip(found, win.d.startMs, short = narrow) { p ->
+                            // compared: the second pull goes along to the one picked
+                            val o = second
+                            if (o?.theirs != null) {
+                                lay(o, p)
+                                grid.first = LogGrid.centred(lowerBound(win.d.t, p.startS).coerceIn(0, n - 1), grid.columns, n)
+                                return@PullsChip
+                            }
                             val (a, b) = PullFinder.window(p, win.d.t)
                             zoom = (total / (b - a)).toFloat().coerceIn(1f, win.d.maxZoom)
                             centre = (((a + b) / 2 - t0) / total).toFloat()
@@ -545,6 +622,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                         if (win != null) MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
                         if (win != null && !table) {
                             if (shown.size > 1) MenuRow("Вместе", Lucide.Layers, on = together, onClick = tap { together = !together })
+                            // battery.csv has records minutes apart, nothing there is laid second on second
+                            if (win.d.rate != null) MenuRow("Сравнить с другим разгоном или логом", Lucide.GitCompareArrows, on = if (second != null) true else null, onClick = tap { compare = true })
                             MenuRow("Шкала по всему логу", Lucide.MoveVertical, on = wholeScale, onClick = tap { wholeScale = !wholeScale })
                             // the piece on screen as its own file: easier to send than the whole drive
                             MenuRow("Сохранить показанный отрезок", Lucide.Scissors, enabled = zoom > 1f, onClick = tap {
@@ -559,6 +638,20 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     }
                 }
             }
+        }
+        second?.takeIf { win != null && !table }?.let { o ->
+            Spacer(Modifier.height(4.dp))
+            SecondBar(o, shift - laidAt, sliding, byRpm.takeIf { laid?.bent != null }, laid?.times, narrow, fine, empty = win2 == null || shown.none { s -> o.twin(s) != null },
+                onRpm = { byRpm = !byRpm; sliding = false }, onSlide = { sliding = !sliding }, onStep = { k -> shift += k * LogCompare.step(w1 - w0) },
+                onPick = { compare = true }) { second = null; laid = null; sliding = false }
+        }
+        if (compare && d != null && win != null) CompareDialog(file, d, LogCompare.pullAt(d.pulls?.pulls.orEmpty(), win.at), low = this@BoxWithConstraints.maxHeight < 440.dp, { compare = false }) { o, mine ->
+            compare = false
+            second = o
+            sliding = false
+            if (mine != null && o.theirs != null) lay(o, mine)
+            // a whole log is laid from the left edge of what is shown, a finger moves it on
+            else { shift = w0 - o.d.t.first(); laidAt = shift; laid = null; sliding = true }
         }
         Spacer(Modifier.height(6.dp))
         if (d != null && (win == null || d.series.isEmpty())) T("В файле нет данных.", 14.sp, C.Sub)
@@ -664,7 +757,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 // a tap on a lane's «мин» or «макс» moves the cursor there, not under the finger
                                 if (down.isConsumed) return@awaitEachGesture
-                                cursor.floatValue = frac(down.position.x)
+                                if (!sliding) cursor.floatValue = frac(down.position.x)
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val pressed = ev.changes.filter { it.pressed }
@@ -681,7 +774,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                                         val ns = p - fx * nw - pan.x / (size.width - left - right) * nw
                                         zoom = nz
                                         centre = (ns + nw / 2).coerceIn(nw / 2, 1f - nw / 2)
-                                    } else cursor.floatValue = frac(pressed[0].position.x)
+                                    } else if (sliding) shift += (pressed[0].position.x - pressed[0].previousPosition.x) / (size.width - left - right) * (total / zoom)
+                                    else cursor.floatValue = frac(pressed[0].position.x)
                                     ev.changes.forEach { it.consume() }
                                 }
                             }
@@ -690,7 +784,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                 ) {
                     if (shown.isEmpty()) T(none, 14.sp, C.Sub)
                     if (together && shown.size > 1) {
-                        OverlayLane(win, shown, picked, wholeScale, cacheOf)
+                        OverlayLane(win, shown, picked, wholeScale, cacheOf, win2, over)
                         TimeAxis(w0, w1, d.startMs)
                         return@Column
                     }
@@ -700,7 +794,11 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                         val color = laneColor(picked.indexOf(s.key))
                         val stats = remember(s, win.i0, win.i1) { s.blocks.stats(win.i0, win.i1) }
                         val scaleStats = if (wholeScale) remember(s) { s.blocks.stats(0, n) } else stats
-                        val range = axis(scaleStats)
+                        // the same parameter of the second log, on the same scale
+                        val s2 = if (win2 == null) null else over?.twin(s)
+                        val stats2 = if (s2 == null || win2 == null) null else if (wholeScale) remember(s2) { s2.blocks.stats(0, win2.d.t.size) }
+                            else remember(s2, win2.i0, win2.i1) { s2.blocks.stats(win2.i0, win2.i1) }
+                        val range = axis(bothStats(scaleStats, stats2))
                         Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
                             .padding(horizontal = LANE_PAD, vertical = if (dense) 2.dp else 5.dp)) {
                             androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
@@ -709,11 +807,15 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                                     Spacer(Modifier.width(6.dp))
                                     T(s.title, fine, C.Sub, modifier = Modifier.weight(1f), maxLines = 1)
                                     ValueAt(win, s, color, if (dense) (fine.value + 1f).sp else 16.sp)
+                                    if (s2 != null && win2 != null) SecondAt(win, s, win2, s2, if (dense) (fine.value + 1f).sp else 16.sp, fine)
                                     Spacer(Modifier.width(6.dp))
                                     val small = (fine.value - 1f).sp
-                                    MarkChip(kg.forester.sg.data.I18n.pick("мин", "min"), stats[0], small, dense) { win.toExtreme(s, highest = false) }
-                                    T("· ${kg.forester.sg.data.I18n.pick("ср", "avg")} ${num(stats[1])} ·", small, C.Sub, maxLines = 1)
-                                    MarkChip(kg.forester.sg.data.I18n.pick("макс", "max"), stats[2], small, dense) { win.toExtreme(s, highest = true) }
+                                    // two values and what is between them take the place of the rest where it is short
+                                    if (over == null || !narrow) {
+                                        MarkChip(kg.forester.sg.data.I18n.pick("мин", "min"), stats[0], small, dense) { win.toExtreme(s, highest = false) }
+                                        T(if (over == null) "· ${kg.forester.sg.data.I18n.pick("ср", "avg")} ${num(stats[1])} ·" else "·", small, C.Sub, maxLines = 1)
+                                        MarkChip(kg.forester.sg.data.I18n.pick("макс", "max"), stats[2], small, dense) { win.toExtreme(s, highest = true) }
+                                    }
                                 }
                             }
                             Box(Modifier.weight(1f).fillMaxWidth().padding(top = if (dense) 1.dp else 4.dp)) {
@@ -722,10 +824,15 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                                     val g = GUTTER.toPx()
                                     drawScale(range.first, range.second, g)
                                     inset(left = g, top = 0f, right = 0f, bottom = 0f) {
-                                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, w0, w1, range.first, range.second, color, fill = idx == 0)
+                                        // under the first: where they are the same, the log opened is seen
+                                        if (s2 != null && win2 != null) drawSecond(cacheOf(SECOND_CACHE + s.key), win2, s2, range, SECOND)
+                                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, w0, w1, range.first, range.second, color, fill = idx == 0 && s2 == null)
                                     }
                                 }
-                                Canvas(Modifier.fillMaxSize()) { drawCursor(win, listOf(Triple(s, color, range))) }
+                                Canvas(Modifier.fillMaxSize()) {
+                                    if (s2 != null && win2 != null) drawCursor(win2, listOf(Triple(s2, SECOND, range)), second = true)
+                                    drawCursor(win, listOf(Triple(s, color, range)))
+                                }
                             }
                         }
                     }
@@ -995,11 +1102,15 @@ private fun DrawScope.drawTable(
 @Composable
 private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
     win: LogWindow, shown: List<LogSeries>, picked: List<String>, wholeScale: Boolean, cacheOf: (String) -> CurveCache,
+    win2: LogWindow? = null, over: SecondLog? = null,
 ) {
     val d = win.d
     val from = if (wholeScale) 0 else win.i0
     val to = if (wholeScale) d.t.size else win.i1
-    val ranges = remember(d, picked, from, to) { shown.map { axis(it.blocks.stats(from, to)) } }
+    val twins = if (win2 == null || over == null) emptyList() else shown.map { over.twin(it) }
+    val from2 = if (wholeScale) 0 else win2?.i0 ?: 0
+    val to2 = if (wholeScale) win2?.d?.t?.size ?: 0 else win2?.i1 ?: 0
+    val ranges = remember(d, picked, from, to, twins, from2, to2) { shown.mapIndexed { k, s -> axis(bothStats(s.blocks.stats(from, to), twins.getOrNull(k)?.blocks?.stats(from2, to2))) } }
     val lanes = shown.mapIndexed { k, s ->
         val color = laneColor(picked.indexOf(s.key))
         Triple(s, color, ranges[k])
@@ -1007,13 +1118,14 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
     Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.CardHi)
         .padding(horizontal = LANE_PAD, vertical = 6.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            lanes.forEach { (s, color, _) ->
+            lanes.forEachIndexed { k, (s, color, _) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(9.dp).clip(CircleShape).background(color))
                     Spacer(Modifier.width(6.dp))
                     T(s.title, 13.sp, C.Sub, maxLines = 1)
                     Spacer(Modifier.width(6.dp))
                     ValueAt(win, s, color)
+                    twins.getOrNull(k)?.let { s2 -> if (win2 != null) SecondAt(win, s, win2, s2, 16.sp, 13.sp) }
                 }
             }
         }
@@ -1024,11 +1136,16 @@ private fun androidx.compose.foundation.layout.ColumnScope.OverlayLane(
                 drawScale(lo0, hi0, g)
                 inset(left = g, top = 0f, right = 0f, bottom = 0f) {
                     lanes.forEachIndexed { idx, (s, color, range) ->
-                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, win.w0, win.w1, range.first, range.second, color, fill = idx == 0, grid = idx == 0)
+                        drawSeries(cacheOf(s.key), d.t, s, win.i0, win.i1, win.w0, win.w1, range.first, range.second, color, fill = idx == 0 && win2 == null, grid = idx == 0)
+                        // here the colour says which parameter it is, so the second log's line is broken instead
+                        twins.getOrNull(idx)?.let { s2 -> if (win2 != null) drawSecond(cacheOf(SECOND_CACHE + s.key), win2, s2, range, color, dashed = true) }
                     }
                 }
             }
-            Canvas(Modifier.fillMaxSize()) { drawCursor(win, lanes) }
+            Canvas(Modifier.fillMaxSize()) {
+                drawCursor(win, lanes)
+                if (win2 != null) drawCursor(win2, lanes.mapIndexedNotNull { k, (_, _, range) -> twins.getOrNull(k)?.let { Triple(it, SECOND, range) } }, second = true)
+            }
         }
     }
 }
@@ -1064,20 +1181,149 @@ private fun ValueAt(win: LogWindow, s: LogSeries, color: Color, size: androidx.c
     if (s.unit.isNotEmpty()) { Spacer(Modifier.width(3.dp)); T(s.unit, 11.sp, C.Sub) }
 }
 
+/** What the second log has at the same place, and how much more or less that is than the first: «42 · +3». */
+@Composable
+private fun SecondAt(win: LogWindow, s: LogSeries, win2: LogWindow, s2: LogSeries, size: androidx.compose.ui.unit.TextUnit, small: androidx.compose.ui.unit.TextUnit) {
+    val a = win.nearest(s)?.let { s.v[it] }
+    val b = win2.near(s2)?.let { s2.v[it] }
+    Spacer(Modifier.width(8.dp))
+    T(b?.let(::num) ?: "—", size, SECOND, weight = FontWeight.Bold, maxLines = 1)
+    if (a == null || b == null) return
+    Spacer(Modifier.width(5.dp))
+    val by = num(kotlin.math.abs(b - a))
+    T(if (by.all { it == '0' || it == '.' }) "=" else (if (b > a) "+" else "-") + by, small, C.Sub, maxLines = 1)
+}
+
+/** The line under the bar while two logs are compared: which one is the second, how far it is moved, and what moves it. */
+@Composable
+private fun SecondBar(
+    o: SecondLog, moved: Double, sliding: Boolean, byRpm: Boolean?, times: LogCompare.Common?, narrow: Boolean, fine: androidx.compose.ui.unit.TextUnit, empty: Boolean,
+    onRpm: () -> Unit, onSlide: () -> Unit, onStep: (Int) -> Unit, onPick: () -> Unit, onClose: () -> Unit,
+) = androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null, LocalMinTap provides BAR_TAP) {
+    Row(Modifier.fillMaxWidth().clip(Rounded).panelFill().border(1.dp, C.Border, Rounded).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(18.dp).height(3.dp).clip(CircleShape).background(SECOND))
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f).clickable(onClick = onPick).padding(vertical = 4.dp)) {
+            T(if (o.pull == null) logLabel(o.name) else "Разгон ${o.pull + 1} · ${logLabel(o.name)}", fine, weight = FontWeight.SemiBold, maxLines = 1)
+            val how = if (byRpm == true) "по одинаковым оборотам" else "сдвиг ${LogCompare.shiftText(moved)}"
+            T(when { empty -> "здесь второго лога нет, подвиньте его"; times != null -> LogCompare.commonText(times) + " · " + kg.forester.sg.data.tr(how); else -> how },
+                (fine.value - 1f).sp, if (empty) C.Orange else C.Sub, maxLines = if (narrow) 2 else 1)
+        }
+        // at the same revs instead of the same moment: there is nothing to move then
+        if (byRpm != null) {
+            if (narrow) IconTap(Lucide.Gauge, "По оборотам", onRpm, tint = if (byRpm) C.Violet else C.Text, side = BAR_TAP)
+            else Chip("По оборотам", byRpm, onRpm, Lucide.Gauge)
+        }
+        if (byRpm != true) {
+            IconTap(Lucide.ChevronLeft, "Второй лог раньше", { onStep(-1) }, tint = C.Text, side = BAR_TAP)
+            IconTap(Lucide.ChevronRight, "Второй лог позже", { onStep(1) }, tint = C.Text, side = BAR_TAP)
+            // what one finger moves: the cursor, or the second log
+            if (narrow) IconTap(Lucide.MoveHorizontal, "Двигать второй", onSlide, tint = if (sliding) C.Violet else C.Text, side = BAR_TAP)
+            else Chip("Двигать", sliding, onSlide, Lucide.MoveHorizontal)
+        }
+        IconTap(Lucide.X, "Убрать второй лог", onClose, tint = C.Text, side = BAR_TAP)
+    }
+}
+
+/**
+ * What to lay on the log opened: another pull of the same log, or another log and then one of its pulls. [mine] is the
+ * pull on the charts now, the one the second will lie on.
+ */
+@Composable
+private fun CompareDialog(file: File, d: LogData, mine: PullFinder.Pull?, low: Boolean, onClose: () -> Unit, onPick: (SecondLog, PullFinder.Pull?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var files by remember { mutableStateOf<List<File>?>(null) }
+    var picked by remember { mutableStateOf<Pair<String, LogData>?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
+    val pulls = d.pulls?.pulls.orEmpty()
+    // a pull of this log is to be had only beside another one
+    val here = mine != null && pulls.size > 1
+    var other by remember { mutableStateOf(!here) }
+    LaunchedEffect(Unit) {
+        files = withContext(Dispatchers.IO) {
+            File(ctx.getExternalFilesDir(null), "logs").listFiles().orEmpty().filter { it.name.endsWith(".csv") && it.absolutePath != file.absolutePath }.sortedByDescending { it.name }
+        }
+    }
+    fun open(f: File) {
+        if (busy != null) return
+        busy = f.name; failed = null
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { readLog(f, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }) } }
+                .onSuccess { o ->
+                    if (o.t.isEmpty() || o.series.isEmpty() || o.rate == null) failed = "В файле нет данных."
+                    // nothing to choose from: it goes on the charts as it is
+                    else if (o.pulls?.pulls.isNullOrEmpty() || mine == null) onPick(SecondLog(f.name, o, null), null)
+                    else picked = f.name to o
+                }
+                .onFailure { kg.forester.sg.ssm.SsmTrace.log("log read: $it"); failed = if (it is OutOfMemoryError) "лог слишком большой для этой магнитолы" else kg.forester.sg.data.Failure.text(it, "файл испорчен") }
+            busy = null
+        }
+    }
+    val elsewhere = rememberFilePicker { uri -> if (uri != null) scope.launch { copyCsv(ctx, uri, "compare")?.let(::open) ?: run { failed = "Не удалось открыть файл" } } }
+    CarAlertDialog(
+        onDismissRequest = onClose, textScrolls = false,
+        title = { T("С чем сравнить", 20.sp, weight = FontWeight.SemiBold) },
+        text = {
+            // each list from its top: the place in the logs' one hid the first pulls of the log picked there
+            val scroll = remember(picked, other) { androidx.compose.foundation.ScrollState(0) }
+            Column(Modifier.fillMaxWidth().cueScroll(C.Card, scroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // on a low screen it took the place of the first rows
+                if (mine != null && !low) T("На графиках сейчас разгон ${pulls.indexOf(mine) + 1}, второй ляжет на него по одинаковым оборотам. Потом его можно подвинуть.", 13.sp, C.Sub)
+                failed?.let { T(it, 14.sp, C.Orange) }
+                val o = picked
+                if (o != null) {
+                    PullRows(o.first, o.second, null) { i -> onPick(SecondLog(o.first, o.second, i), mine) }
+                    CompareRow("Весь лог, без привязки к разгону") { onPick(SecondLog(o.first, o.second, null), null) }
+                    CompareRow("Другой лог…") { picked = null }
+                } else {
+                    if (here) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Разгон этого лога", !other, { other = false }, Lucide.Gauge)
+                        Chip("Другой лог", other, { other = true }, Lucide.FileText)
+                    }
+                    if (!other) { PullRows(null, d, mine) { i -> onPick(SecondLog(file.name, d, i), mine) }; return@Column }
+                    CompareRow("Открыть CSV…") { elsewhere.openCsv() }
+                    val l = files
+                    if (l != null && l.isEmpty()) T("Других логов на магнитоле нет.", 14.sp, C.Sub)
+                    l?.take(MOST_FILES)?.forEach { f -> CompareRow(if (busy == f.name) "читаю…" else logLabel(f.name)) { open(f) } }
+                }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClose) { Text("Закрыть", color = C.Violet) } },
+        containerColor = C.Card, titleContentColor = C.Text, textContentColor = C.Text,
+    )
+}
+
+/** The pulls of a log, one a line, but the one it is compared with ([but]). */
+@Composable
+private fun PullRows(name: String?, d: LogData, but: PullFinder.Pull?, onPick: (Int) -> Unit) {
+    if (name != null) T(logLabel(name), 14.sp, C.Sub, weight = FontWeight.Medium)
+    d.pulls?.pulls.orEmpty().forEachIndexed { i, p -> if (p !== but) CompareRow(PullFinder.text(p, i + 1, d.startMs)) { onPick(i) } }
+}
+
+@Composable
+private fun CompareRow(text: String, onClick: () -> Unit) =
+    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).background(C.CardHi).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.CenterStart) { T(text, 15.sp, C.Text) }
+
+/** The list of logs to compare with is no archive: the newest of them. */
+private const val MOST_FILES = 60
+
 /** «мин 12.4», «макс 14.6»: a tap brings the cursor to it. */
 @Composable
 private fun MarkChip(name: String, v: Float, size: androidx.compose.ui.unit.TextUnit, low: Boolean, onClick: () -> Unit) = T("$name ${num(v)}", size, C.Text, maxLines = 1,
     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = !v.isNaN(), onClick = onClick).padding(horizontal = 6.dp, vertical = if (low) 0.dp else 4.dp))
 
-/** The cursor's line and a dot on each of [lanes] at the record nearest to it. */
-private fun DrawScope.drawCursor(win: LogWindow, lanes: List<Triple<LogSeries, Color, Pair<Float, Float>>>) {
+/** The cursor's line and a dot on each of [lanes] at the record nearest to it; for the [second] log only its dots. */
+private fun DrawScope.drawCursor(win: LogWindow, lanes: List<Triple<LogSeries, Color, Pair<Float, Float>>>, second: Boolean = false) {
     inset(left = GUTTER.toPx(), top = 0f, right = 0f, bottom = 0f) {
         val x = win.cursor.floatValue * size.width
-        drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
+        if (!second) drawLine(C.Text.copy(alpha = 0.7f), Offset(x, 0f), Offset(x, size.height), 1.5f,
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f)))
         lanes.forEach { (s, color, range) ->
-            val k = win.nearest(s)
-            if (k != null && !range.first.isNaN()) {
+            val k = if (second) win.near(s) else win.nearest(s)
+            if (k != null && !range.first.isNaN() && win.d.t[k] in win.w0..win.w1) {
                 val px = ((win.d.t[k] - win.w0) / (win.w1 - win.w0) * size.width).toFloat()
                 val py = size.height - (s.v[k] - range.first) / (range.second - range.first) * size.height
                 drawCircle(C.Ink, 6.5f, Offset(px, py))
@@ -1220,7 +1466,7 @@ private class CurveCache {
 
 private fun DrawScope.drawSeries(
     cache: CurveCache, t: DoubleArray, s: LogSeries, i0: Int, i1: Int, w0: Double, w1: Double,
-    min: Float, max: Float, color: Color, fill: Boolean, grid: Boolean = true,
+    min: Float, max: Float, color: Color, fill: Boolean, grid: Boolean = true, dash: PathEffect? = null,
 ) {
     val w = size.width; val h = size.height
     if (grid) for (k in 1..3) drawLine(C.Border.copy(alpha = 0.5f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
@@ -1229,7 +1475,15 @@ private fun DrawScope.drawSeries(
     c.trend?.let { drawPath(it, color.copy(alpha = 0.45f), style = Stroke(1.5f)) }
     for (p in c.dots) drawCircle(color, 3.5f, p)
     c.area?.let { drawPath(it, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(color.copy(alpha = 0.25f), Color.Transparent))) }
-    drawPath(c.line, color, style = Stroke(2.5f))
+    drawPath(c.line, color, style = Stroke(if (dash != null) 2f else 2.5f, pathEffect = dash))
+}
+
+private const val SECOND_CACHE = "2:"
+
+/** The second log's line in the range of the first; cut at the edges, it begins and ends where it will. */
+private fun DrawScope.drawSecond(cache: CurveCache, w: LogWindow, s: LogSeries, range: Pair<Float, Float>, color: Color, dashed: Boolean = false) = clipRect {
+    drawSeries(cache, w.d.t, s, w.i0, w.i1, w.w0, w.w1, range.first, range.second, color, fill = false, grid = false,
+        dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(7f, 5f)) else null)
 }
 
 /**

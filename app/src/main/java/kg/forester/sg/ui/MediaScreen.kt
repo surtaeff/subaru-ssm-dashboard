@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -133,8 +132,8 @@ fun MediaScreen() {
     val radio = rememberRadioUi(audio.radio)
     fun pick(s: String) {
         if (s == mode) return
-        // leaving the radio gives the tuner back (an opened one is closed; the FYT's is left as it is)
-        if (mode == "radio" && !radio.internet) scope.launch { audio.radio.off() }
+        // leaving the radio gives the tuner back
+        if (mode == "radio" && (!radio.internet || radio.ask == FmAsk.ASKING)) scope.launch { radio.turnOff() }
         mode = s; Repo.settings.mediaSource = s
         // one source at a time, like the head unit's own: the own player pauses when another source takes over. Files,
         // internet radio, Yandex and zaycev.net share it: Yandex and zaycev.net each pause what the others played, and they
@@ -150,7 +149,8 @@ fun MediaScreen() {
         }
         if (!keeps) LocalMusic.pause()
         if (s == "bt") scope.launch(start = CoroutineStart.UNDISPATCHED) { audio.bt.enter(byUser = true) } else audio.bt.leave()
-        if (radio.tuner && s == "radio" && !radio.internet) scope.launch(start = CoroutineStart.UNDISPATCHED) { audio.radio.on() }
+        // FM as picked last time, asked again where it was closed for the source before
+        if (s == "radio" && !radio.internet && !radio.demoFm) scope.launch(start = CoroutineStart.UNDISPATCHED) { radio.turnOn(ctx, byButton = false) }
     }
     // opened on Bluetooth: the sound is routed to the phone, nothing plays until the driver asks (a unit with its own sources keeps it as it is).
     // The probes changed the answer: the old backend gives back what it took (Microntek's channel), the new one takes over
@@ -159,6 +159,20 @@ fun MediaScreen() {
         routed?.bt?.leave()
         routed = audio
         if (mode == "bt" && !audio.ownSources) audio.bt.enter(byUser = false)
+    }
+    // a source turned on by voice: the page is that source's, not the one left on it
+    val told by kg.forester.sg.service.Voice.sourcePicked.collectAsState()
+    LaunchedEffect(told) {
+        val s = Repo.settings.mediaSource
+        if (told == 0 || modes.none { it.first == s }) return@LaunchedEffect
+        if (s == "radio") radio.followPick(ctx)
+        mode = s
+    }
+    // the unit's radio plays already (the app was started again over it): the page takes it up instead of saying it is off.
+    // Only as the page opens: later a closed tuner has been left for another source
+    LaunchedEffect(radio) {
+        if (mode == "radio" && radio.closed && withContext(Dispatchers.IO) { audio.radio.playsNow == true } && mode == "radio" && radio.closed)
+            radio.turnOn(ctx, byButton = false)
     }
     // another app started playing (Yandex Music from its own screen, a voice command): offer to show it
     var other by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -208,7 +222,7 @@ fun MediaScreen() {
                 RoundIcon(if (panel) Lucide.PanelRightClose else Lucide.PanelRightOpen, if (panel) "Скрыть список" else "Список", panel) { panel = !panel }
             } }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.weight(1f).fillMaxWidth()) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) { val listWidth = panelWidth(maxWidth); Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Crossfade(mode, label = "mode") { m ->
                         when (m) {
@@ -232,7 +246,7 @@ fun MediaScreen() {
                         Spacer(Modifier.width(16.dp))
                         Box(Modifier.fillMaxHeight().width(1.dp).background(C.Hair.copy(alpha = 0.08f)))
                         Spacer(Modifier.width(16.dp))
-                        Box(Modifier.width(420.dp).fillMaxHeight()) {
+                        Box(Modifier.width(listWidth).fillMaxHeight()) {
                             when (mode) {
                                 "bt" -> BluetoothPanel()
                                 "radio" -> RadioPanel(radio)
@@ -244,7 +258,7 @@ fun MediaScreen() {
                         }
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -303,6 +317,15 @@ internal fun RoundIcon(icon: ImageVector, label: String, selected: Boolean = fal
 // --- the player's parts -------------------------------------------------------------------------------
 
 /**
+ * The cover as tall as its row, but the words beside it keep the room for a frequency and the FM / internet pills: with
+ * the list open the cover took the width and left «Инте…» of them, on 800×480 nothing at all.
+ */
+internal fun coverSide(width: Dp, height: Dp): Dp = minOf(height, maxOf(width - 22.dp - 228.dp, width * 0.34f))
+
+/** The list's width beside the player: on a screen narrower than 1024 less than 420, or the player's last button had no room. */
+internal fun panelWidth(width: Dp): Dp = minOf(420.dp, (width - 33.dp) * 0.45f)
+
+/**
  * The left of the player: [cover] (swipe it for the next / previous one), the [info] beside it, [middle] (the
  * spectrum and seek bar, the radio's scale) and the [controls].
  */
@@ -315,9 +338,9 @@ internal fun Hero(
     controls: @Composable RowScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { val side = coverSide(maxWidth, maxHeight); Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true)
+                Modifier.size(side)
                     .pointerInput(onNext, onPrev) {
                         var dx = 0f
                         detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
@@ -329,7 +352,7 @@ internal fun Hero(
             Spacer(Modifier.width(22.dp))
             // a large UI scale: the big frequency or title shrinks with the rest instead of being cut at the bottom
             ShrinkToFit(Modifier.weight(1f).fillMaxHeight()) { Column(content = info) }
-        }
+        } }
         Spacer(Modifier.height(10.dp))
         middle()
         Spacer(Modifier.height(8.dp))
