@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta30",
- "name": "1.0-beta30",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta30/subaru-ssm-dashboard.apk",
- "size": 90416901,
- "notes": "Просмотр лога: до восьми графиков сразу, таблица со всеми параметрами, больше места на экране. AFR 25 после пуска на прогретом моторе больше не показывается. Естественный голос не занимает слабые магнитолы.",
+ "tag": "v1.0-beta31",
+ "name": "1.0-beta31",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta31/subaru-ssm-dashboard.apk",
+ "size": 90417013,
+ "notes": "Таблица лога: свой набор параметров, цвет от зелёного к красному, минимум и максимум на любом экране. На магнитолах NWD радио и музыка с телефона не выключаются при переходе между разделами. Связь быстрее возвращается после запуска двигателя.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "d12d4f5f1bd36d50f2c3ad8014ed9973e13ff39bc6bab9c0c2882fbdb3f4fd12"
+ "sha256": "b4eded7152edbe0bd9843de9a7914e149f3b6e5ede8b06f4311748e403bcb164"
 }
