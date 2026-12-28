@@ -47,7 +47,7 @@ object RunTrail {
                 previous(text, alive, now)?.let {
                     SsmTrace.log(it, keep = true)
                     // a run that ended on its own in the middle of things, and soon came back: kept for the next logs too
-                    if (abrupt(text, alive, now)) CrashHistory.add(it)
+                    if (abrupt(text, alive, now, version)) CrashHistory.add(it)
                 }
             }
         }
@@ -93,15 +93,29 @@ object RunTrail {
 
     /**
      * Did the run before end abruptly: back within [ABRUPT_MS] of its last sign of life (a crash and a sticky restart,
-     * not a night asleep), and its last event is not a clean end.
+     * not a night asleep), and its last event is not a clean end. Nor is an update one: Android ends the old [version]'s
+     * process to put the new one in (unless that run names a crash).
      */
-    fun abrupt(text: String, aliveMs: Long, nowMs: Long): Boolean {
+    fun abrupt(text: String, aliveMs: Long, nowMs: Long, version: String? = null): Boolean {
         val last = text.lines().lastOrNull { it.isNotBlank() } ?: return false
         if (aliveMs <= 0 || nowMs - aliveMs !in 0..ABRUPT_MS) return false
+        val was = STARTED.find(text)?.groupValues?.get(1)
+        if (was != null && version != null && version != "?" && was != "?" && was != version && !namesCrash(text)) return false
         return CLEAN_ENDS.none { last.contains(it) }
     }
 
+    private val STARTED = Regex("""process start: CarPulse (\S+), pid""")
+
+    /** A crash of that run itself, as [CrashLog]'s handler notes it. */
+    fun namesCrash(text: String) = " crash in \"" in text
+
+    /** The last event is the person's swipe in the list of recent apps (the unit's «close all» counts as one). */
+    fun swipedAway(text: String) = text.lineSequence().lastOrNull { it.isNotBlank() }?.contains("service: task removed") == true
+
     const val ABRUPT_MS = 10 * 60_000L
+
+    /** How [previous] starts, by which [CrashHistory] knows an end without a trace. */
+    const val PREVIOUS = "the previous run:"
 
     /**
      * What the log says about the run before: when it last showed life ([aliveMs], the file's time) against this start
@@ -114,7 +128,7 @@ object RunTrail {
         val alive = if (aliveMs > 0) SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date(aliveMs)) else "?"
         val shown = ls.takeLast(SHOWN)
         val cut = if (ls.size > shown.size) "  … ${ls.size - shown.size} earlier\n" else ""
-        return "the previous run: last sign of life $alive$ago, its last events:\n$cut" + shown.joinToString("\n") { "  $it" }
+        return "$PREVIOUS last sign of life $alive$ago, its last events:\n$cut" + shown.joinToString("\n") { "  $it" }
     }
 }
 

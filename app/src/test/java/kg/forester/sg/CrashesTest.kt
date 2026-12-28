@@ -185,6 +185,46 @@ class CrashesTest {
         assertTrue(RunTrail.abrupt("11-25 16:56:39.212 process start: CarPulse 1.0-beta14, pid 12075\n", now - 1000L, now))
     }
 
+    private fun trail(i: Int, last: String) = RunTrail.previous(
+        "12-27 16:45:23.898 process start: CarPulse 1.0-beta29, pid $i\n12-27 16:49:24.880 $last\n", 1_000_000L + i, 1_060_000L + i)!!
+
+    @Test fun endsWithoutACauseDontPushACrashOut() {
+        // Алекс, NBRM9WKE, 2026-12-28: five of the six places held runs the person had swiped away or that just ended
+        var list = CrashHistory.added(emptyList(), "the run before crashed:\nboom\n  at x.y(Z.kt:1)", 1_000_000L)
+        for (i in 1..9) list = CrashHistory.added(list, trail(i, if (i % 2 == 0) "service: task removed" else "activity: start"), 1_000_000L + i)
+        assertEquals(CrashHistory.MAX_ENTRIES, list.size)
+        assertTrue("the crash stays", list.first().text.contains("boom"))
+        // the swiped away go first, then the oldest of the rest
+        assertEquals(listOf(1, 3, 5, 7, 9).map { trail(it, "activity: start") }, list.drop(1).map { it.text })
+    }
+
+    @Test fun anEndWhoseTrailNamesACrashOrAStallCountsAsOne() {
+        assertFalse(CrashHistory.causeless(trail(1, "crash in \"main\": java.lang.RuntimeException: Unable to create service")))
+        assertFalse(CrashHistory.causeless(trail(1, "main thread blocked for 4.2 s at x.y(Z.kt:1)")))
+        assertFalse(CrashHistory.causeless("crash in the system log (an earlier run of this app):\n  Fatal signal 11"))
+        assertFalse(CrashHistory.causeless("exit: ANR at 12-27 10:00:00, importance 100"))
+        assertTrue(CrashHistory.causeless(trail(1, "service: task removed")))
+        assertTrue(CrashHistory.causeless(trail(1, "usb: closing")))
+    }
+
+    @Test fun onlyCrashesStillDropTheOldest() {
+        var list = emptyList<CrashHistory.Entry>()
+        for (i in 1..8) list = CrashHistory.added(list, "the run before crashed:\nboom $i", 1_000_000L + i)
+        assertEquals((3..8).map { "the run before crashed:\nboom $it" }, list.map { it.text })
+    }
+
+    @Test fun anUpdateIsNoAbruptEnd() {
+        val now = 10_000_000L
+        val run = "12-28 07:56:48.446 process start: CarPulse 1.0-beta29, pid 2470\n12-28 07:59:28.060 activity: start\n"
+        assertFalse("another version started: Android ended the old one to put it in", RunTrail.abrupt(run, now - 26_000L, now, "1.0-beta33"))
+        assertTrue(RunTrail.abrupt(run, now - 26_000L, now, "1.0-beta29"))
+        // a long run whose first line has left the trail, or a start that doesn't know its version: as before
+        assertTrue(RunTrail.abrupt("12-28 07:59:28.060 activity: start\n", now - 26_000L, now, "1.0-beta33"))
+        assertTrue(RunTrail.abrupt(run, now - 26_000L, now, "?"))
+        // it crashed and was then updated: told all the same
+        assertTrue(RunTrail.abrupt(run + "12-28 07:59:29.000 crash in \"main\": java.lang.NullPointerException\n", now - 26_000L, now, "1.0-beta33"))
+    }
+
     @Test fun aReopenedCableIsToldOnceAMinute() {
         val t = TrailThrottle(60_000L)
         assertTrue(t.due("/dev/bus/usb/001/002", 0L))

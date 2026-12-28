@@ -48,15 +48,37 @@ object CrashHistory {
     fun format(list: List<Entry>): String = list.joinToString("") { "$MARK${it.atMs} ${it.run}\n${it.text}\n" }
 
     /**
-     * [list] and [text] at [nowMs] from the process [run]: the old ones out, the newest [MAX_ENTRIES] kept (in the order
-     * they came, not by their clock), a huge one cut. One "from the future" stays: a head unit without a clock battery
-     * starts at some default date, and the entries of before the restart are no older for that.
+     * [list] and [text] at [nowMs] from the process [run]: the old ones out, [MAX_ENTRIES] kept (in the order they came,
+     * not by their clock; which ones, see [fitted]), a huge one cut. One "from the future" stays: a head unit without a
+     * clock battery starts at some default date, and the entries of before the restart are no older for that.
      */
     fun added(list: List<Entry>, text: String, nowMs: Long, run: Long = RUN): List<Entry> {
         val t = text.trimEnd().let { if (it.length > MAX_ENTRY_CHARS) it.take(MAX_ENTRY_CHARS) + "\n  … cut" else it }
         // a line that starts like the separator must not split the entry when it is read back
         val safe = t.lines().joinToString("\n") { if (it.startsWith(MARK)) " $it" else it }
-        return (list.filter { fresh(it, nowMs) } + Entry(nowMs, safe, run)).takeLast(MAX_ENTRIES)
+        return fitted(list.filter { fresh(it, nowMs) } + Entry(nowMs, safe, run))
+    }
+
+    /**
+     * Over [MAX_ENTRIES] the runs the person swiped away go first, then the ends without a cause, then the oldest. In the
+     * logs of 2026-12 such ends came some fifteen to one crash, and a day of them (five on Алекс's unit, 2026-12-28) took
+     * the places of the traces this file is for.
+     */
+    private fun fitted(list: List<Entry>): List<Entry> {
+        val out = list.toMutableList()
+        while (out.size > MAX_ENTRIES) {
+            val i = out.indexOfFirst { causeless(it.text) && RunTrail.swipedAway(it.text) }.takeIf { it >= 0 }
+                ?: out.indexOfFirst { causeless(it.text) }.takeIf { it >= 0 } ?: 0
+            out.removeAt(i)
+        }
+        return out
+    }
+
+    /** Only the trail of a run that ended: no trace in it, no crash named, and the main thread not stuck at its end. */
+    fun causeless(text: String): Boolean {
+        if (!text.startsWith(RunTrail.PREVIOUS)) return false
+        val last = text.lineSequence().lastOrNull { it.isNotBlank() }.orEmpty()
+        return !RunTrail.namesCrash(text) && "main thread blocked" !in last && "main thread still blocked" !in last
     }
 
     /** Not older than [KEEP_MS] at [nowMs]; one stamped later than [nowMs] counts as fresh (the clock went back). */
