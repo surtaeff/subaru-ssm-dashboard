@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta33",
- "name": "1.0-beta33",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta33/subaru-ssm-dashboard.apk",
- "size": 90444180,
- "notes": "Сравнение разгонов работает с логами RomRaider и JDMScan: разгоны в них находятся сами и совмещаются по оборотам, можно сравнивать логи разных программ. Наддув больше не пропадает из списка разгонов, если давление выбрано в барах. Без датчика педали полным газом считается 85 % дросселя.",
+ "tag": "v1.0-beta34",
+ "name": "1.0-beta34",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta34/subaru-ssm-dashboard.apk",
+ "size": 90446661,
+ "notes": "ГБО: можно указать обороты, с которых блок возвращается на бензин. Предупреждение о полном газе на холодной АКПП. Яркие цвета в таблице лога на светлой теме. «Мотор не прогрет» больше не срабатывает при обычном трогании. Правая сторона AVCS в списках названа полностью.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "887eadd58cc585cfad67e0e8dceb8023812708808364767a77070d72b45c720d"
+ "sha256": "210b52d4e0439f65ace7faf8eca9282362cf69ad91c862bb3801cda6a4859bd5"
 }
