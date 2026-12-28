@@ -22,7 +22,8 @@ import java.nio.file.Files
 
 /** «Лог для настройщика», power by airflow, the lean-on-boost text and «Доработки машины». */
 class TunerAndModsTest {
-    private val offered = LogColumns.all.map { it.key }
+    /** With nothing on the rear O2 input (beta35: its columns come with that setting). */
+    private val offered = LogColumns.all.map { it.key } - setOf("afr_ext", "rear_o2_v")
 
     @Test fun tunerPresetIsTheTuningSet() {
         val keys = LogColumns.tunerKeys(offered, widebandOn = false, turbo = true, automatic = false)
@@ -33,6 +34,10 @@ class TunerAndModsTest {
         // every key is a real column, in the order of the list
         assertTrue(keys.all { it in offered })
         assertEquals(offered.filter { it in keys }, keys)
+        // the external gauge goes beside the stock sensor's AFR, not instead of it
+        val ext = LogColumns.tunerKeys(LogColumns.all.map { it.key }, widebandOn = false, turbo = true, automatic = false)
+        assertEquals(setOf("afr_ext"), ext.toSet() - keys.toSet())
+        assertTrue("afr" in ext)
     }
 
     @Test fun tunerPresetTakesTheWidebandTheGearAndLeavesTurboColumnsOnAnNa() {

@@ -19,7 +19,7 @@ enum class LogRole {
             "throttle_pct" -> THROTTLE
             "boost_kpa" -> BOOST
             "fbkc_deg" -> FBKC
-            "wideband_afr" -> WIDEBAND
+            "wideband_afr", "afr_ext" -> WIDEBAND
             "afr" -> AFR
             "gear" -> GEAR
             "coolant_c" -> COOLANT

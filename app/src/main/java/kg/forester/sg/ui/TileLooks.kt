@@ -262,7 +262,7 @@ fun tripAvgState(key: String): State<Float?> {
         derivedStateOf {
             if (!on) null else all.value[key]?.let { a ->
                 kg.forester.sg.data.DistanceUnits.kindOfMetric(key)?.let { kg.forester.sg.data.DistanceUnits.shown(it, a) }
-                    ?: if (key == "afr") kg.forester.sg.data.Mixture.shown(a) else a
+                    ?: if (key == "afr" || key == "afrExt") kg.forester.sg.data.Mixture.shown(a) else a
             }
         }
     }

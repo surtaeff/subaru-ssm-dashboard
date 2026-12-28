@@ -236,8 +236,24 @@ private fun HomeCluster(
                 }
             }
             else Box(Modifier.matchParentSize().border(2.dp, C.Purple, Rounded))
+            // one tap for all the cards' lowest and highest: only while there is something to forget
+            if (!edit && Repo.settings.feature("minmax") && LocalFrozen.current == null && rememberRangesKept()) Box(
+                Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 49.dp).size(48.dp).clip(RoundedCornerShape(12.dp)).clickable { resetRanges() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(C.Card.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.RotateCcw, "Сбросить мин/макс", tint = C.Sub, modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
+}
+
+/** Some card has a lowest and a highest kept: changes only when the first one comes or all of them go. */
+@Composable
+private fun rememberRangesKept(): Boolean {
+    val trip = Repo.tripRange.collectAsState()
+    return remember { androidx.compose.runtime.derivedStateOf { trip.value.isNotEmpty() } }.value
 }
 
 /** The 3D car; it reads the readings where it draws them, a new one recomposes nothing. */
@@ -513,7 +529,7 @@ internal fun shownTripRange(key: String, v: Float?, all: Map<String, Pair<Float,
         // the speed's extremes by the same factor as the speed beside them (SpeedShown; by GPS too, near enough)
         val f = if (key == "speed") kg.forester.sg.data.SpeedShown.factor else 1f
         kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first * f, kept.second * f) }
-        ?: if (key == "afr") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
+        ?: if (key == "afr" || key == "afrExt") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
     minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
 }
 

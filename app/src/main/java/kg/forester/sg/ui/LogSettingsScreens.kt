@@ -628,6 +628,8 @@ private fun AppearanceSettings() {
             if (barEditor == "top") TopBarEditorDialog { barEditor = "" }
             if (barEditor == "bottom") BottomBarEditorDialog { barEditor = "" }
             Spacer(Modifier.height(14.dp))
+            FloatSettings()
+            Spacer(Modifier.height(14.dp))
             TopIconsSettings()
             Spacer(Modifier.height(14.dp))
             CarouselSettings()
@@ -846,22 +848,13 @@ private fun CarModsSettings() {
         s.carMods = m; mods = m
         if (old.boostKey != m.boostKey) kg.forester.sg.service.RulesHost.forgetBoostNorms(ctx)
     }
-    SettingHint("Подсказки и ошибки учитывают доработки: снятый катализатор, даунпайп на стоковой прошивке, другой впуск. " +
-        "После смены выпуска, турбины или прошивки обычный наддув и выход на наддув выучиваются заново.")
-    Spacer(Modifier.height(6.dp))
-    T("Катализатор снят", 14.sp)
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("в апайпе", mods.catUpPipe, { save(mods.copy(catUpPipe = !mods.catUpPipe)) })
-        Chip("передний", mods.catFront, { save(mods.copy(catFront = !mods.catFront)) })
-        Chip("задний", mods.catRear, { save(mods.copy(catRear = !mods.catRear)) })
+    SettingHint("Отметьте, что на машине уже изменено: приложение не станет принимать доработку за неисправность. На работу мотора " +
+        "отметки не влияют. После смены выпуска, турбины или прошивки обычный наддув и выход на наддув выучиваются заново.")
+    Spacer(Modifier.height(4.dp))
+    kg.forester.sg.data.CarMods.PARTS.forEach { p ->
+        ModRow(p, p.on(mods)) { if (it != p.on(mods)) save(p.flip(mods)) }
     }
-    Spacer(Modifier.height(6.dp))
-    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Chip("Даунпайп", mods.downpipe, { save(mods.copy(downpipe = !mods.downpipe)) })
-        Chip("Впуск с другим корпусом ДМРВ", mods.intake, { save(mods.copy(intake = !mods.intake)) })
-        Chip("Турбина больше штатной", mods.bigTurbo, { save(mods.copy(bigTurbo = !mods.bigTurbo)) })
-    }
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(10.dp))
     T("Термостат", 14.sp)
     SettingHint("С холодным термостатом антифриз на трассе зимой держится ниже 80°. Предупреждение о холодном моторе и проверка термостата " +
         "считают прогрев по нему, перегрев считается как обычно")
@@ -876,10 +869,28 @@ private fun CarModsSettings() {
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         kg.forester.sg.data.CarMods.Tune.entries.forEach { t -> Chip(t.title, mods.tune == t, { save(mods.copy(tune = t)) }) }
     }
+    Spacer(Modifier.height(4.dp))
+    T(kg.forester.sg.data.CarMods.TUNE_HINT, 12.sp, C.Sub)
     Spacer(Modifier.height(6.dp))
     // set where they are used: the fuel count and the dyno
     InfoRow("Форсунки, cc/мин («Машина и адаптер» → «Топливо»)", if (s.injectorCc > 0) "${s.injectorCc}" else "штатные")
     InfoRow("Масса машины («Замеры» → «Диностенд»)", "${s.massKg} кг")
+}
+
+/** One mod: the part, both of its states to choose from, and in words what the choice changes (all of it, not cut to a line). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ModRow(p: kg.forester.sg.data.CarMods.Part, on: Boolean, set: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        T(p.title, 14.sp)
+        Spacer(Modifier.height(4.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(p.no, !on, { set(false) })
+            Chip(p.yes, on, { set(true) })
+        }
+        Spacer(Modifier.height(3.dp))
+        T(p.what, 12.sp, C.Sub)
+    }
 }
 
 /** Where the mini player goes, or none. */
@@ -1485,6 +1496,8 @@ private fun TcuRateSetting() {
                 T(if (n == 0) "Этот ЭБУ не отдаёт ток клапанов AVCS" else "Клапанов с током: $n", 12.sp, if (n == 0) C.Orange else C.Sub)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        RearWidebandSetting()
         // a manual gearbox has no transmission unit to poll (EcuService skips pollTcu with gearbox "mt")
         if (!mt) {
         Spacer(Modifier.height(10.dp))

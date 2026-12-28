@@ -131,6 +131,18 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
     /** No value but the rare ones is shown older than this: three turns of the rest, [LIMIT_MIN_MS] at least. */
     fun limitMs(read: IntArray): Long = maxOf(LIMIT_MIN_MS, 3 * turnMs(read))
 
+    /** Told of every new plan: the cards' dots show it ([kg.forester.sg.data.PollPace]). */
+    var onPlan: ((Map<Int, Int>) -> Unit)? = null
+
+    /** How often each address of [read] is asked for, ms: 0 in every round (the knock pair, every second one, too). */
+    fun paces(read: IntArray): Map<Int, Int> {
+        use(read)
+        val out = HashMap<Int, Int>()
+        for (a in hot) out[a] = 0
+        for (p in pieces) for (a in p.addrs) out[a] = p.paceMs
+        return out
+    }
+
     /** About how long the rest of [read] takes to come round once. */
     fun turnMs(read: IntArray): Long = (rounds(read) * roundMs).toLong()
 
@@ -156,6 +168,7 @@ internal class SlowPoll(private val kline: Boolean = false, private val slice: I
         key = list
         hot = hotOf(list.toHashSet())
         pieces = piecesOf(list)
+        onPlan?.invoke(paces(read))
     }
 
     private fun hotOf(read: Set<Int>): Set<Int> {

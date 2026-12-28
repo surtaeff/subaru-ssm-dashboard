@@ -52,6 +52,9 @@ data class GuardState(
     val avcsInL: Float? = null,
     val avcsExL: Float? = null,
     val avcsExR: Float? = null,
+    /** The AFR of an aftermarket wideband wired to the rear O2 input ([kg.forester.sg.data.RearWb]), its voltage; null = off or not read. */
+    val afrExt: Float? = null,
+    val rearO2V: Float? = null,
     /** «AVCS: обе стороны» is on, and this ECU lists none of the other camshafts: the card says so instead of nothing. */
     val avcsOthersMissing: Boolean = false,
     /** The other sides are read apart from the stream, and their last read is not of now ([kg.forester.sg.data.RrAge]). */
@@ -89,7 +92,7 @@ data class GuardState(
  * kept is what was learned or decided (IAM, the turbo latch, the cool-down).
  */
 fun GuardState.afterLinkLoss() = copy(fbkc = null, flkc = null, oilC = null, oilEstimated = true, targetBoostKpa = null,
-    avcsInL = null, avcsExL = null, avcsExR = null, avcsOthersMissing = false, avcsOthersOld = false, misfires = null,
+    avcsInL = null, avcsExL = null, avcsExR = null, afrExt = null, rearO2V = null, avcsOthersMissing = false, avcsOthersOld = false, misfires = null,
     ocvInR = null, ocvInL = null, ocvExR = null, ocvExL = null, noIam = false, noTarget = false, afrWaiting = false, atmStandIn = false)
 
 /** Highest (and lowest) values since the start of the trip or the last reset. */
@@ -105,7 +108,18 @@ data class Peaks(
     val knockDeg: Float? = null,
     val leanAfrUnderBoost: Float? = null,
     val sinceMs: Long = System.currentTimeMillis(),
-)
+) {
+    val empty: Boolean get() = copy(sinceMs = 0L) == Peaks(sinceMs = 0L)
+
+    /** The peaks of both, since the earlier of them. */
+    fun with(o: Peaks): Peaks {
+        fun f(a: Float?, b: Float?) = if (a == null) b else if (b == null) a else maxOf(a, b)
+        fun i(a: Int?, b: Int?) = if (a == null) b else if (b == null) a else maxOf(a, b)
+        return Peaks(f(boostBar, o.boostBar), i(rpm, o.rpm), f(mafGs, o.mafGs), f(loadGRev, o.loadGRev), i(speedKmh, o.speedKmh),
+            i(intakeC, o.intakeC), i(coolantC, o.coolantC), i(atfC, o.atfC), listOfNotNull(knockDeg, o.knockDeg).minOrNull(),
+            f(leanAfrUnderBoost, o.leanAfrUnderBoost), minOf(sinceMs, o.sinceMs))
+    }
+}
 
 /**
  * Watches the engine between polls: reads IAM and the knock corrections, estimates the oil temperature, keeps
@@ -257,11 +271,14 @@ class EngineGuard {
             // «AVCS: обе стороны»: the left intake (the standard AVCS byte 0x3C is the right one) and the exhausts where
             // the ECU lists them (its capability bits, RomRaider.available): 1 to 3 bytes more per poll, so only when asked
             *avcsRoles(Repo.settings.avcsBoth).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
+            // «ШДК на входе второй лямбды»: the rear O2 input's voltage, 2 bytes more per poll, so only when asked
+            pick("rearO2", kg.forester.sg.data.RearWb.PARAM)?.takeIf { Repo.settings.rearWb }?.let { "rearO2" to it },
             // «Ток клапанов AVCS»: the valve currents the ECU gives (its bits, or AvcsProbe's read), 1 to 4 bytes more per poll
             *ocvRoles(Repo.settings.avcsCurrent).mapNotNull { (role, id) -> pick(role, id)?.let { role to it } }.toTypedArray(),
             // «Запись лога кнопкой обогрева»: the switch byte 0x64, one address for all eight bits, only while the option is on
             *DefogLog.SWITCHES.mapNotNull { (bit, id) -> pick("sw64_$bit", id)?.takeIf { Repo.settings.logByDefogger }?.let { "sw64_$bit" to it } }.toTypedArray(),
         ).toMap() + CustomParam.STAND_IN.mapNotNull { r -> pick(r)?.let { r to it } }
+        kg.forester.sg.data.PollPace.roleIds = roles.mapValues { it.value.id }
         // «Engine oil temperature» first, then «Oil temperature», then the rest (measured, pulse sensor, calculated…)
         oilObdb = if (roles["oil"] != null) emptyList() else list
             .filter { it.id.startsWith(kg.forester.sg.ssm.Obdb.PREFIX) && it.units == "°C" && oilName.containsMatchIn(it.name) && !notOil.containsMatchIn(it.name) }
@@ -475,6 +492,9 @@ class EngineGuard {
     /** Role → the parameter id read for it (IAM, FBKC…), for the log: those already have a column of their own. */
     fun roleIds(): Map<String, String> = roles.mapValues { it.value.id }
 
+    /** Role → the addresses read for it: the dots of the cards go by them ([kg.forester.sg.data.PollPace]). */
+    fun roleAddresses(): Map<String, IntArray> = roles.mapValues { it.value.addresses }
+
     /** The rail's height over the manifold at idle, learnt each drive; what it should stay at under boost. */
     private var fuelDpIdle: Float? = null
     private var fuelDpLowSince = 0L
@@ -646,6 +666,7 @@ class EngineGuard {
         val fbkc = side("fbkc")?.takeIf { it in -16f..2f }
         val flkc = side("flkc")?.takeIf { it in -16f..2f }
         val target = targetBoost(e)
+        val rearV = side("rearO2")
 
         // --- turbo heat and cool-down
         val gauge = e.gaugeKpa ?: 0f
@@ -791,6 +812,7 @@ class EngineGuard {
             oilC = oil, oilEstimated = oilEcu == null, cold = cold, turbo = turbo, turboCar = turboCar, heat = heat, cooldownSec = cooldown,
             warmupMin = warmupMin ?: g.warmupMin, warmC = warmC,
             avcsInL = avcsInL, avcsExL = avcsExL, avcsExR = avcsExR,
+            rearO2V = rearV, afrExt = kg.forester.sg.data.RearWb.afr(rearV, s.rearWb0, s.rearWb5),
             avcsOthersMissing = s.avcsBoth && AVCS_ROLES.keys.none { it in roles } && roles.isNotEmpty(),
             avcsOthersOld = s.avcsBoth && AVCS_ROLES.keys.any { r -> roles[r]?.let { kg.forester.sg.data.RrAge.old(it.id, kg.forester.sg.data.RrAge.SIDES_MS) } == true },
             ocvInR = ocv("ocvInR"), ocvInL = ocv("ocvInL"), ocvExR = ocv("ocvExR"), ocvExL = ocv("ocvExL"),
@@ -807,13 +829,14 @@ class EngineGuard {
         )
         if (rules) {
             skippedMerged = false
-            Repo.peaks.value = peaksWith(Repo.peaks.value, e, t)
+            // (in one step: «Сбросить мин/макс» comes from the screen's thread)
+            Repo.peaks.update { peaksWith(it, e, t) }
             updateRange(e, t, now)
             val ctx = kg.forester.sg.ui.ScreenRenderer.ctxNow()
             updateTableRange(ctx, rpm)
             customAlarms(ctx, now)
         } else if (fresh.isNotEmpty()) {
-            Repo.peaks.value = peaksWith(Repo.peaks.value, e, t, merged = true)
+            Repo.peaks.update { peaksWith(it, e, t, merged = true) }
             updateRange(e, t, now, fresh)
             val ctx = kg.forester.sg.ui.ScreenRenderer.ctxNow()
             updateTableRange(ctx, rpm, fresh)
@@ -885,7 +908,7 @@ class EngineGuard {
     private fun updateRange(e: EcuSnapshot, t: TcuSnapshot?, nowMs: Long, fresh: Set<String>? = null) {
         if ((e.rpm ?: 0) < 400) return
         val now = rangeSample(e, t, Repo.trip.value, Repo.gps.value, Repo.guard.value)
-        Repo.tripRange.value = rangeWith(Repo.tripRange.value, now, fresh)
+        Repo.tripRange.update { rangeWith(it, now, fresh) }
         // the averages are by samples: a pull's short frames, 30 a second, would weigh more than the drive around it
         if (fresh != null) return
         for ((k, v) in now) tripStats.add(k, v)
@@ -918,7 +941,8 @@ class EngineGuard {
             if (r != null && v in r.first..r.second) continue
             (next ?: HashMap(old).also { next = it })[key] = if (r == null) v to v else minOf(r.first, v) to maxOf(r.second, v)
         }
-        next?.let { Repo.tableRange.value = it }
+        // reset meanwhile: this sample is left out, the next one starts anew
+        next?.let { Repo.tableRange.compareAndSet(old, it) }
     }
 
     private val alarmWatch = kg.forester.sg.data.AlarmWatch()
@@ -977,7 +1001,7 @@ class EngineGuard {
             "oil" to g.oilC,
             // the other plain readings a card shows (the styled cards promise their trip figures on every one of them)
             "injDuty" to e.injDutyPct, "throttleMotor" to e.throttleMotorPct, "gaugeKpa" to e.gaugeKpa,
-            "iamV" to g.iam, "fbkc" to g.fbkc, "flkc" to g.flkc, "targetBoost" to g.targetBoostKpa,
+            "afrExt" to g.afrExt, "iamV" to g.iam, "fbkc" to g.fbkc, "flkc" to g.flkc, "targetBoost" to g.targetBoostKpa,
             // of now only: an average would count one read of the transmission in every sample until the next
             "lockupPct" to TcuAge.fast(t, e)?.lockUpPct, "slip" to TcuAge.fast(t, e)?.slipPct, "transfer" to TcuAge.fast(t, e)?.transferPct,
         )
@@ -1075,6 +1099,8 @@ class EngineGuard {
             for (p in watched) {
                 val r = names[p.id].orEmpty()
                 val into = when {
+                    // (the one of them the driver may make rarer: no rule lives off it)
+                    "rearO2" in r && rates["afrExt"] == kg.forester.sg.data.PollRate.RARE -> medium
                     r.any { it in EVERY_ROLES } || (!kline && "afrTarget" in r) -> every
                     p.units == "°C" || r.any { it in CALM_ROLES } -> calm
                     p.id in ticked || r.any { it in MEDIUM_ROLES } -> medium
@@ -1250,7 +1276,7 @@ class EngineGuard {
         val SLOW_ROLES = MISFIRE_IDS.indices.map { "mf${it + 1}" }
 
         /** Roles that plain requests in turns ask for in every round: the driver's own address for a needle, what the fuel is counted from. */
-        private val EVERY_ROLES = setOf("maf", "throttle", "afr", "injQty") + DefogLog.SWITCHES.keys.map { "sw64_$it" }
+        private val EVERY_ROLES = setOf("maf", "throttle", "afr", "injQty", "rearO2") + DefogLog.SWITCHES.keys.map { "sw64_$it" }
         /** Roles that move with the pedal or the road. */
         private val MEDIUM_ROLES = setOf("target", "afrTarget", "flkc", "gearEcu", "mafV", "fpDuty", "latG", "yaw", "injPw", "timing")
         /** Roles that move over many seconds, and the counters whose rises MisfireWatch adds up over a minute. */

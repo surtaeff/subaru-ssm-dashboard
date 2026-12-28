@@ -312,6 +312,7 @@ class EcuService : Service() {
         // the runs and the map want every GPS fix the receiver gives, the rest once a second
         scope.launch(Dispatchers.Main) { Addons.state.map { GpsRate.ms(it.on) }.distinctUntilChanged().drop(1).collect { startGps() } }
         wakeWatch.start(scope)
+        FloatWidgets(this).start(scope)
         scope.launch { headUnitWatch() }
         scope.launch(Dispatchers.Main) {
             while (isActive) { delay(30_000); runCatching { gpsWatchdog() }; runCatching { Voice.ensure(this@EcuService) } }
@@ -2140,6 +2141,7 @@ class EcuService : Service() {
             val slow = client.transport.maxReadAddrs == 1
             client.wholeValues = { ecuWatch.wholeValues() }
             val slowPoll = SlowPoll(kline = !slow)
+            slowPoll.onPlan = { kg.forester.sg.data.PollPace.plan.value = kg.forester.sg.data.PollPace.Plan(it, guard.roleAddresses()) }
             /**
              * Plain requests on a K-line cable: short ones, the needles in each and the rest in turn. For an ECU that lets
              * requests pass too (the A41009: about 0.5 % for every byte of one, 28 % of those for 20 addresses against 39 %

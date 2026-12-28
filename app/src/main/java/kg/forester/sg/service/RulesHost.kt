@@ -54,7 +54,7 @@ object RulesHost {
      */
     fun profile(ctx: Context): kg.forester.sg.ssm.EngineProfile {
         val other = kg.forester.sg.data.CarKind.other.value
-        val state = "${Repo.ecuInit.value?.romId} ${Repo.guard.value.turboCar} $other ${kg.forester.sg.data.CanEcu.active} ${Repo.settings.demo}"
+        val state = "${Repo.ecuInit.value?.romId} ${Repo.guard.value.turboCar} $other ${kg.forester.sg.data.CanEcu.active} ${Repo.settings.demo} ${kg.forester.sg.data.IdleOwn.chosen.value.hashCode()}"
         profileFor?.let { (s, p) -> if (s == state) return p }
         val engine = if (other) null else runCatching { kg.forester.sg.ssm.EngineId.detect(ctx) }.getOrNull()
         val p = engine?.let { e -> runCatching { kg.forester.sg.ssm.EngineProfiles.of(e) }.getOrNull() } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC

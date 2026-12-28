@@ -7546,3 +7546,77 @@ Bluetooth выключен, жду…	Bluetooth is off, waiting…
 Другой лог	Another log
 Других логов на магнитоле нет.	There are no other logs on the head unit.
 По оборотам	By rpm
+AFR внешнего ШДК	External wideband AFR
+AFR внеш.	Ext. AFR
+AFR внешнего ШДК (вход 2-й лямбды)	External wideband AFR (rear O2 input)
+Вход второй лямбды, В	Rear O2 input, V
+ШДК на входе второй лямбды	Wideband on the rear O2 input
+Для ШДК (AEM и других), чей выход 0–5 В заведён в ЭБУ вместо задней лямбды. AFR с него появится рядом со штатным: карточка «AFR внешнего ШДК», панели, таблица и лог. Предупреждения о смеси по-прежнему идут по штатному датчику	For a wideband (AEM and others) whose 0–5 V output is wired to the ECU in place of the rear O2 sensor. Its AFR will be shown beside the stock one: the «External wideband AFR» card, the bars, the table and the log. The mixture warnings still go by the stock sensor
+AFR при 0 В	AFR at 0 V
+AFR при 5 В	AFR at 5 V
+Этот ЭБУ не отдаёт вход второй лямбды	This ECU does not report the rear O2 input
+Сравните с самим прибором на холостых и под нагрузкой. Если цифры расходятся, поправьте значения при 0 и 5 В по его инструкции. Если бедная смесь упирается в одно число, ЭБУ не видит на этом входе всего напряжения	Compare with the gauge itself at idle and under load. If the numbers differ, correct the values at 0 and 5 V from its manual. If a lean mixture stops at one number, the ECU does not see the whole voltage on this input
+Состав смеси (AFR) с отдельного ШДК, чей выход 0–5 В заведён в ЭБУ на вход второй лямбды.	The mixture (AFR) from a separate wideband whose 0–5 V output is wired to the ECU's rear O2 input.
+ЭБУ отдаёт напряжение этого входа, приложение переводит его в AFR по двум числам: сколько прибор показывает при 0 и при 5 В. Они задаются в Настройки → «Функции» → «ШДК на входе второй лямбды». Предупреждения о смеси идут по штатному датчику.	The ECU reports the voltage of this input, and the app turns it into AFR by two numbers: what the gauge shows at 0 and at 5 V. They are set in Settings → «Features» → «Wideband on the rear O2 input». The mixture warnings go by the stock sensor.
+Должно совпадать с самим прибором. Если нет, поправьте два числа по инструкции к нему. На холостых и в спокойной езде около 14,7, под наддувом богаче: 11–12.	It should match the gauge itself. If it does not, correct the two numbers from its manual. About 14.7 at idle and in calm driving, richer on boost: 11–12.
+Мин/макс всех виджетов сброшены	Min/max of all widgets reset
+Машина не сток? Нажмите на строку и задайте свою норму, она заменит заводскую.	Not a stock car? Tap a row and set your own norm, it will replace the factory one.
+Для машины с доработками. Значение в этих границах будет считаться нормой вместо заводского.	For a modified car. A value within these limits will count as normal instead of the factory's.
+Впишите два числа	Enter two numbers
+Вернуть заводскую	Back to factory
+Катализатор в аппайпе (до турбины)	Catalyst in the up-pipe (before the turbo)
+Катализатор передний (в даунпайпе)	Front catalyst (in the downpipe)
+Катализатор задний (после второй лямбды)	Rear catalyst (after the rear O2 sensor)
+Впуск и корпус ДМРВ	Intake and MAF housing
+снят	removed
+стоит	fitted
+другой	different
+больше штатной	larger than stock
+штатная	stock
+Если снят, ошибки P0420, P0430 и P2096–P2099 считаются ожидаемыми, и подсказка к ним об этом говорит. Турбина без него выходит на наддув раньше, поэтому обычный наддув выучивается заново.	If removed, codes P0420, P0430 and P2096–P2099 are taken as expected, and their hint says so. Without it the turbo spools earlier, so the usual boost is learned again.
+Если снят, ошибки P0420, P0430 и P2096–P2099 считаются ожидаемыми: задний зонд видит то же, что передний. На стоковой прошивке предупреждение о передуве напомнит о свободном выпуске.	If removed, codes P0420, P0430 and P2096–P2099 are taken as expected: the rear sensor sees the same as the front one. On a stock tune the overboost warning will mention the free-flowing exhaust.
+На ошибки и подсказки не влияет: лямбды стоят до него. Меняется подпись ваших замеров, и обычный наддув выучивается заново.	Does not affect codes or hints: the O2 sensors sit before it. The label of your runs changes, and the usual boost is learned again.
+На стоковой прошивке со свободным выпуском наддув бывает выше цели. Предупреждение о передуве тогда говорит, что нужна настройка, а не ищет неисправность.	On a stock tune with a free-flowing exhaust the boost can go over its target. The overboost warning then says a tune is needed instead of looking for a fault.
+С другим корпусом датчика расход воздуха и обучение смеси уходят в сторону. Подсказки о смеси и расходе воздуха тогда советуют перекалибровать ДМРВ, а не искать подсос.	With a different sensor housing the airflow and the fuel learning drift. The hints about the mixture and the airflow then advise rescaling the MAF instead of looking for a leak.
+Обычный наддув и обороты выхода на наддув выучиваются заново, и в подписи замеров появляется «турбина».	The usual boost and the spool rpm are learned again, and the label of your runs gets «turbo».
+Отметьте, что на машине уже изменено: приложение не станет принимать доработку за неисправность. На работу мотора отметки не влияют. После смены выпуска, турбины или прошивки обычный наддув и выход на наддув выучиваются заново.	Mark what is already changed on the car: the app will not take a mod for a fault. The marks do not affect how the engine runs. After a change of the exhaust, turbo or tune, the usual boost and the spool point are learned again.
+Важно только, стоковая прошивка или нет: Stage 1, Stage 2 и «своя настройка» для подсказок одинаковы и отличаются лишь подписью замеров, чтобы сравнивать заезды до и после. Обычно Stage 1 это прошивка под стоковое железо, Stage 2 под свободный выпуск (даунпайп), а «своя настройка» сделана под конкретную машину, например на стенде.	All that matters is whether the tune is stock: Stage 1, Stage 2 and «own tune» are the same for the hints and differ only in the label of your runs, so you can compare before and after. Usually Stage 1 is a tune for stock hardware, Stage 2 for a free-flowing exhaust (downpipe), and a «custom tune» is made for one car, on a dyno for example.
+Читать чаще или реже можно в меню «⋯» карточки. Кнопки «⋯» появляются, если удерживать палец на экране с карточками, нужная строка называется «Опрос». Цветная точка на карточке: зелёная — значение в каждом запросе, жёлтая — по очереди, раз в 1–3 секунды, красная — раз в 10 секунд. Действует без быстрого опроса	A value can be read more or less often from the card's «⋯» menu. The «⋯» buttons appear when you hold a finger on a screen with cards, the line is called «Polling». The coloured dot on a card: green means the value is in every request, yellow in turn, every 1–3 seconds, red every 10 seconds. Works without the fast poll
+Опрос:	Polling:
+быстро	fast
+по очереди	in turn
+в каждом запросе	in every request
+по очереди, раз в 1–3 секунды	in turn, every 1–3 seconds
+раз в 10 секунд	every 10 seconds
+быстрый опрос и так присылает всё сразу	the fast poll sends everything at once anyway
+в быстрый опрос не поместилось, читается отдельно	did not fit in the fast poll, read separately
+Опрос: значение не из ЭБУ двигателя, его опрос не замедляет	Polling: not a value of the engine ECU, it does not slow its polling down
+Опрос: в каждом запросе. По этому значению идут расход, замеры и предупреждения, поэтому реже нельзя	Polling: in every request. The fuel use, the runs and the warnings rely on this value, so it can't be made rarer
+Всегда в каждом запросе: {}	Always in every request: {}
+Плавающий виджет	Floating widget
+Убрать плавающий виджет	Remove the floating widget
+Плавающие виджеты	Floating widgets
+Плавающие виджеты: что показывать	Floating widgets: what to show
+Значения поверх навигатора и других приложений, пока CarPulse свёрнут. Перетащите виджет пальцем, куда удобно. Нажатие на него показывает кнопки: меньше, больше, открыть CarPulse, убрать. Добавить можно здесь или в меню «⋯» карточки, если удерживать на ней палец	Values over the navigator and other apps while CarPulse is minimised. Drag a widget wherever you like. A tap on it shows its buttons: smaller, larger, open CarPulse, remove. Add one here or from a card's «⋯» menu, which appears when you hold a finger on the card
+Выключите, чтобы спрятать все, не удаляя	Turn off to hide them all without removing them
+мелкий	small
+обычный	normal
+крупный	large
+Добавить значение	Add a value
+Разрешить поверх других приложений	Allow over other apps
+Android ещё не разрешил CarPulse показываться поверх других приложений.	Android has not allowed CarPulse to appear over other apps yet.
+Включите «Работать в фоне» в разделе «Система»: без этого опрос останавливается, когда приложение свёрнуто.	Turn on «Run in background» in the «System» section: without it the polling stops when the app is minimised.
+Плавающих виджетов уже восемь, уберите лишний	There are eight floating widgets already, remove one first
+Виджет появится поверх других приложений, когда вы свернёте CarPulse	The widget will appear over other apps when you minimise CarPulse
+Разрешите CarPulse показываться поверх других приложений	Allow CarPulse to appear over other apps
+На этой магнитоле нет настройки «Поверх других приложений»	This head unit has no «Display over other apps» setting
+Убрать: {}	Remove: {}
+{}: своя норма	{}: your own norm
+Завод: {}	Factory: {}
+завод: {}	factory: {}
+От, {}	From, {}
+До, {}	To, {}
+У вас сейчас: {}	Yours now: {}
+Сейчас {} В	Now {} V
+Сейчас {} В, AFR {}	Now {} V, AFR {}
+Сейчас {} В, сигнала нет	Now {} V, no signal

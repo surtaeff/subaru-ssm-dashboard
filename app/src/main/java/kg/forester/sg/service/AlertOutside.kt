@@ -69,8 +69,8 @@ object AlertOutside {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     /** Between the activity's start and stop: also under a dialog of the system and as the resting half of a split screen. */
-    @Volatile var appVisible = false
-        private set
+    val visible = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val appVisible: Boolean get() = visible.value
 
     fun init(app: Context) { ctx = app.applicationContext }
 
@@ -95,12 +95,12 @@ object AlertOutside {
     /** The activity is on the screen: the banner is there with the same words. */
     @Synchronized
     fun appShown() {
-        appVisible = true
+        visible.value = true
         card.gone()
         cancel()
     }
 
-    fun appHidden() { appVisible = false }
+    fun appHidden() { visible.value = false }
 
     /** «Проверить»: a harmless card in five seconds, on whatever is in front by then. */
     fun test() {

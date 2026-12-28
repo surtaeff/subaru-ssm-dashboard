@@ -8,9 +8,24 @@ import kg.forester.sg.ssm.EngineInfo
  * a little wider where owners' logs of healthy cars sit just outside it; [norm] is the factory text shown.
  */
 object IdleRef {
-    data class Row(val key: String, val title: String, val unit: String, val norm: String, val lo: Float, val hi: Float, val decimals: Int = 0)
+    data class Row(val key: String, val title: String, val unit: String, val norm: String, val lo: Float, val hi: Float, val decimals: Int = 0,
+        /** The factory's text, while [norm] is the driver's own range ([own]). */
+        val stock: String? = null)
 
-    data class Table(val source: String, val rows: List<Row>)
+    /** [key]: whose table it is, for the driver's own norms ([kg.forester.sg.data.IdleOwn]). */
+    data class Table(val source: String, val rows: List<Row>, val key: String = "")
+
+    /** [t] with the driver's own norms ([chosen]) in place of the factory's, which stay beside them in [Row.stock]. */
+    fun own(t: Table, chosen: Map<String, Pair<Float, Float>>): Table = if (chosen.isEmpty()) t else t.copy(rows = t.rows.map { r ->
+        val (lo, hi) = chosen[kg.forester.sg.data.IdleOwn.key(t.key, r.key)] ?: return@map r
+        r.copy(norm = rangeText(lo, hi, r.unit), lo = lo, hi = hi, stock = r.stock ?: r.norm)
+    })
+
+    /** "18–24,5°", "2,1–4,5 г/с": the way the factory's are written. */
+    private fun rangeText(lo: Float, hi: Float, unit: String): String {
+        fun n(v: Float) = "%.2f".format(java.util.Locale.US, v).trimEnd('0').trimEnd('.').replace('.', ',').replace('-', '−')
+        return n(lo) + (if (lo < 0f || hi < 0f) "…" else "–") + n(hi) + (if (unit.startsWith("°")) "" else " ") + unit
+    }
 
     /** OK: inside the factory range; NEAR: just outside it, where healthy cars are often seen too; LOW/HIGH: out. */
     enum class Verdict { OK, NEAR, LOW, HIGH, NONE }
@@ -34,7 +49,9 @@ object IdleRef {
     private val T_BATT = Row("battery", "Напряжение", "В", "12–15 В, обычно 13,5–14,6", 12.4f, 15.0f, 1)
 
     /** The table for [e]'s engine, null when there is none (FA/FB/EZ, diesel) or the ECU hasn't said which. */
-    fun forEngine(e: EngineInfo): Table? = when {
+    fun forEngine(e: EngineInfo): Table? = factoryTable(e)?.copy(key = if (e.code == "EJ257") "EJ257" else e.family + if (e.turbo) "T" else "")
+
+    private fun factoryTable(e: EngineInfo): Table? = when {
         // a tuned engine on a sports ECU (cams, its own idle) is not held to the factory numbers
         e.source == "нет" || e.source == "Link" -> null
         // an EJ whose size the ROM ID doesn't give: what both the 2.0 and the 2.5 allow
@@ -124,10 +141,11 @@ object IdleRef {
 
     /**
      * Where the intake cams of [e]'s engine may stand at a warm idle: its table's row, up to 10° on an EJ257 («около 5°»).
-     * No table (another make, FA/FB/EZ, a sports ECU): no source either, so only what no phaser at rest gives.
+     * No table (another make, FA/FB/EZ, a sports ECU): no source either, so only what no phaser at rest gives. The driver's own
+     * norm goes before the factory's here too: a cam that stands elsewhere on purpose is no fault.
      */
     fun avcs(e: EngineInfo?): ClosedFloatingPointRange<Float> =
-        e?.let { forEngine(it) }?.rows?.firstOrNull { it.key == "avcs" }?.let { it.lo..it.hi } ?: -10f..10f
+        e?.let { forEngine(it) }?.let { own(it, kg.forester.sg.data.IdleOwn.chosen.value) }?.rows?.firstOrNull { it.key == "avcs" }?.let { it.lo..it.hi } ?: -10f..10f
 
     /** The factory range written in [norm] ("29,5–37 кПа", "−10…+10 %", "±5°"); null for "около 700". */
     fun factory(norm: String): Pair<Float, Float>? {
@@ -140,7 +158,8 @@ object IdleRef {
     /** Each row of [t] with the measured value and how it compares. */
     fun judge(t: Table, values: Map<String, Float>): List<Line> = t.rows.map { r ->
         val v = values[r.key]
-        val f = factory(r.norm)
+        // the driver's own range is just that: nothing «чуть за границей» about it
+        val f = if (r.stock != null) null else factory(r.norm)
         // the shown number is rounded: judge what the driver sees
         val shown = v?.let { "%.${r.decimals}f".format(java.util.Locale.US, it).toFloat() }
         Line(r, v, when {

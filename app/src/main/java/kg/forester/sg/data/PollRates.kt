@@ -43,6 +43,8 @@ object PollRates {
         "avcs" to intArrayOf(0x3C), "alt" to intArrayOf(0x3A), "inj" to intArrayOf(0x20), "injDuty" to intArrayOf(0x20),
         "afcorr" to intArrayOf(0x09), "aflearn" to intArrayOf(0x0A), "timing" to intArrayOf(0x11), "atm" to intArrayOf(0x23),
         "wgdc" to intArrayOf(0x30), "knock" to intArrayOf(0x22),
+        // counted from the barometer, and the tank's sender (volts on some, ohms on the others)
+        "altitude" to intArrayOf(0x23), "fuelLeft" to intArrayOf(0x2E, 0x10D),
     )
 
     /** The guard's roles behind a metric (EngineGuard.roles). */
@@ -50,7 +52,8 @@ object PollRates {
         "knock" to listOf("fbkc", "flkc"), "fbkc" to listOf("fbkc", "flkc"), "flkc" to listOf("fbkc", "flkc"), "iamV" to listOf("iam"),
         "targetBoost" to listOf("target"), "boostErr" to listOf("target"), "avcsL" to listOf("avcsInL"), "avcsExL" to listOf("avcsExL"),
         "avcsExR" to listOf("avcsExR"), "ocvInR" to listOf("ocvInR"), "ocvInL" to listOf("ocvInL"), "ocvExR" to listOf("ocvExR"), "ocvExL" to listOf("ocvExL"),
+        "oil" to listOf("oil"), "afrExt" to listOf("rearO2"),
     ) + (1..6).associate { "mf$it" to listOf("mf$it") }
 
-    private val PROTECTED = setOf("coolant", "knock", "fbkc", "flkc", "battery")
+    private val PROTECTED = setOf("coolant", "oil", "knock", "fbkc", "flkc", "battery")
 }

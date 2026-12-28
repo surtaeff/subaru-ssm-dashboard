@@ -47,6 +47,7 @@ import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.ChevronRight
 import com.composables.icons.lucide.Gauge
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Minus
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.X
@@ -287,6 +288,7 @@ fun BoardEditBar(edit: BoardEdit, names: CardNames, onDone: () -> Unit, leading:
                 leading()
                 // the cards' style and the background of this screen (Главная, Мой экран, Динамика)
                 if (edit.board.key in kg.forester.sg.data.LOOK_BOARDS) LooksChip(edit.board.key)
+                if (Repo.settings.feature("minmax")) Chip("Сбросить мин/макс", false, { resetRanges(edit.board.key) }, Lucide.RotateCcw)
                 Spacer(Modifier.weight(1f))
                 Chip("Рядами", !free, { edit.setFree(false) }, Lucide.Rows3)
                 Chip("Свободно", free, { edit.setFree(true) }, Lucide.LayoutGrid)
@@ -311,6 +313,7 @@ fun BoardEditBar(edit: BoardEdit, names: CardNames, onDone: () -> Unit, leading:
                     if (adding) AddMenu(edit, names) { adding = false }
                 }
                 Chip("Сбросить", false, { edit.reset() })
+                PaceLegend()
             }
         }
         Chip("Готово", true, onDone)
@@ -398,6 +401,10 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
         Modifier.matchParentSize().clip(Rounded).background(Color(0x66070A14))
             .border(2.dp, C.Purple, RoundedCornerShape(14.dp)),
     )
+    // how fast its value is read: a colour in the corner, so the slow ones are seen without opening every menu
+    val pace = cardPace(cfg)
+    if (pace != null) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(16.dp).clip(androidx.compose.foundation.shape.CircleShape)
+        .background(paceColor(pace)).border(2.dp, C.Card, androidx.compose.foundation.shape.CircleShape))
     BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
         val gauge = cfg.id in edit.gaugeable
         val car = cfg.id == "car3d" // the 3D card: car size instead of a gauge design
@@ -432,11 +439,15 @@ fun BoxScope.TileEditOverlay(edit: BoardEdit, cfg: TileCfg, title: String = "", 
                         Lucide.ZoomIn, s < 0.99f) { edit.setStyle(cfg.id, "scale:%.1f".format(java.util.Locale.US, s + 0.1f)) }
                 }
                 if (gauge) MenuAction(Lucide.Gauge, "Вид прибора", if (cfg.style.isEmpty()) C.Text else C.Violet) { menu = false; picking = true }
-                PollRateRow(cfg.id)
+                val values = cardValues(cfg)
+                if (values.size == 1) PollRateRows(cfg)
+                values.singleOrNull()?.let { id -> FloatAction(id) { menu = false } }
                 if (map) MenuAction(Lucide.Palette, "Вид карты", C.Violet) { menu = false; picking = true }
                 if (slot) MenuAction(Lucide.ListChecks, "Что показывает", C.Violet) { menu = false; picking = true }
                 if (own) MenuAction(Lucide.Palette, "Настроить вид", C.Violet) { menu = false; picking = true }
                 MenuAction(Lucide.X, "Убрать с экрана", C.Red) { menu = false; edit.remove(cfg.id, title) }
+                // a table's twenty values: below the card's own lines, not between them
+                if (values.size > 1) PollRateRows(cfg)
             }
         }
     }
@@ -791,7 +802,7 @@ private fun EditButton(
 
 /** A line of the card's edit menu: icon and words, 56 dp tall. */
 @Composable
-private fun MenuAction(icon: ImageVector, text: String, tint: Color = C.Text, onClick: () -> Unit) {
+internal fun MenuAction(icon: ImageVector, text: String, tint: Color = C.Text, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().widthIn(min = 280.dp).heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -810,32 +821,9 @@ internal fun cardMetric(id: String, slot: (Int) -> String = { Repo.settings.slot
     else -> id
 }
 
-/**
- * «Опрос» in the card's menu: this value more or less often than the rest. Only where the values are asked by address (SSM)
- * and only for one that isn't in every request anyway; the line under it says what the choice does on this connection.
- */
-@Composable
-private fun PollRateRow(card: String) {
-    val rates = kg.forester.sg.data.PollRates
-    val id = cardMetric(card)
-    val can = rates.offered(id)
-    if (can.isEmpty() || Repo.obdMode.collectAsState().value || kg.forester.sg.data.CanEcu.active || kg.forester.sg.data.CarKind.other.collectAsState().value) return
-    val now = rates.chosen.collectAsState().value[id] ?: kg.forester.sg.data.PollRate.USUAL
-    val at = can.indexOf(now).coerceAtLeast(0)
-    fun set(i: Int) { can.getOrNull(i)?.let { Repo.settings.pollRates = rates.with(rates.chosen.value, id, it) } }
-    MenuStepper("Опрос", now.title, Lucide.Minus, at < can.lastIndex, { set(at + 1) }, Lucide.Plus, at > 0) { set(at - 1) }
-    T(when {
-        // (an ELM327 has no stream: its values are asked in turns whatever the switch says)
-        Repo.settings.streamOn && kg.forester.sg.data.RrAge.turnMs == 0L -> "Быстрый опрос и так присылает всё сразу"
-        now == kg.forester.sg.data.PollRate.FAST -> "В каждом запросе, остальное чуть реже"
-        now == kg.forester.sg.data.PollRate.RARE -> "Раз в 10 секунд, остальное чаще"
-        else -> "Как решит приложение"
-    }, 12.sp, C.Sub, maxLines = 1, modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 4.dp))
-}
-
 /** A line of the card's edit menu with a pair of 56 dp buttons (left/right, narrower/wider) and the [value] between. */
 @Composable
-private fun MenuStepper(
+internal fun MenuStepper(
     label: String, value: String?, less: ImageVector, lessOn: Boolean, onLess: () -> Unit,
     more: ImageVector, moreOn: Boolean, onMore: () -> Unit,
 ) {

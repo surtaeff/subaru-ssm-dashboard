@@ -633,6 +633,30 @@ class Settings private constructor(
         get() = p.getInt("tcuEvery", 3)
         set(v) = p.edit().putInt("tcuEvery", v).apply()
 
+    /** An aftermarket wideband's 0–5 V wired to the rear O2 input ([RearWb]): whether it is read, and its AFR at 0 V and at 5 V. */
+    var rearWb: Boolean
+        get() = p.getBoolean("rearWb", false)
+        set(v) { p.edit().putBoolean("rearWb", v).apply(); Repo.featureVersion.value++ }
+    var rearWb0: Float
+        get() = p.getFloat("rearWb0", RearWb.AT0)
+        set(v) = p.edit().putFloat("rearWb0", v).apply()
+    var rearWb5: Float
+        get() = p.getFloat("rearWb5", RearWb.AT5)
+        set(v) = p.edit().putFloat("rearWb5", v).apply()
+
+    /** The driver's own norms of the idle table ([IdleOwn]). */
+    var idleOwn: Map<String, Pair<Float, Float>>
+        get() = IdleOwn.parse(p.getString("idleOwn", "")!!)
+        set(v) { p.edit().putString("idleOwn", IdleOwn.format(v)).apply(); IdleOwn.chosen.value = v }
+
+    /** The floating widgets over the other apps ([FloatList]), and whether they are shown. */
+    var floats: List<FloatCfg>
+        get() = FloatList.parse(p.getString("floats", "")!!)
+        set(v) { p.edit().putString("floats", FloatList.format(v)).apply(); Repo.floats.value = v }
+    var floatsOn: Boolean
+        get() = p.getBoolean("floatsOn", true)
+        set(v) { p.edit().putBoolean("floatsOn", v).apply(); Repo.floatsOn.value = v }
+
     /** «Как часто читать» of the cards ([PollRates]). */
     var pollRates: Map<String, PollRate>
         get() = PollRates.parse(p.getString("pollRates", "")!!)
@@ -1619,6 +1643,9 @@ object Repo {
     val gearShown = MutableStateFlow(0)
     val tyres = MutableStateFlow<Map<String, kg.forester.sg.service.TyreReading>>(emptyMap())
     val shift = MutableStateFlow(false)
+    /** The floating widgets ([Settings.floats]) and whether they are shown. */
+    val floats = MutableStateFlow<List<FloatCfg>>(emptyList())
+    val floatsOn = MutableStateFlow(true)
     /** Lowest and highest value of each home card since the trip started, by card id. */
     val tripRange = MutableStateFlow<Map<String, Pair<Float, Float>>>(emptyMap())
     /** The same for the «Таблица» card's values that no other card keeps, as shown and by [kg.forester.sg.service.EngineGuard.tableKey]. */
@@ -1721,6 +1748,9 @@ object Repo {
             screenInches.value = settings.screenInches
             carTurbo.value = settings.carTurbo
             PollRates.chosen.value = settings.pollRates
+            IdleOwn.chosen.value = settings.idleOwn
+            floats.value = settings.floats
+            floatsOn.value = settings.floatsOn
             car3d.value = settings.car3d
             car3dCustom.value = settings.car3dCustom
             carPaint.value = settings.carPaint

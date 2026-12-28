@@ -31,6 +31,7 @@ object LogColumns {
     /** The transmission's columns. */
     const val GEARBOX = "АКПП"
     const val WIDEBAND = "ШДК USB"
+    const val REAR = "ШДК на входе второй лямбды"
     /** The gas system's columns: offered only with it turned on, after all the others. */
     const val LPG = "ГБО"
     const val LAMBDA = "lambda"
@@ -103,6 +104,10 @@ object LogColumns {
         LogColumn("boost_bar", "Наддув, бар", "Наддув") { f(it.s.gaugeKpa?.let { k -> k / 100f }, 3) },
         // the mixture as λ beside the AFR column, which stays: offered only while «Смесь: λ» is chosen (see [offered])
         LogColumn(LAMBDA, "λ (лямбда)", "Топливо") { f(it.s.afr?.let { a -> a / kg.forester.sg.data.Mixture.STOICH }, 3) },
+    ) + listOf(
+        // an aftermarket wideband on the rear O2 input, only while it is on: its AFR, and the voltage it was worked out from
+        LogColumn("afr_ext", "AFR внешнего ШДК (вход 2-й лямбды)", REAR) { f(it.guard.afrExt) },
+        LogColumn("rear_o2_v", "Вход второй лямбды, В", REAR) { f(it.guard.rearO2V, 3) },
     ) + listOf(
         // the USB wideband (Innovate LC-2): after the columns above, and only while it is switched on (see [offered]);
         // later additions go before it. Readers (LogViewer, TrackMap) find columns by header name, not by position
@@ -186,6 +191,8 @@ object LogColumns {
             addAll(listOf("rpm", "load_grev", "maf_gs", "throttle_pct", "pedal_pct", "boost_bar", "af_corr_pct", "af_learn_pct",
                 "inj_pw_ms", "inj_duty_pct", "timing_deg", "fbkc_deg", "flkc_deg", "iam", "intake_c", "coolant_c", "avcs_deg", "speed_kmh"))
             add(if (widebandOn && "wideband_afr" in offered) "wideband_afr" else "afr")
+            // beside the stock sensor's: the driver compares the two
+            if ("afr_ext" in offered) add("afr_ext")
             if (turbo) addAll(listOf("wgdc_pct", "target_boost_kpa"))
             if (automatic) add("gear")
         }
@@ -199,12 +206,15 @@ object LogColumns {
      */
     fun offered(
         widebandOn: Boolean = Wideband.config.value.enabled, lpgOn: Boolean = lpgNow(), lambda: Boolean = kg.forester.sg.data.Mixture.lambda,
-        misfireCylinders: Int = misfireNow(), turns: Boolean = turnsSeen,
+        misfireCylinders: Int = misfireNow(), turns: Boolean = turnsSeen, rearWb: Boolean = rearNow(),
     ): List<LogColumn> =
         all.filter {
-            (widebandOn || it.group != WIDEBAND) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) && (turns || it.group != TURNS) &&
+            (widebandOn || it.group != WIDEBAND) && (rearWb || it.group != REAR) && (lpgOn || it.group != LPG) && (lambda || it.key != LAMBDA) && (turns || it.group != TURNS) &&
                 (it.group != MISFIRE || it.key.removePrefix("misfire_c").toInt() <= misfireCylinders)
         }
+
+    /** The wideband on the rear O2 input is on (false where the settings are not loaded, as in the tests). */
+    private fun rearNow(): Boolean = runCatching { Repo.settings.rearWb }.getOrDefault(false)
 
     /** The gas system is on (false where the settings aren't loaded, as in the tests). */
     private fun lpgNow(): Boolean = runCatching { Repo.lpgOn.value }.getOrDefault(false)

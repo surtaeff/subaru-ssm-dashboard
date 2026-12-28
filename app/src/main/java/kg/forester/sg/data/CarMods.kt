@@ -69,7 +69,46 @@ data class CarMods(
         else -> base
     }
 
+    /**
+     * One thing of the «Доработки машины» screen, said whole: what is there now ([yes] while it is marked, else [no]) and
+     * what the mark changes ([what]). «В апайпе» lit up under «Катализатор снят» read either way (Alexander, 2026-12-28).
+     */
+    class Part(
+        val key: String, val title: String, val yes: String, val no: String, val what: String,
+        val on: (CarMods) -> Boolean, val flip: (CarMods) -> CarMods,
+    )
+
     companion object {
+        val PARTS: List<Part> = listOf(
+            Part("catUp", "Катализатор в аппайпе (до турбины)", "снят", "стоит",
+                "Если снят, ошибки P0420, P0430 и P2096–P2099 считаются ожидаемыми, и подсказка к ним об этом говорит. " +
+                    "Турбина без него выходит на наддув раньше, поэтому обычный наддув выучивается заново.",
+                { it.catUpPipe }, { it.copy(catUpPipe = !it.catUpPipe) }),
+            Part("catFront", "Катализатор передний (в даунпайпе)", "снят", "стоит",
+                "Если снят, ошибки P0420, P0430 и P2096–P2099 считаются ожидаемыми: задний зонд видит то же, что передний. " +
+                    "На стоковой прошивке предупреждение о передуве напомнит о свободном выпуске.",
+                { it.catFront }, { it.copy(catFront = !it.catFront) }),
+            Part("catRear", "Катализатор задний (после второй лямбды)", "снят", "стоит",
+                "На ошибки и подсказки не влияет: лямбды стоят до него. Меняется подпись ваших замеров, и обычный наддув выучивается заново.",
+                { it.catRear }, { it.copy(catRear = !it.catRear) }),
+            Part("downpipe", "Даунпайп", "другой", "штатный",
+                "На стоковой прошивке со свободным выпуском наддув бывает выше цели. Предупреждение о передуве тогда говорит, " +
+                    "что нужна настройка, а не ищет неисправность.",
+                { it.downpipe }, { it.copy(downpipe = !it.downpipe) }),
+            Part("intake", "Впуск и корпус ДМРВ", "другой", "штатный",
+                "С другим корпусом датчика расход воздуха и обучение смеси уходят в сторону. Подсказки о смеси и расходе воздуха тогда " +
+                    "советуют перекалибровать ДМРВ, а не искать подсос.",
+                { it.intake }, { it.copy(intake = !it.intake) }),
+            Part("turbo", "Турбина", "больше штатной", "штатная",
+                "Обычный наддув и обороты выхода на наддув выучиваются заново, и в подписи замеров появляется «турбина».",
+                { it.bigTurbo }, { it.copy(bigTurbo = !it.bigTurbo) }),
+        )
+
+        /** Below the choice of the tune: the difference between them that was asked for. */
+        const val TUNE_HINT = "Важно только, стоковая прошивка или нет: Stage 1, Stage 2 и «своя настройка» для подсказок одинаковы и отличаются " +
+            "лишь подписью замеров, чтобы сравнивать заезды до и после. Обычно Stage 1 это прошивка под стоковое железо, " +
+            "Stage 2 под свободный выпуск (даунпайп), а «своя настройка» сделана под конкретную машину, например на стенде."
+
         private val CAT_CODES = setOf("P0420", "P0430")
         /** Thermostats one can buy for an EJ: 60° racing ones up to the 88° of the hot JDM ones; anything else is a typo. */
         val THERMOSTAT_RANGE = 60..90

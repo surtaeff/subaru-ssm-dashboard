@@ -332,7 +332,12 @@ object Metrics {
         return parts.joinToString(" · ")
     }
 
-    private val byId = (builtIn + avcsSides + ocvCurrents + misfires + lpgValues + derived.map { it.first }).associateBy { it.id }
+    /** «ШДК на входе второй лямбды» (Настройки, опрос): an aftermarket wideband read through the ECU. Offered only while that is on. */
+    val rearWideband: List<Indicator> = listOf(
+        Indicator("afrExt", "AFR внешнего ШДК", "AFR внеш.", Lucide.Flame, "", "%.1f", 10f, 20f, "Топливо", mixture = true) { it.guard.afrExt },
+    )
+
+    private val byId = (builtIn + rearWideband + avcsSides + ocvCurrents + misfires + lpgValues + derived.map { it.first }).associateBy { it.id }
 
     /** A box pressure in bar, whatever unit its sensor was set up in. */
     fun fuelBar(v: Float, unit: String) = Derived.bar(v, unit)
@@ -423,7 +428,7 @@ object Metrics {
         val canIds = can.map { it.id }.toSet()
         // the values of switched-off add-ons (SensorBox, ШДК, ГБО) aren't offered; [of] still gives them for the cards kept
         val box = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
-        return (builtIn + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + misfires.take(Repo.guard.value.misfires?.size ?: 0) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
+        return (builtIn + (if (Repo.settings.rearWb) rearWideband else emptyList()) + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + misfires.take(Repo.guard.value.misfires?.size ?: 0) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
             avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)).filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     }

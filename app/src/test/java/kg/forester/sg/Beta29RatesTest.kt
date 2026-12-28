@@ -99,10 +99,12 @@ class Beta29RatesTest {
     @Test fun nothingTheAlarmsNeedGetsRare() {
         assertFalse(PollRate.RARE in PollRates.offered("coolant"))
         assertFalse(PollRate.RARE in PollRates.offered("knock"))
+        // the oil can be asked sooner since beta35, never later: its alarm lives off it
+        assertEquals(listOf(PollRate.FAST, PollRate.USUAL), PollRates.offered("oil"))
         val w = EngineGuard.wantsOf(roles, watched, emptySet(), true, null, mapOf("knock" to PollRate.RARE, "coolant" to PollRate.RARE, "rr:E39" to PollRate.RARE))
         assertFalse(0xFF739C in w.rare || 0x08 in w.rare || 0x199 in w.rare)
         // in every round anyway, or not the engine unit's: no choice to offer
-        for (id in listOf("rpm", "speed", "boost", "maf", "afr", "gps", "atf", "oil", "range")) assertTrue(id, PollRates.offered(id).isEmpty())
+        for (id in listOf("rpm", "speed", "boost", "maf", "afr", "gps", "atf", "range")) assertTrue(id, PollRates.offered(id).isEmpty())
     }
 
     @Test fun fasterKnockTakesThePairInEveryRound() {

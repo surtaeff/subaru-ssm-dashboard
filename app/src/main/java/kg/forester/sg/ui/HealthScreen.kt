@@ -116,7 +116,11 @@ private fun CheckTab() {
     val demo by Repo.demoOn.collectAsState()
     val turbo = Repo.guard.collectAsState().value.turboCar
     val engine = remember(init, demo, turbo) { kg.forester.sg.ssm.EngineId.detect(ctx) }
-    val table = remember(engine) { kg.forester.sg.service.IdleRef.forEngine(engine) }
+    val own by kg.forester.sg.data.IdleOwn.chosen.collectAsState()
+    val table = remember(engine, own) { kg.forester.sg.service.IdleRef.forEngine(engine)?.let { kg.forester.sg.service.IdleRef.own(it, own) } }
+    // the row whose own norm is being set
+    var editing by remember { mutableStateOf<kg.forester.sg.service.IdleRef.Line?>(null) }
+    if (table != null) editing?.let { l -> IdleOwnDialog(table, table.rows.firstOrNull { it.key == l.row.key } ?: l.row, l.value) { editing = null } }
     val latest by kg.forester.sg.service.RulesHost.idle.collectAsState()
     val history by kg.forester.sg.service.RulesHost.idleHistory.collectAsState()
     // a sample picked in the history below, else the latest one
@@ -152,6 +156,8 @@ private fun CheckTab() {
                     C.Sub to "нет данных",
                 ))
                 Spacer(Modifier.height(4.dp))
+                T("Машина не сток? Нажмите на строку и задайте свою норму, она заменит заводскую.", 12.sp, C.Sub)
+                Spacer(Modifier.height(4.dp))
                 val cmpLines = cmp?.let { c -> kg.forester.sg.service.IdleRef.judge(table, c.values).associateBy { it.row.key } }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     T("Параметр", 12.sp, C.Sub, modifier = Modifier.weight(1.3f))
@@ -160,7 +166,7 @@ private fun CheckTab() {
                         T(fmt.format(Date(cmp.timeMs)), 12.sp, C.Violet, modifier = Modifier.weight(1f), maxLines = 1)
                         IconTap(Lucide.X, "Убрать сравнение", { compare = null }, iconSize = 18.dp)
                     }
-                    T("Завод", 12.sp, C.Sub, modifier = Modifier.weight(if (cmp != null) 1.0f else 1.4f))
+                    T("Норма", 12.sp, C.Sub, modifier = Modifier.weight(if (cmp != null) 1.0f else 1.4f))
                 }
                 lines.forEachIndexed { i, l ->
                     if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border.copy(alpha = 0.6f)))
@@ -170,7 +176,7 @@ private fun CheckTab() {
                         kg.forester.sg.service.IdleRef.Verdict.NONE -> C.Sub
                         else -> C.Red
                     }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { editing = l }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1.3f), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(8.dp).clip(CircleShape).background(col))
                             Spacer(Modifier.width(8.dp))
@@ -196,7 +202,11 @@ private fun CheckTab() {
                                 }
                             }
                         }
-                        T(l.row.norm, 12.sp, C.Sub, modifier = Modifier.weight(if (cmpLines != null) 1.0f else 1.4f), maxLines = 2)
+                        // the driver's own in violet, the factory's under it
+                        Column(Modifier.weight(if (cmpLines != null) 1.0f else 1.4f)) {
+                            T(l.row.norm, 12.sp, if (l.row.stock != null) C.Violet else C.Sub, maxLines = 2)
+                            l.row.stock?.let { T("завод: $it", 11.sp, C.Sub, maxLines = 2) }
+                        }
                     }
                 }
                 val hints = lines.mapNotNull { kg.forester.sg.service.IdleRef.hint(it) }.distinct()

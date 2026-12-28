@@ -48,7 +48,8 @@ internal fun ValueRates() {
     val chosen = kg.forester.sg.data.PollRates.chosen.collectAsState().value
     fun names(rate: kg.forester.sg.data.PollRate) = chosen.filterValues { it == rate }.keys.map { Metrics.of(it, Repo.rrAvailable.value)?.title ?: it }.sorted().joinToString(", ")
     Spacer(Modifier.height(6.dp))
-    SettingHint("Читать чаще или реже можно в меню «⋯» карточки. Кнопки «⋯» появляются, если удерживать палец на экране с карточками, нужная строка называется «Опрос». Действует без быстрого опроса")
+    SettingHint("Читать чаще или реже можно в меню «⋯» карточки. Кнопки «⋯» появляются, если удерживать палец на экране с карточками, нужная строка называется «Опрос». Цветная точка на карточке: " +
+        "зелёная — значение в каждом запросе, жёлтая — по очереди, раз в 1–3 секунды, красная — раз в 10 секунд. Действует без быстрого опроса")
     if (chosen.isEmpty()) return
     names(kg.forester.sg.data.PollRate.FAST).let { if (it.isNotEmpty()) InfoRow("Чаще", it) }
     names(kg.forester.sg.data.PollRate.RARE).let { if (it.isNotEmpty()) InfoRow("Реже", it) }

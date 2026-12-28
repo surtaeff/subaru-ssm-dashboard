@@ -27,6 +27,7 @@ import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.ArrowDown
 import com.composables.icons.lucide.ArrowUp
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
 
 /** What a card shows, how the app gets the number, and what is normal. */
 data class InfoText(val what: String, val how: String, val norm: String? = null)
@@ -100,5 +101,13 @@ fun MinMaxLegend() {
         }
         T("На полосе светлым выделен весь диапазон поездки между метками, на тахометре и спидометре — треугольники на шкале. " +
             "Считается, пока работает двигатель, и сбрасывается с новой поездкой. Выключается в Настройки → «Функции».", 12.sp, C.Sub)
+        Chip("Сбросить мин/макс", false, { resetRanges() }, Lucide.RotateCcw)
     }
+}
+
+/** Forgets the lowest and highest of all the cards at once, with «Вернуть» for a while on [board]'s screen. */
+internal fun resetRanges(board: String = kg.forester.sg.data.HomeLayout.board.key) {
+    if (!kg.forester.sg.data.TripRanges.any()) return
+    val was = kg.forester.sg.data.TripRanges.reset()
+    offerBoardUndo(board, "Мин/макс всех виджетов сброшены") { kg.forester.sg.data.TripRanges.back(was) }
 }

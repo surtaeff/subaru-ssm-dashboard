@@ -85,6 +85,8 @@ private val MotionCards = setOf("gforce", "p_tilt", "p_gradar")
 fun panelOffered(id: String): Boolean = when (id) {
     in MotionCards -> Repo.motion.value.let { GaugeMath.motionOffered(it.hasSensor, it.calibrated, Repo.settings.feature("motion")) }
     "p_turbo" -> Repo.carTurbo.value
+    // (its switch: Настройки → Экран и функции, «ШДК на входе второй лямбды»)
+    "afrExt" -> Repo.settings.rearWb
     in kg.forester.sg.data.LPG_CARDS -> Repo.lpgOn.value
     else -> true
 }
