@@ -238,6 +238,16 @@ const val ATF_GAP_MS = 320_000L
 
 /** The oil read this seldom: one believable reading of 120° is enough. The second of two hot ones needs less. */
 private const val ATF_FAR_MS = 55_000L
+
+/** The gearbox oil under this is cold, as «АКПП» has it; from [ATF_READ_FROM] up it is a reading and not a broken wire. */
+private const val ATF_COLD_C = 40
+private const val ATF_READ_FROM = -40
+/** A reading older than this says nothing of cold oil: it has warmed since. */
+private const val ATF_COLD_OLD_MS = 180_000L
+
+/** Air over 1 g a turn for this long at these revs or more is the engine pushed, not one pulling away. */
+private const val HEAVY_MS = 1000L
+private const val HEAVY_FROM_RPM = 2000
 private const val ATF_AGAIN_MS = 8_000L
 
 /** How old a transmission reading may be beside the engine's sample: for the gear and the slip, and for the oil. */
@@ -626,7 +636,9 @@ class Analyzer(
             intake(x, now, gearNow, wotMs, speed)
             if (on("idle")) idle(x, now, hotIdle, rpm, factoryIdle)
             if (on("cooling") && c != null) cooling(x, now, dt, c, speed, runMs)
-            if (on("warmup")) cold(x, rpm, load, gauge, warmC)
+            val pushed = rpm > 3600 || heavyHold.ms((load ?: 0f) > 1.0f && rpm >= HEAVY_FROM_RPM, now) >= HEAVY_MS
+            if (on("warmup")) cold(x, pushed, gauge, warmC)
+            if (on("atf")) coldAtf(x, now, pushed, warmC)
             boxRules(x, now, rpm, gauge, warm, idleNow && idleMs >= 10_000L, runMs)
             misfires(x, now, c, rpm, runMs)
             mafTop(x, now, load)
@@ -1043,7 +1055,14 @@ class Analyzer(
 
     // ---------------------------------------------------------------- cold engine (O01, B07)
 
-    private fun cold(x: RuleInput, rpm: Int, load: Float?, gauge: Float?, warmC: Int) {
+    /**
+     * The engine is pushed: air over 1 g a turn, held, with the car on the move. One sample of it at any revs was every
+     * pull away from a stop: the manifold fills, the air by the turn leaps at 700–900 rpm (4QGQ9K3N, SVCDLGHS,
+     * 2026-12-28; all nine «cold» warnings of the logs kept came under 1500 rpm).
+     */
+    private val heavyHold = Hold()
+
+    private fun cold(x: RuleInput, pushed: Boolean, gauge: Float?, warmC: Int) {
         // warm at 80° coolant on the stock thermostat: that is where every EJ ends its warm-up enrichment. The guard's
         // verdict also keeps a warm engine warm when the radiator takes the coolant under it on a winter highway
         val c = x.e.coolantC ?: return
@@ -1051,9 +1070,21 @@ class Analyzer(
         if (x.turbo && (gauge ?: 0f) > 30f) {
             say("coldBoost", "Мотор холодный, а вы уже под наддувом. Холодное масло хуже защищает вкладыши и турбину, подождите прогрева",
                 Alerts.Level.WARN, 5 * 60_000L)
-        } else if (rpm > 3600 || (load ?: 0f) > 1.0f) {
+        } else if (pushed) {
             say("cold", "Мотор не прогрет: антифриз $c°, прогрет он с %d. Пока не выше 3000 оборотов и без полного газа".format(warmC), Alerts.Level.WARN, 2 * 60_000L)
         }
+    }
+
+    /**
+     * The gearbox lags the engine: 36° with the coolant at 73 (4QGQ9K3N). Asked for by Timofey («Идеи», 2026-12-28). Told
+     * only when pushed, and not while the engine is cold itself: that has its own warning. 40° as on «АКПП».
+     */
+    private fun coldAtf(x: RuleInput, now: Long, pushed: Boolean, warmC: Int) {
+        val (at, a) = lastAtf ?: return
+        if (!pushed || a !in ATF_READ_FROM..<ATF_COLD_C || now - at > ATF_COLD_OLD_MS || now < atfImplausibleUntil) return
+        if (x.cold ?: ((x.e.coolantC ?: return) < warmC)) return
+        say("atfCold", "Масло в коробке ещё холодное: ATF $a°. Пока без полного газа и высоких оборотов, оно греется медленнее мотора",
+            Alerts.Level.INFO, 15 * 60_000L)
     }
 
     // ---------------------------------------------------------------- mixture (F01…F08)

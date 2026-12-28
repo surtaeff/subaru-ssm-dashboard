@@ -94,6 +94,7 @@ object AlertKinds {
         AlertKind("egt", OIL, "Температура выхлопа (EGT)", "Выше порога датчика"),
 
         AlertKind("atfHot", ATF, "Перегрев ATF", "Масло в коробке выше 100°", listOf("atfHot", "atfWarm", "atfElevated"), canBeDanger = true),
+        AlertKind("atfCold", ATF, "Коробка не прогрета", "Полный газ или высокие обороты, пока масло в коробке холоднее 40°"),
         AlertKind("atfSensor", ATF, "Датчик температуры ATF", "Показывает неправдоподобные значения"),
         AlertKind("atfLamp", ATF, "Лампа температуры АКПП", "Блок АКПП сам видит перегрев или неисправность", canBeDanger = true),
         AlertKind("limp", ATF, "Аварийный режим АКПП", "Коробка держит третью передачу", canBeDanger = true),

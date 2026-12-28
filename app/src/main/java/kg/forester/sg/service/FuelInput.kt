@@ -59,12 +59,12 @@ object FuelInput {
     /** What «ГБО (газ)» saves; as [FuelForm]. */
     data class LpgForm(
         val switchC: Int?, val delayS: Int?, val minRpm: Int?, val tank: Double?, val fillPct: Int?, val k: Double?,
-        val price: Double?, val left: Double?, val errors: List<String>,
+        val price: Double?, val left: Double?, val errors: List<String>, val petrolRpm: Int? = null,
     )
 
     fun lpgForm(
         switchC: String, delayS: String, minRpm: String, tank: String, fillPct: String, k: String, kShown: String,
-        price: String, left: String, methane: Boolean,
+        price: String, left: String, methane: Boolean, petrolRpm: String = "0",
     ): LpgForm {
         val errors = ArrayList<String>()
         fun ints(r: IntRange) = r.first.toDouble()..r.last.toDouble()
@@ -76,10 +76,13 @@ object FuelInput {
         val kv = if (k.trim() == kShown.trim()) Field(null, null)
         else field(k, "Коэффициент газа", LpgCalc.K_RANGE, 1, blankError = true).also { it.error?.let(errors::add) }
         val p = field(price, "Цена газа", PRICE_RANGE, 2).also { it.error?.let(errors::add) }
+        val b = field(petrolRpm, "Обороты возврата на бензин", ints(LpgCalc.PETROL_RPM_RANGE), blankError = true).also { it.error?.let(errors::add) }
+        val least = maxOf(LpgCalc.PETROL_RPM_LEAST, r.value?.toInt() ?: 0)
+        if (b.value != null && b.value > 0 && b.value <= least) errors += "Обороты возврата на бензин: больше $least или 0"
         val usable = LpgCalc.usable(t.value ?: 0.0, f.value?.toInt() ?: 100)
         val l = field(left, "Сейчас в баллоне", 0.0..(usable.takeIf { it > 0 } ?: LpgCalc.TANK_RANGE.endInclusive)).also { it.error?.let(errors::add) }
         return LpgForm(
-            c.value?.toInt(), d.value?.toInt(), r.value?.toInt(), t.value, f.value?.toInt(), kv.value, p.value, l.value, errors,
+            c.value?.toInt(), d.value?.toInt(), r.value?.toInt(), t.value, f.value?.toInt(), kv.value, p.value, l.value, errors, b.value?.toInt(),
         )
     }
 }

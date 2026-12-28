@@ -33,12 +33,18 @@ data class LpgRules(
     /** Revs to cross, rpm, as the gas ECU switches on a rise in revs (pulling away); 0 = any revs. */
     val minRpm: Int = LpgCalc.MIN_RPM,
     val override: LpgOverride = LpgOverride.AUTO,
+    /**
+     * Revs from which the gas ECU goes back to petrol until they fall again (gt86: «до 3800 на газу, после на бензин»; an
+     * injector or a reducer too small for full power); 0 = it stays on gas at any.
+     */
+    val petrolRpm: Int = 0,
 )
 
 /**
  * The gas ECU's switch, guessed from the petrol ECU's readings: PETROL with the engine off, WAITING from the start,
  * GAS once the coolant, the time since the start and the revs are all there; it stays on gas at idle (the gas ECU
- * doesn't switch back there) until the engine stops or the gas runs out. Kept in memory only: after a restart of
+ * doesn't switch back there) until the engine stops or the gas runs out, but for the time over [LpgRules.petrolRpm].
+ * Kept in memory only: after a restart of
  * the app mid-drive it waits [LpgRules.delayS] again, a minute of gas counted as petrol at most.
  */
 class LpgSwitch {
@@ -52,6 +58,9 @@ class LpgSwitch {
     /** The last coolant the ECU gave: a frame without it (OBD reads it every few cycles) must not count as warm. */
     private var coolant: Int? = null
     private var rpmNow = 0
+    /** Switched over to gas, and on petrol only for the revs (see [LpgRules.petrolRpm]). */
+    var overRevs = false
+        private set
     /** The counted gas was gone at the last step: said once per emptying, see [Step.ranOut]. */
     private var empty = false
 
@@ -68,29 +77,31 @@ class LpgSwitch {
         if (coolantC != null) coolant = coolantC
         rpmNow = rpm
         if (!enabled) { reset(); return Step(FuelMode.PETROL) }
-        if (gapMs > GAP_STOP_MS) { startMs = 0L; offSinceMs = 0L; mode = FuelMode.PETROL }
+        if (gapMs > GAP_STOP_MS) { startMs = 0L; offSinceMs = 0L; mode = FuelMode.PETROL; overRevs = false }
         if (!engineOn) {
             if (offSinceMs == 0L) offSinceMs = now
             // a stop only once it holds: one sample with no revs (a garbled answer) must not start the wait over
-            if (now - offSinceMs >= STOP_MS || startMs == 0L) { startMs = 0L; mode = FuelMode.PETROL }
+            if (now - offSinceMs >= STOP_MS || startMs == 0L) { startMs = 0L; mode = FuelMode.PETROL; overRevs = false }
             return Step(mode)
         }
         offSinceMs = 0L
-        if (startMs == 0L) { startMs = now; mode = FuelMode.PETROL }
+        if (startMs == 0L) { startMs = now; mode = FuelMode.PETROL; overRevs = false }
         val out = gasLeft != null && gasLeft <= 0.0
+        val auto = r.override == LpgOverride.AUTO
+        val was = mode == FuelMode.GAS || overRevs
+        val switched = auto && !out && (was || ready(now, r))
+        overRevs = switched && r.petrolRpm > 0 && rpm >= (if (overRevs) r.petrolRpm - BACK_RPM else r.petrolRpm)
         val next = when (r.override) {
             LpgOverride.PETROL -> FuelMode.PETROL
             // the driver's word wins over the count: an empty count with gas still in the tank is a count off
             LpgOverride.GAS -> FuelMode.GAS
             LpgOverride.AUTO -> when {
-                out -> FuelMode.PETROL
-                mode == FuelMode.GAS -> FuelMode.GAS
-                ready(now, r) -> FuelMode.GAS
+                out || overRevs -> FuelMode.PETROL
+                switched -> FuelMode.GAS
                 else -> FuelMode.WAITING
             }
         }
-        val auto = r.override == LpgOverride.AUTO
-        val ranOut = auto && out && mode == FuelMode.GAS && !empty
+        val ranOut = auto && out && was && !empty
         empty = auto && out
         mode = next
         return Step(next, ranOut)
@@ -118,13 +129,15 @@ class LpgSwitch {
         if (lastMs != 0L) lastMs += d
     }
 
-    fun reset() { mode = FuelMode.PETROL; startMs = 0L; offSinceMs = 0L; empty = false }
+    fun reset() { mode = FuelMode.PETROL; startMs = 0L; offSinceMs = 0L; empty = false; overRevs = false }
 
     companion object {
         /** How long no revs must last to be a stop, ms. */
         const val STOP_MS = 3_000L
         /** A silence of the line this long is taken for a stop (TripTracker ends the trip after it too), ms. */
         const val GAP_STOP_MS = 120_000L
+        /** Back on gas this far under [LpgRules.petrolRpm], so that revs held at the line don't switch it to and fro. */
+        const val BACK_RPM = 200
     }
 }
 
@@ -150,6 +163,8 @@ data class LpgNow(
     /** The counted gas is gone: the app counts petrol until the next gas refill. */
     val empty: Boolean = false,
     val switchC: Int = LpgCalc.SWITCH_C,
+    /** On petrol only for the revs: from this many ([LpgRules.petrolRpm]); 0 = not so now. */
+    val overRpm: Int = 0,
 )
 
 /** Where one sample's fuel goes: the petrol tank, the gas tank, and the petrol it stands for while on gas. */
@@ -176,6 +191,9 @@ object LpgCalc {
     val SWITCH_C_RANGE = 0..100
     val DELAY_RANGE = 0..900
     val RPM_RANGE = 0..5000
+    /** Back on petrol: 0 = never, else over the switch to gas and never lower than this, or it would be petrol all along. */
+    val PETROL_RPM_RANGE = 0..8000
+    const val PETROL_RPM_LEAST = 1500
     val FILL_RANGE = 50..100
     /** Litres of a propane tank's volume or m³ of methane in the full cylinders. */
     val TANK_RANGE = 0.0..400.0
@@ -224,7 +242,7 @@ object LpgCalc {
     /** What the gas saved against petrol: the petrol it stands for at the petrol price, less the gas at its price. */
     fun saved(gasEqL: Double, gasL: Double, petrolPrice: Double, gasPrice: Double): Double = gasEqL * petrolPrice - gasL * gasPrice
 
-    /** The header's mark: (on gas, its text), null on petrol. Waiting, the seconds left, else what holds the switch back. */
+    /** The header's mark: (on gas, its text), null on petrol, unlit while only the revs keep it on petrol. Waiting, the seconds left, else what holds the switch back. */
     fun badge(l: LpgNow): Pair<Boolean, String>? = when (l.mode) {
         FuelMode.GAS -> true to "ГАЗ"
         FuelMode.WAITING -> false to when {
@@ -233,7 +251,7 @@ object LpgCalc {
             l.wait.coolantShort -> "ОЖ"
             else -> "ГАЗ"
         }
-        FuelMode.PETROL -> null
+        FuelMode.PETROL -> if (l.overRpm > 0) false to "ГАЗ" else null
     }
 
     /** The state in words, for the card and the mode dialog. */
@@ -249,6 +267,7 @@ object LpgCalc {
             ).takeIf { it.isNotEmpty() }?.joinToString(", ", ": ")
         } ?: "")
         l.empty -> "Газ закончился по расчёту: на бензине"
+        l.overRpm > 0 -> "На бензине: обороты от ${l.overRpm}"
         else -> "На бензине"
     }
 }

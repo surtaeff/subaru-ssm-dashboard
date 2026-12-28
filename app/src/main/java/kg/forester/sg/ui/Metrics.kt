@@ -88,6 +88,8 @@ class Indicator(
     private val lambdaSource: ((MetricCtx) -> Float?)? = null,
     /** The value is the last one read and may have changed since: drawn dimmed (the gear between two reads). */
     val old: ((MetricCtx) -> Boolean)? = null,
+    /** The name and the short name that can change at run time (which side the AVCS is), instead of the fixed ones; null = the fixed. */
+    private val namesNow: (() -> Pair<String, String>?)? = null,
     private val source: (MetricCtx) -> Float?,
 ) {
     private val lambdaNow get() = mixture && Mixture.lambda
@@ -105,11 +107,11 @@ class Indicator(
     private val fixedFormat = format
     private val fixedMin = min
     /** The name without [mark]: for what keeps it (a list of the cards made once, a menu). */
-    val name: String get() = if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle
+    val name: String get() = namesNow?.invoke()?.first ?: if (kind != null) DistanceUnits.label(fixedTitle) else if (mixture) Mixture.label(fixedTitle) else fixedTitle
     /** What is to be said of the value now (see [markNow]), or "". */
     val mark: String get() = markNow?.invoke() ?: ""
     val title: String get() = name + mark
-    val short: String get() = (if (mixture) Mixture.label(fixedShort) else fixedShort) + mark
+    val short: String get() = (namesNow?.invoke()?.second ?: if (mixture) Mixture.label(fixedShort) else fixedShort) + mark
     val format: String get() = if (mixture) Mixture.format(fixedFormat) else DistanceUnits.format(kind, fixedFormat)
     private val pressure = kind == DistanceUnits.Kind.PRESSURE
     val min: Float get() = if (pressure) DistanceUnits.pressure(fixedMin) else if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
@@ -154,7 +156,9 @@ object Metrics {
         Indicator("throttle", "Дроссель", "Дроссель", Lucide.Disc, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.throttlePct },
         Indicator("pedal", "Педаль газа", "Педаль", Lucide.ChevronsUp, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.pedalPct },
         Indicator("load", "Нагрузка", "Нагрузка", Lucide.Weight, "г/об", "%.2f", 0f, 2.5f, "Двигатель", maxNow = { Scales.load.top.value }) { it.e.loadGRev },
-        Indicator("avcs", "AVCS", "AVCS", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель") { it.e.avcsDeg },
+        Indicator("avcs", "AVCS", "AVCS", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель",
+            // the settings aren't loaded in the tests
+            namesNow = { avcsNames(runCatching { Repo.settings.avcsBoth }.getOrDefault(false)) }) { it.e.avcsDeg },
         Indicator("alt", "Генератор", "Генератор", Lucide.Activity, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.altDutyPct },
         // fuel
         Indicator("maf", "MAF", "MAF", Lucide.Wind, "г/с", "%.1f", 0f, 150f, "Топливо", maxNow = { Scales.maf.top.value }) { it.e.mafGs },
@@ -241,6 +245,12 @@ object Metrics {
             Derived.exhaustOverBoostBar(SensorBox.roleBar("emap"), c.e.gaugeKpa)
         } to listOf("emap"),
     )
+
+    /**
+     * With both sides read, the standard value is said to be the right one (its name and short name): «AVCS» beside «AVCS впуск,
+     * левый» read as if the right side were missing (AVS, 2026-12-28). Null: one side, the names as ever.
+     */
+    fun avcsNames(both: Boolean): Pair<String, String>? = if (both) "AVCS впуск, правый" to "AVCS прав." else null
 
     /**
      * «AVCS: обе стороны» (Настройки, опрос): the standard AVCS value is the right intake cam; these are the left one, the

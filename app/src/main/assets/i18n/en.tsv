@@ -1084,7 +1084,7 @@ FLKC (обучение)	FLKC (learning)
 Охлаждение	Cooling
 У Subaru с EJ горячо от 102°, перегрев от 105° (у других машин выше), горячо на скорости, не включаются вентиляторы, резкий рост ОЖ, термостат	On a Subaru EJ hot from 102°, overheating from 105° (higher on other cars), hot at speed, fans not starting, sharp coolant rise, thermostat
 АКПП: ATF и гидротрансформатор	Transmission: ATF and torque converter
-Перегрев ATF, странный датчик, проскальзывание блокировки, аварийный режим на третьей	ATF overheating, odd sensor, lock-up slip, limp mode in third
+Холодное масло под нагрузкой, перегрев ATF, странный датчик, проскальзывание блокировки, аварийный режим на третьей	Cold oil under load, ATF overheating, odd sensor, lock-up slip, limp mode in third
 Полный привод и шины	AWD and tyres
 Передние и задние колёса крутятся с разной скоростью (разный износ или давление)	Front and rear wheels turn at different speeds (different wear or pressure)
 Аккумулятор	Battery
@@ -2500,7 +2500,7 @@ IAM ниже 0,75, −0,1 за поездку или после заправки
 Холодный мотор	Cold engine
 высокие обороты, полный газ или наддув на непрогретом масле	high rpm, full throttle or boost on cold oil
 20 минут езды, а ОЖ ниже 72°	20 minutes of driving and coolant below 72°
-ATF от 100°, 110° и 120°, странный датчик, проскальзывание блокировки и пробуксовка на полном газу (и сцепления на МКПП), аварийный режим на третьей	ATF from 100°, 110° and 120°, odd sensor, lock-up slip and full-throttle slip (and clutch on manual), limp mode in third
+полный газ или высокие обороты при ATF ниже 40°, ATF от 100°, 110° и 120°, странный датчик, проскальзывание блокировки и пробуксовка на полном газу (и сцепления на МКПП), аварийный режим на третьей	full throttle or high revs with ATF under 40°, ATF from 100°, 110° and 120°, odd sensor, lock-up slip and full-throttle slip (and clutch on manual), limp mode in third
 Полный привод	AWD
 передние и задние колёса крутятся с разной скоростью: разный износ или давление	front and rear wheels turn at different speeds: different wear or pressure
 АКБ и генератор	Battery and alternator
@@ -3264,6 +3264,7 @@ IAM #, ниже максимума: ЭБУ раньше слышал детон�
 Детонация чаще всего в цилиндре {}: {} из {} срабатываний за поездку. Если так повторяется, проверьте этот цилиндр: свечу, катушку, компрессию	Knock is most often in cylinder {}: {} of {} events this trip. If this repeats, check that cylinder: plug, coil, compression
 Мотор холодный, а вы уже под наддувом. Холодное масло хуже защищает вкладыши и турбину, подождите прогрева	The engine is cold and you are already on boost. Cold oil protects the bearings and turbine worse, wait for warm-up
 Мотор не прогрет: антифриз {}°, прогрет он с #. Пока не выше # оборотов и без полного газа	The engine isn't warm: coolant {}°, warm from #. For now no higher than # rpm and no full throttle
+Масло в коробке ещё холодное: ATF {}°. Пока без полного газа и высоких оборотов, оно греется медленнее мотора	The transmission oil is still cold: ATF {}°. No full throttle or high revs for now, it warms slower than the engine
 ЭБУ добавляет #% топлива, запас коррекции почти кончился. 	The ECU adds #% fuel, its correction is nearly used up. 
 {}Проверьте гофру и шланги впуска, не нагружайте мотор	{}Check the intake boot and hoses, and do not load the engine
 ЭБУ постоянно добавляет топливо (#%): в мотор попадает лишний воздух или не хватает бензина. 	The ECU constantly adds fuel (#%): extra air gets in or there is too little fuel. 
@@ -5063,6 +5064,7 @@ G-радар	G-radar
 палец: курсор, два пальца: масштаб	finger: cursor, two fingers: zoom
 Вместе	Together
 Шкала по всему логу	Scale over the whole log
+Яркие цвета	Bright colours
 Открыть CSV…	Open CSV…
 // data/Updater.kt
 Файл не скачался, попробуйте ещё раз	The file did not download, try again
@@ -5876,6 +5878,7 @@ ATF крупно со стрелкой и тревогой, селектор, г
 // thermostat and AVCS sides (fix/ideas)
 AVCS впуск, левый	AVCS intake, left
 AVCS лев.	AVCS left
+AVCS прав.	AVCS right
 AVCS впуск, левый − правый	AVCS intake, left − right
 AVCS Л−П	AVCS L−R
 AVCS выпуск, левый	AVCS exhaust, left
@@ -6013,6 +6016,7 @@ CS не задан	CS not set
 обороты от {}	revs from {}
 Газ закончился по расчёту: на бензине	Gas ran out by the count: on petrol
 На бензине	On petrol
+На бензине: обороты от {}	On petrol: revs from {}
 // service/RefillBook.kt
 м³	m³
 Заправка раньше последней в журнале: записана, остаток и коэффициент не пересчитаны	Refill older than the last one in the log: recorded, level and coefficient not recalculated
@@ -6090,6 +6094,11 @@ CS не задан	CS not set
 Задержка после запуска, с	Delay after start, s
 Обороты для перехода, об/мин (0 — любые)	Revs to switch, rpm (0: any)
 Как в настройках блока ГБО: обычно 30–40 °C, 30–90 с и переход при наборе оборотов. На холостых после перехода газ остаётся	As in the LPG unit's settings: usually 30–40 °C, 30–90 s and the switch on rising revs. Once on gas it stays on gas at idle
+Обороты возврата на бензин, об/мин (0 — всегда на газу)	Revs back to petrol, rpm (0: always on gas)
+Обороты возврата на бензин	Revs back to petrol
+Обороты возврата на бензин: больше {} или #	Revs back to petrol: over {} or #
+Если ваш блок ГБО на высоких оборотах сам переходит на бензин, впишите, с каких: выше них расход считается бензином, а когда обороты упадут, снова газом	If your LPG unit goes back to petrol at high revs by itself, enter from which: over them the consumption counts as petrol, and as gas again once the revs fall
+. Снова бензин от {} об/мин	. Petrol again from {} rpm
 Газа в полных баллонах, м³	Gas in full cylinders, m³
 Объём баллона по шильдику, л	Gas tank size from its plate, l
 Заправка до, % объёма	Fill up to, % of volume
@@ -6140,7 +6149,7 @@ CS не задан	CS not set
 ГБО (газ)	LPG (gas)
 // ui/InfoTexts.kt
 Газ при установленном ГБО: на чём едет машина, остаток газа и запас хода на нём, средний расход газа, поездка на газу, её стоимость и экономия против бензина.	Gas with LPG fitted: what the car runs on, the gas left and the range on it, the average gas consumption, the trip on gas, its cost and the savings against petrol.
-Протокол ЭБУ не знает о газе: переход угадывается так же, как его делает блок ГБО, — мотор прогрет до заданной температуры ОЖ, прошло время после запуска и обороты дошли до порога. Пока машина на газу, расход из ЭБУ (MAF, время впрыска) умножается на коэффициент газа и идёт в газ, бензин в баке не убывает. Нажатие — выбор «Авто / Всегда бензин / Всегда газ».	The ECU protocol knows nothing of gas: the switch is guessed the way the LPG unit makes it: the engine warmed up to the set coolant temperature, the time since the start passed and the revs reached the threshold. While the car runs on gas, the ECU's consumption (MAF, injection time) is multiplied by the gas coefficient and goes to gas; petrol in the tank doesn't go down. A tap picks “Auto / Always petrol / Always gas”.
+Протокол ЭБУ не знает о газе: переход угадывается так же, как его делает блок ГБО, — мотор прогрет до заданной температуры ОЖ, прошло время после запуска и обороты дошли до порога. Пока машина на газу, расход из ЭБУ (MAF, время впрыска) умножается на коэффициент газа и идёт в газ, бензин в баке не убывает. Если блок ГБО на высоких оборотах возвращается на бензин, впишите эти обороты в настройках ГБО. Нажатие — выбор «Авто / Всегда бензин / Всегда газ».	The ECU protocol knows nothing of gas: the switch is guessed the way the LPG unit makes it: the engine warmed up to the set coolant temperature, the time since the start passed and the revs reached the threshold. While the car runs on gas, the ECU's consumption (MAF, injection time) is multiplied by the gas coefficient and goes to gas; petrol in the tank doesn't go down. If the LPG unit goes back to petrol at high revs, enter those revs in the LPG settings. A tap picks “Auto / Always petrol / Always gas”.
 Пропан обычно расходуется на 15–25 % больше бензина по объёму, метан — около 1 м³ на литр бензина. Коэффициент газа уточняется по двум заправкам газа «до отсечки».	Propane usually takes 15–25 % more than petrol by volume, methane about 1 m³ per litre of petrol. The gas coefficient refines itself from two gas refills “to the cut-off”.
 Сколько газа в баллоне по расчёту: литры пропана или м³ метана, и процент от полной заправки.	How much gas is in the tank by the count: litres of propane or m³ of methane, and the percent of a full fill.
 Газ после последней заправки газа минус насчитанный с неё расход на газу. Полная заправка = объём баллона × процент заправки (80 % у пропана). Датчик уровня газа приложение не читает.	Gas after the last gas refill minus the consumption counted since. A full fill = tank size × fill percent (80 % for propane). The app doesn't read a gas level sensor.
@@ -6271,6 +6280,8 @@ AVCS не возвращается	AVCS doesn't return
 Температура выхлопа (EGT)	Exhaust temperature (EGT)
 Выше порога датчика	Above the sensor's limit
 Перегрев ATF	ATF overheating
+Коробка не прогрета	Transmission not warm
+Полный газ или высокие обороты, пока масло в коробке холоднее 40°	Full throttle or high revs while the transmission oil is under 40°
 Масло в коробке выше 100°	Gearbox oil above 100°
 Датчик температуры ATF	ATF temperature sensor
 Показывает неправдоподобные значения	Shows implausible values

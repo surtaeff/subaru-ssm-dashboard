@@ -36,6 +36,7 @@ fun lpgNowOf(
         avgPer100 = LpgCalc.measuredPer100(t, past),
         instLh = if (onGas) lh * cfg.k else 0.0, instPer100 = if (onGas && speed >= 20) lh * cfg.k / speed * 100 else null,
         wait = sw.waiting(now, cfg.rules), empty = leftL != null && leftL <= 0.0, switchC = cfg.rules.switchC,
+        overRpm = if (sw.overRevs) cfg.rules.petrolRpm else 0,
     )
 }
 

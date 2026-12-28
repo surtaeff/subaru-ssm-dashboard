@@ -108,7 +108,7 @@ fun LpgModeDialog(onClose: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         listOf(
             LpgOverride.AUTO to ("Авто" to "Газ после прогрева: ОЖ от ${s.lpgSwitchC} °C" + (if (s.lpgDelayS > 0) ", через ${s.lpgDelayS} с после запуска" else "") +
-                if (s.lpgMinRpm > 0) ", при оборотах от ${s.lpgMinRpm}" else ""),
+                (if (s.lpgMinRpm > 0) ", при оборотах от ${s.lpgMinRpm}" else "") + if (s.lpgPetrolRpm > 0) ". Снова бензин от ${s.lpgPetrolRpm} об/мин" else ""),
             LpgOverride.PETROL to ("Всегда бензин" to "Газ не считается: баллон пуст или ГБО выключено кнопкой"),
             LpgOverride.GAS to ("Всегда газ" to "Весь расход считается газом сразу после запуска"),
         ).forEach { (o, texts) ->
@@ -226,6 +226,7 @@ internal fun LpgSettings() {
     val savedSwitchC = s.lpgSwitchC.toString()
     val savedDelay = s.lpgDelayS.toString()
     val savedRpm = s.lpgMinRpm.toString()
+    val savedBack = s.lpgPetrolRpm.toString()
     val savedTank = s.lpgTankL.takeIf { it > 0 }?.let { fmt(it, 0) } ?: ""
     val savedFill = s.lpgFillPct.toString()
     val kShown = fmt(s.lpgK, 3)
@@ -233,6 +234,7 @@ internal fun LpgSettings() {
     val switchC = d.value("switchC", savedSwitchC)
     val delay = d.value("delay", savedDelay)
     val rpm = d.value("rpm", savedRpm)
+    val back = d.value("back", savedBack)
     val tank = d.value("tank", savedTank)
     val fill = d.value("fill", savedFill)
     val k = d.value("k", kShown)
@@ -274,6 +276,8 @@ internal fun LpgSettings() {
         if (!byTemp) Field("Задержка после запуска, с (0 — без задержки)", delay) { t -> d.set("delay", t.filter { it.isDigit() }.take(3), savedDelay) }
         if (!byTemp) Field("Обороты для перехода, об/мин (0 — любые)", rpm) { t -> d.set("rpm", t.filter { it.isDigit() }.take(4), savedRpm) }
         SettingHint("Как в настройках блока ГБО: обычно 30–40 °C, 30–90 с и переход при наборе оборотов. На холостых после перехода газ остаётся")
+        Field("Обороты возврата на бензин, об/мин (0 — всегда на газу)", back) { t -> d.set("back", t.filter { it.isDigit() }.take(4), savedBack) }
+        SettingHint("Если ваш блок ГБО на высоких оборотах сам переходит на бензин, впишите, с каких: выше них расход считается бензином, а когда обороты упадут, снова газом")
         Field(if (methane) "Газа в полных баллонах, м³" else "Объём баллона по шильдику, л", tank) { d.set("tank", it, savedTank) }
         Field("Заправка до, % объёма", fill) { t -> d.set("fill", t.filter { it.isDigit() }.take(3), savedFill) }
         if (!methane) SettingHint("Мультиклапан пропанового баллона отсекает заправку на 80 % объёма: баллон 60 л берёт около 48 л газа")
@@ -284,7 +288,7 @@ internal fun LpgSettings() {
     }
     Spacer(Modifier.height(14.dp))
     ActionButton("Сохранить", true) {
-        val f = FuelInput.lpgForm(switchC, delay, rpm, tank, fill, k, kShown, price, left, methane)
+        val f = FuelInput.lpgForm(switchC, delay, rpm, tank, fill, k, kShown, price, left, methane, back)
         if (f.errors.isNotEmpty()) {
             note = ("Не сохранено:\n" + f.errors.joinToString("\n")) to true
             return@ActionButton
@@ -293,6 +297,7 @@ internal fun LpgSettings() {
         f.switchC?.let { s.lpgSwitchC = it }
         f.delayS?.let { s.lpgDelayS = it }
         f.minRpm?.let { s.lpgMinRpm = it }
+        f.petrolRpm?.let { s.lpgPetrolRpm = it }
         s.lpgTankL = f.tank ?: 0.0
         f.fillPct?.let { s.lpgFillPct = it }
         f.k?.let { s.lpgK = it; s.lpgOddK = 0.0 }

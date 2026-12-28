@@ -250,6 +250,11 @@ class Settings private constructor(
         get() = p.getInt("lpgMinRpm", kg.forester.sg.service.LpgCalc.MIN_RPM)
         set(v) = p.edit().putInt("lpgMinRpm", v).apply()
 
+    /** Revs from which the gas ECU is back on petrol; 0 = never. */
+    var lpgPetrolRpm: Int
+        get() = p.getInt("lpgPetrolRpm", 0)
+        set(v) = p.edit().putInt("lpgPetrolRpm", v).apply()
+
     /** The gas tank's volume as written on it (litres of water), or the m³ of methane the cylinders hold full; 0 = unknown. */
     var lpgTankL: Double
         get() = p.getFloat("lpgTankL", 0f).toDouble()
@@ -300,7 +305,7 @@ class Settings private constructor(
 
     /** What the switch goes by, as set now. */
     val lpgRules: kg.forester.sg.service.LpgRules
-        get() = kg.forester.sg.service.LpgRules(lpgSwitchC, lpgDelayS, lpgMinRpm, lpgOverride)
+        get() = kg.forester.sg.service.LpgRules(lpgSwitchC, lpgDelayS, lpgMinRpm, lpgOverride, lpgPetrolRpm)
 
     /** Real speed / ECU speed, learned from GPS. */
     var speedK: Double
@@ -679,6 +684,11 @@ class Settings private constructor(
         set(v) = p.edit().putString("streamModeScores", v).apply()
 
     /** CSV log columns switched off (keys of LogColumns); everything else is written. */
+    /** «Яркие цвета» of the log's table; null = not picked: by the theme (see [kg.forester.sg.ui.HeatColours]). */
+    var logTableBright: Boolean?
+        get() = if (p.contains("logTableBright")) p.getBoolean("logTableBright", false) else null
+        set(v) { p.edit().apply { if (v == null) remove("logTableBright") else putBoolean("logTableBright", v) }.apply() }
+
     var logOff: Set<String>
         get() = p.getString("logOff", "")!!.split(',').filter { it.isNotBlank() }.toSet()
         set(v) = p.edit().putString("logOff", v.joinToString(",")).apply()

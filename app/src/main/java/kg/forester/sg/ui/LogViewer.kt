@@ -71,6 +71,7 @@ import kg.forester.sg.data.LogGrid
 import kg.forester.sg.data.LogReader
 import kg.forester.sg.data.LogRole
 import kg.forester.sg.data.logHoles
+import kg.forester.sg.data.Repo
 import kg.forester.sg.service.LogColumns
 import kg.forester.sg.service.LogCompare
 import kg.forester.sg.service.LogRate
@@ -140,9 +141,6 @@ private const val TICKED_TCU = "Датчики АКПП"
 
 private val KNOCK = Regex("(?i)fbkc|flkc|knock_deg|knock corr|knock learn|детонац")
 private val IAM = Regex("(?i)\\b[id]am\\b|advance multiplier")
-
-/** From green through yellow to red, see-through: the number stays readable on the dark themes and on the light ones. */
-private val HEAT = Array(33) { i -> Color.hsv(120f * (1f - i / 32f), 0.85f, 0.85f, 0.4f) }
 
 /** The colour of the chart in place [i] of up to [LogGrid.MOST_CHARTS]. Red is kept for what is wrong. */
 private fun laneColor(i: Int): Color = when (i.coerceAtLeast(0) % LogGrid.MOST_CHARTS) {
@@ -475,6 +473,8 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var together by remember { mutableStateOf(false) }
     var wholeScale by remember { mutableStateOf(false) }
     var table by remember { mutableStateOf(LogLook.table) }
+    var brightPicked by remember { mutableStateOf(Repo.settings.logTableBright) }
+    val bright = HeatColours.bright(brightPicked, isDark(C.palette))
     var side by remember { mutableStateOf(LogLook.side) }
     var overviewKey by remember { mutableStateOf(LogLook.overview) }
     val grid = remember(file) { TableView() }
@@ -635,6 +635,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     IconTap(Lucide.EllipsisVertical, "Ещё", { menu = true }, tint = C.Text, side = BAR_TAP)
                     CarDropdownMenu(menu, { menu = false }) {
                         if (win != null) MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
+                        if (win != null && table) MenuRow("Яркие цвета", Lucide.Palette, on = bright, onClick = tap { brightPicked = !bright; Repo.settings.logTableBright = !bright })
                         if (win != null && !table) {
                             if (shown.size > 1) MenuRow("Вместе", Lucide.Layers, on = together, onClick = tap { together = !together })
                             // battery.csv has records minutes apart, nothing there is laid second on second
@@ -761,7 +762,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
             if (beside) Spacer(Modifier.width(8.dp))
             Panel(Modifier.weight(1f).fillMaxHeight(), padding = 8.dp) {
                 val none = if (beside) "Выберите параметры слева." else "Выберите параметры в меню."
-                if (table) LogTableView(win, tableRows, none, grid, fine, Modifier.weight(1f).fillMaxWidth()) { i -> seek(d.t[i]) }
+                if (table) LogTableView(win, tableRows, none, grid, fine, bright, Modifier.weight(1f).fillMaxWidth()) { i -> seek(d.t[i]) }
                 else Column(
                     Modifier.weight(1f).fillMaxWidth()
                         .pointerInput(file) {
@@ -959,7 +960,7 @@ private class TableView {
  */
 @Composable
 private fun LogTableView(
-    win: LogWindow, series: List<LogSeries>, none: String, view: TableView, fine: androidx.compose.ui.unit.TextUnit, modifier: Modifier,
+    win: LogWindow, series: List<LogSeries>, none: String, view: TableView, fine: androidx.compose.ui.unit.TextUnit, bright: Boolean, modifier: Modifier,
     onRow: (Int) -> Unit,
 ) {
     val d = win.d
@@ -1018,7 +1019,7 @@ private fun LogTableView(
             .pointerInput(d, m) {
                 detectTapGestures { p -> if (p.x >= m.left) pickRow((view.first + (p.x - m.left) / m.column).toInt().coerceIn(0, n - 1)) }
             }) {
-            drawTable(win, series, view, m, names, stats, labels, clocks, paint)
+            drawTable(win, series, view, m, names, stats, labels, clocks, paint, bright)
         }
     }
 }
@@ -1039,11 +1040,12 @@ private class TableSizes(val text: Float, val name: Float, val stat: Float, val 
 
 private fun DrawScope.drawTable(
     win: LogWindow, series: List<LogSeries>, view: TableView, m: TableSizes, names: List<String>, stats: List<FloatArray>, labels: List<String>,
-    clocks: Pair<SimpleDateFormat, SimpleDateFormat>, paint: android.graphics.Paint,
+    clocks: Pair<SimpleDateFormat, SimpleDateFormat>, paint: android.graphics.Paint, bright: Boolean,
 ) {
     val d = win.d
     val n = d.t.size
     val text = C.Text.toArgb(); val sub = C.Sub.toArgb()
+    val onCell = if (bright) HeatColours.BRIGHT_TEXT.toArgb() else text
     val line = C.Border.copy(alpha = 0.5f)
     val from = view.first.toInt()
     val off = ((view.first - from) * m.column).toFloat()
@@ -1074,8 +1076,8 @@ private fun DrawScope.drawTable(
                     val v = s.v[i]
                     if (v.isNaN()) continue
                     val heat = LogGrid.heat(v, st[0], st[2], s.kind)
-                    if (heat != null) drawRect(HEAT[(heat * 32).toInt()], Offset(x(i) + 0.5f, top + 0.5f), Size(m.column - 1f, m.row - 1f))
-                    say(LogGrid.text(v, s.decimals), x(i) + m.column / 2, top + base, text)
+                    if (heat != null) drawRect(HeatColours.cell(heat, bright), Offset(x(i) + 0.5f, top + 0.5f), Size(m.column - 1f, m.row - 1f))
+                    say(LogGrid.text(v, s.decimals), x(i) + m.column / 2, top + base, if (heat != null) onCell else text)
                 }
             }
         }
