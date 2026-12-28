@@ -7673,13 +7673,17 @@ Android ещё не разрешил CarPulse показываться пове�
 Сейчас {}, в открытом файле {}	Now {}, in the opened file {}
 , в другом {}	, in the other {}
 Выбрано ячеек: {}	Cells selected: {}
-Нажмите ячейку. «Область» выделяет прямоугольник, заголовок выделяет строку или столбец.	Tap a cell. “Area” selects a rectangle, a heading selects its row or column.
+Нажмите ячейку. Чтобы выделить область, удерживайте ячейку и ведите. Заголовок выделяет строку или столбец.	Tap a cell. To select an area, hold a cell and drag. A heading selects its row or column.
 Есть значения за пределами описания ({} … {})	Some values are outside the definition's limits ({} … {})
 Область	Area
 Задать	Set
 Прибавить	Add
 На %	By %
-Сгладить	Smooth
+Интерполяция	Interpolate
+Вся таблица	Whole table
+Без списка	Hide list
+Интерполяция ↔	Interpolate ↔
+Интерполяция ↕	Interpolate ↕
 Ячеек: {}	Cells: {}
 Это за пределами описания.	This is outside the definition's limits.
 Задать значение	Set the value
@@ -7728,3 +7732,14 @@ Android ещё не разрешил CarPulse показываться пове�
 Примерный крутящий момент двигателя сейчас, Н·м.	The engine's approximate torque now, N·m.
 Из мощности по расходу воздуха и оборотов: л.с. × 7023,5 / об/мин.	From the power by the air flow and the engine speed: hp × 7023.5 / rpm.
 Погрешность та же, что у мощности. На малых оборотах цифра грубее.	As inexact as the power. At low engine speed the figure is rougher.
+// ui/RomUi.kt
+\n\nЗначения оси идут не по порядку: {}. Блок возьмёт не ту ячейку.	\n\nAxis values are out of order: {}. The ECU will take the wrong cell.
+К таблице	To the table
+Ось общая, изменятся все её таблицы: {}	Shared axis, all its tables will change: {}
+Значения оси идут не по порядку: блок возьмёт не ту ячейку.	Axis values are out of order: the ECU will take the wrong cell.
+Не поместилось ячеек: {}	Cells that did not fit: {}
+Скопировано в других единицах: {}	Copied in other units: {}
+Копировать	Copy
+Вставить {} × {}	Paste {} × {}
+Ось ↔	Axis ↔
+Ось ↕	Axis ↕

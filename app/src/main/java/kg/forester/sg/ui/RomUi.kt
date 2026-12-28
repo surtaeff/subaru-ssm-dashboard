@@ -5,6 +5,10 @@ package kg.forester.sg.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,12 +20,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
@@ -171,7 +186,8 @@ private fun RomEditor(o: RomOpen) {
     val touch: () -> Unit = { RomWork.version.value++ }
 
     fun close() { if (o.unsaved) ask = Ask.CLOSE else RomWork.open.value = null }
-    BackHandler { if (table != null) table = null else close() }
+    val size = remember { TableSize() }
+    BackHandler { table.let { t -> if (t != null) table = size.home(s, t) else close() } }
 
     val shown = remember(query, onlyChanged, version, diff) {
         val q = query.trim()
@@ -253,12 +269,12 @@ private fun RomEditor(o: RomOpen) {
         val low = maxHeight < 600.dp
         val t = table
         if (wide) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Panel(Modifier.width(320.dp).fillMaxHeight(), padding = 12.dp) { list(Modifier.weight(1f), low) }
+            if (t == null || !size.alone) Panel(Modifier.width(320.dp).fillMaxHeight(), padding = 12.dp) { list(Modifier.weight(1f), low) }
             Panel(Modifier.weight(1f).fillMaxHeight(), padding = 12.dp) {
-                if (t == null) T("Выберите таблицу слева", 16.sp, C.Sub) else key(t) { RomTableView(o, t, version, other?.second, low, touch, { table = it }, null) }
+                if (t == null) T("Выберите таблицу слева", 16.sp, C.Sub) else key(t) { RomTableView(o, t, version, other?.second, low, size, touch, { table = it }, null) }
             }
         } else Panel(Modifier.fillMaxSize(), padding = 12.dp) {
-            if (t == null) list(Modifier.weight(1f), low) else key(t) { RomTableView(o, t, version, other?.second, low, touch, { table = it }) { table = null } }
+            if (t == null) list(Modifier.weight(1f), low) else key(t) { RomTableView(o, t, version, other?.second, low, size, touch, { table = it }) { table = null } }
         }
     }
 
@@ -267,9 +283,11 @@ private fun RomEditor(o: RomOpen) {
         Ask.CLOSE -> ConfirmDialog("Закрыть без сохранения?", "Несохранённые правки пропадут: таблиц ${changed.size}.", "Закрыть", { RomWork.open.value = null }, { ask = Ask.NONE })
         Ask.SAVE -> {
             val odd = remember(version) { changed.filter { s.odd(it).isNotEmpty() } }
+            val mixed = remember(version) { s.disordered() }
             ConfirmDialog("Сохранить в новый файл?",
                 "Изменено таблиц: ${changed.size}. " + changed.take(6).joinToString(", ") { it.name } + (if (changed.size > 6) "…" else "") +
                     (if (odd.isEmpty()) "" else "\n\nЗначения за пределами описания: ${odd.joinToString(", ") { it.name }}. Проверьте их ещё раз.") +
+                    (if (mixed.isEmpty()) "" else "\n\nЗначения оси идут не по порядку: ${mixed.joinToString(", ") { it.name }}. Блок возьмёт не ту ячейку.") +
                     "\n\nИсходный файл останется прежним, контрольная сумма будет пересчитана. Перед заливкой сверьте файл в ECUFlash.",
                 "Сохранить", {
                     scope.launch {
@@ -278,7 +296,7 @@ private fun RomEditor(o: RomOpen) {
                         if (f != null) fresh = f
                         touch()
                     }
-                }, { ask = Ask.NONE }, danger = odd.isNotEmpty())
+                }, { ask = Ask.NONE }, danger = odd.isNotEmpty() || mixed.isNotEmpty())
         }
         Ask.COMPARE -> {
             val files by produceState<List<File>>(emptyList()) { value = withContext(Dispatchers.IO) { RomStore.of(ctx).list() } }
@@ -302,12 +320,22 @@ private fun RomEditor(o: RomOpen) {
 
 // ---- one table
 
-private val HEAD_W = 76.dp
-private val CELL_W = 72.dp
-private val CELL_H = 48.dp
+/** How the table is shown, the same from one table to the next: pinched to [zoom], [whole] on the screen, without the list. */
+private class TableSize {
+    var zoom by mutableStateOf(1f)
+    var whole by mutableStateOf(false)
+    var alone by mutableStateOf(false)
+
+    /** What the table has of the screen, in pixels. */
+    var room by mutableStateOf(IntSize.Zero)
+
+    /** The table whose axis was opened, to go back to. */
+    var from: RomTable? = null
+    fun home(s: RomSession, axis: RomTable): RomTable? = s.owners(axis).let { l -> from?.takeIf { it in l } ?: l.firstOrNull() }
+}
 
 @Composable
-private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, other: ByteArray?, low: Boolean, touch: () -> Unit, show: (RomTable) -> Unit, onBack: (() -> Unit)?) {
+private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, other: ByteArray?, low: Boolean, size: TableSize, touch: () -> Unit, show: (RomTable) -> Unit, onBack: (() -> Unit)?) {
     val s = o.session
     val sc = t.scaling
     val can = remember { s.editable(t) }
@@ -316,13 +344,17 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
     var typing by remember { mutableStateOf<Typing?>(null) }
     fun edit(f: () -> Unit) { f(); touch() }
 
+    // an axis opened as a table: whose it is
+    val owners = remember { s.owners(t) }
     PanelTitle(Lucide.Table2, t.name) {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (s.canUndo) SmallAction("Отменить", Lucide.Undo2) { edit { s.undo()?.let(show) } }
-            if (onBack != null) SmallAction("К таблицам", Lucide.ArrowLeft) { onBack() }
+            if (owners.isNotEmpty()) SmallAction("К таблице", Lucide.ArrowLeft) { size.home(s, t)?.let(show) }
+            else if (onBack != null) SmallAction("К таблицам", Lucide.ArrowLeft) { onBack() }
+            else SmallAction(if (size.alone) "Список" else "Без списка", if (size.alone) Lucide.PanelLeftOpen else Lucide.PanelLeftClose) { size.alone = !size.alone }
         }
     }
-    if (t.description.isNotEmpty()) T(t.description, 13.sp, C.Sub, maxLines = if (low) 1 else 3)
+    if (t.description.isNotEmpty() && (t.switch || !size.whole)) T(t.description, 13.sp, C.Sub, maxLines = if (low) 1 else 3)
 
     if (t.switch) {
         val now = remember(version) { s.state(t) }
@@ -338,46 +370,97 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
     val g = remember(version) { s.grid(t) }
     var sel by remember { mutableStateOf<RomSelection?>(null) }
     var area by remember { mutableStateOf(false) }
+    val piece by RomWork.piece.collectAsState()
+    // the cells of the piece just pasted that the table had no room for: told until something else is picked
+    var cut by remember { mutableStateOf<Pair<RomSelection?, Int>>(null to 0) }
     val cells = sel?.cells(t.cols).orEmpty()
     val picked = remember(sel) { cells.toHashSet() }
     val lo = remember(version) { g.v.filter { it.isFinite() }.minOrNull() ?: 0.0 }
     val hi = remember(version) { g.v.filter { it.isFinite() }.maxOrNull() ?: 0.0 }
     fun label(a: RomAxis?, v: Double, i: Int): String = if (v.isFinite()) RomSession.text(v, a?.scaling?.decimals ?: 0) else a?.labels?.getOrNull(i) ?: if (a == null) "" else "${i + 1}"
 
-    T(listOfNotNull(sc.units.takeIf(String::isNotEmpty), t.x?.let { "→ ${it.name}" + unit(it) }, t.y?.let { "↓ ${it.name}" + unit(it) }).joinToString("   "), 13.sp, C.Sub, maxLines = 2)
+    // with the whole table shown the screen is the table's: one line of text is left, under it
+    val axes = listOfNotNull(sc.units.takeIf(String::isNotEmpty), t.x?.takeIf { owners.isEmpty() }?.let { "→ ${it.name}" + unit(it) }, t.y?.takeIf { owners.isEmpty() }?.let { "↓ ${it.name}" + unit(it) }).joinToString("   ")
+    if (!size.whole) T(axes, 13.sp, C.Sub, maxLines = 2)
+    if (owners.size > 1) T("Ось общая, изменятся все её таблицы: ${owners.joinToString(", ") { it.name }}", 13.sp, C.Orange, maxLines = 2)
+    if (owners.isNotEmpty() && remember(version) { t in s.disordered() }) T("Значения оси идут не по порядку: блок возьмёт не ту ячейку.", 13.sp, C.Red)
     if (!can) T("Только просмотр: формула в описании не переводит значение обратно.", 13.sp, C.Orange)
     Spacer(Modifier.height(6.dp))
 
     val across = rememberScrollState()
     val down = rememberLazyListState()
-    Column(Modifier.weight(1f)) {
-        Row {
-            HeadCell("", Modifier.width(HEAD_W)) { sel = RomSelection(0, t.count - 1) }
-            Row(Modifier.horizontalScroll(across)) { for (c in 0 until t.cols) HeadCell(label(t.x, g.x[c], c), Modifier.width(CELL_W)) { sel = RomSelection(t.cell(c, 0), t.cell(c, t.rows - 1)) } }
+    val density = LocalDensity.current
+    val buzz = LocalHapticFeedback.current
+    // the longest figure of the table and its axes; names in place of figures may be cut
+    val chars = remember(version) { (g.v.map { RomSession.text(it, sc.decimals) } + g.x.filter { it.isFinite() }.map { label(t.x, it, 0) } + g.y.filter { it.isFinite() }.map { label(t.y, it, 0) }).maxOf { it.length } }
+    // not BoxWithConstraints: it composes while measuring, and the lines already shown follow the heading to a new width only afterwards
+    Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { size.room = it }) {
+        val room = size.room
+        val c = if (size.whole && room != IntSize.Zero) density.density.let { d -> RomCells.whole(room.width / d, room.height / d, t.cols, t.rows, chars, d) } else RomCells.zoomed(size.zoom, chars)
+        val headPx = with(density) { c.head.dp.roundToPx() }.toFloat()
+        val cellPx = with(density) { c.w.dp.roundToPx() }.toFloat()
+        val linePx = with(density) { c.h.dp.roundToPx() }.toFloat()
+        val font = with(density) { c.font.dp.toSp() }
+        val headFont = with(density) { (c.font * 13 / 14).dp.toSp() }
+        // the same columns stay in view when the cells change size (the lines do by themselves)
+        var before by remember { mutableStateOf(cellPx) }
+        LaunchedEffect(cellPx) { if (before != cellPx) { across.scrollTo((across.value / before * cellPx).toInt()); before = cellPx } }
+
+        // a finger held on a cell and drawn picks a rectangle; at an edge of the view the table goes on under it
+        var finger by remember { mutableStateOf<Offset?>(null) }
+        var seen by remember { mutableStateOf(IntSize.Zero) }
+        fun under(at: Offset): Int = RomSelection.under(
+            at.x - headPx + across.value, at.y + down.firstVisibleItemIndex * linePx + down.firstVisibleItemScrollOffset, cellPx, linePx, t.cols, t.rows,
+        )
+        LaunchedEffect(finger != null) {
+            while (finger != null) {
+                withFrameNanos { }
+                val at = finger ?: break
+                fun edge(v: Float, lo: Float, hi: Float): Float = if (v < lo) -linePx / 4 else if (v > hi) linePx / 4 else 0f
+                val dx = edge(at.x, headPx + cellPx / 3, seen.width - cellPx / 3)
+                val dy = edge(at.y, linePx / 3, seen.height - linePx / 3)
+                if (dx != 0f) across.scrollBy(dx)
+                if (dy != 0f) down.scrollBy(dy)
+                if (dx != 0f || dy != 0f) sel = sel?.copy(to = under(at))
+            }
         }
-        LazyColumn(Modifier.scrollCue(down, null), state = down) {
-            items(t.rows) { r ->
-                Row {
-                    HeadCell(label(t.y, g.y[r], r), Modifier.width(HEAD_W)) { sel = RomSelection(t.cell(0, r), t.cell(t.cols - 1, r)) }
-                    Row(Modifier.horizontalScroll(across)) {
-                        for (c in 0 until t.cols) {
-                            val i = t.cell(c, r)
-                            val v = g[c, r]
-                            val heat = if (hi > lo && v.isFinite()) ((v - lo) / (hi - lo)).toFloat() else 0f
-                            Box(
-                                Modifier.width(CELL_W).height(CELL_H).padding(1.dp).background(if (hi > lo) HeatColours.cell(heat, true) else HeatColours.cell(0f, true))
-                                    .then(if (i in picked) Modifier.border(3.dp, Color(0xFF1D4ED8)) else Modifier)
-                                    .tapClickable { sel = RomSelection.tap(sel, i, area) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                T(RomSession.text(v, sc.decimals), 14.sp, HeatColours.BRIGHT_TEXT, if (i in changed) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
-                                if (i in changed || i in differs) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(7.dp).background(if (i in changed) Color(0xFF111827) else Color(0xFF1D4ED8)))
+        // the driver sets the size of these figures, down to a whole map on a phone: the smallest text of a parked screen isn't for them
+        CompositionLocalProvider(LocalTextFloor provides null) { Column(Modifier.fillMaxSize().pinch { z -> size.zoom = ((if (size.whole) c.w / RomCells.zoomed(1f).w else size.zoom) * z).coerceIn(RomCells.MIN, RomCells.MAX); size.whole = false }) {
+            Row {
+                HeadCell("", c.head.dp, c.h.dp, headFont) { sel = RomSelection(0, t.count - 1) }
+                Row(Modifier.horizontalScroll(across)) { for (x in 0 until t.cols) HeadCell(label(t.x, g.x[x], x), c.w.dp, c.h.dp, headFont) { sel = RomSelection(t.cell(x, 0), t.cell(x, t.rows - 1)) } }
+            }
+            LazyColumn(
+                Modifier.scrollCue(down, null).onSizeChanged { seen = it }.holdAndDraw(
+                    start = { at -> (at.x >= headPx).also { if (it) { sel = under(at).let { i -> RomSelection(i, i) }; area = false; finger = at; buzz.performHapticFeedback(HapticFeedbackType.LongPress) } } },
+                    move = { at -> finger = at; sel = sel?.copy(to = under(at)) },
+                    end = { finger = null },
+                ),
+                state = down,
+            ) {
+                items(t.rows) { r ->
+                    Row {
+                        HeadCell(label(t.y, g.y[r], r), c.head.dp, c.h.dp, headFont) { sel = RomSelection(t.cell(0, r), t.cell(t.cols - 1, r)) }
+                        Row(Modifier.horizontalScroll(across)) {
+                            for (x in 0 until t.cols) {
+                                val i = t.cell(x, r)
+                                val v = g[x, r]
+                                val heat = if (hi > lo && v.isFinite()) ((v - lo) / (hi - lo)).toFloat() else 0f
+                                Box(
+                                    Modifier.width(c.w.dp).height(c.h.dp).padding(if (c.h < 24) .5.dp else 1.dp).background(if (hi > lo) HeatColours.cell(heat, true) else HeatColours.cell(0f, true))
+                                        .then(if (i in picked) Modifier.border(if (c.h < 24) 1.5.dp else 3.dp, Color(0xFF1D4ED8)) else Modifier)
+                                        .tapClickable { sel = RomSelection.tap(sel, i, area) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    T(RomSession.text(v, sc.decimals), font, HeatColours.BRIGHT_TEXT, if (i in changed) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                                    if (i in changed || i in differs) (c.h / 7).coerceIn(3f, 7f).dp.let { d -> Box(Modifier.align(Alignment.TopEnd).padding(d / 2).size(d).background(if (i in changed) Color(0xFF111827) else Color(0xFF1D4ED8))) }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
+        } }
     }
     Spacer(Modifier.height(6.dp))
     // what is picked: one cell with what was there, or how many
@@ -386,23 +469,39 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
         one != null -> "Сейчас ${RomSession.text(s.value(t, one), sc.decimals)}, в открытом файле ${RomSession.text(s.value(t, one, s.original), sc.decimals)}" +
             (other?.let { ", в другом ${RomSession.text(s.value(t, one, it), sc.decimals)}" } ?: "")
         cells.isNotEmpty() -> "Выбрано ячеек: ${cells.size}"
-        else -> "Нажмите ячейку. «Область» выделяет прямоугольник, заголовок выделяет строку или столбец."
-    }, 13.sp, C.Sub)
+        size.whole -> axes
+        else -> "Нажмите ячейку. Чтобы выделить область, удерживайте ячейку и ведите. Заголовок выделяет строку или столбец."
+    }, 13.sp, C.Sub, maxLines = if (size.whole) 1 else 3)
     if (s.odd(t).isNotEmpty()) T("Есть значения за пределами описания (${sc.min?.let { RomSession.text(it, sc.decimals) } ?: "…"} … ${sc.max?.let { RomSession.text(it, sc.decimals) } ?: "…"})", 13.sp, C.Orange)
+    if (cut.second > 0 && cut.first == sel) T("Не поместилось ячеек: ${cut.second}", 13.sp, C.Orange)
+    if (can && cells.isNotEmpty() && piece?.let { it.units != sc.units && it.units.isNotEmpty() && sc.units.isNotEmpty() } == true) T("Скопировано в других единицах: ${piece!!.units}", 13.sp, C.Orange)
     Spacer(Modifier.height(6.dp))
     Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val on = can && cells.isNotEmpty()
         Chip("Область", area, { area = !area })
+        Chip("Вся таблица", size.whole, { size.whole = !size.whole; if (!size.whole) size.zoom = 1f })
+        if (cells.isNotEmpty()) Chip("Копировать", false, { RomWork.piece.value = s.copy(t, cells) })
         if (on) {
+            piece?.let { p ->
+                Chip("Вставить ${p.cols} × ${p.rows}", false, {
+                    val c = cells.minOf { it % t.cols }; val r = cells.minOf { it / t.cols }
+                    var left = 0
+                    edit { left = s.paste(t, t.cell(c, r), p) }
+                    sel = RomSelection(t.cell(c, r), t.cell(minOf(c + p.cols, t.cols) - 1, minOf(r + p.rows, t.rows) - 1)); cut = sel to left
+                })
+            }
             val step = RomSession.text(s.inc(t), 4).trimEnd('0').trimEnd('.')
             Chip("− $step", false, { edit { s.step(t, cells, -1) } })
             Chip("+ $step", false, { edit { s.step(t, cells, 1) } })
             Chip("Задать", false, { typing = Typing.SET })
+            sel?.ways(t.cols).orEmpty().forEach { w ->
+                Chip(when (w) { RomWay.BOTH -> "Интерполяция"; RomWay.ACROSS -> "Интерполяция ↔"; RomWay.DOWN -> "Интерполяция ↕" }, false, { edit { s.interpolate(t, cells, w) } })
+            }
             Chip("Прибавить", false, { typing = Typing.ADD })
             Chip("На %", false, { typing = Typing.PERCENT })
-            if (cells.size > 2) Chip("Сгладить", false, { edit { s.smooth(t, cells) } })
             if (cells.any { it in changed }) Chip("Вернуть", false, { edit { s.revert(t, cells) } })
         }
+        for (across in listOf(true, false)) s.axis(t, across)?.let { a -> Chip(if (across) "Ось ↔" else "Ось ↕", false, { size.from = t; show(a) }) }
     }
 
     typing?.let { what ->
@@ -431,9 +530,58 @@ private enum class Typing(val title: String, val field: String) {
 
 private fun unit(a: RomAxis): String = a.scaling?.units?.takeIf(String::isNotEmpty)?.let { ", $it" }.orEmpty()
 
+/** Two fingers apart or together: [by] gets the change; with one finger down nothing is taken from what is under it. */
+private fun Modifier.pinch(by: (Float) -> Unit): Modifier = composed {
+    val latest by rememberUpdatedState(by)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            do {
+                val e = awaitPointerEvent(PointerEventPass.Initial)
+                if (e.changes.count { it.pressed } >= 2) {
+                    e.calculateZoom().let { if (it != 1f && it.isFinite()) latest(it) }
+                    e.changes.forEach { it.consume() }
+                }
+            } while (e.changes.any { it.pressed })
+        }
+    }
+}
+
+/**
+ * A finger held still, then drawn. Until [start] says yes to it nothing is taken; from then on it belongs to this alone,
+ * ahead of what lies under it: the lists there would scroll with the first quick move, and lifting it would be a tap.
+ */
+private fun Modifier.holdAndDraw(start: (Offset) -> Boolean, move: (Offset) -> Unit, end: () -> Unit): Modifier = composed {
+    val begin by rememberUpdatedState(start)
+    val go by rememberUpdatedState(move)
+    val stop by rememberUpdatedState(end)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val left = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    if (e.changes.size > 1 || e.changes.any { !it.pressed || it.isConsumed || (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) break
+                }
+            }
+            if (left != null || !begin(down.position)) return@awaitEachGesture
+            try {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val f = e.changes.firstOrNull { it.id == down.id }
+                    if (f == null || e.changes.size > 1) break
+                    f.consume()
+                    if (!f.pressed) break
+                    go(f.position)
+                }
+            } finally { stop() }
+        }
+    }
+}
+
 @Composable
-private fun HeadCell(text: String, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.height(CELL_H).padding(1.dp).background(C.CardHi).tapClickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        T(text, 13.sp, C.Sub, FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+private fun HeadCell(text: String, w: Dp, h: Dp, font: TextUnit, onClick: () -> Unit) {
+    Box(Modifier.width(w).height(h).padding(if (h < 24.dp) .5.dp else 1.dp).background(C.CardHi).tapClickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        T(text, font, C.Sub, FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
     }
 }

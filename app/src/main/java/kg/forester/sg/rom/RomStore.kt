@@ -19,6 +19,8 @@ object RomWork {
     val open = MutableStateFlow<RomOpen?>(null)
     /** Up by one with every edit. */
     val version = MutableStateFlow(0)
+    /** What was copied last: it outlives the ROM it came from, to go into another one. */
+    val piece = MutableStateFlow<RomPiece?>(null)
 }
 
 /** The app's own folder of ROMs and, in «defs», of definitions: both can be filled by a file manager too. */

@@ -4,9 +4,13 @@ import kg.forester.sg.rom.RomChecksum
 import kg.forester.sg.rom.RomDefParser
 import kg.forester.sg.rom.RomDefs
 import kg.forester.sg.rom.RomFiles
+import kg.forester.sg.rom.RomCells
 import kg.forester.sg.rom.RomSelection
+import kg.forester.sg.rom.RomWay
 import kg.forester.sg.rom.RomSession
+import kg.forester.sg.rom.RomTable
 import kg.forester.sg.rom.RomStorage
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -194,8 +198,37 @@ class RomEditTest {
     @Test fun smoothedByTheAxis() {
         val s = session(); val t = s.t("Target Boost")
         s.set(t, listOf(t.cell(0, 0)), 0.0); s.set(t, listOf(t.cell(2, 0)), 0.9)
-        s.smooth(t, listOf(t.cell(0, 0), t.cell(1, 0), t.cell(2, 0)))
+        s.interpolate(t, listOf(t.cell(0, 0), t.cell(1, 0), t.cell(2, 0)), RomWay.BOTH)
         assertEquals(0.4, s.grid(t)[1, 0], 1e-3)
+    }
+
+    /** Three by three with a different slope in every line and column: the three ways of interpolating part here. */
+    private fun map3(): Pair<RomSession, RomTable> {
+        val d = RomDefParser.parse("""<rom><romid><xmlid>TEST0001</xmlid><internalidaddress>2000</internalidaddress><internalidstring>TEST0001</internalidstring></romid>
+            <scaling name="N" units="" toexpr="x" frexpr="x" format="%.1f" storagetype="float"/>
+            <table name="Map" type="3D" scaling="N" address="c0100"><table name="A" type="X Axis" elements="3" scaling="N" address="c0000"/><table name="B" type="Y Axis" elements="3" scaling="N" address="c0020"/></table></rom>""")!!
+        val b = rom(); put(b, 0xC0000, 0f, 1f, 4f); put(b, 0xC0020, 0f, 3f, 4f)
+        put(b, 0xC0100, 0f, 9f, 40f, 8f, 9f, 16f, 80f, 9f, 0f)
+        return RomSession("x", b, RomDefs.resolve(d, listOf(d)).def).let { it to it.tables.single() }
+    }
+
+    /** As ECUFlash's: across, each line between its own ends, by the axis; the ends stay. */
+    @Test fun interpolatedAcross() {
+        val (s, t) = map3(); s.interpolate(t, (0..8).toList(), RomWay.ACROSS)
+        assertArrayEquals(doubleArrayOf(0.0, 10.0, 40.0, 8.0, 10.0, 16.0, 80.0, 60.0, 0.0), s.grid(t).v, 1e-3)
+        s.undo(); assertFalse(s.canUndo); assertArrayEquals(s.original, s.bytes)
+    }
+
+    /** Down: each column between its own ends, whatever the other columns hold. */
+    @Test fun interpolatedDown() {
+        val (s, t) = map3(); s.interpolate(t, (0..8).toList(), RomWay.DOWN)
+        assertArrayEquals(doubleArrayOf(0.0, 9.0, 40.0, 60.0, 9.0, 10.0, 80.0, 9.0, 0.0), s.grid(t).v, 1e-3)
+    }
+
+    /** Both: from the four corners alone. */
+    @Test fun interpolatedBothWays() {
+        val (s, t) = map3(); s.interpolate(t, (0..8).toList(), RomWay.BOTH)
+        assertArrayEquals(doubleArrayOf(0.0, 10.0, 40.0, 60.0, 47.5, 10.0, 80.0, 60.0, 0.0), s.grid(t).v, 1e-3)
     }
 
     /** The last edit can be in another table than the one looked at: which, so the screen turns to it. */
@@ -347,6 +380,116 @@ class RomEditTest {
         assertEquals(RomSelection(10, 10), RomSelection.tap(RomSelection(5, 5), 10, area = false))
         // the same cell again lets go of it
         assertNull(RomSelection.tap(RomSelection(5, 5), 5, area = false))
+    }
+
+    /** Only the ways that change something: between two neighbours there is nothing to put. */
+    @Test fun whichWaysApply() {
+        assertEquals(listOf(RomWay.BOTH, RomWay.ACROSS, RomWay.DOWN), RomSelection(0, 10).ways(4))
+        assertEquals(listOf(RomWay.ACROSS), RomSelection(0, 2).ways(4)); assertEquals(listOf(RomWay.ACROSS), RomSelection(6, 0).ways(4))
+        assertEquals(listOf(RomWay.DOWN), RomSelection(1, 9).ways(4)); assertEquals(listOf(RomWay.DOWN), RomSelection(0, 9).ways(4))
+        assertTrue(RomSelection(0, 5).ways(4).isEmpty()); assertTrue(RomSelection(3, 3).ways(4).isEmpty())
+    }
+
+    /** The cell under a finger that is drawn over the table; past the edge it is the last one, so a corner is easy to reach. */
+    @Test fun theCellUnderAFinger() {
+        fun at(x: Float, y: Float) = RomSelection.under(x, y, 72f, 48f, 4, 3)
+        assertEquals(0, at(0f, 0f)); assertEquals(5, at(73f, 49f)); assertEquals(11, at(287f, 143f))
+        assertEquals(8, at(-20f, 900f)); assertEquals(3, at(5000f, -5f))
+    }
+
+    // ---- a piece copied
+
+    /** So many cells across and down are picked, as many land from the cell pointed at, whatever the axes say there. */
+    @Test fun aPieceLandsWhereItIsPointedAt() {
+        val (s, t) = map3(); val p = s.copy(t, listOf(t.cell(1, 0), t.cell(2, 0), t.cell(1, 1), t.cell(2, 1)))
+        assertEquals(2, p.cols); assertEquals(2, p.rows)
+        assertEquals(0, s.paste(t, t.cell(0, 1), p))
+        assertArrayEquals(doubleArrayOf(0.0, 9.0, 40.0, 9.0, 40.0, 16.0, 9.0, 16.0, 0.0), s.grid(t).v, 1e-3)
+        s.undo(); assertFalse(s.canUndo); assertArrayEquals(s.original, s.bytes)
+    }
+
+    @Test fun aPieceOverTheEdgeIsCut() {
+        val (s, t) = map3(); val p = s.copy(t, listOf(1, 2, 4, 5))
+        assertEquals(3, s.paste(t, t.cell(2, 2), p))
+        assertArrayEquals(doubleArrayOf(0.0, 9.0, 40.0, 8.0, 9.0, 16.0, 80.0, 9.0, 9.0), s.grid(t).v, 1e-3)
+    }
+
+    /** Into another ROM's table of another storage: the values go, not the bytes, and the first ROM stays as it was. */
+    @Test fun aPieceGoesIntoAnotherRom() {
+        val (s, t) = map3(); val o = session(); val b = o.t("Base Timing")
+        assertEquals(0, o.paste(b, b.cell(1, 0), s.copy(t, listOf(0, 3))))
+        assertEquals(0.0, o.value(b, b.cell(1, 0)), .3); assertEquals(8.0, o.value(b, b.cell(1, 1)), .3)
+        assertEquals(setOf(b.cell(1, 0), b.cell(1, 1)), o.changed(b)); assertArrayEquals(s.original, s.bytes)
+    }
+
+    // ---- axes
+
+    /** An axis is a line of values like any other: set, taken back, counted among the changes. */
+    @Test fun anAxisIsEditedAsATable() {
+        val s = session(); val t = s.t("Target Boost"); val a = s.axis(t, true)!!; val down = s.axis(t, false)!!
+        assertEquals(3, a.cols); assertEquals(1, a.rows); assertEquals(1, down.cols); assertEquals(2, down.rows)
+        s.set(a, listOf(1), 60.0)
+        assertArrayEquals(doubleArrayOf(10.0, 60.0, 100.0), s.grid(t).x, 1e-3); assertArrayEquals(s.grid(t, s.original).v, s.grid(t).v, 0.0)
+        assertEquals(listOf(a), s.changedTables()); assertTrue(s.changesText(), "\n  2: 50 -> 60\n" in s.changesText())
+        assertSame(a, s.axis(t, true)); assertEquals(listOf(t), s.owners(a)); assertEquals(emptyList<RomTable>(), s.owners(t))
+        assertSame(a, s.undo()); assertArrayEquals(s.original, s.bytes)
+        // names in place of values: there is nothing in the ROM to edit
+        assertNull(s.axis(s.t("Rev Limit"), false)); assertNull(s.axis(s.t("Fine"), true))
+    }
+
+    /** Two maps on one axis: an edit moves both, so both are named, and it is one change. */
+    @Test fun aSharedAxisNamesItsTables() {
+        fun map(n: String, at: String) = """<table name="$n" type="3D" scaling="N" address="$at"><table name="Load" type="X Axis" elements="3" scaling="N" address="c0000"/><table name="B" type="Y Axis" elements="2" scaling="N" address="c0020"/></table>"""
+        val d = RomDefParser.parse("""<rom><romid><xmlid>TEST0001</xmlid><internalidaddress>2000</internalidaddress><internalidstring>TEST0001</internalidstring></romid>
+            <scaling name="N" units="" toexpr="x" frexpr="x" format="%.1f" storagetype="float"/>${map("One", "c0100")}${map("Two", "c0200")}</rom>""")!!
+        val s = RomSession("x", rom(), RomDefs.resolve(d, listOf(d)).def); val (one, two) = s.tables
+        assertSame(s.axis(one, true), s.axis(two, true)); assertEquals(listOf(one, two), s.owners(s.axis(two, true)!!))
+        s.set(s.axis(two, true)!!, listOf(0), 5.0); assertEquals(1, s.changedTables().size)
+    }
+
+    /** The ECU looks for its place between neighbours: an axis that rose and no longer does is told, one that never did isn't. */
+    @Test fun anAxisOutOfOrderIsTold() {
+        val s = session(); val a = s.axis(s.t("Target Boost"), true)!!
+        s.set(a, listOf(1), 60.0); assertEquals(emptyList<RomTable>(), s.disordered())
+        s.set(a, listOf(1), 100.0); assertEquals(listOf(a), s.disordered())
+        s.set(a, listOf(1), 200.0); assertEquals(listOf(a), s.disordered())
+        val b = rom(); put(b, 0xC0000, 10f, 50f, 50f); val o = session(b)
+        o.set(o.axis(o.t("Target Boost"), true)!!, listOf(0), 20.0); assertEquals(emptyList<RomTable>(), o.disordered())
+    }
+
+    /** Two ROMs that differ in an axis alone do differ. */
+    @Test fun anotherAxisIsADifference() {
+        val b = rom(); put(b, 0xC0000, 10f, 55f, 100f); val s = session()
+        assertEquals(listOf(s.axis(s.t("Target Boost"), true) to 1), s.compare(b).tables)
+    }
+
+    /** A whole map on a phone: 17 by 18 in what is left of a low screen, as small as can still be read. */
+    @Test fun aWholeTableFits() {
+        val c = RomCells.whole(880f, 260f, 17, 18, 5)
+        assertTrue("$c", c.head + 17 * c.w <= 880.5f && 19 * c.h <= 260.5f && c.font >= 8f)
+        // on a phone lying on its side still less is left: closer lines, all of them there
+        val p = RomCells.whole(560f, 215f, 17, 18, 5)
+        assertTrue("$p", p.head + 17 * p.w <= 560.5f && 19 * p.h <= 215.5f && p.font >= 7f && p.font * 1.2f <= p.h - 1)
+        // the text is no wider than its cell and no taller than its line
+        assertTrue("$c", c.font * .58f * 5 <= c.w && c.font * 1.2f <= c.h)
+        // a small table isn't blown up, a huge one stays readable and scrolls
+        assertEquals(RomCells.zoomed(1f).w, RomCells.whole(1200f, 700f, 2, 3, 5).w, 0f)
+        val huge = RomCells.whole(300f, 100f, 40, 40, 6); assertTrue("$huge", huge.w >= 28f && huge.h >= 11f && huge.font >= 6f)
+    }
+
+    /** Every cell is drawn in whole pixels: rounded up, eighteen of them would push the last column past the edge. */
+    @Test fun aWholeTableFitsInPixels() {
+        for (d in listOf(1f, 1.5f, 2.75f)) for (w in listOf(730f, 880f, 1057f)) {
+            val c = RomCells.whole(w, 271f, 17, 18, 5, d)
+            assertTrue("$d $w $c", 18 * Math.round(c.w * d) <= w * d + .01f && 19 * Math.round(c.h * d) <= 271f * d + .01f)
+        }
+    }
+
+    @Test fun zoomKeepsItsLimits() {
+        assertEquals(72f, RomCells.zoomed(1f).w, 0f); assertEquals(48f, RomCells.zoomed(1f).h, 0f); assertEquals(17f, RomCells.zoomed(1f).font, 0f)
+        // a long figure is drawn smaller, not cut off
+        for (n in 3..10) assertTrue("$n", RomCells.zoomed(1f, n).let { it.font * .58f * n <= it.w })
+        assertEquals(36f, RomCells.zoomed(.5f).w, 0f); assertEquals(RomCells.zoomed(.01f), RomCells.zoomed(RomCells.MIN)); assertEquals(RomCells.zoomed(99f), RomCells.zoomed(RomCells.MAX))
     }
 
     /** Off until the driver switches it on, also at an update. */
