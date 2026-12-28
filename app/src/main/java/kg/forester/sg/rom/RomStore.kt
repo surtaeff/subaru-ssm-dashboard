@@ -26,7 +26,7 @@ class RomStore(private val dir: File, private val cache: File) {
     val defsDir: File = File(dir, "defs")
     init { defsDir.mkdirs() }
 
-    fun list(): List<File> = dir.listFiles { f -> f.isFile && f.extension.lowercase() in setOf("bin", "hex", "rom") }.orEmpty().sortedByDescending { it.lastModified() }
+    fun list(): List<File> = dir.listFiles { f -> f.isFile && f.extension.lowercase() in EXT }.orEmpty().sortedByDescending { it.lastModified() }
     private fun defFiles(): List<File> = defsDir.listFiles { f -> f.isFile && f.extension.equals("xml", true) }.orEmpty().sortedBy { it.name }
     fun defCount(): Int = defFiles().size
 
@@ -43,18 +43,43 @@ class RomStore(private val dir: File, private val cache: File) {
 
     private fun safe(name: String): String = name.substringAfterLast('/').replace(Regex("""[^\p{L}\p{N} _.()\[\]+-]"""), "_").trim('.', ' ').ifEmpty { "rom.bin" }
 
-    /** Copies a picked ROM into the folder; the file, or why not. An older one of the same name with other bytes stays. */
+    /**
+     * Copies a picked ROM into the folder; the file, or why not. An older one of the same name with other bytes stays.
+     * From a .zip, as ROMs are sent in chats, every ROM in it is taken; the first is the answer.
+     */
     fun importRom(input: InputStream, name: String): Pair<File?, String?> = try {
-        val b = input.use { readAll(it, RomFiles.MAX) } ?: return null to "файл не читается или слишком большой"
-        val why = RomFiles.problem(name, b)
-        if (why != null) null to why else {
-            var n = safe(name).let { if (it.substringAfterLast('.', "").lowercase() in setOf("bin", "hex", "rom")) it else "$it.bin" }
-            val stem = n.substringBeforeLast('.'); val ext = n.substringAfterLast('.')
-            var i = 2
-            while (File(dir, n).let { it.exists() && !it.readBytes().contentEquals(b) }) n = "$stem ($i).$ext".also { i++ }
-            File(dir, n).also { write(it, b) } to null
+        input.buffered().use { s ->
+            s.mark(4)
+            val zip = s.read() == 'P'.code && s.read() == 'K'.code
+            s.reset()
+            if (zip) unzipRoms(s) else {
+                val b = readAll(s, RomFiles.MAX)
+                if (b == null) null to "файл не читается или слишком большой" else RomFiles.problem(name, b)?.let { null to it } ?: (keep(b, name) to null)
+            }
         }
     } catch (e: Exception) { SsmTrace.log("rom import: $e"); null to "файл не читается" }
+
+    private fun unzipRoms(s: InputStream): Pair<File?, String?> {
+        val taken = ArrayList<File>()
+        ZipInputStream(s).use { z ->
+            while (taken.size < 20) {
+                val e = z.nextEntry ?: break
+                val n = safe(e.name)
+                if (e.isDirectory || n.substringAfterLast('.', "").lowercase() !in EXT) continue
+                val b = readAll(z, RomFiles.MAX) ?: continue
+                if (RomFiles.problem(n, b) == null) taken += keep(b, n)
+            }
+        }
+        return taken.firstOrNull() to (if (taken.isEmpty()) "в архиве нет файла прошивки (.bin)" else null)
+    }
+
+    private fun keep(b: ByteArray, name: String): File {
+        var n = safe(name).let { if (it.substringAfterLast('.', "").lowercase() in EXT) it else "$it.bin" }
+        val stem = n.substringBeforeLast('.'); val ext = n.substringAfterLast('.')
+        var i = 2
+        while (File(dir, n).let { it.exists() && !it.readBytes().contentEquals(b) }) n = "$stem ($i).$ext".also { i++ }
+        return File(dir, n).also { write(it, b) }
+    }
 
     /** An .xml or a .zip of them (a repository as GitHub packs it): how many were taken, or why none. */
     fun importDefs(input: InputStream, name: String): Pair<Int, String?> = try {
@@ -152,6 +177,7 @@ class RomStore(private val dir: File, private val cache: File) {
     companion object {
         private const val DEF_MAX = 6 * 1024 * 1024
         private const val HEAD = 64 * 1024
+        private val EXT = setOf("bin", "hex", "rom")
 
         /** Slow the first time (makes the folders): off the main thread. */
         fun of(ctx: Context): RomStore = RomStore(File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "roms"), ctx.cacheDir)

@@ -7699,6 +7699,7 @@ Android ещё не разрешил CarPulse показываться пове�
 это не описание прошивки ECUFlash (.xml с <rom> и <romid>)	this is not an ECUFlash definition (.xml with <rom> and <romid>)
 архив слишком большой	the archive is too large
 в архиве нет описаний ECUFlash	there are no ECUFlash definitions in the archive
+в архиве нет файла прошивки (.bin)	there is no ROM file (.bin) in the archive
 сначала загрузите описания таблиц	load the table definitions first
 нет описания для прошивки{}	no definition for the firmware{}
 описание {} не читается	the definition {} cannot be read

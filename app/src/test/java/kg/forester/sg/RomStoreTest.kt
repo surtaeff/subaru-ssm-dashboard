@@ -40,6 +40,23 @@ class RomStoreTest {
 
     private fun zip(vararg f: Pair<String, String>): ByteArray = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> f.forEach { (n, t) -> z.putNextEntry(ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray()
 
+    private fun packed(vararg f: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { o -> ZipOutputStream(o).use { z -> f.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write(b); z.closeEntry() } } }.toByteArray()
+
+    /** As ROMs are sent in a chat: A2WD012B.bin.zip. A head unit has nothing to unpack it with. */
+    @Test fun aRomIsTakenOutOfItsArchive() {
+        val (f, no) = store.importRom(packed("__MACOSX/._stock.bin" to ByteArray(120), "readme.txt" to ByteArray(9), "roms/../stock.bin" to rom()).inputStream(), "stock.bin.zip")
+        assertNull(no); assertEquals("stock.bin", f!!.name); assertArrayEquals(rom(), f.readBytes()); assertEquals(1, store.list().size)
+        // two in one archive: both; the same one again: no second copy
+        assertNull(store.importRom(packed("stock.bin" to rom(), "tune.bin" to rom("TEST0002")).inputStream(), "both.zip").second)
+        assertEquals(setOf("stock.bin", "tune.bin"), store.list().map { it.name }.toSet())
+    }
+
+    @Test fun anArchiveWithoutARomSaysSo() {
+        val (f, no) = store.importRom(packed("A2WD012B.xml" to def("TEST0001").toByteArray(), "short.bin" to ByteArray(100)).inputStream(), "defs.zip")
+        assertNull(f); assertEquals("в архиве нет файла прошивки (.bin)", no); assertTrue(store.list().isEmpty())
+        assertNull(store.importRom("PK broken".byteInputStream(), "x.zip").first)
+    }
+
     @Test fun fromThePickedFilesToANewRom() {
         val (n, why) = store.importDefs((zip("SubaruDefs/ECUFlash/subaru metric/32BITBASE.xml" to base, "SubaruDefs/ECUFlash/subaru metric/TEST0001.xml" to def("TEST0001"),
             "SubaruDefs/ECUFlash/subaru standard/TEST0001.xml" to def("TEST0001").replace("c0300", "c0400"), "SubaruDefs/readme.md" to "x", "../../evil.xml" to def("EVIL0001"))).inputStream(), "d.zip")
