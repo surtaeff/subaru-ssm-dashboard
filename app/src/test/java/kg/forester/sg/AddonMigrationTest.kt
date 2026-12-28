@@ -16,6 +16,8 @@ import org.junit.Test
 class AddonMigrationTest {
     private val reg = AddonCatalog.registry
     private val all = reg.ids.toSet()
+    /** What an install that updates keeps: all but the add-ons that are new functions, the experimental ROM editor. */
+    private val kept = reg.all.filter { it.defaultForExisting }.map { it.id }.toSet()
 
     /** The old settings file as an earlier version left it; the migration may only read it. */
     private val settings = mapOf<String, Any?>("setupDone" to true, "f_video" to false, "f_sensors" to false, "homeTiles" to "rpm:1:2::;player:1:4::", "uiScale" to 1.1f)
@@ -25,7 +27,9 @@ class AddonMigrationTest {
 
     @Test fun anExistingInstallKeepsEverything() {
         val c = start(MemoryAddonPrefs(), InstallKind.EXISTING, emptyMap())
-        assertEquals(all, c.on)
+        assertEquals(kept, c.on)
+        assertFalse("rom_editor" in c.on)
+        assertEquals(all, c.state.value.known)
         assertFalse(c.state.value.seen)
         assertFalse(c.state.value.profilePending)
         assertTrue(c.state.value.undo.items.single().base)
@@ -34,7 +38,7 @@ class AddonMigrationTest {
     @Test fun anOldSwitchedOffScreenStaysOff() {
         listOf("video", "perf", "motion").forEach { id ->
             val c = start(MemoryAddonPrefs(), InstallKind.EXISTING, mapOf("f_$id" to false))
-            assertEquals(id, all - id, c.on)
+            assertEquals(id, kept - id, c.on)
             assertEquals(false, c.legacy(id))
         }
     }
@@ -52,7 +56,7 @@ class AddonMigrationTest {
         val saved = prefs.all()
         val c = start(prefs, InstallKind.NEW, t = 99_999) // the kind isn't asked again
         assertEquals(saved, prefs.all())
-        assertEquals(all - "video", c.on)
+        assertEquals(kept - "video", c.on)
     }
 
     @Test fun aNewInstallGetsStandardUntilItPicks() {
@@ -73,7 +77,7 @@ class AddonMigrationTest {
         val e = start(MemoryAddonPrefs(), InstallKind.EXISTING)
         e.set("media", false)
         e.skipSetup()
-        assertEquals(all - "video" - "media", e.on)
+        assertEquals(kept - "video" - "media", e.on)
     }
 
     @Test fun anUnreadableFileIsEverythingOn() {
@@ -87,14 +91,14 @@ class AddonMigrationTest {
 
     @Test fun aFileWithoutItsSchemaMigratesAgain() {
         val c = start(MemoryAddonPrefs(mapOf("on" to "media")), InstallKind.EXISTING)
-        assertEquals(all - "video", c.on)
+        assertEquals(kept - "video", c.on)
     }
 
     @Test fun anAddonOfALaterVersionFollowsDefaultForExisting() {
         val prefs = MemoryAddonPrefs(mapOf("schema" to 1, "kind" to "existing", "on" to "media", "known" to "media,video"))
         val c = start(prefs, InstallKind.EXISTING)
         // every add-on but video was unknown and moved existing functions in: on; video was known and off: stays off
-        assertEquals(all - "video", c.on)
+        assertEquals(kept - "video", c.on)
         assertEquals(all, c.state.value.known)
     }
 
@@ -108,9 +112,9 @@ class AddonMigrationTest {
         assertEquals("car3d,video,maps,voice_alerts,voice_assistant,perf,motion,sensorbox,wideband,usb_screen,tpms,lpg", prefs.map["on"])
         assertEquals(1, notified)
         val again = start(prefs, InstallKind.NEW)
-        assertEquals(all - "media", again.on)
-        assertEquals(all, again.undo()!!.on)
-        assertEquals(all, again.on)
+        assertEquals(kept - "media", again.on)
+        assertEquals(kept, again.undo()!!.on)
+        assertEquals(kept, again.on)
         assertNull(again.undoTarget())
     }
 

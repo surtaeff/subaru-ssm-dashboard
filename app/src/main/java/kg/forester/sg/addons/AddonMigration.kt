@@ -27,8 +27,9 @@ object AddonMigration {
         }
         return when (kind()) {
             InstallKind.EXISTING -> {
-                // exactly what was on the screen: everything, but a screen the driver had switched off in «Функции»
-                val on = reg.all.filter { a -> a.legacyKey?.let(legacy) ?: true }.map { it.id }.toSet()
+                // exactly what was on the screen: everything, but a screen the driver had switched off in «Функции» and
+                // the add-ons that are new functions
+                val on = reg.all.filter { a -> a.defaultForExisting && (a.legacyKey?.let(legacy) ?: true) }.map { it.id }.toSet()
                 val s = AddonState(
                     InstallKind.EXISTING, on, reg.ids.toSet(), AddonUndo().push(AddonSnapshot(now, on, AFTER_UPDATE, base = true)),
                     seen = false, profilePending = false, migratedAt = versionCode,
