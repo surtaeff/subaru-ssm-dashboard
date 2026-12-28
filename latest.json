@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta35",
- "name": "1.0-beta35",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta35/subaru-ssm-dashboard.apk",
- "size": 90473540,
- "notes": "Плавающие виджеты поверх других приложений. Сброс мин/макс всех виджетов одной кнопкой. Свои нормы на холостом ходу. Цветная точка скорости опроса на карточках. AFR с внешнего ШДК через вход второй лямбды. «Доработки машины» понятнее.",
+ "tag": "v1.0-beta36",
+ "name": "1.0-beta36",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta36/subaru-ssm-dashboard.apk",
+ "size": 90524406,
+ "notes": "Редактор прошивок (эксперимент): таблицы ECUFlash, контрольная сумма, новый файл, без записи в ЭБУ. Карточки «Мощность» и «Момент» по расходу воздуха.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "1635a5854b9c5e255595c0bd25acebfed1a17cff938c9901e2a27d6ed0c516fd"
+ "sha256": "7757fc9f835fc0553aeb0e925b7ee28073f1e8464ce1c74fadaa7e5f8c639880"
 }
