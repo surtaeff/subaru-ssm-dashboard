@@ -223,6 +223,7 @@ fun addonIcon(id: String): ImageVector = when (Addons.reg[id]?.icon) {
     "Monitor" -> Lucide.Monitor
     "Disc3" -> Lucide.Disc3
     "Fuel" -> Lucide.Fuel
+    "FileCog" -> Lucide.FileCog
     else -> Lucide.Package
 }
 

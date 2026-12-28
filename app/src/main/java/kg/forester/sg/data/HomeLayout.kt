@@ -101,7 +101,7 @@ class Board(
 /** Values of the common catalogue (ui/Metrics.kt) offered as home cards since 0.9-beta12. */
 val MORE_VALUES = listOf(
     "rpm", "speed", "oil", "load", "injDuty", "tripAvg", "tripFuel", "fuelLeft", "iamV", "fbkc", "flkc",
-    "gaugeKpa", "targetBoost", "ve", "gear", "lockupPct", "slip", "transfer", "altitude", "afrExt",
+    "gaugeKpa", "targetBoost", "ve", "gear", "lockupPct", "slip", "transfer", "altitude", "afrExt", "airHp", "airNm",
 )
 
 /** The ready full-card panels (ui/GaugePanels.kt) and the G-force card: off everywhere until the driver picks one. */

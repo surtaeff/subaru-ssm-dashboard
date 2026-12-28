@@ -22,7 +22,7 @@ object PollPace {
      * In every request whatever is chosen (SlowPoll.hotOf): the needles, the air with the mixture, and what is counted from
      * them. The fuel, the runs and the alarms of the engine live off these, so they can't be made rarer.
      */
-    val ALWAYS = setOf("rpm", "speed", "throttle", "maf", "afr", "boost", "gaugeKpa", "map", "load", "fuel", "per100", "ve", "tach", "speedo")
+    val ALWAYS = setOf("rpm", "speed", "throttle", "maf", "afr", "boost", "gaugeKpa", "map", "load", "fuel", "per100", "ve", "tach", "speedo", "airHp", "airNm")
 
     /** The parameters read for the guard's roles, by role. */
     @Volatile var roleIds: Map<String, String> = emptyMap()

@@ -1001,7 +1001,7 @@ class EngineGuard {
             "oil" to g.oilC,
             // the other plain readings a card shows (the styled cards promise their trip figures on every one of them)
             "injDuty" to e.injDutyPct, "throttleMotor" to e.throttleMotorPct, "gaugeKpa" to e.gaugeKpa,
-            "afrExt" to g.afrExt, "iamV" to g.iam, "fbkc" to g.fbkc, "flkc" to g.flkc, "targetBoost" to g.targetBoostKpa,
+            "afrExt" to g.afrExt, "airHp" to kg.forester.sg.data.AirPower.hp(e), "airNm" to kg.forester.sg.data.AirPower.nm(e), "iamV" to g.iam, "fbkc" to g.fbkc, "flkc" to g.flkc, "targetBoost" to g.targetBoostKpa,
             // of now only: an average would count one read of the transmission in every sample until the next
             "lockupPct" to TcuAge.fast(t, e)?.lockUpPct, "slip" to TcuAge.fast(t, e)?.slipPct, "transfer" to TcuAge.fast(t, e)?.transferPct,
         )

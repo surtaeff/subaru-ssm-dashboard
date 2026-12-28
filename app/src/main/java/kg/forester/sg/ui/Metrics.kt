@@ -156,6 +156,10 @@ object Metrics {
         Indicator("throttle", "Дроссель", "Дроссель", Lucide.Disc, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.throttlePct },
         Indicator("pedal", "Педаль газа", "Педаль", Lucide.ChevronsUp, "%", "%.0f", 0f, 100f, "Двигатель") { it.e.pedalPct },
         Indicator("load", "Нагрузка", "Нагрузка", Lucide.Weight, "г/об", "%.2f", 0f, 2.5f, "Двигатель", maxNow = { Scales.load.top.value }) { it.e.loadGRev },
+        // by the air flow, with the driver's factor: near only, and the names say so
+        Indicator("airHp", "Мощность", "Мощность", Lucide.Zap, "л.с.", "%.0f", 0f, 200f, "Двигатель", markNow = { ABOUT_MARK },
+            maxNow = { Scales.maf.top.value * kg.forester.sg.data.AirPower.factor }) { kg.forester.sg.data.AirPower.hp(it.e) },
+        Indicator("airNm", "Момент", "Момент", Lucide.RotateCw, "Н·м", "%.0f", 0f, 500f, "Двигатель", markNow = { ABOUT_MARK }) { kg.forester.sg.data.AirPower.nm(it.e) },
         Indicator("avcs", "AVCS", "AVCS", Lucide.Timer, "°", "%.0f", -10f, 50f, "Двигатель",
             // the settings aren't loaded in the tests
             namesNow = { avcsNames(runCatching { Repo.settings.avcsBoth }.getOrDefault(false)) }) { it.e.avcsDeg },

@@ -122,6 +122,7 @@ object AddonCatalog {
     const val USB_SCREEN = "usb_screen"
     const val TPMS = "tpms"
     const val LPG = "lpg"
+    const val ROM_EDITOR = "rom_editor"
 
     val list: List<Addon> = listOf(
         Addon(
@@ -242,6 +243,14 @@ object AddonCatalog {
             settings = listOf("Машина и адаптер → ГБО (газ)"),
             stops = listOf("учёт газа"),
             lead = "Учёт газа и бензина: расход и запас газа, заправки по видам топлива",
+        ),
+        Addon(
+            ROM_EDITOR, "Редактор прошивок",
+            "Эксперимент. Открывает файл прошивки Subaru с описаниями таблиц ECUFlash, правит таблицы, пересчитывает контрольную сумму и сохраняет в новый файл. В блок двигателя приложение ничего не пишет. На настоящей прошивке ещё не проверено.",
+            "FileCog", AddonCategory.HARDWARE, screens = listOf("Roms"), defaultForExisting = false,
+            loads = listOf("Память: до 10 МБ, пока открыта прошивка"), weight = 0,
+            stops = listOf("экран «Прошивки»"),
+            lead = "Эксперимент: правка таблиц в файле прошивки, без записи в ECU",
         ),
     )
 

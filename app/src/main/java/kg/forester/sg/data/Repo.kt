@@ -458,6 +458,11 @@ class Settings private constructor(
         get() = p.getString("capsForced", "{}")!!
         set(v) = p.edit().putString("capsForced", v).apply()
 
+    /** The ROM editor's warning was read and agreed to. */
+    var romAgreed: Boolean
+        get() = p.getBoolean("romAgreed", false)
+        set(v) = p.edit().putBoolean("romAgreed", v).apply()
+
     /** The driver's own RomRaider definition files in files/defs, in the order they apply (JSON, see EcuDefs). */
     var ecuDefs: String
         get() = p.getString("ecuDefs", "[]")!!
@@ -637,6 +642,10 @@ class Settings private constructor(
     var rearWb: Boolean
         get() = p.getBoolean("rearWb", false)
         set(v) { p.edit().putBoolean("rearWb", v).apply(); Repo.featureVersion.value++ }
+    /** Horsepower for one g/s of air ([AirPower]). */
+    var airFactor: Float
+        get() = p.getFloat("airFactor", AirPower.FACTOR)
+        set(v) = p.edit().putFloat("airFactor", AirPower.sane(v)).apply()
     var rearWb0: Float
         get() = p.getFloat("rearWb0", RearWb.AT0)
         set(v) = p.edit().putFloat("rearWb0", v).apply()

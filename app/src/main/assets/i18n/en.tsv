@@ -7620,3 +7620,110 @@ Android ещё не разрешил CarPulse показываться пове�
 Сейчас {} В	Now {} V
 Сейчас {} В, AFR {}	Now {} V, AFR {}
 Сейчас {} В, сигнала нет	Now {} V, no signal
+// ui/RomUi.kt
+Это экспериментальный редактор файлов прошивки. Приложение не пишет в блок двигателя: готовый файл заливают отдельной программой, например ECUFlash, под вашу ответственность.	This is an experimental editor of firmware files. The app does not write to the engine ECU: you flash the finished file with a separate program, such as ECUFlash, at your own risk.
+Файл {} выгружен и сверен	File {} exported and verified
+Файл записался с ошибкой, выгрузите его ещё раз	The file was written with an error, export it again
+Не удалось записать файл	Could not write the file
+Редактор прошивок: эксперимент	Firmware editor: experimental
+Ошибка в таблице наддува, топлива или зажигания может разрушить двигатель, а повреждённый образ оставит машину без запуска.	A mistake in a boost, fuel or ignition table can destroy the engine, and a damaged image will leave the car unable to start.
+Проверено только на искусственных образах. На настоящей прошивке и на машине редактор ещё не пробовали.	Tested only on made-up images. The editor has not been tried on real firmware or in a car yet.
+Сохраните заводскую прошивку отдельно. Перед заливкой откройте новый файл в ECUFlash и сверьте таблицы и контрольную сумму.	Keep the stock firmware in a separate place. Before flashing, open the new file in ECUFlash and check its tables and checksum.
+Исходный файл не меняется: правки всегда сохраняются в новый.	The source file is not changed: edits always go to a new one.
+Понимаю риск, открыть редактор	I understand the risk, open the editor
+Добавлена прошивка {}	Firmware {} added
+Не добавлено: {}	Not added: {}
+Загружено описаний: {}	Definitions loaded: {}
+Не загружено: {}	Not loaded: {}
+Прошивки	Firmware
+Добавить прошивку	Add firmware
+Добавить описания	Add definitions
+Описаний таблиц нет. Нужны файлы ECUFlash (.xml) для вашей прошивки вместе с базовым или архив .zip с ними.	No table definitions. You need the ECUFlash files (.xml) for your firmware together with their base file, or a .zip archive of them.
+Описаний таблиц: {}	Table definitions: {}
+Читаю файлы…	Reading the files…
+Прошивок пока нет: добавьте образ .bin, считанный ECUFlash или другой программой.	No firmware yet: add a .bin image read with ECUFlash or another program.
+Выгрузить	Export
+Удалить прошивку?	Delete the firmware?
+{} будет удалён из папки приложения без возможности вернуть.	{} will be deleted from the app's folder for good.
+Эксперимент: файл не проверен на машине	Experimental: the file has not been tried in a car
+Контрольная сумма этой прошивки неизвестна: только просмотр, сохранить нельзя.	The checksum of this firmware is not known: view only, it cannot be saved.
+У открытого файла контрольная сумма не сходится: возможно, он повреждён или уже изменён. При сохранении она будет исправлена.	The checksum of the opened file is wrong: it may be damaged or already modified. It will be corrected on saving.
+Проверка контрольной суммы в этой прошивке отключена.	The checksum check is switched off in this firmware.
+Не хватает файла описаний {}: часть таблиц не видна.	The definition file {} is missing: some of the tables are not shown.
+Это прошивка другого блока: у подключённого ECU {}, у файла {}.	This firmware is for another ECU: the connected one is {}, the file is for {}.
+Выгрузить {}	Export {}
+Отличия от {}: таблиц {}, байт вне таблиц {}	Differences from {}: tables {}, bytes outside tables {}
+Сравниваю…	Comparing…
+Поиск таблицы	Find a table
+Изменённые: {}	Changed: {}
+Ничего не найдено	Nothing found
+Без раздела	No category
+Выберите таблицу слева	Choose a table on the left
+Закрыть без сохранения?	Close without saving?
+Несохранённые правки пропадут: таблиц {}.	Unsaved edits will be lost: tables {}.
+Сохранить в новый файл?	Save to a new file?
+Изменено таблиц: {}. {}Исходный файл останется прежним, контрольная сумма будет пересчитана. Перед заливкой сверьте файл в ECUFlash.	Tables changed: {}. {}The source file stays as it is, the checksum will be recalculated. Check the file in ECUFlash before flashing.
+\n\nЗначения за пределами описания: {}. Проверьте их ещё раз.	\n\nValues outside the definition's limits: {}. Check them again.
+Сохранено в папку приложения: {}	Saved to the app's folder: {}
+Не сравнить с {}: {}	Cannot compare with {}: {}
+К таблицам	To the tables
+Байты не совпали ни с одним состоянием из описания: переключать нельзя.	The bytes match none of the states in the definition: it cannot be switched.
+Было: {}	Was: {}
+Только просмотр: формула в описании не переводит значение обратно.	View only: the formula in the definition does not convert the value back.
+Сейчас {}, в открытом файле {}	Now {}, in the opened file {}
+, в другом {}	, in the other {}
+Выбрано ячеек: {}	Cells selected: {}
+Нажмите ячейку. «Область» выделяет прямоугольник, заголовок выделяет строку или столбец.	Tap a cell. “Area” selects a rectangle, a heading selects its row or column.
+Есть значения за пределами описания ({} … {})	Some values are outside the definition's limits ({} … {})
+Область	Area
+Задать	Set
+Прибавить	Add
+На %	By %
+Сгладить	Smooth
+Ячеек: {}	Cells: {}
+Это за пределами описания.	This is outside the definition's limits.
+Задать значение	Set the value
+Прибавить к значению	Add to the value
+На сколько, можно с минусом	By how much, a minus is allowed
+Изменить на процент	Change by a percentage
+Процент, можно с минусом	Per cent, a minus is allowed
+// rom/RomSession.kt
+другой размер образа	a different image size
+другая прошивка, таблицы в ней лежат по другим адресам	different firmware, its tables are at other addresses
+это архив, распакуйте его	this is an archive, unpack it
+это текстовый Intel HEX, нужен двоичный образ, как его сохраняет ECUFlash	this is Intel HEX text, a binary image is needed, the way ECUFlash saves it
+размер {} байт не похож на прошивку Subaru: бывает #, #, #, #, # или # КБ	{} bytes is not a Subaru firmware size: it is #, #, #, #, # or # KB
+файл пустой, в нём повторяется один байт	the file is empty, one byte is repeated all through it
+// rom/RomStore.kt
+файл не читается или слишком большой	the file cannot be read or is too large
+это не описание прошивки ECUFlash (.xml с <rom> и <romid>)	this is not an ECUFlash definition (.xml with <rom> and <romid>)
+архив слишком большой	the archive is too large
+в архиве нет описаний ECUFlash	there are no ECUFlash definitions in the archive
+сначала загрузите описания таблиц	load the table definitions first
+нет описания для прошивки{}	no definition for the firmware{}
+описание {} не читается	the definition {} cannot be read
+в описании нет таблиц для этой прошивки	the definition has no tables for this firmware
+не хватает файла описаний {}	the definition file {} is missing
+контрольная сумма не сошлась, файл не записан	the checksum did not come out right, the file was not written
+файл записался с ошибкой и удалён	the file was written with an error and deleted
+не удалось записать файл	could not write the file
+// addons/AddonRegistry.kt
+Редактор прошивок	Firmware editor
+Эксперимент. Открывает файл прошивки Subaru с описаниями таблиц ECUFlash, правит таблицы, пересчитывает контрольную сумму и сохраняет в новый файл. В блок двигателя приложение ничего не пишет. На настоящей прошивке ещё не проверено.	Experimental. Opens a Subaru firmware file with ECUFlash table definitions, edits the tables, recalculates the checksum and saves to a new file. The app writes nothing to the engine ECU. Not yet tested on real firmware.
+Память: до 10 МБ, пока открыта прошивка	Memory: up to 10 MB while a firmware is open
+экран «Прошивки»	the Firmware screen
+Эксперимент: правка таблиц в файле прошивки, без записи в ECU	Experimental: edits tables in a firmware file, never writes to the ECU
+// ui/AirPowerUi.kt
+Мощность и момент по расходу воздуха	Power and torque by the air flow
+Карточки «Мощность» и «Момент» считают примерно: расход воздуха (MAF) × коэффициент. Для турбомоторов обычно берут 1,20–1,25. Это оценка, не замер: если в прошивке поменять калибровку MAF, цифра изменится и без прибавки мощности	The «Power» and «Torque» cards are an estimate: the air flow (MAF) × a factor. For turbo engines 1.20–1.25 is usual. It is not a measurement: change the MAF calibration in the firmware and the figure changes with no gain in power
+Сейчас ≈ # л.с.	Now ≈ # hp
+// ui/Metrics.kt
+Мощность	Power
+Момент	Torque
+// ui/InfoTexts.kt
+Примерная мощность двигателя сейчас, л.с. на маховике.	The engine's approximate power now, hp at the crank.
+Расход воздуха (MAF) × коэффициент. Коэффициент задаётся в Настройки → «Функции» → «Мощность и момент по расходу воздуха». Когда форсунки закрыты, показывает 0.	The air flow (MAF) × a factor. The factor is set in Settings → «Features» → «Power and torque by the air flow». Shows 0 while the injectors are shut.
+Это оценка, точнее всего она на полном газу. Если в прошивке поменять калибровку MAF, цифра изменится и без прибавки мощности. Правки прошивки сверяйте по разгону: «Замеры» → «Диностенд».	This is an estimate, at its best at full throttle. Change the MAF calibration in the firmware and the figure changes with no gain in power. Check firmware changes by acceleration: «Measure» → «Dyno».
+Примерный крутящий момент двигателя сейчас, Н·м.	The engine's approximate torque now, N·m.
+Из мощности по расходу воздуха и оборотов: л.с. × 7023,5 / об/мин.	From the power by the air flow and the engine speed: hp × 7023.5 / rpm.
+Погрешность та же, что у мощности. На малых оборотах цифра грубее.	As inexact as the power. At low engine speed the figure is rougher.

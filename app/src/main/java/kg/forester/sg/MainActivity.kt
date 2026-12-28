@@ -115,6 +115,7 @@ enum class Screen(val title: String, val icon: ImageVector) {
     Perf("Замеры", Lucide.Timer),
     Health("Мониторинг", Lucide.Activity),
     Log("Лог", Lucide.FileText),
+    Roms("Прошивки", Lucide.FileCog),
     Apps("Приложения", Lucide.LayoutGrid),
     Settings("Настройки", Lucide.SlidersHorizontal),
 }
@@ -846,6 +847,7 @@ private fun ScreenBody(screen: Screen, wallpaper: Boolean = true) {
         Screen.Perf -> kg.forester.sg.ui.PerfScreen()
         Screen.Health -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.DimStale { kg.forester.sg.ui.HealthScreen() } }
         Screen.Log -> kg.forester.sg.ui.Parked { LogScreen() }
+        Screen.Roms -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.RomScreen() }
         Screen.Apps -> kg.forester.sg.ui.Parked { kg.forester.sg.ui.AppsScreen() }
         Screen.Settings -> kg.forester.sg.ui.Parked { SettingsScreen() }
     }

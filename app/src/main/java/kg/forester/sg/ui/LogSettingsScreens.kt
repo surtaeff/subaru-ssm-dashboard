@@ -1498,6 +1498,8 @@ private fun TcuRateSetting() {
         }
         Spacer(Modifier.height(6.dp))
         RearWidebandSetting()
+        Spacer(Modifier.height(10.dp))
+        AirPowerSetting()
         // a manual gearbox has no transmission unit to poll (EcuService skips pollTcu with gearbox "mt")
         if (!mt) {
         Spacer(Modifier.height(10.dp))

@@ -16,7 +16,7 @@ class AddonRegistryTest {
     /** The ids are saved in the addons prefs: renaming one switches it off for everybody. */
     @Test fun idsAreTheSavedOnes() {
         assertEquals(
-            listOf("car3d", "media", "video", "maps", "voice_alerts", "voice_assistant", "perf", "motion", "sensorbox", "wideband", "usb_screen", "tpms", "lpg"),
+            listOf("car3d", "media", "video", "maps", "voice_alerts", "voice_assistant", "perf", "motion", "sensorbox", "wideband", "usb_screen", "tpms", "lpg", "rom_editor"),
             reg.ids,
         )
         assertEquals(reg.ids.size, reg.ids.toSet().size)
@@ -65,6 +65,7 @@ class AddonRegistryTest {
         assertEquals("media", reg.ownerOfScreen("Media"))
         assertEquals("video", reg.ownerOfScreen("Video"))
         assertEquals("perf", reg.ownerOfScreen("Perf"))
+        assertEquals("rom_editor", reg.ownerOfScreen("Roms"))
         listOf("Home", "Mine", "Drive", "Fuel", "Gearbox", "Battery", "Dtc", "Sensors", "Health", "Log", "Apps", "Settings").forEach { assertNull(it, reg.ownerOfScreen(it)) }
     }
 
