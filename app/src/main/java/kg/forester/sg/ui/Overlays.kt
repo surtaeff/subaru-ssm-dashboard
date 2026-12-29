@@ -68,9 +68,10 @@ fun BoxScope.DriverOverlays(floating: Boolean = true) {
 const val ALERT_SHOW_MS = 6000L
 
 @Composable
-private fun ShiftLight() {
-    val on by Repo.shift.collectAsState()
-    if (!on) return
+private fun BoxScope.ShiftLight() {
+    val now by Repo.shift.collectAsState()
+    if (now.lit > 0) { RevLightRow(now, Modifier.align(Alignment.TopCenter).fillMaxWidth()); return }
+    if (!now.over) return
     val t = rememberInfiniteTransition(label = "shift")
     // 2.5 flashes a second: more than 3 is not advised
     val a = t.animateFloat(0.25f, 0.9f, infiniteRepeatable(tween(200), RepeatMode.Reverse), label = "shiftA")
@@ -85,6 +86,40 @@ private fun ShiftLight() {
             RoundedCornerShape(18.dp),
         ),
     )
+}
+
+/**
+ * The lights of a racing wheel along the top edge: a pair more from both sides with every step of the revs, green, yellow,
+ * then red where they meet, and all of them flashing at the shift point. On a dark strip of its own, so they are seen on the
+ * light theme too; it takes no taps.
+ */
+@Composable
+internal fun RevLightRow(now: kg.forester.sg.data.ShiftNow, m: Modifier, height: androidx.compose.ui.unit.Dp = 26.dp) {
+    // 2.5 flashes a second, as the edges; read while drawing, so the flash recomposes nothing
+    var blink by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    LaunchedEffect(now.over) {
+        blink = true
+        while (now.over) { delay(200); blink = !blink }
+    }
+    val green = C.Green; val yellow = C.Yellow; val red = C.Red
+    androidx.compose.foundation.Canvas(m.height(height)) {
+        drawRect(Color.Black.copy(alpha = 0.82f))
+        val n = kg.forester.sg.data.RevLights.PAIRS
+        val step = size.width / (2 * n)
+        val w = step * 0.72f
+        val h = size.height * 0.5f
+        for (i in 0 until n) {
+            val base = when (kg.forester.sg.data.RevLights.zone(i)) { 0 -> green; 1 -> yellow; else -> red }
+            val col = when {
+                now.over -> if (blink) red else red.copy(alpha = 0.12f)
+                i < now.lit -> base
+                else -> base.copy(alpha = 0.14f)
+            }
+            for (x in listOf(step * (i + 0.5f), size.width - step * (i + 0.5f))) drawRoundRect(
+                col, androidx.compose.ui.geometry.Offset(x - w / 2, (size.height - h) / 2), androidx.compose.ui.geometry.Size(w, h),
+                androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2))
+        }
+    }
 }
 
 @Composable

@@ -932,7 +932,7 @@ class Settings private constructor(
             Repo.customAlarms.value = v
         }
 
-    /** Shift light: the screen edges flash from [shiftRpm]. */
+    /** Shift light: at [shiftRpm] the screen edges flash, or the lights have run together at the top (see [shiftStyle]). */
     var shiftLight: Boolean
         get() = p.getBoolean("shiftLight", false)
         set(v) = p.edit().putBoolean("shiftLight", v).apply()
@@ -940,6 +940,9 @@ class Settings private constructor(
         // until the driver sets it: a little under this engine's redline when it is known
         get() = p.getInt("shiftRpm", Repo.engineProfile.value.redlineRpm?.let { it - 200 } ?: 6300)
         set(v) = p.edit().putInt("shiftRpm", v).apply()
+    var shiftStyle: ShiftStyle
+        get() = ShiftStyle.of(str("shiftStyle", ShiftStyle.EDGES.id))
+        set(v) = p.edit().putString("shiftStyle", v.id).apply()
 
     /** Car with driver and fuel, kg: for the "dyno" power estimate. */
     var massKg: Int
@@ -1678,7 +1681,7 @@ object Repo {
     /** The same for the gear and the selector: a shift is read sooner for them (TcuCalm). */
     val gearShown = MutableStateFlow(0)
     val tyres = MutableStateFlow<Map<String, kg.forester.sg.service.TyreReading>>(emptyMap())
-    val shift = MutableStateFlow(false)
+    val shift = MutableStateFlow(ShiftNow())
     /** The floating widgets ([Settings.floats]) and whether they are shown. */
     val floats = MutableStateFlow<List<FloatCfg>>(emptyList())
     val floatsOn = MutableStateFlow(true)

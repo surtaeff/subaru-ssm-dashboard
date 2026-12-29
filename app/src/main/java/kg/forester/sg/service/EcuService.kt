@@ -420,6 +420,7 @@ class EcuService : Service() {
             Repo.linkMessage.value = "Адаптер свободен для другой программы (BTSSM и т. п.). Подключиться снова: нажмите значок связи вверху"
             // the last values must not stay on the screen as if they were live
             Repo.live.value = EcuSnapshot()
+            Repo.shift.value = kg.forester.sg.data.ShiftNow()
             Repo.tcu.value = null
             chartsEnd()
             Repo.ecuRate.reset(); Repo.tcuRate.reset()
@@ -457,6 +458,8 @@ class EcuService : Service() {
 
     private fun clearLive() {
         Repo.live.value = EcuSnapshot()
+        // the cable lost at full revs: up to beta36 the edges went on flashing until the next sample
+        Repo.shift.value = kg.forester.sg.data.ShiftNow()
         Repo.tcu.value = null
         // what the guard and the trip show of the moment, and the SSM values, go with it; totals and latches stay
         Repo.guard.value = Repo.guard.value.afterLinkLoss()
@@ -1066,6 +1069,7 @@ class EcuService : Service() {
         Repo.gps.value = null
         Repo.trip.value = kg.forester.sg.data.TripState()
         Repo.guard.value = GuardState()
+        Repo.shift.value = kg.forester.sg.data.ShiftNow()
         guard.reset()
         RulesHost.restore(this) // this car's own idle samples, not the demo's
         Repo.link.value = LinkState.NO_CABLE

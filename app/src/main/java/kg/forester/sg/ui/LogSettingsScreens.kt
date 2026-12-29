@@ -1160,6 +1160,7 @@ private fun FeatureSettings() {
     fun F(id: String, title: String, sub: String) = SwitchRow(title, sub, s.feature(id)) { s.setFeature(id, it) }
     var shift by remember { mutableStateOf(s.shiftLight) }
     var rpm by remember { mutableStateOf(s.shiftRpm.toString()) }
+    var shiftStyle by remember { mutableStateOf(s.shiftStyle) }
     var tpms by remember { mutableStateOf(s.tpms) }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel(Modifier.weight(1f).fillMaxHeight().verticalScroll(androidx.compose.foundation.rememberScrollState())) {
@@ -1219,13 +1220,37 @@ private fun FeatureSettings() {
                     tpms = it; s.tpms = it
                     if (it) kg.forester.sg.service.Tpms.start(ctx) else kg.forester.sg.service.Tpms.stop(ctx)
                 }
-                SwitchRow("Лампа переключения передач", "Края экрана мигают, когда обороты выше порога", shift) { shift = it; s.shiftLight = it }
+                SwitchRow("Лампа переключения передач", "Показывает поверх любого экрана, что пора переключаться", shift) { shift = it; s.shiftLight = it }
+                if (shift) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        kg.forester.sg.data.ShiftStyle.entries.forEach { st -> Chip(st.title, shiftStyle == st, { shiftStyle = st; s.shiftStyle = st }) }
+                    }
+                    if (shiftStyle == kg.forester.sg.data.ShiftStyle.LIGHTS) RevLightsSample()
+                    Spacer(Modifier.height(6.dp))
+                }
                 if (shift) NumberField("Порог, об/мин (EJ20 турбо ~6300, EJ25 атмо ~5800)", rpm) {
                     rpm = it; it.toIntOrNull()?.takeIf { v -> v in 2000..9000 }?.let { v -> s.shiftRpm = v }
                 }
             }
         }
     }
+}
+
+/** What the lights do on the way to the shift point, shown where they are chosen: nobody has to rev the engine for it. */
+@Composable
+private fun RevLightsSample() {
+    var now by remember { mutableStateOf(kg.forester.sg.data.ShiftNow()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            for (i in 0..kg.forester.sg.data.RevLights.PAIRS) { now = kg.forester.sg.data.ShiftNow(i); kotlinx.coroutines.delay(180) }
+            now = kg.forester.sg.data.ShiftNow(kg.forester.sg.data.RevLights.PAIRS, true)
+            kotlinx.coroutines.delay(1400)
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    RevLightRow(now, Modifier.fillMaxWidth().clip(Rounded))
+    Spacer(Modifier.height(6.dp))
+    SettingHint("Загораются за 2000 оборотов до порога и сходятся к середине вверху экрана, на пороге мигают все")
 }
 
 /** Under «Звук кнопок»: how loud our click is, and where the unit's own one, which no app can make quieter, is switched off. */

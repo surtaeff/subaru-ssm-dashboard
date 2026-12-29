@@ -802,7 +802,7 @@ class EngineGuard {
         }
 
         // --- shift light
-        Repo.shift.value = s.shiftLight && rpm >= s.shiftRpm
+        Repo.shift.value = kg.forester.sg.data.RevLights.next(Repo.shift.value, s.shiftLight, s.shiftStyle, rpm, s.shiftRpm)
 
         val g = Repo.guard.value
         val romRead = roles.isNotEmpty() && Repo.ecuInit.value != null
