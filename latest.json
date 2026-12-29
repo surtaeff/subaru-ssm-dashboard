@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta36",
- "name": "1.0-beta36",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta36/subaru-ssm-dashboard.apk",
- "size": 90524406,
- "notes": "Редактор прошивок (эксперимент): таблицы ECUFlash, контрольная сумма, новый файл, без записи в ЭБУ. Карточки «Мощность» и «Момент» по расходу воздуха.",
+ "tag": "v1.0-beta37",
+ "name": "1.0-beta37",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta37/subaru-ssm-dashboard.apk",
+ "size": 90614915,
+ "notes": "Чтение и запись прошивки ЭБУ (эксперимент, на настоящем блоке не проверено). Огоньки по оборотам. Редактор прошивок: 3D-график, до трёх прошивок рядом. Исправлен быстрый опрос.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "7757fc9f835fc0553aeb0e925b7ee28073f1e8464ce1c74fadaa7e5f8c639880"
+ "sha256": "b224dc88578cdc4b54d331aac438bbad38733adb5deaa90fcf3cc9331217464a"
 }
