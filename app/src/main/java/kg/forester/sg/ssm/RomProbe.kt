@@ -63,6 +63,7 @@ object RomProbe {
 
     // ---------------------------------------------------------------- choosing donors
 
+    private fun hex(addr: Int) = "%06X".format(addr)
     private fun hex(r: String, i: Int) = r.substring(2 * i, 2 * i + 2).toIntOrNull(16) ?: -1
 
     /**
@@ -239,32 +240,51 @@ object RomProbe {
      * The two stages over [sample], which reads a list of requests (each at most [CHUNK] addresses) in one go and gives
      * their answers (null for one refused), or null when the connection is gone; [pause] between samples.
      */
-    suspend fun probe(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, iam: RrParam? = null, pause: suspend () -> Unit): Outcome? {
+    suspend fun probe(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, iam: RrParam? = null,
+        own: List<Int> = emptyList(), pause: suspend () -> Unit): Outcome? {
         val out = neighbours(donors, sample, pause) ?: return null
         if (out.found != null || !out.said || iam == null) return out
+        fun fits(raw: List<Int>) = plausible(Role.IAM, iam, raw.map { v -> iam.expr?.eval(v.toDouble()) { _, _ -> null } ?: Double.NaN })
+        fun told(from: List<Int>, raw: List<List<Int>>) = from.withIndex().joinToString(" ") { (i, a) -> "%06X=".format(a) + raw[i].joinToString(" ") { "%02X".format(it) } }
+        // [own], from an owner of this very ROM ([RomFacts.iam]), each in a request to itself: one refused costs no other
+        val ownRaw = bytes(own.map { listOf(it) }, sample, pause) ?: return null
+        own.filterIndexed { i, _ -> fits(ownRaw[i]) }.singleOrNull()?.let { a ->
+            return Outcome(Found(listOf(OWN_DONOR), listOf(Pick(iam.id, a, 1, -1)), emptyList()), "", true, out.tallies, extra = told(own, ownRaw))
+        }
         // the last resort: the standard byte, which the ECU's init answer didn't promise, and the IAM bytes of its neighbours
         val near = donors.flatMap { d -> d.targets[Role.IAM].orEmpty().filter { it.id == iam.id && it.len == 1 }.map { it.addr to d.rom } }.distinctBy { it.first }
         val from = (listOf(STD_IAM to STD_DONOR) + near).take(CHUNK - 2)
-        val req = intArrayOf(EcuParams.RPM_H, EcuParams.RPM_L) + from.map { it.first }
-        val raw = from.map { ArrayList<Int>() }
-        repeat(TARGET_SAMPLES) {
-            val got = sample(listOf(req)) ?: return null
-            got.firstOrNull()?.takeIf { it.size == req.size && (EcuParams.decode(req, it, 0L).rpm ?: 0) >= 500 }
-                ?.let { b -> raw.forEachIndexed { i, l -> l += b[2 + i].toInt() and 0xFF } }
-            pause()
-        }
-        val good = from.filterIndexed { i, _ -> plausible(Role.IAM, iam, raw[i].map { v -> iam.expr?.eval(v.toDouble()) { _, _ -> null } ?: Double.NaN }) }
+        val raw = bytes(listOf(from.map { it.first }), sample, pause) ?: return null
+        val good = from.filterIndexed { i, _ -> fits(raw[i]) }
         // a neighbour's address counts only where all the others are silent: in a memory of another layout any byte may fit
         val hit = good.firstOrNull { it.first == STD_IAM } ?: if (out.mute) good.singleOrNull() else null
         val found = hit?.let { (addr, rom) -> Found(listOf(rom), listOf(Pick(iam.id, addr, 1, -1)), emptyList()) }
-        val extra = from.withIndex().joinToString(" ") { (i, f) -> "%06X=".format(f.first) + raw[i].joinToString(" ") { "%02X".format(it) } }
+        val extra = (told(own, ownRaw) + " " + told(from.map { it.first }, raw)).trim()
         return Outcome(found, if (found == null) out.why else "", true, out.tallies, out.mute && found == null, extra)
+    }
+
+    /** What the bytes at the addresses of [groups] (a request each) read on a running engine, by address in order; null: the connection is gone. */
+    private suspend fun bytes(groups: List<List<Int>>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, pause: suspend () -> Unit): List<List<Int>>? {
+        if (groups.isEmpty()) return emptyList()
+        val reqs = groups.map { intArrayOf(EcuParams.RPM_H, EcuParams.RPM_L) + it }
+        val raw = groups.map { g -> g.map { ArrayList<Int>() } }
+        repeat(TARGET_SAMPLES) {
+            val got = sample(reqs) ?: return null
+            reqs.forEachIndexed { k, req ->
+                got.getOrNull(k)?.takeIf { it.size == req.size && (EcuParams.decode(req, it, 0L).rpm ?: 0) >= 500 }
+                    ?.let { b -> raw[k].forEachIndexed { i, l -> l += b[2 + i].toInt() and 0xFF } }
+            }
+            pause()
+        }
+        return raw.flatten()
     }
 
     /** IAM's own byte of the protocol (RomRaider's P90, x/16): old ECUs' init answers are too short to have its bit. */
     const val STD_IAM = 0xF9
     /** Stands for a donor where that byte gave the IAM. */
     const val STD_DONOR = "0000F9"
+    /** Stands for a donor where an owner of the same ROM gave the address ([RomFacts.iam]). */
+    const val OWN_DONOR = "owner"
 
     private suspend fun neighbours(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, pause: suspend () -> Unit): Outcome? {
         // 1. the anchors, each address once whatever the number of donors sharing it
@@ -403,6 +423,9 @@ object RomProbe {
     /** Ended with nothing before its figures were kept: made once more, so that a log can say what didn't match. */
     fun unseen(e: Entry?): Boolean = e != null && e.found == null && e.seen.isEmpty()
 
+    /** Ended with nothing before [own], the addresses owners gave, were known: made once more. */
+    fun untried(e: Entry?, own: List<Int>): Boolean = e != null && e.found == null && own.any { "%06X=".format(it) !in e.seen }
+
     fun tallied(t: Map<String, Tally>): String = t.entries.joinToString(" ") { "${it.key}=${it.value.m}/${it.value.n}" }.ifEmpty { "-" }
 
     /** An earlier search's result in one line of the log: without it a log didn't say why a car has no IAM. */
@@ -425,7 +448,8 @@ object RomProbe {
         return f.picks.mapNotNull { pk ->
             template(pk.id)?.let { t ->
                 t.copy(addr = pk.addr, len = pk.len, bit = pk.bit, more = emptyList(),
-                    desc = if (donor == STD_DONOR) "$NOTE: стандартный адрес $STD_DONOR, блок о нём не сообщает, но отвечает. Сверьте значение с другой программой. " + t.desc
+                    desc = if (donor == OWN_DONOR) "$NOTE: адрес ${hex(pk.addr)} сообщил владелец такого же блока, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. " + t.desc
+                        else if (donor == STD_DONOR) "$NOTE: стандартный адрес $STD_DONOR, блок о нём не сообщает, но отвечает. Сверьте значение с другой программой. " + t.desc
                         else "$NOTE по ROM $donor: адрес проверен чтением на этом ЭБУ, в определениях его нет. " + t.desc)
             }
         }

@@ -110,11 +110,18 @@ class RrExpr private constructor(private val root: Node) {
 
     val refs: List<String> get() = mutableListOf<String>().also { root.collect(it) }
 
+    /** The same formula of a raw value [k] times as large. */
+    fun scaled(k: Double): RrExpr = RrExpr(Scaled(k, root))
+
     private sealed class Node {
         abstract fun v(x: Double, r: (String, String?) -> Double?): Double
         open fun collect(out: MutableList<String>) {}
     }
     private class Num(val n: Double) : Node() { override fun v(x: Double, r: (String, String?) -> Double?) = n }
+    private class Scaled(val k: Double, val a: Node) : Node() {
+        override fun v(x: Double, r: (String, String?) -> Double?) = a.v(x * k, r)
+        override fun collect(out: MutableList<String>) = a.collect(out)
+    }
     private object X : Node() { override fun v(x: Double, r: (String, String?) -> Double?) = x }
     private class Ref(val id: String, val units: String?) : Node() {
         override fun v(x: Double, r: (String, String?) -> Double?) = r(id, units) ?: throw IllegalStateException(id)
@@ -386,7 +393,7 @@ object RomRaider {
      */
     fun available(ctx: Context, init: EcuInit, tcu: Boolean,
                   profile: String = kg.forester.sg.data.Repo.settings.loggerProfile): List<RrParam> {
-        val defs = load(ctx)
+        val defs = RomFacts.fixed(load(ctx), init.romId)
         fun forUnit(t: Int) = if (tcu) t == 2 else t == 1 || t == 3
         val std = defs.filter { p ->
             forUnit(p.target) && p.expr != null && when (p.kind) {

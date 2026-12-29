@@ -8002,3 +8002,7 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 напряжение # В, а нужно хотя бы #: зарядите аккумулятор	the voltage is # V and at least # is needed: charge the battery
 // service/EcuService.kt
 Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя	No separate transmission unit: the engine unit runs the gearbox. Read the codes on the engine's side
+// ssm/RomProbe.kt
+{}: адрес {} сообщил владелец такого же блока, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. {}	{}: the address {} comes from an owner of the same ECU and was checked by reading it on this one. Check the value against another program. {}
+// ui/EcuDefsUi.kt
+ROM {}: IAM читается по адресу {}, его сообщил владелец такого же блока	ROM {}: IAM is read at the address {}, given by an owner of the same ECU

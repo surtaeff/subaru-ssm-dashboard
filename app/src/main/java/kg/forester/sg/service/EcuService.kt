@@ -2073,6 +2073,7 @@ class EcuService : Service() {
             (transport as? kg.forester.sg.ssm.KLineTransport)?.let { kl ->
                 if (init.romId in longGapRoms && !kl.longGap) { kl.longGap = true; SsmTrace.log("K-line: the long gap before each request, this ECU went mute earlier") }
             }
+            kg.forester.sg.ssm.EcuParams.mafCounts = kg.forester.sg.ssm.RomFacts.mafCounts(init.romId)
             Repo.ecuInitRaw.value = answer
             Repo.ecuInit.value = init
             runCatching { carFromEcu(init.romId) }
@@ -3654,7 +3655,7 @@ class EcuService : Service() {
         }
 
         fun setup(init: EcuInit) {
-            all = defs()
+            all = kg.forester.sg.ssm.RomFacts.fixed(defs(), init.romId)
             profile = Repo.settings.loggerProfile
             probed = if (tcu) emptyList() else avcsKept(init.romId)
             avcsJunk.clear()
@@ -3722,7 +3723,7 @@ class EcuService : Service() {
                 // the driver's own file may bring the right addresses: judged afresh
                 if (!tcu && defsSeen != Repo.defsVersion.value && guard.trust.reset()) Repo.rrDistrust.value = emptySet()
                 defsSeen = Repo.defsVersion.value
-                all = defs()
+                all = kg.forester.sg.ssm.RomFacts.fixed(defs(), init?.romId.orEmpty())
                 init?.let { avail = withProbed(RomRaider.available(this@EcuService, it, tcu, profile)); if (tcu) tcuAvail = avail else ecuAvail = avail; tickVe() }
                 // the new ones behind a hand-set capability bit are looked at too (HandBits)
                 if (!tcu) handBits.extend(avail, all)

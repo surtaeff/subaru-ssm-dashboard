@@ -3,6 +3,7 @@ package kg.forester.sg.service
 import android.content.Context
 import kg.forester.sg.data.Repo
 import kg.forester.sg.ssm.EcuInit
+import kg.forester.sg.ssm.RomFacts
 import kg.forester.sg.ssm.RomProbe
 import kg.forester.sg.ssm.RomRaider
 import kg.forester.sg.ssm.SsmClient
@@ -48,7 +49,7 @@ object RomProbeJob {
         if (Repo.settings.demo || client.transport.passive || !RomRaider.needsProbe(ctx, rom)) return
         val old = RomProbe.parse(Repo.settings.romProbe)[rom]
         val now = System.currentTimeMillis()
-        if (!RomProbe.due(old, now) && !RomProbe.unseen(old)) {
+        if (!RomProbe.due(old, now) && !RomProbe.unseen(old) && !RomProbe.untried(old, RomFacts.iam(rom))) {
             old?.let { SsmTrace.log("rom probe $rom, earlier: ${RomProbe.told(it)}", keep = true) }
             return
         }
@@ -154,7 +155,7 @@ object RomProbeJob {
         // the poll by plain requests meanwhile: each of ours would stop the stream (EcuLink.sideReads)
         EcuLink.sideReads = client
         val out = (try {
-            RomProbe.probe(donors, { reqs -> sample(client, reqs) }, RomRaider.standardIam()) { delay(GAP_MS) }
+            RomProbe.probe(donors, { reqs -> sample(client, reqs) }, RomRaider.standardIam(), RomFacts.iam(rom)) { delay(GAP_MS) }
         } finally {
             if (EcuLink.sideReads === client) EcuLink.sideReads = null
         }) ?: return
