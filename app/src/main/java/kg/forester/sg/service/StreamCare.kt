@@ -433,8 +433,11 @@ internal object StreamPlan {
      */
     const val WATCH_APART_MS = 30_000L
 
-    /** At a start of the stream the watched ones read apart are read again when that was [sinceMs] ago, or are a new list. */
-    fun watchAtStart(sinceMs: Long, newList: Boolean): Boolean = newList || sinceMs >= WATCH_AT_START_MS
+    /**
+     * At a start of the stream the watched ones read apart are read again when that was [sinceMs] ago, or are a new list.
+     * Not in a stop for the codes ([codesStop]): the two together are a hole in the graphs (see [CodeParts]).
+     */
+    fun watchAtStart(sinceMs: Long, newList: Boolean, codesStop: Boolean = false): Boolean = newList || (sinceMs >= WATCH_AT_START_MS && !codesStop)
     /** Just under the shortest usual gap of the transmission's turns ([TcuCalm.EVENT_GAP_MS]): each of those brings them too. */
     const val WATCH_AT_START_MS = 14_000L
 

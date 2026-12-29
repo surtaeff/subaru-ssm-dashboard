@@ -147,6 +147,9 @@ class EcuService : Service() {
     private val modules = ModuleHost(scope, Addons::isOn) { SsmTrace.log(it, keep = true) }
     private val faultWatch = FaultWatch()
     private val codeWatch = CodeWatch()
+    /** The look at the codes going on beside the stream, and the units it asks (the gearbox's null: not asked). */
+    private val codeParts = CodeParts()
+    private var codeUnits: Pair<EcuInit, EcuInit?>? = null
     @Volatile private var pollJob: Job? = null
     private val knock by lazy { KnockWatch(this) }
     private val guard = EngineGuard()
@@ -1696,6 +1699,8 @@ class EcuService : Service() {
         /** The watched ones that are not in the stream: last read apart, and whether their list is a new one. */
         var readMs = 0L
         var isNew = true
+        /** The stream is down for a part of the codes' look: the watched ones wait for the next stop (see CodeParts). */
+        var codesStop = false
         /** When the watched list was left out of the stream (elapsed ms), and when this stream was started. */
         var droppedAtMs = 0L
         var startMs = 0L
@@ -1731,7 +1736,9 @@ class EcuService : Service() {
                 if (load.extras.before) "they streamed in an earlier connection" else "a second try")
         // (not at each of them: with the transmission's turns every few seconds that was one more
         // request of a quarter second each time, 4QGQ9K3N on beta24)
-        if ((!ecuWatch.answers || load.extras.dropped) && StreamPlan.watchAtStart(load.startMs - load.readMs, load.isNew)) {
+        val codesStop = load.codesStop
+        load.codesStop = false
+        if ((!ecuWatch.answers || load.extras.dropped) && StreamPlan.watchAtStart(load.startMs - load.readMs, load.isNew, codesStop)) {
             // what the stream has just brought (the guard's few of them) is not asked for again
             val had = load.frame?.takeIf { ecuWatch.answers && it.first === was && load.startMs - it.third in 0L..FRAME_FRESH_MS }
             if (had != null) ecuWatch.pollAlongside(client, had.first, had.second) else ecuWatch.poll(client)
@@ -2043,6 +2050,7 @@ class EcuService : Service() {
             faultWatch.newConnection()
             Repo.checkEngine.value = null
             // a fragile ECU's codes are read before its stream starts (see StreamCare)
+            codeParts.drop()
             codeWatch.newConnection(kg.forester.sg.data.Mono.ms(), StreamCare.fragile(init.romId, streamRestarts.silentCount(init.romId), Repo.settings.streamCare))
             // the ECU answers again: a recovery that failed a moment ago was a mute (the reconnect brought it back)
             muteSeen.answered(init.romId)
@@ -2562,7 +2570,7 @@ class EcuService : Service() {
                         fastTcuMs = kg.forester.sg.data.Mono.ms()
                         tcuCalm.read(fastTcuMs, Repo.tcu.value?.takeIf { it.timeMs == now })
                     }
-                    if (!fastShort) checkCodes(client.streaming, fragile, moving = (snap.speedKmh ?: 0) > 0)
+                    if (!fastShort) codesBesideStream(client, load, fragile, moving = (snap.speedKmh ?: 0) > 0)
                     continue
                 }
                 if (noStreamAtMs >= 0 && Repo.settings.streamOn && !cableQuiet &&
@@ -3975,16 +3983,58 @@ class EcuService : Service() {
     /** The codes' look when [codeWatch] says so; by the clock that never jumps (see Mono). */
     private suspend fun checkCodes(streaming: Boolean = false, fragile: Boolean = false, moving: Boolean = false, between: suspend () -> Unit = {}) {
         val now = kg.forester.sg.data.Mono.ms()
+        // begun in parts beside a stream that is no more, or that is spared now
+        if (codeParts.drop()) codeWatch.cutShort(now)
         if (!codeWatch.due(now, streaming, fragile, moving)) return
         codeWatch.done(now)
         // a failed look is only a missed check-engine icon, never a reason to drop the polling
         val ecuCodes = runCatching { Repo.ecuInit.value?.let { kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.ECU, it.romId, between) } }
             .onFailure { SsmTrace.log("codes: ECU read failed: ${it.message}") }.getOrNull()
-        val ecu = ecuCodes?.size
         // the transmission only after the engine answered: two more long requests on a line that just lost one
-        val tcuCodes = if (Repo.settings.gearbox == "mt" || ecu == null) null
+        val tcuCodes = if (Repo.settings.gearbox == "mt" || ecuCodes == null) null
             else runCatching { Repo.tcuInit.value?.let { between(); kg.forester.sg.ui.DtcRepo.readCurrent(kg.forester.sg.ui.DtcRepo.defs(this, it), SsmClient.TCU, it.romId, between) } }
                 .onFailure { SsmTrace.log("codes: TCU read failed: ${it.message}") }.getOrNull()
+        codesRead(ecuCodes, tcuCodes)
+    }
+
+    /**
+     * The same while the stream runs on an ECU that is not fragile: in parts ([CodeParts]), each a stop of its own. Asked
+     * for by the driver it is made whole, at once. With an automatic it doesn't wait for a standstill: the transmission's
+     * turns stop the stream for as long anyway, and until 1.0-beta36 the look went in one of those.
+     */
+    private suspend fun codesBesideStream(client: SsmClient, load: StreamLoad, fragile: Boolean, moving: Boolean) {
+        if (fragile || codeWatch.askedNow) { checkCodes(client.streaming, fragile, moving); return }
+        val now = kg.forester.sg.data.Mono.ms()
+        if (!codeParts.going) {
+            val manual = Repo.settings.gearbox == "mt"
+            if (!codeWatch.due(now, streaming = manual, moving = moving)) return
+            val engine = Repo.ecuInit.value ?: return
+            val gearbox = if (manual) null else Repo.tcuInit.value
+            codeWatch.done(now)
+            codeUnits = engine to gearbox
+            val dtc = kg.forester.sg.ui.DtcRepo
+            if (!codeParts.start(now, dtc.currentAddrs(dtc.defs(this, engine)), gearbox?.let { dtc.currentAddrs(dtc.defs(this, it)) })) { codePartsRead(); return }
+        }
+        if (!client.streaming) return
+        val part = codeParts.next(now, System.currentTimeMillis() - load.startMs) ?: return
+        val raw = runCatching { EcuLink.use { it.read(part.addrs, if (part.tcu) SsmClient.TCU else SsmClient.ECU) } }
+            .onFailure { SsmTrace.log("codes: ${if (part.tcu) "TCU" else "ECU"} read failed: ${it.message}") }.getOrNull()
+        load.codesStop = true
+        if (codeParts.take(kg.forester.sg.data.Mono.ms(), part, raw) != CodeParts.After.MORE) codePartsRead()
+    }
+
+    /** The last part is in, or the engine unit let one pass. */
+    private fun codePartsRead() {
+        val (engine, gearbox) = codeUnits ?: return
+        codeUnits = null
+        val dtc = kg.forester.sg.ui.DtcRepo
+        codesRead(codeParts.engine?.let { dtc.currentOf(dtc.defs(this, engine), it, SsmClient.ECU, engine.romId) },
+            gearbox?.let { g -> codeParts.gearbox?.let { dtc.currentOf(dtc.defs(this, g), it, SsmClient.TCU, g.romId) } })
+    }
+
+    /** What a look found, null for a unit that did not answer or was not asked: the icon and the journal. */
+    private fun codesRead(ecuCodes: List<kg.forester.sg.ui.DtcDef>?, tcuCodes: List<kg.forester.sg.ui.DtcDef>?) {
+        val ecu = ecuCodes?.size
         val tcu = if (Repo.settings.gearbox == "mt") 0 else tcuCodes?.size
         // a fragile ECU's first look that found codes is made again when its start-up checks are over (CodeWatch.found)
         // (a manual car's lost look said «none» until beta27: no transmission to ask counted as its answer)

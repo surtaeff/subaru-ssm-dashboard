@@ -125,6 +125,9 @@ class CodeWatch {
         holdUntil = Long.MIN_VALUE
     }
 
+    /** A look begun in parts ([CodeParts]) came to nothing, the stream gone: made whole now, not in [EVERY_MS]. */
+    fun cutShort(now: Long) { nextMs = minOf(nextMs, now) }
+
     companion object {
         const val FIRST_MS = 8_000L
         const val EVERY_MS = 300_000L
@@ -139,5 +142,82 @@ class CodeWatch {
 
         /** The codes have just been read or cleared by hand: the icon follows on the next cycle. */
         fun ask() { asked = true }
+    }
+}
+
+/**
+ * The look at the codes beside a running stream, a part at a time. Whole, it is four requests on a car with an automatic,
+ * made in the transmission's stop with the watched ones read apart after them: SVCDLGHS (2026-12-28, 16:01:25) had two
+ * seconds without a value and a hole in every graph of «Динамика», every five minutes. A part is a stop of its own,
+ * shorter than what breaks a line (ChartLines.MIN_BREAK_MS), and the stream runs [RAN_MS] before the next one.
+ * Not on a fragile ECU, whose every restart is a risk: it is asked while the stream is down anyway ([CodeWatch.due]).
+ */
+internal class CodeParts {
+    class Part(val tcu: Boolean, val addrs: IntArray)
+
+    enum class After {
+        MORE,
+        /** All read: [engine] and, if it was asked and answered, [gearbox]. */
+        DONE,
+        /** The engine unit did not answer: the look says nothing. */
+        LOST,
+    }
+
+    private val left = ArrayDeque<Part>()
+    private var sinceMs = 0L
+
+    val going: Boolean get() = left.isNotEmpty()
+
+    /** The status bytes read, by address; null: not known. */
+    var engine: Map<Int, Int>? = null
+        private set
+    var gearbox: Map<Int, Int>? = null
+        private set
+    private val got = HashMap<Boolean, HashMap<Int, Int>>()
+
+    /** A new look at [engine]'s addresses, then at [gearbox]'s (null: no such unit to ask). False: there is nothing to ask. */
+    fun start(now: Long, engine: List<Int>, gearbox: List<Int>?): Boolean {
+        left.clear()
+        got.clear()
+        engine.chunked(ADDRS).forEach { left += Part(false, it.toIntArray()) }
+        gearbox?.chunked(ADDRS)?.forEach { left += Part(true, it.toIntArray()) }
+        sinceMs = now
+        this.engine = if (engine.isEmpty()) emptyMap() else null
+        this.gearbox = if (gearbox?.isEmpty() == true) emptyMap() else null
+        return going
+    }
+
+    /** The part to read now, the stream having run [ranMs] since it last started; null: not yet, or none left. */
+    fun next(now: Long, ranMs: Long): Part? = left.firstOrNull()?.takeIf { ranMs >= RAN_MS || now - sinceMs >= LATE_MS }
+
+    /** [raw]: what came for [part] ([next]'s), null for no answer. */
+    fun take(now: Long, part: Part, raw: ByteArray?): After {
+        sinceMs = now
+        if (raw == null || raw.size < part.addrs.size) {
+            if (!part.tcu) { left.clear(); engine = null; return After.LOST }
+            // the gearbox's word is not known then, the engine's stands
+            left.clear()
+            got.remove(true)
+        } else {
+            left.removeFirst()
+            val into = got.getOrPut(part.tcu) { HashMap() }
+            part.addrs.forEachIndexed { i, a -> into[a] = raw[i].toInt() and 0xFF }
+        }
+        if (going) return After.MORE
+        got[false]?.let { engine = it }
+        got[true]?.let { gearbox = it }
+        return After.DONE
+    }
+
+    /** The look is given up. True if one was going on. */
+    fun drop(): Boolean = going.also { left.clear() }
+
+    companion object {
+        /** Addresses in a part: with the stop and the restart of a stream of 58 it is 0.9 s without a value. */
+        const val ADDRS = 20
+        /** About halfway between two turns of the transmission (every 15 s at the closest while it isn't on the screen). */
+        const val RAN_MS = 7_000L
+        /** A stream that never runs that long («АКПП» open: a turn every 3 s): a part all the same after this. */
+        const val LATE_MS = 30_000L
     }
 }

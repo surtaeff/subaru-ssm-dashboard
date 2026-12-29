@@ -287,13 +287,20 @@ object DtcRepo {
      */
     suspend fun readCurrent(defs: List<DtcDef>, dest: Int, rom: String?, between: suspend () -> Unit = {}): List<DtcDef>? {
         if (defs.isEmpty()) return emptyList()
-        val addrs = defs.map { it.tmpAddr }.distinct().sorted()
         val values = HashMap<Int, Int>()
-        for (chunk in addrs.chunked(30)) {
+        for (chunk in currentAddrs(defs).chunked(30)) {
             if (values.isNotEmpty()) between()
             val raw = EcuLink.use { it.read(chunk.toIntArray(), dest) } ?: return null
             chunk.forEachIndexed { i, a -> values[a] = raw[i].toInt() and 0xFF }
         }
+        return currentOf(defs, values, dest, rom)
+    }
+
+    /** The "current" bytes of [defs], each once. */
+    fun currentAddrs(defs: List<DtcDef>): List<Int> = defs.map { it.tmpAddr }.distinct().sorted()
+
+    /** The codes of [defs] set in [values] (its "current" bytes by address), see [readCurrent]. */
+    fun currentOf(defs: List<DtcDef>, values: Map<Int, Int>, dest: Int, rom: String?): List<DtcDef> {
         val set = kg.forester.sg.service.currentCodeKeys(defs.map { it.tmpAddr to it.bit }, values)
         return defs.distinctBy { it.tmpAddr to it.bit }
             .filter { (it.tmpAddr to it.bit) in set && !kg.forester.sg.data.FalseCodes.known(rom, dest == SsmClient.TCU, it.tmpAddr, it.bit) }
