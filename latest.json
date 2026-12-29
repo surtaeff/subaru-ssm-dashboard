@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta37",
- "name": "1.0-beta37",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta37/subaru-ssm-dashboard.apk",
- "size": 90614915,
- "notes": "Чтение и запись прошивки ЭБУ (эксперимент, на настоящем блоке не проверено). Огоньки по оборотам. Редактор прошивок: 3D-график, до трёх прошивок рядом. Исправлен быстрый опрос.",
+ "tag": "v1.0-beta38",
+ "name": "1.0-beta38",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta38/subaru-ssm-dashboard.apk",
+ "size": 90625469,
+ "notes": "Откаты зажигания видны прямо на таблицах в редакторе прошивок. На странице «Лог» есть кнопка «Начать запись». На старых ЭБУ (SSM1) лог больше не должен рваться на мелкие файлы.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "b224dc88578cdc4b54d331aac438bbad38733adb5deaa90fcf3cc9331217464a"
+ "sha256": "1764db789455d0f638bfd1e150ad244862cf0a4700af31263a0c611509b509dd"
 }
