@@ -10,9 +10,12 @@ object NoAnswerText {
     /**
      * [echo]: a K-line cable heard its own request back (true) or nothing at all (false); null for an adapter that
      * frames the bytes itself (ELM327, OpenPort 2.0, CAN), where there is no echo to go by. [obdFailed]: standard OBD-II
-     * was tried too and got nothing.
+     * was tried too and got nothing. [obdBare]: it did answer that, with no value to show (a Hitachi unit on a bench listed
+     * PID 01 alone, and was told to be silent).
      */
-    fun of(adapter: String, echo: Boolean?, obdFailed: Boolean): String = when (echo) {
+    fun of(adapter: String, echo: Boolean?, obdFailed: Boolean, obdBare: Boolean = false): String = if (obdBare && echo != false)
+        "Блок отвечает по стандартному OBD-II, но показаний по нему не даёт, а по SSM (Subaru) молчит ($adapter). Отправьте журнал: Настройки → Система"
+    else when (echo) {
         // the K-line's 12 V come from the car (pin 16): a cable that doesn't hear itself is not on a live line
         false -> "Кабель не слышит сам себя ($adapter): проверьте, что он до конца вставлен в разъём OBD и получает питание " +
             "(контакт 16), попробуйте другой USB-порт или кабель"

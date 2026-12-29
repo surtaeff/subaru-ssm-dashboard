@@ -225,20 +225,56 @@ object RomProbe {
 
     fun readKey(p: RrParam) = "${p.id}@${p.addr}"
 
-    /** How a probe ended: [found] (null: nothing kept, [why] says why), [said] false when the engine gave no anchor a say. */
-    class Outcome(val found: Found?, val why: String, val said: Boolean, val tallies: Map<String, Tally>)
+    /**
+     * How a probe ended: [found] (null: nothing kept, [why] says why), [said] false when the engine gave no anchor a say,
+     * [mute] when the ECU answered 00 at every such address: it gives none of them out, trying again is no use.
+     */
+    class Outcome(val found: Found?, val why: String, val said: Boolean, val tallies: Map<String, Tally>, val mute: Boolean = false,
+        /** What the standard IAM byte read, when it came to that. */ val extra: String = "")
+
+    /** Zeros at this many addresses are no chance: a donor's variables are never all 0 on a running engine. */
+    private const val MUTE_ADDRESSES = 8
 
     /**
      * The two stages over [sample], which reads a list of requests (each at most [CHUNK] addresses) in one go and gives
      * their answers (null for one refused), or null when the connection is gone; [pause] between samples.
      */
-    suspend fun probe(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, pause: suspend () -> Unit): Outcome? {
+    suspend fun probe(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, iam: RrParam? = null, pause: suspend () -> Unit): Outcome? {
+        val out = neighbours(donors, sample, pause) ?: return null
+        if (out.found != null || !out.said || iam == null) return out
+        // the last resort: the standard byte, which the ECU's init answer didn't promise, and the IAM bytes of its neighbours
+        val near = donors.flatMap { d -> d.targets[Role.IAM].orEmpty().filter { it.id == iam.id && it.len == 1 }.map { it.addr to d.rom } }.distinctBy { it.first }
+        val from = (listOf(STD_IAM to STD_DONOR) + near).take(CHUNK - 2)
+        val req = intArrayOf(EcuParams.RPM_H, EcuParams.RPM_L) + from.map { it.first }
+        val raw = from.map { ArrayList<Int>() }
+        repeat(TARGET_SAMPLES) {
+            val got = sample(listOf(req)) ?: return null
+            got.firstOrNull()?.takeIf { it.size == req.size && (EcuParams.decode(req, it, 0L).rpm ?: 0) >= 500 }
+                ?.let { b -> raw.forEachIndexed { i, l -> l += b[2 + i].toInt() and 0xFF } }
+            pause()
+        }
+        val good = from.filterIndexed { i, _ -> plausible(Role.IAM, iam, raw[i].map { v -> iam.expr?.eval(v.toDouble()) { _, _ -> null } ?: Double.NaN }) }
+        // a neighbour's address counts only where all the others are silent: in a memory of another layout any byte may fit
+        val hit = good.firstOrNull { it.first == STD_IAM } ?: if (out.mute) good.singleOrNull() else null
+        val found = hit?.let { (addr, rom) -> Found(listOf(rom), listOf(Pick(iam.id, addr, 1, -1)), emptyList()) }
+        val extra = from.withIndex().joinToString(" ") { (i, f) -> "%06X=".format(f.first) + raw[i].joinToString(" ") { "%02X".format(it) } }
+        return Outcome(found, if (found == null) out.why else "", true, out.tallies, out.mute && found == null, extra)
+    }
+
+    /** IAM's own byte of the protocol (RomRaider's P90, x/16): old ECUs' init answers are too short to have its bit. */
+    const val STD_IAM = 0xF9
+    /** Stands for a donor where that byte gave the IAM. */
+    const val STD_DONOR = "0000F9"
+
+    private suspend fun neighbours(donors: List<Donor>, sample: suspend (List<IntArray>) -> List<ByteArray?>?, pause: suspend () -> Unit): Outcome? {
         // 1. the anchors, each address once whatever the number of donors sharing it
         val anchors = LinkedHashMap<String, Pair<Anchor, RrParam>>()
         donors.forEach { d -> d.anchors.forEach { (a, p) -> anchors.getOrPut(key(a, p)) { a to p } } }
         val keys = anchors.keys.toList()
         val reqs = anchors.values.map { (a, p) -> anchorRequest(a, p) }
         val tallies = HashMap<String, Tally>()
+        val silent = HashSet<Int>()
+        var spoke = false
         repeat(ANCHOR_SAMPLES) {
             val got = sample(reqs) ?: return null
             keys.forEachIndexed { k, key ->
@@ -246,6 +282,7 @@ object RomProbe {
                 val (a, p) = anchors.getValue(key)
                 val std = EcuParams.decode(reqs[k], raw, 0L)
                 val ext = valueOf(p, memory(listOf(reqs[k]), listOf(raw)))
+                for (j in a.std.size until raw.size) if (raw[j].toInt() == 0) silent += reqs[k][j] else spoke = true
                 tallies[key] = (tallies[key] ?: Tally(0, 0)) + agrees(a, std, ext)
             }
             pause()
@@ -253,6 +290,8 @@ object RomProbe {
         val passed = donors.filter { passed(it, tallies) != null }
         if (passed.isEmpty()) {
             val said = tallies.values.any { it.n >= 2 }
+            if (said && !spoke && silent.size >= MUTE_ADDRESSES) return Outcome(null,
+                "блок отвечает нулями на все известные приложению адреса IAM, FBKC и FLKC. Откаты приложение считает по общей поправке", true, tallies, mute = true)
             return Outcome(null, if (said) "ни одна из ${donors.size} похожих прошивок не совпала с этим ЭБУ" else "", said, tallies)
         }
         // 2. what the donors that passed give, a few times
@@ -314,9 +353,13 @@ object RomProbe {
     // ---------------------------------------------------------------- the cache (Settings.romProbe)
 
     /** One ROM's entry: what was found (or why not), when, and whether the driver switched it off. */
-    data class Entry(val found: Found?, val why: String, val timeMs: Long, val off: Boolean = false, val tries: Int = 1, val version: Int = VERSION) {
+    data class Entry(val found: Found?, val why: String, val timeMs: Long, val off: Boolean = false, val tries: Int = 1, val version: Int = VERSION,
+        /** How the anchors came out ([tallied]), for the log; empty: from before beta38. */
+        val seen: String = "",
+    ) {
         fun toJson(): JSONObject = JSONObject().apply {
             put("v", version); put("t", timeMs); put("tries", tries)
+            if (seen.isNotEmpty()) put("seen", seen)
             if (off) put("off", true)
             if (why.isNotEmpty()) put("why", why)
             found?.let { f ->
@@ -335,7 +378,7 @@ object RomProbe {
                         o.optJSONArray("anchors").strings().mapNotNull { n -> Anchor.entries.firstOrNull { it.name == n } },
                     )
                 }
-                Entry(found, o.optString("why"), o.getLong("t"), o.optBoolean("off"), o.optInt("tries", 1), o.optInt("v", 0))
+                Entry(found, o.optString("why"), o.getLong("t"), o.optBoolean("off"), o.optInt("tries", 1), o.optInt("v", 0), o.optString("seen"))
             }.getOrNull()
 
             private fun JSONArray?.strings() = if (this == null) emptyList() else List(length()) { getString(it) }
@@ -357,6 +400,20 @@ object RomProbe {
         else -> nowMs < e.timeMs || nowMs - e.timeMs >= RETRY_MS
     }
 
+    /** Ended with nothing before its figures were kept: made once more, so that a log can say what didn't match. */
+    fun unseen(e: Entry?): Boolean = e != null && e.found == null && e.seen.isEmpty()
+
+    fun tallied(t: Map<String, Tally>): String = t.entries.joinToString(" ") { "${it.key}=${it.value.m}/${it.value.n}" }.ifEmpty { "-" }
+
+    /** An earlier search's result in one line of the log: without it a log didn't say why a car has no IAM. */
+    fun told(e: Entry): String {
+        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(e.timeMs))
+        val f = e.found ?: return "nothing on $day, try ${e.tries} of $RETRIES: ${e.why}; anchors ${e.seen.ifEmpty { "not kept" }}"
+        return "donors ${f.donors.joinToString(" ")}, ${picked(f)}, found $day" + if (e.off) ", switched off" else ""
+    }
+
+    fun picked(f: Found): String = f.picks.joinToString(" ") { p -> "${p.id}@%06X".format(p.addr) }
+
     const val RETRIES = 3
     const val RETRY_MS = 7L * 24 * 3600_000L
 
@@ -368,7 +425,8 @@ object RomProbe {
         return f.picks.mapNotNull { pk ->
             template(pk.id)?.let { t ->
                 t.copy(addr = pk.addr, len = pk.len, bit = pk.bit, more = emptyList(),
-                    desc = "$NOTE по ROM $donor: адрес проверен чтением на этом ЭБУ, в определениях его нет. " + t.desc)
+                    desc = if (donor == STD_DONOR) "$NOTE: стандартный адрес $STD_DONOR, блок о нём не сообщает, но отвечает. Сверьте значение с другой программой. " + t.desc
+                        else "$NOTE по ROM $donor: адрес проверен чтением на этом ЭБУ, в определениях его нет. " + t.desc)
             }
         }
     }

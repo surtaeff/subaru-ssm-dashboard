@@ -320,7 +320,8 @@ fun logLabel(name: String): String {
 /** The log being written right now, which cannot be deleted. */
 @Composable
 private fun beingWritten(file: File) = kg.forester.sg.data.Repo.logFile.collectAsState().value == file.name ||
-    kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name
+    kg.forester.sg.data.Repo.defogLogFile.collectAsState().value == file.name ||
+    kg.forester.sg.service.HandLog.file.collectAsState().value == file.name
 
 private fun CoroutineScope.saveWhole(ctx: Context, file: File) { askMemory(ctx)?.let { say(ctx, it) } ?: fileWork(ctx) { saveLog(ctx, file) } }
 
@@ -1350,6 +1351,18 @@ private fun DrawScope.drawCursor(win: LogWindow, lanes: List<Triple<LogSeries, C
         }
     }
 }
+
+/** The pulls of logs/knock.csv by rpm and load, asked for by a user who reads them in EcuEdit; what to tell the driver. Off the main thread. */
+private fun knockByRpm(ctx: Context): String = runCatching {
+    val rows = kg.forester.sg.data.KnockFile.byRpm(kg.forester.sg.service.KnockWatch.lines(ctx))
+    if (rows.size < 2) return "Откатов ещё не записано"
+    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date())
+    val out = File(File(ctx.cacheDir, "share").apply { mkdirs() }, "knock_rpm_$stamp.csv")
+    out.writeText(rows.joinToString("\n", postfix = "\n"))
+    saveLog(ctx, out).also { out.delete() }
+}.getOrElse { kg.forester.sg.ssm.SsmTrace.log("knock by rpm: $it"); "Не удалось сохранить: ${kg.forester.sg.data.Failure.text(it)}" }
+
+internal fun CoroutineScope.saveKnockByRpm(ctx: Context) { askMemory(ctx)?.let { say(ctx, it) } ?: fileWork(ctx) { knockByRpm(ctx) } }
 
 /**
  * Saves the rows from [w0] to [w1] s (the zoomed window) as a file of their own with the same header, in

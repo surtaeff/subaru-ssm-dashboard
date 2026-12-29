@@ -26,11 +26,11 @@ class RomProbeTest {
 
     // ---------------------------------------------------------------- a fake ECU from memory
 
-    /** RAM: the bytes set, junk (the same at each read) everywhere else. */
-    private class Ram {
+    /** RAM: the bytes set, junk (the same at each read) everywhere else, or zeros on a [blank] one. */
+    private class Ram(val blank: Boolean = false) {
         val m = HashMap<Int, Int>()
         fun junk(a: Int) = ((a.toLong() * 2654435761L) ushr 13).toInt() and 0xFF
-        fun byte(a: Int) = (m[a] ?: junk(a)).toByte()
+        fun byte(a: Int) = (m[a] ?: if (blank) 0 else junk(a)).toByte()
         fun float(a: Int, v: Float) { val b = java.lang.Float.floatToIntBits(v); for (k in 0 until 4) m[a + k] = (b shr (24 - 8 * k)) and 0xFF }
         fun u16(a: Int, v: Int) { m[a] = (v shr 8) and 0xFF; m[a + 1] = v and 0xFF }
         fun u8(a: Int, v: Int) { m[a] = v and 0xFF }
@@ -101,6 +101,52 @@ class RomProbeTest {
         assertNull(out.found)
         assertTrue(out.said)
         assertTrue(out.why.isNotEmpty())
+    }
+
+    /**
+     * An SF5's 16-bit ECU (its log of 2026-12-30): the standard values as they should be, 00 at each of the 23 addresses of
+     * its neighbours, five times over. It gives no such memory out, which is not the same as no neighbour being alike.
+     */
+    @Test fun anEcuThatAnswersZerosGivesNoSuchValuesAtAll() {
+        val ram = Ram(blank = true).apply { idle() }
+        val out = probe(ram, "2F12044506", byRom - "2F12044506")!!
+        assertNull(out.found)
+        assertTrue(out.said); assertTrue(out.mute)
+        assertTrue(out.why, out.why.startsWith("блок отвечает нулями"))
+        assertFalse("junk is no zeros", probe(Ram().apply { idle() }, "2F12044506", byRom - "2F12044506")!!.mute)
+        // an engine that stands says nothing about it either
+        assertFalse(probe(Ram(blank = true).apply { idle(rpm = 0) }, "2F12044506", byRom - "2F12044506")!!.mute)
+    }
+
+    /**
+     * The same SF5's owner sees IAM in another program: the protocol has a standard byte for it (0000F9, RomRaider's P90)
+     * that an old ECU's short init answer can't tell of. Read as the last resort, believed when it is an IAM.
+     */
+    @Test fun theStandardIamByteIsTheLastResort() {
+        val e1 = byRom.getValue("1B04400405").first { it.id == "E1" }
+        val rom = "1904400505"
+        fun run(ram: Ram, rom: String, known: Map<String, List<RrParam>> = byRom) = runBlocking {
+            RomProbe.probe(RomProbe.donors(rom, known, Anchor.entries.toSet(), RomProbe.DONORS), ram.sampler(), e1.copy(addr = RomProbe.STD_IAM, len = 1)) {}
+        }!!
+        val out = run(Ram(blank = true).apply { idle(); u8(RomProbe.STD_IAM, 16) }, rom)
+        assertEquals(listOf(RomProbe.Pick("E1", 0xF9, 1, -1)), out.found!!.picks)
+        assertTrue(out.extra, out.extra.startsWith("0000F9=10 10 10 10 020118=00 00 00 00"))
+        val p = RomProbe.params(RomProbe.Entry(out.found, "", 0L)) { e1 }.single()
+        assertEquals(0xF9, p.addr); assertTrue(p.desc, p.desc.startsWith(RomProbe.NOTE) && "0000F9" in p.desc)
+        // the other values at 0, the IAM where a neighbour keeps it: nothing else there speaks, so this is it
+        val near = run(Ram(blank = true).apply { idle(); u8(0x20124, 16) }, rom).found!!
+        assertEquals(listOf(RomProbe.Pick("E1", 0x20124, 1, -1)), near.picks)
+        assertEquals(0x20124, byRom.getValue(near.donors.single()).first { it.id == "E1" }.addr)
+        // two of them: which one, nobody knows
+        assertNull(run(Ram(blank = true).apply { idle(); u8(0x20124, 16); u8(0x20118, 8) }, rom).found)
+        // 0 or more than the full 16: no IAM
+        val zero = run(Ram(blank = true).apply { idle() }, rom)
+        assertNull(zero.found); assertTrue(zero.mute)
+        assertNull(run(Ram(blank = true).apply { idle(); u8(RomProbe.STD_IAM, 100) }, rom).found)
+        // memory that does speak, of another layout: a fitting byte at a neighbour's address may be anything
+        assertNull(run(Ram().apply { idle(); u8(0x20124, 16); u8(RomProbe.STD_IAM, 0) }, rom).found)
+        // a ROM whose neighbours did give the values needs no last resort
+        assertEquals("", run(Ram().apply { idle(); place("2F12044506") }, "2F12044506", byRom - "2F12044506").extra)
     }
 
     @Test fun withTheEngineStoppedNothingIsDecided() {

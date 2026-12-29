@@ -48,11 +48,14 @@ object RomProbeJob {
         if (Repo.settings.demo || client.transport.passive || !RomRaider.needsProbe(ctx, rom)) return
         val old = RomProbe.parse(Repo.settings.romProbe)[rom]
         val now = System.currentTimeMillis()
-        if (!RomProbe.due(old, now)) return
-        val tries = if (old?.version == RomProbe.VERSION && old.found == null) old.tries + 1 else 1
+        if (!RomProbe.due(old, now) && !RomProbe.unseen(old)) {
+            old?.let { SsmTrace.log("rom probe $rom, earlier: ${RomProbe.told(it)}", keep = true) }
+            return
+        }
+        val tries = if (old?.version == RomProbe.VERSION && old.found == null) (old.tries + 1).coerceAtMost(RomProbe.RETRIES) else 1
         val donors = RomRaider.probeDonors(ctx, init, if (client.transport.maxReadAddrs >= RomProbe.CHUNK) RomProbe.DONORS else RomProbe.DONORS_SLOW)
         if (donors.isEmpty()) {
-            save(rom, RomProbe.Entry(null, "в базе нет прошивок с тем же процессором и стандартными параметрами для сверки", now, tries = tries))
+            save(rom, RomProbe.Entry(null, "в базе нет прошивок с тем же процессором и стандартными параметрами для сверки", now, tries = tries, seen = "-"))
             SsmTrace.log("rom probe $rom: no donors")
             return
         }
@@ -151,15 +154,16 @@ object RomProbeJob {
         // the poll by plain requests meanwhile: each of ours would stop the stream (EcuLink.sideReads)
         EcuLink.sideReads = client
         val out = (try {
-            RomProbe.probe(donors, { reqs -> sample(client, reqs) }, { delay(GAP_MS) })
+            RomProbe.probe(donors, { reqs -> sample(client, reqs) }, RomRaider.standardIam()) { delay(GAP_MS) }
         } finally {
             if (EcuLink.sideReads === client) EcuLink.sideReads = null
         }) ?: return
-        SsmTrace.log("rom probe $rom: anchors " + out.tallies.entries.joinToString(" ") { "${it.key}=${it.value.m}/${it.value.n}" }, keep = true)
+        val seen = (RomProbe.tallied(out.tallies) + " " + out.extra).trim()
+        SsmTrace.log("rom probe $rom: anchors $seen", keep = true)
         // nothing said either way (the engine stopped meanwhile): no try counted, the next connection probes again
         if (!out.said) return
         val f = out.found
-        SsmTrace.log("rom probe $rom: " + (f?.let { "donors ${it.donors}, " + it.picks.joinToString(" ") { p -> "${p.id}@%06X".format(p.addr) } } ?: "nothing"), keep = true)
-        save(rom, RomProbe.Entry(f, out.why, System.currentTimeMillis(), tries = tries), gen)
+        SsmTrace.log("rom probe $rom: " + (f?.let { "donors ${it.donors}, " + RomProbe.picked(it) } ?: "nothing"), keep = true)
+        save(rom, RomProbe.Entry(f, out.why, System.currentTimeMillis(), tries = if (out.mute) RomProbe.RETRIES else tries, seen = seen), gen)
     }
 }

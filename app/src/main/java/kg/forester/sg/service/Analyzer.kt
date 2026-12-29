@@ -533,7 +533,7 @@ class Analyzer(
         sport = x.sportEcu
         automatic = x.automatic
         mods = x.mods
-        if (clearMap) { clearMap = false; allKnock = KnockMap(x.now); store.knockMap = ""; mapDirty = false; diagDirty = true }
+        if (clearMap) { clearMap = false; allKnock = KnockMap(x.now); store.knockMap = allKnock.toJson(); mapDirty = false; diagDirty = true }
         if (forgetBoost) {
             // a new tune, turbo or exhaust makes another boost and spool point: the old ones would cry underboost or spoolLate
             forgetBoost = false

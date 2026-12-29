@@ -142,8 +142,8 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
     }
 
     /**
-     * Reads one memory byte at [addr] by switching the ECU's stream to that address and taking the first stable
-     * 3-byte block `<hb> <lb> <data>` seen at least twice in a row. Returns null on a switch timeout.
+     * Reads one memory byte at [addr] by switching the ECU's stream to that address and taking its 3-byte blocks
+     * `<hb> <lb> <data>` (see [value]). Returns null on a switch timeout.
      *
      * [cmd] is one of CMD_READ_ENGINE / CMD_READ_TRANSMISSION / ...; the engine ECU is the usual one.
      * This changes the ECU's streaming address, so to read many values call it in a round-robin over them.
@@ -189,7 +189,11 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
             return null
         }
 
-        /** The data byte of [addr] out of a stream: `hi lo dd` twice in a row with the same `dd`, or null. */
+        /**
+         * The data byte of [addr] out of a stream: `hi lo dd` twice in a row with the same `dd`, or the middle value of
+         * three blocks in a row (revs on the move have another byte in every block, and the read timed out; one byte
+         * spoiled on the way isn't the middle one). Null: neither yet.
+         */
         internal fun value(b: ByteArray, addr: Int): Int? {
             val hb = ((addr shr 8) and 0xFF).toByte()
             val lb = (addr and 0xFF).toByte()
@@ -197,6 +201,9 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
                 if (b[k] == hb && b[k + 1] == lb && b[k + 3] == hb && b[k + 4] == lb && b[k + 2] == b[k + 5]) {
                     return b[k + 2].toInt() and 0xFF
                 }
+            }
+            for (k in 0..b.size - 9) {
+                if ((0..2).all { b[k + 3 * it] == hb && b[k + 3 * it + 1] == lb }) return (0..2).map { b[k + 3 * it + 2].toInt() and 0xFF }.sorted()[1]
             }
             return null
         }

@@ -472,6 +472,9 @@ object RomRaider {
         return t[id]
     }
 
+    /** The 16-bit ROMs' IAM (one byte, 16 the full advance) at the protocol's own address, see [RomProbe.STD_IAM]. */
+    fun standardIam(): RrParam? = template("E1")?.copy(addr = RomProbe.STD_IAM, len = 1, bit = -1)
+
     /** What [RomProbe] found for [rom] and the driver left on. */
     private fun probed(rom: String): List<RrParam> =
         RomProbe.params(RomProbe.parse(kg.forester.sg.data.Repo.settings.romProbe)[rom], ::template).filter { it.expr != null }

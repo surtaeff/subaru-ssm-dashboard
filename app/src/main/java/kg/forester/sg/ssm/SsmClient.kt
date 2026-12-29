@@ -53,6 +53,9 @@ interface SsmTransport {
 abstract class KLineTransport : SsmTransport {
     private val inbox = java.io.ByteArrayOutputStream()
     private val lock = Object()
+    /** The engine unit's address on this line, see [EngineAddr]. Whoever asks says [SsmClient.ECU], whatever it is. */
+    @Volatile var engine = SsmClient.ECU
+    private fun wire(dest: Int) = if (dest == SsmClient.ECU) engine else dest
     @Volatile protected var ioError: Exception? = null
     override val isCan = false
 
@@ -185,7 +188,7 @@ abstract class KLineTransport : SsmTransport {
         if (i < b.size) stream.write(b, i, minOf(b.size - i, 300))
     }
 
-    private fun isUnit(a: Int) = a == SsmClient.ECU || a == SsmClient.TCU
+    private fun isUnit(a: Int) = a == SsmClient.ECU || a == SsmClient.TCU || a == engine
 
     private fun plausible(dst: Int, src: Int) = dst != src && (isUnit(dst) || isUnit(src))
 
@@ -200,7 +203,7 @@ abstract class KLineTransport : SsmTransport {
             val k = sent.indexOfFirst { it.first.contentEquals(f) && now - it.second < SENT_MAX_AGE_MS }
             if (k >= 0) { // our own echo; the ones before it never came back whole
                 repeat(k + 1) { sent.removeFirst() }
-                if (dst == SsmClient.ECU) { ecuEchoes++; unechoed = 0; echoSeen = true }
+                if (dst == engine) { ecuEchoes++; unechoed = 0; echoSeen = true }
                 return
             }
             // the very bytes of a request of ours lately, on this connection or the one before: our own echo, late. A
@@ -234,7 +237,7 @@ abstract class KLineTransport : SsmTransport {
         }
         if (isUnit(src) && !isUnit(dst)) { lastFrom = src; unitAnsweredMono = kg.forester.sg.data.Mono.ms() }
         // the engine unit to any tester: us, or the other device at whatever address it has
-        if (src == SsmClient.ECU && !isUnit(dst)) {
+        if (src == engine && !isUnit(dst)) {
             ecuAnsweredMs = now
             ecuAnsweredMono = kg.forester.sg.data.Mono.ms()
             ecuEchoes = 0
@@ -245,7 +248,7 @@ abstract class KLineTransport : SsmTransport {
                     if (!passive) { streamSink?.invoke(body); return }
                     // an answer to the other tester, not to us. Its request stays: one with the continuous flag
                     // (A8 01) is answered over and over; a new request of his replaces it
-                    val asked = pending[SsmClient.ECU] ?: return
+                    val asked = pending[engine] ?: return
                     if (body.size == 1 + asked.size) for (k in asked.indices) seen[asked[k]] = body[1 + k] to now
                 }
             }
@@ -364,9 +367,9 @@ abstract class KLineTransport : SsmTransport {
     fun startStream(dest: Int, body: ByteArray, pace: SendPace = SendPace.USUAL, sink: (ByteArray) -> Unit): Boolean {
         if (passive) return false
         ioError?.let { throw IOException(it) }
-        val packet = packet(dest, body)
+        val packet = packet(wire(dest), body)
         // the restart right after the transmission's answer is where a Legacy BP fell silent most
-        keepGap(dest)
+        keepGap(wire(dest))
         if (passive) return false
         synchronized(lock) { inbox.reset() }
         SsmTrace.log(if (pace == SendPace.USUAL) "TX stream" else "TX stream (${pace.told})", packet)
@@ -389,7 +392,7 @@ abstract class KLineTransport : SsmTransport {
         // another tester's request has already stopped it, and ours would garble his
         if (passive) return true
         ioError?.let { throw IOException(it) }
-        val stop = packet(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0x00))
+        val stop = packet(engine, byteArrayOf(0xA8.toByte(), 0x00))
         repeat(3) {
             // into the pause after a whole frame: the line is busy nearly all the time (a 33-address frame takes 81 ms
             // at 4800 baud, one comes every 80 ms), and a stop sent at any moment landed inside one every time
@@ -423,7 +426,7 @@ abstract class KLineTransport : SsmTransport {
     fun stopUnlocked() {
         if (streamSink == null || passive || ioError != null) return
         afterFrame(CRASH_STOP_WAIT_MS)
-        writeRaw(packet(SsmClient.ECU, byteArrayOf(0xA8.toByte(), 0x00)))
+        writeRaw(packet(engine, byteArrayOf(0xA8.toByte(), 0x00)))
     }
 
     /** Waits (at most [maxMs]) for the engine unit to finish a frame; at once when the line is quiet. */
@@ -463,7 +466,7 @@ abstract class KLineTransport : SsmTransport {
     private fun send(packet: ByteArray, pace: SendPace? = SendPace.USUAL) {
         synchronized(lock) {
             val now = System.currentTimeMillis()
-            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == SsmClient.ECU) { unechoed++; unheard++ }
+            if (packet.size > 1 && (packet[1].toInt() and 0xFF) == engine) { unechoed++; unheard++ }
             sent.addLast(packet to now)
             while (sent.size > SENT_KEPT) sent.removeFirst()
             rememberOwn(packet, now)
@@ -497,7 +500,10 @@ abstract class KLineTransport : SsmTransport {
 
     /** [exchange] with an answer waited for at most [maxMs] when the unit hasn't answered such a request before. */
     @Synchronized
-    fun exchange(dest: Int, body: ByteArray, maxMs: Long): ByteArray? {
+    fun exchange(dest: Int, body: ByteArray, maxMs: Long): ByteArray? = exchangeWire(wire(dest), body, maxMs)
+
+    /** [dest] as it is on the line. */
+    private fun exchangeWire(dest: Int, body: ByteArray, maxMs: Long): ByteArray? {
         lastMissAnswered = false
         // someone else has the line: asking now would garble both
         if (passive) return null
@@ -562,7 +568,7 @@ abstract class KLineTransport : SsmTransport {
         SsmTrace.log("timeout, got ${all.size} bytes: ${SsmTrace.hexHead(all)}")
         if (all.size >= packet.size && all.copyOf(packet.size).contentEquals(packet)) heardEcho = true
         stripEcho(all, packet)?.let { after -> if (after !== all && indexOfHeader(after, dest) >= 0) lastMissAnswered = true }
-        if (dest == SsmClient.ECU && ecuMute()) longGapOn()
+        if (dest == engine && ecuMute()) longGapOn()
         return null
     }
 
@@ -898,6 +904,25 @@ class SsmClient(val transport: SsmTransport) {
         val data = first
             ?: (if (transport.isCan || dest != ECU) null else transport.exchange(dest, ask))
             ?: return null
+        return initOf(data, ok)
+    }
+
+    /**
+     * The engine unit asked for at [addrs] after a silent [init] (see [EngineAddr]), one quick try each. The address that
+     * answered stays the transport's; none: it is as it was.
+     */
+    fun initAt(addrs: List<Int>): EcuInit? {
+        val kl = transport as? KLineTransport ?: return null
+        val was = kl.engine
+        for (a in addrs) {
+            kl.engine = a
+            kl.exchange(ECU, byteArrayOf(0xBF.toByte()), kl.initWaitMs)?.let { initOf(it, 0xFF) }?.let { return it }
+        }
+        kl.engine = was
+        return null
+    }
+
+    private fun initOf(data: ByteArray, ok: Int): EcuInit? {
         if (data.size < 9 || data[0] != ok.toByte()) return null
         return EcuInit(
             ssmId = data.copyOfRange(1, 4).toHex(),

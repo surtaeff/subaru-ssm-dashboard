@@ -100,6 +100,8 @@ fun LogScreen() {
                     enabled = it; Repo.settings.logEnabled = it
                 }, colors = switchColors())
             }
+            Spacer(Modifier.height(6.dp))
+            HandLogButton()
             DefogLogSwitch()
             Spacer(Modifier.height(8.dp))
             T("Текущий файл: ${current ?: "—"}", 13.sp, C.Sub)
@@ -1344,6 +1346,18 @@ internal fun SoundSettings() {
         }
         SettingHint("На максимуме музыка встаёт на паузу, пока голос говорит. Общую громкость голоса задаёт громкость навигации магнитолы.")
     }
+}
+
+/** «Начать запись»: a file of the driver's own from press to press (service.HandLog). */
+@Composable
+private fun HandLogButton() {
+    val hand = kg.forester.sg.service.HandLog
+    val on by hand.on.collectAsState()
+    val file by hand.file.collectAsState()
+    Chip(if (on) "Остановить запись" else "Начать запись", on, { hand.press(kg.forester.sg.data.Mono.ms()) }, if (on) Lucide.Square else Lucide.Circle)
+    if (on) Spacer(Modifier.height(4.dp))
+    if (on) T(file?.let { "Идёт запись: $it" } ?: "Файл начнётся с первыми данными от ЭБУ", 13.sp, if (file != null) C.Green else C.Orange)
+    SettingHint("Отдельный файл «…_rec» от нажатия до нажатия, на заглушенном моторе тоже. Обычный лог при этом пишется как шёл.")
 }
 
 /** «Запись лога кнопкой обогрева заднего стекла» and what the button is doing now (service.DefogLog). */

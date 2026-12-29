@@ -7942,3 +7942,31 @@ SHA-# копии: {}	SHA-# of the copy: {}
 в файле стёрт конец прошивки: блок её не запустит	the end of the ROM is erased in the file: the ECU will not start it
 // ecuflash/FlashLink.kt
 блок не пускает программу (код #). Соедините зелёные разъёмы тестового режима, выключите зажигание на # секунд, включите и повторите	the ECU does not let the program in (code #). Join the green test mode connectors, switch the ignition off for # seconds, on again and repeat
+// ui/RomUi.kt
+Откатов здесь не было	No retards here
+Красные точки: откаты зажигания из ваших поездок, всего {}, самый глубокий #°. Крупная точка: #° и глубже.	Red dots: knock retards from your drives, {} in all, the deepest #°. A large dot: #° or deeper.
+Откатов здесь: {}, самый глубокий #°	Retards here: {}, the deepest #°
+Откаты	Retards
+// ui/HealthScreen.kt
+Выгрузить откаты по оборотам	Export the retards by rpm
+Весь журнал откатов одним файлом: по возрастанию оборотов, затем нагрузки.	The whole record of knock retards in one file: by rising rpm, then by load.
+// ui/LogViewer.kt
+Откатов ещё не записано	No retards recorded yet
+// ssm/RomProbe.kt
+// ssm/RomProbe.kt
+блок отвечает нулями на все известные приложению адреса IAM, FBKC и FLKC. Откаты приложение считает по общей поправке	the ECU answers zeros at every address of IAM, FBKC and FLKC the app knows. The app counts retards by the total correction
+{}: стандартный адрес {}, блок о нём не сообщает, но отвечает. Сверьте значение с другой программой. {}	{}: the standard address {}, the ECU does not list it but answers. Check the value against another program. {}
+// ui/EcuDefsUi.kt
+ROM {}: IAM читается по стандартному адресу {}	ROM {}: IAM is read at the standard address {}
+// ui/RomUi.kt
+Красные точки: откаты зажигания, всего {}, самый глубокий #°	Red dots: knock retards, {} in all, the deepest #°
+// service/NoAnswerText.kt
+Блок отвечает по стандартному OBD-II, но показаний по нему не даёт, а по SSM (Subaru) молчит ({}). Отправьте журнал: Настройки → Система	The unit answers over standard OBD-II but gives no readings there, and it is silent over SSM (Subaru) ({}). Send the log: Settings → System
+// ui/LogSettingsScreens.kt
+Остановить запись	Stop recording
+Начать запись	Start recording
+Идёт запись: {}	Recording: {}
+Файл начнётся с первыми данными от ЭБУ	The file starts with the first data from the ECU
+Отдельный файл «…_rec» от нажатия до нажатия, на заглушенном моторе тоже. Обычный лог при этом пишется как шёл.	A separate “…_rec” file from press to press, with the engine stopped too. The usual log goes on as it was.
+// ui/InfoTexts.kt
+Новый файл-таблица (CSV) начинается при запуске двигателя и закрывается, когда он заглушен. В нём параметры двигателя, АКПП и GPS на каждом опросе. С «Запись лога кнопкой обогрева» нажатие обогрева заднего стекла пишет ещё и отдельный файл «…_defog», обычный лог при этом не прерывается. То же делает кнопка «Начать запись»: её файл «…_rec». Старые файлы удаляются по сроку хранения, папка — не больше 200 МБ.	A new spreadsheet file (CSV) starts when the engine starts and closes when it stops. It holds the engine, gearbox and GPS values of every poll. With “Log by the defogger button”, pressing the rear window defogger also writes a separate “…_defog” file; the usual log is not interrupted. The “Start recording” button does the same: its file is “…_rec”. Old files are deleted after the keep time; the folder stays under 200 MB.

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
+import kg.forester.sg.data.KnockCell
 import kg.forester.sg.data.Repo
 import kg.forester.sg.rom.*
 import kotlinx.coroutines.Dispatchers
@@ -344,6 +345,11 @@ private fun RomEditor(o: RomOpen) {
 
 // ---- one table
 
+/** A timing pull's mark: the only red with a white rim on the table, whatever the cell's own colour. */
+private val PULL = Color(0xFFDC2626)
+/** A pull this deep gets the larger mark, degrees. */
+private const val DEEP = -2f
+
 /** How the table is shown, the same from one table to the next: pinched to [zoom], [whole] on the screen, without the list. */
 private class TableSize {
     var zoom by mutableStateOf(1f)
@@ -351,6 +357,9 @@ private class TableSize {
     var alone by mutableStateOf(false)
     /** As a surface instead of figures, where the table has two axes. */
     var solid by mutableStateOf(false)
+
+    /** The driver's timing pulls marked on the tables by rpm and load. */
+    var pulls by mutableStateOf(true)
 
     /** What the table has of the screen, in pixels. */
     var room by mutableStateOf(IntSize.Zero)
@@ -401,6 +410,12 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
     var cut by remember { mutableStateOf<Pair<RomSelection?, Int>>(null to 0) }
     val cells = sel?.cells(t.cols).orEmpty()
     val picked = remember(sel) { cells.toHashSet() }
+    val ctx = LocalContext.current
+    val pulls by produceState(emptyList<kg.forester.sg.data.KnockPull>()) {
+        if (RomKnock.fits(t)) value = withContext(Dispatchers.IO) { kg.forester.sg.data.KnockFile.pulls(kg.forester.sg.service.KnockWatch.lines(ctx), kg.forester.sg.service.RulesHost.knockSince(ctx)) }
+    }
+    val found = remember(version, pulls) { RomKnock.over(t, g, pulls) }
+    val hits = if (size.pulls) found else emptyMap()
     val lo = remember(version) { g.v.filter { it.isFinite() }.minOrNull() ?: 0.0 }
     val hi = remember(version) { g.v.filter { it.isFinite() }.maxOrNull() ?: 0.0 }
     fun label(a: RomAxis?, v: Double, i: Int): String = if (v.isFinite()) RomSession.text(v, a?.scaling?.decimals ?: 0) else a?.labels?.getOrNull(i) ?: if (a == null) "" else "${i + 1}"
@@ -423,7 +438,7 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
     Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { size.room = it }) {
         val room = size.room
         if (size.solid && RomSurface.fits(t)) {
-            RomSurfaceView(remember(version) { RomSurface(t.cols, t.rows, g.v) }, picked, changed,
+            RomSurfaceView(remember(version) { RomSurface(t.cols, t.rows, g.v) }, picked, changed, hits,
                 listOf(label(t.x, g.x.first(), 0), label(t.x, g.x.last(), t.cols - 1)), t.x?.name.orEmpty(),
                 listOf(label(t.y, g.y.first(), 0), label(t.y, g.y.last(), t.rows - 1)), t.y?.name.orEmpty(),
                 { RomSession.text(g.v[it], sc.decimals) }) { sel = RomSelection.tap(sel, it, area) }
@@ -486,6 +501,10 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     T(RomSession.text(v, sc.decimals), font, HeatColours.BRIGHT_TEXT, if (i in changed) FontWeight.Bold else FontWeight.Normal, maxLines = 1)
+                                    hits[i]?.let { h ->
+                                        val d = (c.h / (if (h.worstDeg <= DEEP) 3 else 4)).coerceIn(4f, 14f).dp
+                                        Box(Modifier.align(Alignment.BottomStart).size(d).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White).padding(d / 8).clip(androidx.compose.foundation.shape.CircleShape).background(PULL))
+                                    }
                                     if (i in changed || i in differs) (c.h / 7).coerceIn(3f, 7f).dp.let { d -> Box(Modifier.align(Alignment.TopEnd).padding(d / 2).size(d).background(if (i in changed) Color(0xFF111827) else Color(0xFF1D4ED8))) }
                                 }
                             }
@@ -506,6 +525,17 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
         size.solid && RomSurface.fits(t) -> "Нажмите узел, чтобы выбрать ячейку. Ведите пальцем, чтобы повернуть."
         else -> "Нажмите ячейку. Чтобы выделить область, удерживайте ячейку и ведите. Заголовок выделяет строку или столбец."
     }, 13.sp, C.Sub, maxLines = if (size.whole) 1 else 3)
+    if (hits.isNotEmpty() && (!size.whole || cells.isNotEmpty())) {
+        val here = cells.mapNotNull { hits[it] }
+        val n = (if (cells.isEmpty()) hits.values else here).sumOf { it.count }
+        val worst = (if (cells.isEmpty()) hits.values else here).minOfOrNull { it.worstDeg }
+        T(when {
+            worst == null -> "Откатов здесь не было"
+            cells.isEmpty() && low -> "Красные точки: откаты зажигания, всего $n, самый глубокий %.1f°".format(worst)
+            cells.isEmpty() -> "Красные точки: откаты зажигания из ваших поездок, всего $n, самый глубокий %.1f°. Крупная точка: 2° и глубже.".format(worst)
+            else -> "Откатов здесь: $n, самый глубокий %.1f°".format(worst)
+        }, 13.sp, if (worst == null) C.Sub else C.Red, maxLines = 2)
+    }
     if (s.odd(t).isNotEmpty()) T("Есть значения за пределами описания (${sc.min?.let { RomSession.text(it, sc.decimals) } ?: "…"} … ${sc.max?.let { RomSession.text(it, sc.decimals) } ?: "…"})", 13.sp, C.Orange)
     if (cut.second > 0 && cut.first == sel) T("Не поместилось ячеек: ${cut.second}", 13.sp, C.Orange)
     if (can && cells.isNotEmpty() && piece?.let { it.units != sc.units && it.units.isNotEmpty() && sc.units.isNotEmpty() } == true) T("Скопировано в других единицах: ${piece!!.units}", 13.sp, C.Orange)
@@ -518,6 +548,7 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
         Chip("Область", area, { area = !area })
         if (RomSurface.fits(t)) Chip("3D", size.solid, { size.solid = !size.solid }, Lucide.Box)
         if (!size.solid || !RomSurface.fits(t)) Chip("Вся таблица", size.whole, { size.whole = !size.whole; if (!size.whole) size.zoom = 1f })
+        if (found.isNotEmpty()) Chip("Откаты", size.pulls, { size.pulls = !size.pulls }, Lucide.Flame)
         if (cells.isNotEmpty()) Chip("Копировать", false, { RomWork.piece.value = s.copy(t, cells) })
         if (on) {
             piece?.let { p ->
@@ -567,7 +598,7 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
  * table work on what is picked here as well. The colours are the table's own.
  */
 @Composable
-private fun RomSurfaceView(s: RomSurface, picked: Set<Int>, changed: Set<Int>, xEnds: List<String>, xName: String, yEnds: List<String>, yName: String, value: (Int) -> String, onPick: (Int) -> Unit) {
+private fun RomSurfaceView(s: RomSurface, picked: Set<Int>, changed: Set<Int>, hits: Map<Int, KnockCell>, xEnds: List<String>, xName: String, yEnds: List<String>, yName: String, value: (Int) -> String, onPick: (Int) -> Unit) {
     var look by remember { mutableStateOf(RomSurface.Look()) }
     val pick by rememberUpdatedState(onPick)
     val now by rememberUpdatedState(s)
@@ -598,6 +629,7 @@ private fun RomSurfaceView(s: RomSurface, picked: Set<Int>, changed: Set<Int>, x
         }
         // over the surface, also when a hill stands before them: what is picked must be seen from every side
         for (i in changed) drawCircle(Color(0xFF111827), 3.dp.toPx(), at(i))
+        for ((i, h) in hits) (if (h.worstDeg <= DEEP) 6.dp else 4.dp).toPx().let { r -> drawCircle(Color.White, r, at(i)); drawCircle(PULL, r * .75f, at(i)) }
         for (i in picked) { drawCircle(Color.White, 6.dp.toPx(), at(i)); drawCircle(mark, 4.5.dp.toPx(), at(i)) }
         fun put(t: String, style: androidx.compose.ui.text.TextStyle, c: Offset, back: Color? = null) {
             if (t.isEmpty()) return

@@ -1055,6 +1055,11 @@ class Settings private constructor(
     fun usbKind(id: String): Int? = if (p.contains("usb:$id")) p.getInt("usb:$id", 0) else null
     fun setUsbKind(id: String, baud: Int) = p.edit().putInt("usb:$id", baud).apply()
 
+    /** The K-line address the engine unit answered at last, see [kg.forester.sg.ssm.EngineAddr]. */
+    var engineAddr: Int
+        get() = p.getInt("engineAddr", kg.forester.sg.ssm.SsmClient.ECU)
+        set(v) = p.edit().putInt("engineAddr", v).apply()
+
     /** The DTR/RTS combination a KKL cable ("VID:PID") got the ECU's answer on (KklTransport's list), null = none yet. */
     fun kklLines(id: String): Int? = if (p.contains("kklLines:$id")) p.getInt("kklLines:$id", 0) else null
     fun setKklLines(id: String, mode: Int) = p.edit().putInt("kklLines:$id", mode).apply()

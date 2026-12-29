@@ -18,9 +18,9 @@ object Housekeeping {
     /** Long-lived journals, trimmed by lines instead of deleted by age. */
     private val journals = setOf("battery.csv", "knock.csv")
 
-    fun run(ctx: Context, currentLog: String?, defogLog: String? = null) {
+    fun run(ctx: Context, currentLog: String?, defogLog: String? = null, handLog: String? = null) {
         val now = System.currentTimeMillis()
-        runCatching { cleanLogs(ctx, now, setOfNotNull(currentLog, defogLog)) }
+        runCatching { cleanLogs(ctx, now, setOfNotNull(currentLog, defogLog, handLog)) }
         runCatching { trimCsv(ctx, "battery.csv", 5000) }
         runCatching { trimCsv(ctx, "knock.csv", 2000) }
         runCatching { Repo.db.compact(now - 2 * DAY, now - 35 * DAY) }

@@ -172,7 +172,7 @@ object RulesHost {
     fun forgetCar(ctx: Context) {
         ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit()
             .remove("lastIam").remove("iamReset").remove("iamResetSure").remove("ecuCleared").remove("boostBase").remove("lastRun").remove("lastAfLearn")
-            .remove("gears").remove("spool").remove("knockMap").remove("spikeDrives").remove("spikeLastMs")
+            .remove("gears").remove("spool").putString("knockMap", kg.forester.sg.data.KnockMap(System.currentTimeMillis()).toJson()).remove("spikeDrives").remove("spikeLastMs")
             .remove("coolantUsual").remove("coolantDrives").remove("coolantCar").apply()
         histPrefs(ctx).edit().clear().apply()
         idle.value = null
@@ -187,11 +187,17 @@ object RulesHost {
         ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit().putLong("ecuCleared", System.currentTimeMillis()).apply()
     }
 
+    /** When the all-time knock map was last started over (a repair, another ROM, another car), 0 when never. */
+    fun knockSince(ctx: Context): Long = kg.forester.sg.data.KnockMap.fromJson(
+        ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).getString("knockMap", "")!!).sinceMs
+
     /** «Сбросить» under the all-time knock map: this car's map starts over (after a fix, another fuel). */
     fun clearKnockMap(ctx: Context) {
-        ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit().remove("knockMap").apply()
+        // kept with its date: logs/knock.csv still has the older pulls (see knockSince)
+        val fresh = kg.forester.sg.data.KnockMap(System.currentTimeMillis())
+        ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE).edit().putString("knockMap", fresh.toJson()).apply()
         analyzer?.clearKnockMap()
-        diag.value = diag.value.copy(allKnock = kg.forester.sg.data.KnockMap(System.currentTimeMillis()))
+        diag.value = diag.value.copy(allKnock = fresh)
     }
 
     /**

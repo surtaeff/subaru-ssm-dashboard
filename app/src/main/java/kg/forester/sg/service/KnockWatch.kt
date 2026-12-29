@@ -30,7 +30,7 @@ class KnockWatch internal constructor(
     private val beeping: Boolean,
 ) {
     constructor(ctx: Context) : this(
-        File(File(ctx.getExternalFilesDir(null), "logs"), "knock.csv"), Motion::shockG,
+        file(ctx), Motion::shockG,
         { Repo.guard.value.let { it.flkc to it.iam } }, true,
     )
 
@@ -173,7 +173,12 @@ class KnockWatch internal constructor(
         }
     }
 
-    private companion object {
-        const val COLUMNS_ADDED = ",bump,shock_g"
+    companion object {
+        private const val COLUMNS_ADDED = ",bump,shock_g"
+
+        fun file(ctx: Context) = File(File(ctx.getExternalFilesDir(null), "logs"), "knock.csv")
+
+        /** The lines of knock.csv, its header first; empty when there is none. Off the main thread. */
+        fun lines(ctx: Context): List<String> = synchronized(Housekeeping.journal) { runCatching { file(ctx).readLines() }.getOrDefault(emptyList()) }
     }
 }

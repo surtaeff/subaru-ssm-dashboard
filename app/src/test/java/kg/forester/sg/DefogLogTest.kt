@@ -55,6 +55,25 @@ class DefogLogTest {
         assertEquals(false, t.on)
     }
 
+    /** «Начать запись»: from press to press, and not into the next drive when it was left on. */
+    @Test fun theDriversOwnFileGoesFromPressToPress() {
+        val h = kg.forester.sg.service.HandLog
+        assertFalse(h.wanted(1_000))
+        h.press(2_000)
+        assertTrue(h.wanted(2_100))
+        assertTrue("a lost link of a few minutes ends nothing", h.wanted(2_100 + h.FORGOTTEN_MS))
+        h.press(700_000)
+        assertFalse(h.wanted(700_100))
+        h.press(800_000)
+        assertFalse("left on with the key off", h.wanted(800_001 + h.FORGOTTEN_MS))
+        assertFalse(h.on.value)
+        // pressed long after the last sample (the key just turned on): counted from the press
+        h.press(9_000_000)
+        assertTrue(h.wanted(9_000_500))
+        h.press(9_001_000)
+        assertFalse(h.wanted(9_001_100))
+    }
+
     @Test fun oneBadReadingStartsNothing() {
         val t = DefogLog.Trigger()
         t.feed(false)
@@ -102,18 +121,20 @@ class DefogLogTest {
         assertEquals(DefogLog.Files(auto = false, defog = false), DefogLog.files(enabled = true, logEnabled = false, recording = false, available = false))
     }
 
-    @Test fun theServiceWritesBothFiles() {
+    @Test fun theServiceWritesEachFile() {
         val svc = java.io.File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         assertTrue(svc.contains("logger = logFile(logger, running && want.auto, extras, \"\")"))
         assertTrue(svc.contains("defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX)"))
-        // every disconnect closes both
+        assertTrue(svc.contains("handLogger = logFile(handLogger, hand, extras, HandLog.FILE_SUFFIX)"))
+        // every disconnect closes them all
         assertEquals("only in closeLogs", 1, Regex("logger\\?\\.close\\(\\); logger = null").findAll(svc).count())
-        assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null }"))
+        assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null\n" +
+            "        handLogger?.close(); handLogger = null; HandLog.file.value = null }"))
         // wip/uxfix review: a closed button file is no longer «being written» (it could not be deleted until the next press)
         assertTrue(svc.contains("if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null"))
         // the button's file is guarded like the usual one: not deleted while written
-        assertTrue(java.io.File("src/main/java/kg/forester/sg/ui/LogViewer.kt").readText().contains("Repo.defogLogFile.collectAsState().value == file.name"))
-        assertTrue(svc.contains("Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)"))
+        assertTrue(java.io.File("src/main/java/kg/forester/sg/ui/LogViewer.kt").readText().let { v -> v.contains("Repo.defogLogFile.collectAsState().value == file.name") && v.contains("HandLog.file.collectAsState().value == file.name") })
+        assertTrue(svc.contains("Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value, HandLog.file.value)"))
         assertEquals("_defog", DefogLog.FILE_SUFFIX)
     }
 }

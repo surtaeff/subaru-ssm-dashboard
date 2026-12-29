@@ -168,15 +168,19 @@ class EcuService : Service() {
     private var logger: CsvLogger? = null
     /** The defogger button's own file, next to [logger] (DefogLog, uxfix #19). */
     private var defogLogger: CsvLogger? = null
+    private var handLogger: CsvLogger? = null
+    private val logRun = LogRun()
 
     /** For a switch of the unit's source, which may end the app: the trip, the fuel count and the CSV written now. */
     private val saveDrive: () -> Unit = {
         tracker.saveNow()
         logger?.flush()
         defogLogger?.flush()
+        handLogger?.flush()
     }
 
-    private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null }
+    private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null
+        handLogger?.close(); handLogger = null; HandLog.file.value = null }
 
     /** [l] for this sample: kept, begun anew when the columns changed, or closed when not [wanted]. */
     private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
@@ -322,7 +326,7 @@ class EcuService : Service() {
         }
         scope.launch {
             while (isActive) {
-                Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value)
+                Housekeeping.run(this@EcuService, Repo.logFile.value, Repo.defogLogFile.value, HandLog.file.value)
                 // a head unit keeps the screen alive for days: look for a new version from here too
                 runCatching { kg.forester.sg.data.Updater.checkDaily(this@EcuService) }
                 delay(3600_000)
@@ -1829,6 +1833,7 @@ class EcuService : Service() {
         var ssmP1Probes = 0
         // the standard OBD-II try of this session found nothing either: the message says both
         var obdFailed = false
+        obdBare = false
         // the head unit's ACC off told once per session (see UnitPower)
         var accTold = false
         // «Бережное подключение»: a known SSM2 car, no other protocol checked (see GentleConnect)
@@ -1848,6 +1853,7 @@ class EcuService : Service() {
                 transport = null
                 transport = open(kline)
                 transportKline = kline
+                (transport as? kg.forester.sg.ssm.KLineTransport)?.engine = Repo.settings.engineAddr
                 syncListenOnly(transport)
                 // a laptop or a gauge already polling: heard before our first request, not garbled by it
                 // (the whole second only where the line is not silent, or another tester was ever heard on this car's)
@@ -1863,7 +1869,11 @@ class EcuService : Service() {
             EcuLink.client = client
             // a laptop already on the line: listen to it before we even say hello
             if (transport.passive) { passiveRound(transport, EcuParams.pollAddresses, emptySet()); continue }
-            val answer = EcuLink.mutex.withLock { client.init() }
+            val answer = EcuLink.mutex.withLock {
+                client.init() ?: (transport as? kg.forester.sg.ssm.KLineTransport)?.let { k ->
+                    client.initAt(kg.forester.sg.ssm.EngineAddr.others(k.engine, Repo.settings.lastRomId.isNotEmpty() || kg.forester.sg.data.CarKind.other.value, k.heardEcho, silentRounds))
+                }
+            }
             if (answer == null && transport.passive) continue
             // no answer to the diagnostics, but the bus talks by itself: show what it says
             if (answer == null && !kline && canOnlyPossible()) {
@@ -1876,7 +1886,7 @@ class EcuService : Service() {
                 // ignition off (F87H4RUJ, ROM 3D04EA4605) was told it was none
                 val kl0 = transport as? kg.forester.sg.ssm.KLineTransport
                 // by what the line showed: no echo (the cable not on a live line), the echo and silence, or no echo to go by
-                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed)
+                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed, obdBare)
                 tracker.tick(System.currentTimeMillis())
                 // the head unit said ACC off: the ignition, not a mute. A quiet init now and then until the ECU answers
                 // or ACC comes back: no line held low, no DTR/RTS, no other protocol, no reopen (V88XSF67)
@@ -2024,6 +2034,10 @@ class EcuService : Service() {
             ecuSpoke = true
             lineHeldLow = false
             obdFailed = false
+            obdBare = false
+            (transport as? kg.forester.sg.ssm.KLineTransport)?.engine?.let { a ->
+                if (a != Repo.settings.engineAddr) { Repo.settings.engineAddr = a; SsmTrace.log("K-line: the engine unit is at address %02X, asked there first from now on".format(a), keep = true) }
+            }
             accTold = false
             UnitPower.state.ecuAnswered()
             elmNote?.ssmAnswered()
@@ -2914,20 +2928,25 @@ class EcuService : Service() {
         // the usual log by its switch, on a running engine; «Запись лога кнопкой обогрева»: a press of the rear
         // defogger starts a file of its own next to it, the release ends it (DefogLog: it no longer replaces the usual one)
         else {
-            val running = (snap.rpm ?: 0) > 0 && !Repo.linkDemo.value
+            val running = logRun.running(snap.rpm, kg.forester.sg.data.Mono.ms()) && !Repo.linkDemo.value
             val want = DefogLog.files(Repo.settings.logByDefogger, Repo.settings.logEnabled)
             // the ticked parameters are extra columns: a new file when the choice changes
             // the other AVCS sides, when asked for, are logged like a ticked parameter: no column of their own otherwise
-            val extras = if (running && (want.auto || want.defog))
+            // «Начать запись»: by the button alone, the engine stopped too
+            val hand = HandLog.wanted(kg.forester.sg.data.Mono.ms()) && !Repo.linkDemo.value
+            val extras = if (hand || running && (want.auto || want.defog))
                 LogColumns.extras(Repo.rrPolled.value, guard.roleIds(), Repo.internalWatch.value - guard.avcsIds(), Repo.settings.watchIds)
             else null
             logger = logFile(logger, running && want.auto, extras, "") { Repo.logFile.value = it.file.name }
             defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
             // the button's file, once closed, can be deleted at once (wip/uxfix review: it stayed «being written» until the next press)
             if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null
+            handLogger = logFile(handLogger, hand, extras, HandLog.FILE_SUFFIX) { HandLog.file.value = it.file.name }
+            if (handLogger == null && HandLog.file.value != null) HandLog.file.value = null
             val rr = kg.forester.sg.data.RrAge.fresh(Repo.rrValues.value)
             logger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)
             defogLogger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)
+            handLogger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)
         }
         updateNotification()
     }
@@ -3230,6 +3249,9 @@ class EcuService : Service() {
         }
     }
 
+    /** The unit on this connection answers OBD-II and has no value for the gauges in it (see [NoAnswerText]). */
+    @Volatile private var obdBare = false
+
     /**
      * Standard OBD-II polling until the ECU goes silent. Returns false if the ECU did not answer at all. [first]: SSM was
      * not asked before it (see [elmSession]).
@@ -3238,6 +3260,14 @@ class EcuService : Service() {
         val obd = Obd2(link)
         try {
             if (EcuLink.mutex.withLock { runCatching { obd.init() }.getOrDefault(false) } != true) return false
+            obdBare = obd.polledCount == 0
+            if (obdBare) {
+                // not «connected» for five empty polls and then «silent»: it answers, with nothing for the gauges
+                SsmTrace.log("OBD: the unit answers and lists no value the app shows", keep = true)
+                Repo.link.value = LinkState.NO_ECU
+                Repo.linkMessage.value = NoAnswerText.of(link.name, null, obdFailed = false, obdBare = true)
+                return true
+            }
             EcuLink.obd = obd
             if (!first) elmNote?.ssmSilent()
             ecuWatch.clear(); tcuWatch.clear(); handBits.clear()

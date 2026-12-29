@@ -236,7 +236,8 @@ private fun RomProbeBlock(rom: String, version: Int) {
     val f = e?.found
     if (e != null && f != null) {
         val labels = kg.forester.sg.ssm.RomProbe.labels(f).joinToString(", ") { kg.forester.sg.data.tr(it) }
-        T("ROM $rom: подобрано по ROM ${f.donors.firstOrNull().orEmpty()}: $labels", 12.sp, if (e.off) C.Sub else C.Green)
+        T(if (f.donors.firstOrNull() == kg.forester.sg.ssm.RomProbe.STD_DONOR) "ROM $rom: IAM читается по стандартному адресу ${f.donors.first()}"
+            else "ROM $rom: подобрано по ROM ${f.donors.firstOrNull().orEmpty()}: $labels", 12.sp, if (e.off) C.Sub else C.Green)
         Spacer(Modifier.height(4.dp))
         SwitchRow("Подобранные адреса", "Выключите, если значения не сходятся с RomRaider или ActiveOBD: параметры пропадут из списка", !e.off) {
             kg.forester.sg.service.RomProbeJob.setOff(rom, !it)

@@ -313,6 +313,10 @@ private fun KnockBoostTab() {
                 Spacer(Modifier.height(4.dp))
                 T("Считаются откаты от 0,3°. На сбросе газа, на малой нагрузке ниже 3000 об/мин и на холодном моторе не считаются: это шум датчика. Нажмите на клетку, чтобы увидеть подробности.", 12.sp, C.Sub)
             }
+            Spacer(Modifier.height(8.dp))
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Chip("Выгрузить откаты по оборотам", false, { scope.saveKnockByRpm(ctx) }, Lucide.FileDown)
+            T("Весь журнал откатов одним файлом: по возрастанию оборотов, затем нагрузки.", 12.sp, C.Sub)
             d.cylKnock?.let { cyl ->
                 Spacer(Modifier.height(12.dp))
                 SectionLine(Lucide.AudioWaveform, "Детонация по цилиндрам за поездку")

@@ -73,6 +73,34 @@ class Ssm1FixesTest {
         assertNull(v.fresh(setOf("MB_VSP"), setOf("MB_VSP"))["MB_VSP"])
     }
 
+    /** Revs on the move: every block of the stream has another byte, two the same never come. */
+    @Test fun aValueThatChangesInEveryBlockIsReadToo() {
+        assertEquals(0x79, SsmP1Client.value(b(0x00, 0x07, 0x78, 0x00, 0x07, 0x79, 0x00, 0x07, 0x7A), 0x0007))
+        // from the middle of a block
+        assertEquals(0x79, SsmP1Client.value(b(0x07, 0x77, 0x00, 0x07, 0x7A, 0x00, 0x07, 0x79, 0x00, 0x07, 0x77), 0x0007))
+        // one byte spoiled on the way isn't the value
+        assertEquals(0x79, SsmP1Client.value(b(0x00, 0x07, 0x78, 0x00, 0x07, 0xFF, 0x00, 0x07, 0x79), 0x0007))
+        // two different blocks say nothing yet, two the same are enough as before
+        assertNull(SsmP1Client.value(b(0x00, 0x07, 0x78, 0x00, 0x07, 0x79), 0x0007))
+        assertEquals(0x78, SsmP1Client.value(b(0x00, 0x07, 0x78, 0x00, 0x07, 0x78), 0x0007))
+        // another address's stream is nothing
+        assertNull(SsmP1Client.value(b(0x00, 0x08, 0x78, 0x00, 0x08, 0x79, 0x00, 0x08, 0x7A), 0x0007))
+    }
+
+    /** The usual log on an SSM1 unit came in small pieces: a lost rpm was taken for a stopped engine. */
+    @Test fun aLostRpmDoesNotEndTheLog() {
+        val r = kg.forester.sg.service.LogRun()
+        assertEquals("nothing known: no log", false, r.running(null, 0))
+        assertTrue(r.running(800, 1_000))
+        assertTrue(r.running(null, 3_000))
+        assertTrue(r.running(null, 30_000))
+        assertTrue(r.running(2_500, 31_000))
+        assertEquals("the engine stopped", false, r.running(0, 32_000))
+        assertEquals("still stopped", false, r.running(null, 33_000))
+        assertTrue(r.running(800, 40_000))
+        assertEquals("unknown for too long", false, r.running(null, 40_001 + kg.forester.sg.service.LogRun.HOLD_MS))
+    }
+
     @Test fun theLoopUsesIt() {
         val svc = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         assertTrue(svc.contains("if (raw == null) { values.read(mb.key, null); continue }"))

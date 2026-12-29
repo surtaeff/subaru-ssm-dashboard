@@ -76,6 +76,17 @@ class DiagRulesTest {
         assertTrue(r.store.knockMap.isNotEmpty())
     }
 
+    /** Started over after a repair: the date stays known after a restart, also when no pull has come since. */
+    @Test fun theDateTheMapWasStartedOverIsKept() {
+        val r = Run()
+        warmUp(r)
+        r.a.clearKnockMap()
+        r.feed(1) { RuleInput(cruise(it)) }
+        val m = KnockMap.fromJson(r.store.knockMap)
+        assertTrue("since ${m.sinceMs}, now ${r.now}", m.sinceMs in r.now - 1000..r.now)
+        assertEquals(0, m.total)
+    }
+
     @Test fun pullsAtAnAutomaticShiftAreCountedApart() {
         val r = Run()
         warmUp(r, automatic = true)
