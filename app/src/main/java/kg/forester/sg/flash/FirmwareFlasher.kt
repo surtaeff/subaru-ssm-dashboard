@@ -104,6 +104,7 @@ object FirmwareFlasher {
      */
     fun start(ctx: Context, board: BoxBoard, custom: HexImage? = null, customBin: ByteArray? = null) {
         if (state.value is FlashState.Working) return
+        if (kg.forester.sg.ecuflash.EcuFlash.busy) { state.value = FlashState.Failed("Идёт работа с прошивкой блока двигателя. Плату прошейте после неё"); return }
         state.value = FlashState.Working(0f, "Готовлю прошивку")
         scope.launch { if (board == BoxBoard.ESP32S3) runEsp(ctx.applicationContext, customBin) else run(ctx.applicationContext, board, custom) }
     }

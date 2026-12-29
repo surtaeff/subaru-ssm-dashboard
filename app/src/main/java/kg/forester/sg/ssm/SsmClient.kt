@@ -769,8 +769,7 @@ class KklTransport(
     /** An FTDI only: it sends each byte as it gets it and takes new stop bits without a reset. */
     override val paces: Boolean = port is com.hoho.android.usbserial.driver.FtdiSerialDriver.FtdiSerialPort,
 ) : KLineTransport(), SsmP1Client.Feed {
-    private val modes = if (openPort13) listOf(true to false, true to true, false to false, false to true)
-    else listOf(true to true, false to false, true to false, false to true)
+    private val modes = levelsOf(openPort13)
     /** The levels this cable answered on before (see [open]): [setLineMode] counts from them. */
     private var base = 0
     private var mode = 0
@@ -876,9 +875,13 @@ class KklTransport(
         reading = null
     }
 
-    private companion object {
+    companion object {
         /** The line levels last written to the journal (see [applyMode]). */
-        @Volatile var told = ""
+        @Volatile private var told = ""
+
+        /** The DTR/RTS combinations of a cable in the order they are tried. */
+        fun levelsOf(openPort13: Boolean): List<Pair<Boolean, Boolean>> = if (openPort13) listOf(true to false, true to true, false to false, false to true)
+        else listOf(true to true, false to false, true to false, false to true)
     }
 }
 

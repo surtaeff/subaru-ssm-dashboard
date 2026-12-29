@@ -27,6 +27,7 @@ object EspFlasher {
     /** Flashes the screen [screenId] (its USB device), or for "" a board that is not one of the screens on line yet. */
     fun start(ctx: Context, model: ScreenModel, screenId: String, custom: ByteArray? = null) {
         if (state.value is FlashState.Working) return
+        if (kg.forester.sg.ecuflash.EcuFlash.busy) { state.value = FlashState.Failed("Идёт работа с прошивкой блока двигателя. Плату прошейте после неё"); return }
         state.value = FlashState.Working(0f, "Готовлю прошивку")
         scope.launch { run(ctx.applicationContext, model, screenId, custom) }
     }

@@ -190,6 +190,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Благодарности и источники данных
 - [RomRaider](https://www.romraider.com/): логгер-определения SSM v370 (параметры, переключатели, расширенные параметры по ROM ID, коды ошибок), GPL. Исходный файл и генератор лежат в `tools/romraider/`, русские названия в `tools/romraider/ru/`;
+- [FastECU](https://github.com/miikasyvanen/FastECU) и [FastECU-kernels](https://github.com/miikasyvanen/FastECU-kernels), GPL-3.0: порядок входа в блоки Denso и команды обмена (код в `ecuflash/` написан заново), а также три программы `app/src/main/assets/ecuflash/ssmk_*.bin`, которые на время чтения и записи работают в памяти блока. Файлы взяты без изменений, исходники лежат в репозитории FastECU-kernels (основа: npkern авторов fenugrec и rimwall);
 - [FreeSSM](https://github.com/Comer352L/FreeSSM): таблицы параметров и ошибок ЭБУ и АКПП, таблица температуры ATF, GPL-3.0;
 - [SubaruDefs](https://github.com/RomRaider/SubaruDefs) (определения ECUFlash, ветка Stable): адреса сеток таблиц обучения для вкладки «Обучение», собраны в `app/src/main/assets/learning_axes.json` скриптом `tools/romraider/build_learning.py`; способ найти таблицу FLKC рядом с IAM взят из окна Learning Table Values в RomRaider;
 - [radio-browser.info](https://www.radio-browser.info/): открытый каталог радиостанций, логотипы FM-станций и интернет-радио (загружаются в приложении, в репозитории их нет);

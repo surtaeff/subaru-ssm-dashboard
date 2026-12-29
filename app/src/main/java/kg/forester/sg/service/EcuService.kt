@@ -87,7 +87,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Stock KKL chips plus the Tactrix cables: OpenPort 2.0 (CDC-ACM) and OpenPort 1.3 (FTDI), both with their own ids. */
-private val adapterProber = UsbSerialProber(UsbSerialProber.getDefaultProbeTable().apply {
+internal val adapterProber = UsbSerialProber(UsbSerialProber.getDefaultProbeTable().apply {
     OpenPort2.PIDS.forEach { addProduct(OpenPort2.VID, it, CdcAcmSerialDriver::class.java) }
     OpenPort13.PIDS.forEach { addProduct(OpenPort13.VID, it, FtdiSerialDriver::class.java) }
     // CANable / CANtact with the slcan firmware: a sports ECU's dash CAN
@@ -347,7 +347,8 @@ class EcuService : Service() {
             ACTION_START_GPS -> { startGps(); Voice.start(this) }
             ACTION_RELEASE -> releaseAdapter()
             ACTION_RECONNECT -> reconnectAdapter()
-            ACTION_EXIT -> {
+            // the notification's «Выход» in the middle of a write would leave the ECU half erased
+            ACTION_EXIT -> if (!kg.forester.sg.ecuflash.EcuFlash.writing) {
                 kg.forester.sg.RunTrail.note("exit by the user (notification)")
                 exitRequested.tryEmit(Unit)
                 stopService(Intent(this, PlayerService::class.java))
@@ -521,6 +522,13 @@ class EcuService : Service() {
         var noCableSince = System.currentTimeMillis()
         while (scope.isActive) {
             val s = Repo.settings
+            // the ECU's ROM is being read or written: no question to it, no search for another adapter, no USB reset
+            if (kg.forester.sg.ecuflash.EcuFlash.busy) {
+                Repo.link.value = LinkState.NO_ECU
+                Repo.linkMessage.value = if (kg.forester.sg.ecuflash.EcuFlash.pending.value) "Запись прошивки в блок не закончена: откройте «Прошивки»" else "Идёт работа с прошивкой блока: опрос на паузе"
+                delay(1000)
+                continue
+            }
             if (s.demo) { demoLoop(); continue }
             if (Repo.linkDemo.value) {
                 Repo.adapterFound.value = "Демо Link: CANable не нужен"
@@ -1251,7 +1259,7 @@ class EcuService : Service() {
             val seen = HashSet<String>()
             var failures = 0
             val silence = kg.forester.sg.ssm.ObdSilence()
-            while (scope.isActive && failures < 5 && !Repo.settings.demo && Repo.settings.adapter.let { it == "mt_bt" || it == "auto" || it == "elm_bt" }) {
+            while (scope.isActive && failures < 5 && !Repo.settings.demo && !kg.forester.sg.ecuflash.EcuFlash.busy && Repo.settings.adapter.let { it == "mt_bt" || it == "auto" || it == "elm_bt" }) {
                 val now = System.currentTimeMillis()
                 // the pause by the clock that never leaps: with the unit's set back an hour it would last an hour
                 val began = kg.forester.sg.data.Mono.ms()
@@ -1833,7 +1841,7 @@ class EcuService : Service() {
         // demo switched on: leave the car (the demo loop takes over)
         while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
             // a call on the head unit: the cable is let go (see callPause), the loop above waits for the call's end
-            if (callPause()) return
+            if (letGo()) return
             val kline = buses[busIdx % buses.size]
             if (transport == null || transportKline != kline) {
                 transport?.close()
@@ -2290,7 +2298,7 @@ class EcuService : Service() {
                 return false
             }
             try { while (scope.isActive && failures < 5 && !Repo.settings.demo && capsSeen == Repo.capsVersion.value &&
-                SensorBoxLink.ecuLease?.permitted != false && !callPause()) {
+                SensorBoxLink.ecuLease?.permitted != false && !letGo()) {
                 syncListenOnly(transport)
                 if (transport.passive) {
                     // the other tester's request has stopped the stream already
@@ -2677,7 +2685,7 @@ class EcuService : Service() {
                 if (muteReal && (transport as? kg.forester.sg.ssm.KLineTransport)?.longGap == true) longGapRoms += init.romId
             }
             SsmTrace.polling = false
-            if (callPaused) {
+            if (callPaused || kg.forester.sg.ecuflash.EcuFlash.busy) {
                 Repo.link.value = LinkState.NO_ECU
                 closeLogs()
                 return
@@ -2722,6 +2730,9 @@ class EcuService : Service() {
 
     /** The ECU link let go for a call on the head unit (see [callPause]). */
     private var callPaused = false
+
+    /** No question to the ECU now: a call on the head unit, or its ROM is being read or written, by whatever adapter this link goes. */
+    private fun letGo(): Boolean = callPause() || kg.forester.sg.ecuflash.EcuFlash.busy
 
     /**
      * A call on the head unit, as its own call state shows (NWD's bt_phone_status, CallGuard.unitCallOn): the ECU link
@@ -3168,7 +3179,7 @@ class EcuService : Service() {
         var limitsLogged = emptyList<String>()
         var replaying = false
         try {
-            while (scope.isActive && !Repo.settings.demo && on() && SensorBoxLink.ecuLease?.permitted != false) {
+            while (scope.isActive && !Repo.settings.demo && on() && SensorBoxLink.ecuLease?.permitted != false && !kg.forester.sg.ecuflash.EcuFlash.busy) {
                 val frames = bus.read(100)
                 val now = System.currentTimeMillis()
                 for (f in frames) kg.forester.sg.ssm.CanBus.live(f, now, link = true)
@@ -3275,7 +3286,7 @@ class EcuService : Service() {
             SsmTrace.polling = true
             Repo.checkEngine.value = null
             codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
-            while (scope.isActive && failures < 5 && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
+            while (scope.isActive && failures < 5 && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false && !kg.forester.sg.ecuflash.EcuFlash.busy) {
                 val now = System.currentTimeMillis()
                 val began = kg.forester.sg.data.Mono.ms()
                 // a set downloaded or switched on while connected
@@ -3409,7 +3420,7 @@ class EcuService : Service() {
             val fastKeys = fast.map { it.first.key }.toSet()
             var turn = 0
             var misses = 0
-            while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false) {
+            while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false && !kg.forester.sg.ecuflash.EcuFlash.busy) {
                 val now = System.currentTimeMillis()
                 val ticked = Repo.settings.watchIds + Repo.internalWatch.value
                 // the snapshot's slower values and what is ticked on «Датчики»: two of them a round, in turn

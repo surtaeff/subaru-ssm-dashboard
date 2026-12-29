@@ -146,6 +146,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location|microphone" />
 
+        <!-- keeps the process alive while the ECU's ROM is read or written -->
+        <service
+            android:name=".ecuflash.EcuFlashService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- now-playing pushes from the stock Teyes player (sent to the default launcher) -->
         <service
             android:name=".service.FytMusicService"

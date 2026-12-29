@@ -561,6 +561,8 @@ object Updater {
      * not an update of this install. The result of the session comes to [InstallReceiver].
      */
     fun install(ctx: Context, apk: File): Pair<Boolean, String> {
+        // an update ends the process: not in the middle of a write, and not before an interrupted one is finished
+        if (kg.forester.sg.ecuflash.EcuFlash.busy) return false to "Идёт работа с прошивкой блока: обновите приложение после неё"
         if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
             runCatching {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))

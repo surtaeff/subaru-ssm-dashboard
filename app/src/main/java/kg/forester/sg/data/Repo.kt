@@ -481,6 +481,10 @@ class Settings private constructor(
         set(v) = p.edit().putString("capsForced", v).apply()
 
     /** The ROM editor's warning was read and agreed to. */
+    /** The app's version whose warning about reading and writing the ECU was agreed to: asked anew by each. */
+    var flashAgreed: Int
+        get() = p.getInt("flashAgreed", 0)
+        set(v) = p.edit().putInt("flashAgreed", v).apply()
     var romAgreed: Boolean
         get() = p.getBoolean("romAgreed", false)
         set(v) = p.edit().putBoolean("romAgreed", v).apply()

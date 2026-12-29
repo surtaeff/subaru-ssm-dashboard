@@ -52,11 +52,11 @@ import java.io.File
 
 /*
  * «Прошивки» (add-on, experimental, off by default): opens a ROM file with the driver's ECUFlash definitions, edits its
- * tables and saves a new file. It never writes to the ECU: the app has no such command at all.
+ * tables and saves a new file. Reading the ECU and writing into it is a section of its own (EcuFlashUi.kt).
  */
 
-private const val WARNING = "Это экспериментальный редактор файлов прошивки. Приложение не пишет в блок двигателя: готовый файл заливают " +
-    "отдельной программой, например ECUFlash, под вашу ответственность."
+private const val WARNING = "Это экспериментальный редактор файлов прошивки. Готовый файл можно записать в блок отсюда или залить другой " +
+    "программой, например ECUFlash. В обоих случаях под вашу ответственность."
 
 private fun nameOf(ctx: android.content.Context, uri: android.net.Uri): String = runCatching {
     ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -78,6 +78,7 @@ fun RomScreen() {
     var agreed by remember { mutableStateOf(Repo.settings.romAgreed) }
     val open by RomWork.open.collectAsState()
     val o = open
+    if (flashOnScreen()) return EcuFlashScreen()
     when {
         !agreed -> RomWarning { Repo.settings.romAgreed = true; agreed = true }
         o == null -> RomHome()
@@ -132,6 +133,7 @@ private fun RomHome() {
         T(WARNING, 13.sp, C.Orange, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Добавить прошивку", false, { pickRom.open(arrayOf("application/octet-stream", "*/*"), setOf("bin", "hex", "rom")) }, Lucide.FilePlus)
+            Chip("Прочитать из блока", false, { if (defs == 0) said = "Сначала загрузите описания: по ним приложение узнаёт блок" else FlashWish.now.value = FlashWish(null) }, Lucide.Cpu)
             Chip("Добавить описания", false, { pickDefs.open(arrayOf("text/xml", "application/xml", "application/zip", "*/*"), setOf("xml", "zip")) }, Lucide.FileText)
         }
         T(if (defs == 0) "Описаний таблиц нет. Нужны файлы ECUFlash (.xml) для вашей прошивки вместе с базовым или архив .zip с ними." else "Описаний таблиц: $defs",
@@ -158,6 +160,7 @@ private fun RomHome() {
                     Spacer(Modifier.width(10.dp))
                     T(f.name, 15.sp, modifier = Modifier.weight(1f), maxLines = 2)
                     T("${f.length() / 1024} КБ", 13.sp, C.Sub)
+                    Box(Modifier.size(56.dp).tapClickable { FlashWish.now.value = FlashWish(f) }, contentAlignment = Alignment.Center) { Icon(Lucide.Cpu, "Записать в блок", tint = C.Orange, modifier = Modifier.size(20.dp)) }
                     Box(Modifier.size(56.dp).tapClickable { toExport = f; pickPlace.save("application/octet-stream", f.name) }, contentAlignment = Alignment.Center) { Icon(Lucide.Download, "Выгрузить", tint = C.Violet, modifier = Modifier.size(20.dp)) }
                     Box(Modifier.size(56.dp).tapClickable { if (RomWork.of(f) != null) said = "${f.name} открыта: сначала закройте её" else toDelete = f }, contentAlignment = Alignment.Center) { Icon(Lucide.Trash2, "Удалить", tint = C.Sub, modifier = Modifier.size(20.dp)) }
                 }
@@ -231,7 +234,10 @@ private fun RomEditor(o: RomOpen) {
         if (o.missing.isNotEmpty()) T("Не хватает файла описаний ${o.missing.joinToString(", ")}: часть таблиц не видна.", 13.sp, C.Orange)
         if (foreign != null) T("Это прошивка другого блока: у подключённого ECU $foreign, у файла ${s.def.ecuId}.", 13.sp, C.Orange)
         said?.let { T(it, 13.sp, C.Text) }
-        fresh?.let { f -> SmallAction("Выгрузить ${f.name}", Lucide.Download) { pickPlace.save("application/octet-stream", f.name) } }
+        fresh?.let { f ->
+            SmallAction("Выгрузить ${f.name}", Lucide.Download) { pickPlace.save("application/octet-stream", f.name) }
+            SmallAction("Записать ${f.name} в блок", Lucide.Cpu, C.Orange) { FlashWish.now.value = FlashWish(f) }
+        }
         other?.let { (n, _) -> Row(verticalAlignment = Alignment.CenterVertically) {
             T(diff?.let { "Отличия от $n: таблиц ${it.tables.size}, байт вне таблиц ${it.elsewhere}" } ?: "Сравниваю…", 13.sp, C.Text, modifier = Modifier.weight(1f))
             SmallAction("Убрать", Lucide.X) { other = null }

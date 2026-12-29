@@ -1,6 +1,8 @@
 package kg.forester.sg.rom
 
 import android.content.Context
+import kg.forester.sg.ecuflash.EcuFamily
+import kg.forester.sg.ecuflash.EcuKnown
 import kg.forester.sg.ssm.RomRaiderXml
 import kg.forester.sg.ssm.SsmTrace
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,6 +156,9 @@ class RomStore(private val dir: File, private val cache: File) {
         RomDefParser.head(RomRaiderXml.text(b))
     }.getOrNull()
 
+    /** What the driver's definitions say of the ECU with this ID: its family and the versions known for it; null: nothing, or two different things. */
+    fun known(ecuId: String): EcuKnown? = known(defFiles().mapNotNull { head(it) }, ecuId)
+
     /** Opens [f] with the definition made for it among the driver's; the open ROM, or why not. */
     fun open(f: File): Pair<RomOpen?, String?> {
         val b = runCatching { f.readBytes() }.getOrNull() ?: return null to "файл не читается"
@@ -202,6 +207,13 @@ class RomStore(private val dir: File, private val cache: File) {
     fun delete(f: File) { f.delete(); File(f.parentFile, f.nameWithoutExtension + ".txt").delete() }
 
     companion object {
+        internal fun known(heads: List<RomDefParser.Head>, ecuId: String): EcuKnown? {
+            val own = heads.filter { ecuId.isNotEmpty() && it.ecuId == ecuId.uppercase() }
+            val family = own.map { EcuFamily.of(it.method, it.memmodel) }.distinct().singleOrNull() ?: return null
+            val ids = own.mapNotNull { h -> h.internalIdAt?.takeIf { h.internalId.isNotEmpty() }?.let { h.internalId to it } }.distinct()
+            return if (ids.isEmpty()) null else EcuKnown(family, ids)
+        }
+
         private const val DEF_MAX = 6 * 1024 * 1024
         private const val HEAD = 64 * 1024
         private val EXT = setOf("bin", "hex", "rom")

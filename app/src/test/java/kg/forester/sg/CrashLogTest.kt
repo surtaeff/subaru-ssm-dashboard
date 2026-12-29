@@ -64,4 +64,14 @@ class CrashLogTest {
         assertTrue("the unit's own system went down" in CrashLog.text("main", RuntimeException(DeadSystemException()), "1", 0L))
         assertFalse("the unit's own system" in CrashLog.text("main", RuntimeException("x"), "1", 0L))
     }
+
+    /** Another part of the app crashes while the ECU is being written: the process ends only after the write. */
+    @Test fun theProcessOutlivesTheWrite() {
+        val dir = File.createTempFile("crash", "").apply { delete(); mkdirs() }
+        var asked = 0; var died = -1
+        CrashLog.Handler(dir, "1.0", Thread.UncaughtExceptionHandler { _, _ -> died = asked }, hold = { ++asked < 4 }).uncaughtException(Thread.currentThread(), RuntimeException("elsewhere"))
+        assertEquals(4, died)
+        assertTrue(CrashLog.restore(dir)!!.contains("elsewhere"))
+        dir.deleteRecursively()
+    }
 }

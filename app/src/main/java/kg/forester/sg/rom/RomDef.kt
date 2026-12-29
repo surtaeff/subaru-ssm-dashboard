@@ -8,9 +8,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * The ROM editor (add-on «Редактор прошивок», experimental; asked for by ecutunr and the owner, 2026-12-28): a ROM file and
- * the tables an ECUFlash definition gives for it. Files only: nothing here talks to the ECU, and the app has no way to write
- * a ROM into one. The definitions are the driver's own files, none come with the app (SubaruDefs state no licence).
+ * The ROM editor (add-on «Редактор прошивок», experimental; asked for by a user and the owner, 2026-12-28): a ROM file and
+ * the tables an ECUFlash definition gives for it. Files only: what talks to the ECU is in ecuflash/. The definitions are the driver's own files, none come with the app (SubaruDefs state no licence).
  *
  * What a cell is kept as; [lo]..[hi] is what fits.
  */
@@ -122,13 +121,13 @@ object RomDefParser {
     fun parse(file: String): RomDefFile? = runCatching { read(file) }.getOrNull()
 
     /** What a file is for, from its beginning alone: a folder of hundreds is searched by this, and only the right ones are read whole. */
-    class Head(val xmlId: String, val internalId: String, val internalIdAt: Int?)
+    class Head(val xmlId: String, val internalId: String, val internalIdAt: Int?, val ecuId: String = "", val method: String = "", val memmodel: String = "")
 
     fun head(file: String): Head? {
         val id = Regex("""<romid>(.*?)</romid>""", RegexOption.DOT_MATCHES_ALL).find(file)?.groupValues?.get(1) ?: return null
         fun of(tag: String) = Regex("""<$tag>\s*(.*?)\s*</$tag>""").find(id)?.groupValues?.get(1).orEmpty()
         val xml = of("xmlid").ifEmpty { of("internalidstring") }
-        return if (xml.isEmpty()) null else Head(xml, of("internalidstring"), hex(of("internalidaddress")))
+        return if (xml.isEmpty()) null else Head(xml, of("internalidstring"), hex(of("internalidaddress")), of("ecuid").uppercase(), of("flashmethod"), of("memmodel"))
     }
 
     private fun attrs(xp: XmlPullParser): Map<String, String> = (0 until xp.attributeCount).associate { xp.getAttributeName(it).lowercase() to xp.getAttributeValue(it) }

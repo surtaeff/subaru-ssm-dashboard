@@ -7619,7 +7619,6 @@ Android ещё не разрешил CarPulse показываться пове�
 Сейчас {} В, AFR {}	Now {} V, AFR {}
 Сейчас {} В, сигнала нет	Now {} V, no signal
 // ui/RomUi.kt
-Это экспериментальный редактор файлов прошивки. Приложение не пишет в блок двигателя: готовый файл заливают отдельной программой, например ECUFlash, под вашу ответственность.	This is an experimental editor of firmware files. The app does not write to the engine ECU: you flash the finished file with a separate program, such as ECUFlash, at your own risk.
 Файл {} выгружен и сверен	File {} exported and verified
 Файл записался с ошибкой, выгрузите его ещё раз	The file was written with an error, export it again
 Не удалось записать файл	Could not write the file
@@ -7711,10 +7710,8 @@ Android ещё не разрешил CarPulse показываться пове�
 не удалось записать файл	could not write the file
 // addons/AddonRegistry.kt
 Редактор прошивок	Firmware editor
-Эксперимент. Открывает файл прошивки Subaru с описаниями таблиц ECUFlash, правит таблицы, пересчитывает контрольную сумму и сохраняет в новый файл. В блок двигателя приложение ничего не пишет. На настоящей прошивке ещё не проверено.	Experimental. Opens a Subaru firmware file with ECUFlash table definitions, edits the tables, recalculates the checksum and saves to a new file. The app writes nothing to the engine ECU. Not yet tested on real firmware.
 Память: до 10 МБ, пока открыта прошивка	Memory: up to 10 MB while a firmware is open
 экран «Прошивки»	the Firmware screen
-Эксперимент: правка таблиц в файле прошивки, без записи в ECU	Experimental: edits tables in a firmware file, never writes to the ECU
 // ui/AirPowerUi.kt
 Мощность и момент по расходу воздуха	Power and torque by the air flow
 Карточки «Мощность» и «Момент» считают примерно: расход воздуха (MAF) × коэффициент. Для турбомоторов обычно берут 1,20–1,25. Это оценка, не замер: если в прошивке поменять калибровку MAF, цифра изменится и без прибавки мощности	The «Power» and «Torque» cards are an estimate: the air flow (MAF) × a factor. For turbo engines 1.20–1.25 is usual. It is not a measurement: change the MAF calibration in the firmware and the figure changes with no gain in power
@@ -7761,3 +7758,187 @@ Android ещё не разрешил CarPulse показываться пове�
 Нажмите узел, чтобы выбрать ячейку. Ведите пальцем, чтобы повернуть.	Tap a point to pick a cell. Draw a finger to turn it.
 // ui/RomUi.kt
 Редактор проверен на одной настоящей прошивке на 512 КБ и на искусственных образах. На машину изменённый в нём файл ещё никто не заливал.	The editor has been checked on one real 512 KB ROM and on made-up images. Nobody has flashed a file edited in it to a car yet.
+// addons/AddonRegistry.kt
+Эксперимент. Открывает файл прошивки Subaru с описаниями таблиц ECUFlash, правит таблицы, пересчитывает контрольную сумму и сохраняет в новый файл. Умеет прочитать прошивку из блока Denso (SH7055, SH7058) и записать её обратно: на настоящем блоке это ещё не проверено.	Experimental. Opens a Subaru ROM file with ECUFlash table definitions, edits its tables, recalculates the checksum and saves a new file. Can read the ROM out of a Denso ECU (SH7055, SH7058) and write it back: not yet tried on a real ECU.
+Эксперимент: правка таблиц прошивки, чтение и запись блока	Experimental: ROM table editing, reading and writing the ECU
+// data/Updater.kt
+Идёт работа с прошивкой блока: обновите приложение после неё	The ECU's ROM is being worked on: update the app afterwards
+// ecuflash/CanFlashLink.kt
+в блоке отвечает другая программа: {}	another program answers in the ECU: {}
+// ecuflash/EcuFlash.kt
+прошивка прочитана, но не сохранилась: {}	the ROM was read but not saved: {}
+для файла {} нет описания таблиц	no table definitions for the file {}
+не хватает памяти: закройте другие программы	out of memory: close other programs
+кабель перестал отвечать по USB: проверьте, как он вставлен	the cable stopped answering over USB: check how it is plugged in
+ошибка приложения ({}): отправьте журнал	app error ({}): send the log
+включено демо: выключите его в настройках	demo mode is on: turn it off in the settings
+кабель не найден	cable not found
+опрос блока не отпустил кабель: переподключите его и попробуйте ещё раз	the polling did not let go of the cable: reconnect it and try again
+не удалось открыть кабель: переподключите его	could not open the cable: reconnect it
+нет доступа к кабелю: в окне Android поставьте галочку и нажмите «ОК», потом повторите	no access to the cable: tick the box in the Android window and tap OK, then try again
+// ecuflash/EcuFlashService.kt
+Прошивка блока	ECU flashing
+CarPulse работает с блоком двигателя	CarPulse is working with the engine ECU
+Не выключайте зажигание и не трогайте кабель	Do not switch the ignition off or touch the cable
+// ecuflash/FlashLink.kt
+запрос номера блока	asking for the ECU ID
+начало сеанса	starting the session
+запрос доступа	requesting access
+ответ на запрос доступа	answering the access request
+режим программирования	programming mode
+загрузка программы в память блока	loading the program into the ECU's memory
+запуск программы в блоке	starting the program in the ECU
+команда программе в блоке	a command to the program in the ECU
+блок не ответил ({})	the ECU did not answer ({})
+блок отказал ({}, код #)	the ECU refused ({}, code #)
+программа в блоке отказала (команда #, код {})	the program in the ECU refused (command #, code {})
+блок перестал отвечать: проверьте кабель и зажигание	the ECU stopped answering: check the cable and the ignition
+остановлено, в блоке ничего не изменилось	stopped, nothing has changed in the ECU
+// ecuflash/FlashPick.kt
+на USB несколько похожих кабелей: оставьте только кабель блока двигателя	there are several similar cables on USB: leave only the engine ECU's one
+ELM327 для этого не годится: он не умеет нужных скоростей. Подойдёт OpenPort 2.0, а для блоков с K-Line ещё OpenPort 1.3 или обычный KKL	an ELM327 will not do: it cannot run at the speeds needed. Use an OpenPort 2.0, or for K-Line ECUs an OpenPort 1.3 or an ordinary KKL
+кабель не найден. Нужен OpenPort 2.0, а для блоков с K-Line подойдёт и OpenPort 1.3 или обычный KKL, подключённый по USB	cable not found. You need an OpenPort 2.0, or for K-Line ECUs an OpenPort 1.3 or an ordinary KKL connected over USB
+// ecuflash/FlashRules.kt
+размер файла не тот: в блоке {} КБ, в файле {} КБ	wrong file size: the ECU has {} KB, the file has {} KB
+контрольная сумма файла не сходится. Откройте его в редакторе и сохраните: редактор её исправит	the file's checksum is wrong. Open it in the editor and save it: the editor will correct it
+контрольную сумму этого файла приложение проверить не умеет	the app cannot check this file's checksum
+версия прошивки в блоке не та, что в описании	the ROM version in the ECU is not the one in the definition
+файл от другой версии прошивки: в блоке {}, в файле {}	the file is from another ROM version: the ECU has {}, the file has {}
+файл отличается от блока в первых 32 КБ: там загрузчик, его приложение не трогает	the file differs from the ECU in the first 32 KB: that is the bootloader, the app does not touch it
+в файле пусто там, где в блоке программа ({})	the file is empty where the ECU has code ({})
+в файле отключена проверка контрольной суммы, а в блоке она включена	the checksum check is switched off in the file but on in the ECU
+в блоке уже эта прошивка, записывать нечего	the ECU already has this ROM, there is nothing to write
+блок не сказал обороты: непонятно, заглушен ли двигатель	the ECU did not give the engine speed: no way to tell whether the engine is off
+двигатель работает ({} об/мин): заглушите его и включите только зажигание	the engine is running ({} rpm): stop it and switch on only the ignition
+напряжение # В, а нужно хотя бы #: зарядите аккумулятор или подключите зарядное	the voltage is # V and at least # is needed: charge the battery or connect a charger
+телефон заряжен на {} %, а нужно хотя бы {}: поставьте его на зарядку	the phone is at {} % and at least {} is needed: put it on charge
+// ecuflash/FlashSession.kt
+в блоке осталась программа с прошлого раза. Выключите зажигание на 10 секунд, включите и начните сначала	a program is left in the ECU from last time. Switch the ignition off for 10 seconds, switch it on and start again
+блок не ответил. Включите зажигание (двигатель не заводить) и проверьте кабель	the ECU did not answer. Switch the ignition on (do not start the engine) and check the cable
+для блока {} нет описания ECUFlash: приложение не знает, как с ним работать, и не трогает его	no ECUFlash definition for the ECU {}: the app does not know how to work with it and leaves it alone
+этот блок читают и пишут по CAN: нужен OpenPort 2.0	this ECU is read and written over CAN: an OpenPort 2.0 is needed
+по второму пути отвечает другой блок	a different ECU answers on the other line
+файл программы для блока повреждён: переустановите приложение	the program file for the ECU is damaged: reinstall the app
+нет связи с блоком	no connection to the ECU
+сначала пробная запись этого же файла	a trial write of this same file comes first
+копия не совпадает с тем, что в блоке: прочитайте его ещё раз	the copy does not match what is in the ECU: read it again
+незаконченной записи нет	there is no unfinished write
+копия прошивки повреждена	the copy of the ROM is damaged
+файл прошивки повреждён: верните копию	the ROM file is damaged: restore the copy
+этот блок пишут по CAN: нужен OpenPort 2.0	this ECU is written over CAN: an OpenPort 2.0 is needed
+это другой блок: начатая запись была в {}, отвечает {}	this is a different ECU: the write was begun in {}, {} answers
+это другой блок: у него другой загрузчик	this is a different ECU: its bootloader is not the same
+блок не отвечает. Выключите зажигание на 10 секунд, включите и попробуйте ещё раз. Если не поможет, прошивку придётся вернуть на столе программатором: загрузчик блока и копия прошивки целы	the ECU does not answer. Switch the ignition off for 10 seconds, switch it on and try again. If that does not help, the ROM will have to be restored on the bench with a programmer: the ECU's bootloader and the copy of the ROM are intact
+// ecuflash/FlashShelf.kt
+не удалось сохранить копию прошивки: проверьте, есть ли место	could not save the copy of the ROM: check the free space
+// ecuflash/KLineFlashLink.kt
+// ecuflash/Kernel.kt
+программа в блоке работает иначе, чем ожидалось ({}, {})	the program in the ECU does not work as expected ({}, {})
+часть {} читается каждый раз по-разному: проверьте кабель	part {} reads differently every time: check the cable
+данные доходят до блока с ошибками: проверьте кабель	the data reaches the ECU with errors: check the cable
+пробная запись изменила память блока, а не должна была: настоящую не начинаю	the trial write changed the ECU's memory and should not have: the real one will not begin
+загрузчик блока не такой, как в файле, хотя приложение его не писало	the ECU's bootloader is not the one in the file, although the app did not write it
+после записи не сходятся части {}	after the write these parts do not match: {}
+часть {} не записалась с {} попыток	part {} could not be written in {} attempts
+// service/EcuService.kt
+Запись прошивки в блок не закончена: откройте «Прошивки»	Writing the ROM into the ECU is not finished: open Firmware
+Идёт работа с прошивкой блока: опрос на паузе	The ECU's ROM is being worked on: polling is paused
+// ui/Exit.kt
+Идёт запись прошивки в блок: дождитесь конца	The ROM is being written into the ECU: wait until it is done
+// ui/RomUi.kt
+Это экспериментальный редактор файлов прошивки. Готовый файл можно записать в блок отсюда или залить другой программой, например ECUFlash. В обоих случаях под вашу ответственность.	This is an experimental ROM file editor. The finished file can be written into the ECU from here or with another program such as ECUFlash. Either way it is at your own risk.
+Прочитать из блока	Read from the ECU
+Сначала загрузите описания: по ним приложение узнаёт блок	Load definitions first: the app recognises the ECU by them
+Записать в блок	Write into the ECU
+Записать {} в блок	Write {} into the ECU
+// ui/EcuFlashUi.kt
+Чтение и запись блока: эксперимент	Reading and writing the ECU: experimental
+Этим разделом ещё никто не прошивал настоящий блок: он проверен только на имитаторе. Начните с чтения, а писать попробуйте сначала в запасной блок на столе.	Nobody has flashed a real ECU with this section yet: it has only been tested on a simulator. Start with reading, and try writing on a spare ECU on the bench first.
+Если запись прервётся или файл окажется неправильным, машина может не завестись. Тогда блок, возможно, придётся снимать и восстанавливать программатором на столе.	If the write is cut off or the file turns out to be wrong, the car may not start. The ECU may then have to be taken out and restored on the bench with a programmer.
+Без полной копии и пробной записи приложение писать не станет, при любом несовпадении остановится. Но за питание, кабель и то, что вы поменяли в таблицах, отвечаете вы.	The app will not write without a full copy and a trial write, and it stops at any mismatch. But the power, the cable and what you changed in the tables are your responsibility.
+Работает с бензиновыми Subaru на блоках Denso SH7055 (512 КБ) и SH7058 (1 МБ), если для них загружено описание ECUFlash. Другие блоки, дизели и коробки не трогает.	Works with petrol Subarus on Denso SH7055 (512 KB) and SH7058 (1 MB) ECUs, if an ECUFlash definition is loaded for them. It does not touch other ECUs, diesels or gearboxes.
+Нужен OpenPort 2.0. Для блоков с K-Line подойдёт и OpenPort 1.3 или обычный KKL. ELM327 не годится.	You need an OpenPort 2.0. For K-Line ECUs an OpenPort 1.3 or an ordinary KKL will do too. An ELM327 will not.
+Понимаю, что могу остаться без рабочего блока, и беру риск на себя	I understand that I may be left without a working ECU, and I take the risk
+Зажигание включено, двигатель заглушен	Ignition on, engine off
+Аккумулятор заряжен, а лучше подключено зарядное	Battery charged, or better, a charger connected
+Фары, печка, подогревы и музыка выключены	Headlights, heater, seat heating and music off
+Кабель вставлен плотно, его никто не заденет	The cable is plugged in firmly and nobody will catch it
+Телефон заряжен, магнитола сама не выключится	The phone is charged, the head unit will not switch itself off
+Чтение прошивки из блока	Reading the ROM from the ECU
+Запись прошивки в блок	Writing the ROM into the ECU
+Приложение прочитает всю память блока и сохранит в «Прошивки». Это займёт до 5 минут. В блоке ничего не меняется.	The app will read all of the ECU's memory and save it in Firmware. This takes up to 5 minutes. Nothing changes in the ECU.
+Сначала приложение сверит блок с копией, а если её нет, прочитает его целиком. Потом будет пробная запись: всё как настоящая, только без стирания. Настоящую вы подтвердите отдельно.	First the app compares the ECU with the copy, or reads it whole if there is none. Then comes a trial write: everything as in the real one, only without erasing. You confirm the real one separately.
+Всё это время опроса не будет: приборы встанут.	There is no polling during all this time: the gauges stand still.
+Прочитать прошивку	Read the ROM
+Пробная запись, блок не изменится	Trial write, the ECU does not change
+Подключаюсь к блоку	Connecting to the ECU
+Загружаю программу в память блока	Loading the program into the ECU's memory
+Сверяю блок с копией	Comparing the ECU with the copy
+Читаю прошивку	Reading the ROM
+Пробная запись	Trial write
+Записываю прошивку	Writing the ROM
+Не выключайте зажигание и не трогайте кабель. В блоке пока ничего не меняется.	Do not switch the ignition off or touch the cable. Nothing is changing in the ECU yet.
+Не выключайте зажигание и не трогайте кабель: блок сейчас без полной прошивки	Do not switch the ignition off or touch the cable: the ECU has no complete ROM right now
+Выключите зажигание на 10 секунд и включите снова: до этого в блоке работает программа приложения, а не его прошивка.	Switch the ignition off for 10 seconds and on again: until then the ECU runs the app's program, not its own ROM.
+Прошивка прочитана	The ROM has been read
+Блок {}, {} КБ, сверена с блоком по контрольным суммам.	ECU {}, {} KB, checked against the ECU by checksums.
+Выгрузите этот файл на флешку или в облако и храните: по нему можно вернуть блок как было.	Save this file to a flash drive or the cloud and keep it: the ECU can be put back as it was with it.
+Открыть в редакторе	Open in the editor
+Пробная запись прошла, блок не изменился	The trial write passed, the ECU has not changed
+Дальше настоящая запись. С первой секунды и до конца в блоке не будет целой прошивки: если пропадёт питание или кабель, машина не заведётся.	Next is the real write. From the first second to the end the ECU will have no complete ROM: if the power or the cable goes, the car will not start.
+{} в блок {}	{} into the ECU {}
+Будет стёрто и записано заново: {} КБ из {}, частей {}. Загрузчик блока не трогается.	To be erased and written anew: {} KB of {}, parts: {}. The ECU's bootloader is not touched.
+Ни одна известная таблица не меняется.	No known table changes.
+Меняются таблицы: {}	Tables that change: {}
+ячеек {}: было {}, станет {}	cells {}: was {}, will be {}
+И ещё таблиц: {}	More tables: {}
+Вне известных таблиц отличается байт: {}. Если вы их не меняли, не записывайте этот файл.	Bytes that differ outside known tables: {}. If you did not change them, do not write this file.
+SHA-# нового файла: {}	SHA-# of the new file: {}
+SHA-# копии: {}	SHA-# of the copy: {}
+Чтобы записать, введите последние четыре знака номера блока: {}	To write, type the last four characters of the ECU ID: {}
+Записать в блок: держите 3 секунды	Write into the ECU: hold for 3 seconds
+Введите четыре знака номера блока	Type the four characters of the ECU ID
+Не записывать	Do not write
+Не записывать?	Do not write?
+Блок останется как есть. {}	The ECU stays as it is. {}
+Блок возвращён как было	The ECU is back as it was
+Прошивка записана и сверена	The ROM is written and verified
+В блоке снова копия, снятая перед записью.	The ECU holds the copy taken before the write again.
+Контрольные суммы всех частей блока сошлись с файлом.	The checksums of all parts of the ECU match the file.
+После записи блок может забыть обучение холостого хода и топлива. Первый запуск бывает неровным: дайте двигателю прогреться на месте и посмотрите ошибки.	After a write the ECU may forget its idle and fuel learning. The first start can be rough: let the engine warm up where it stands and check for trouble codes.
+Первые поездки без полной нагрузки: следите за детонацией, смесью и наддувом.	No full load on the first drives: watch knock, mixture and boost.
+Остановлено, блок не изменился	Stopped, the ECU has not changed
+Стирания не было, в блоке прежняя прошивка.	Nothing was erased, the ECU has its previous ROM.
+Если причина непонятна, отправьте журнал: в нём видно, на каком шаге остановилось.	If the reason is unclear, send the log: it shows at which step it stopped.
+Запись не закончена	The write is not finished
+Не выключайте зажигание!	Do not switch the ignition off!
+Файл {}, блок {}	File {}, ECU {}
+Проверьте кабель и питание и нажмите «Записать ещё раз». Приложение найдёт, на чём остановилось, и допишет только недостающее. «Вернуть как было» запишет копию, снятую перед записью.	Check the cable and the power and tap Write again. The app will find where it stopped and write only what is missing. Bring back what was there will write the copy taken before the write.
+Записать ещё раз	Write again
+Блок уже восстановлен	The ECU is already restored
+Забыть незаконченную запись?	Forget the unfinished write?
+Делайте это, только если блок уже прошит другой программой и машина заводится. Копии прошивки останутся в приложении.	Do this only if the ECU has already been flashed with another program and the car starts. The copies of the ROM stay in the app.
+Забыть	Forget
+Дочитайте и поставьте галочку	Read to the end and tick the box
+// ui/EcuFlashUi.kt
+Отметьте всё: {} из {}	Tick everything: {} of {}
+Не закрывайте приложение и не отключайте питание. Остановить запись нельзя, дождитесь конца.	Do not close the app or cut the power. The write cannot be stopped, wait until it is done.
+// ecuflash/EcuFlash.kt
+сейчас прошивается плата: дождитесь конца	a board is being flashed now: wait for it to finish
+// flash/FirmwareFlasher.kt
+Идёт работа с прошивкой блока двигателя. Плату прошейте после неё	The engine ECU's ROM is being worked with. Flash the board after that
+// ui/EcuFlashUi.kt
+Машины с K-Line, примерно до 2008 года, пускают программу в блок только с соединёнными зелёными разъёмами тестового режима: это нужно и для чтения. Чаще всего они под панелью слева от руля, у Legacy и Outback со стороны пассажира.	K-Line cars, up to about 2008, let a program into the ECU only with the green test mode connectors joined: reading needs it too. They are mostly under the panel left of the steering wheel, on the Legacy and Outback on the passenger's side.
+С соединёнными разъёмами щёлкают вентиляторы и бензонасос и мигает Check Engine: так и должно быть. Ездить с ними нельзя.	With the connectors joined the fans and the fuel pump click and the Check Engine light blinks: that is how it should be. Do not drive with them joined.
+Если машина с K-Line (примерно до 2008 года), зелёные разъёмы тестового режима соединены	If the car has a K-Line (up to about 2008), the green test mode connectors are joined
+Если соединяли зелёные разъёмы, рассоедините их, пока зажигание выключено: ездить с ними нельзя.	If you joined the green connectors, separate them while the ignition is off: do not drive with them joined.
+Связи с блоком нет	No link to the ECU
+В блоке сейчас нет целой прошивки, двигатель не заведётся.	The ECU does not hold a whole ROM now, the engine will not start.
+Пока зажигание включено, запись можно повторить столько раз, сколько нужно.	While the ignition stays on, the write can be repeated as often as needed.
+Если зажигание уже выключали, всё равно попробуйте: загрузчик блока не стирается и может принять запись снова. На машине с K-Line для этого нужны соединённые зелёные разъёмы.	If the ignition was switched off already, try all the same: the ECU's bootloader is never erased and may take the write again. On a K-Line car the green connectors have to be joined for that.
+// ecuflash/FlashSession.kt
+блок не отвечает. Соедините зелёные разъёмы тестового режима, выключите зажигание на 10 секунд, включите и попробуйте ещё раз. Если не поможет, прошивку придётся вернуть на столе программатором: загрузчик блока и копия прошивки целы	the ECU does not answer. Join the green test mode connectors, switch the ignition off for 10 seconds, on again and try once more. If that does not help, the ROM has to be put back on a bench with a programmer: the ECU's bootloader and the copy of the ROM are whole
+// ecuflash/FlashRules.kt
+в файле стёрт конец прошивки: блок её не запустит	the end of the ROM is erased in the file: the ECU will not start it
+// ecuflash/FlashLink.kt
+блок не пускает программу (код #). Соедините зелёные разъёмы тестового режима, выключите зажигание на # секунд, включите и повторите	the ECU does not let the program in (code #). Join the green test mode connectors, switch the ignition off for # seconds, on again and repeat

@@ -64,6 +64,9 @@ class OpenPort2(private val port: UsbSerialPort) {
     var vbatt = -1
         private set
 
+    /** The voltage on OBD pin 16 now, or null when the adapter does not say. */
+    fun volts(): Double? = runCatching { command("atr 16").trim().split(' ').getOrNull(2)?.toIntOrNull() }.getOrNull()?.takeIf { it in 1000..40000 }?.let { it / 1000.0 }
+
     fun close() {
         runCatching { command("ata", timeoutMs = 600) }
         runCatching { io?.stop() }
@@ -71,21 +74,22 @@ class OpenPort2(private val port: UsbSerialPort) {
     }
 
     /** Sends "<cmd> <seq>\r\n" (+ raw payload) and returns the matching reply line; throws on "are". */
+    /** [logged] false: neither the command nor its reply goes into the journal (a ROM's bytes, thousands of frames). */
     @Synchronized
-    fun command(cmd: String, payload: ByteArray? = null, timeoutMs: Long = 1500): String {
+    fun command(cmd: String, payload: ByteArray? = null, timeoutMs: Long = 1500, logged: Boolean = true): String {
         ioError?.let { throw IOException(it) }
         seq = if (seq >= 0xFFFF) 1 else seq + 1
         val my = seq
         val line = "$cmd $my\r\n".toByteArray()
         val out = if (payload == null) line else line + payload
-        SsmTrace.log(">> $cmd $my" + (payload?.let { " + " + it.toHex(" ") } ?: ""))
+        if (logged) SsmTrace.log(">> $cmd $my" + (payload?.let { " + " + it.toHex(" ") } ?: ""))
         port.write(out, 1000)
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
             val left = deadline - System.currentTimeMillis()
-            if (left <= 0) throw IOException("OpenPort: нет ответа на «$cmd»")
+            if (left <= 0) throw OpenPortSilent(cmd)
             val r = replies.poll(left, TimeUnit.MILLISECONDS) ?: continue
-            SsmTrace.log("<< $r")
+            if (logged) SsmTrace.log("<< $r")
             if (r.startsWith("ari")) {
                 if (cmd == "ati") return r else continue
             }
@@ -163,6 +167,9 @@ class OpenPort2(private val port: UsbSerialPort) {
 
 /** An "are <code>" reply: the adapter refused [cmd] with a J2534 error code. */
 class OpenPortError(val code: Int, cmd: String) : IOException("OpenPort: ошибка $code на «$cmd»")
+
+/** No reply to [cmd] came in time. The adapter itself may well be there: a USB connection that is gone fails otherwise. */
+class OpenPortSilent(cmd: String) : IOException("OpenPort: нет ответа на «$cmd»")
 
 /** SSM over the OpenPort's K-line (ISO9141 channel at 4800 baud), set up like RomRaider does. */
 class Op2KLineTransport(private val op2: OpenPort2) : KLineTransport() {

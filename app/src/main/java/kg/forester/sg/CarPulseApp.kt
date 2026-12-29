@@ -21,6 +21,8 @@ class CarPulseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        // before any service: an ECU left in the middle of a write is not to be asked anything
+        runCatching { kg.forester.sg.ecuflash.EcuFlash.look(this) }
         // before anything goes online: Android 6–7.0 don't trust Let's Encrypt by themselves (see TlsRoots)
         kg.forester.sg.service.TlsRoots.install(this)
         // how the previous run ended when it left no crash trace (a kill, an ANR, a native crash), and a watch on the
@@ -102,8 +104,11 @@ object CrashLog {
         File(dir, FILE).writeText(text)
     }
 
-    class Handler(private val dir: File, private val version: String, private val prev: Thread.UncaughtExceptionHandler?) :
-        Thread.UncaughtExceptionHandler {
+    /** [hold]: the ECU is being written. The process then lives on until that is over, with whatever else is broken in it. */
+    class Handler(
+        private val dir: File, private val version: String, private val prev: Thread.UncaughtExceptionHandler?,
+        private val hold: () -> Boolean = { kg.forester.sg.ecuflash.EcuFlash.writing },
+    ) : Thread.UncaughtExceptionHandler {
         override fun uncaughtException(th: Thread, e: Throwable) {
             // nothing here may throw: the previous handler must run whatever happens
             try {
@@ -113,6 +118,7 @@ object CrashLog {
                 runCatching { RunTrail.note("crash in \"${th.name}\": $e") }
                 // the report is saved by now
                 runCatching { kg.forester.sg.service.EcuLink.stopStreamOnCrash() }
+                while (hold()) Thread.sleep(100)
             } catch (_: Throwable) {
             }
             if (prev != null) prev.uncaughtException(th, e)

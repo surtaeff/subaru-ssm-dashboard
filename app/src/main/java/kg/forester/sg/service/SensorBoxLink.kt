@@ -220,7 +220,8 @@ object SensorBoxLink {
                 continue
             }
             if (SensorBox.info.value?.via == "демо") { SensorBox.info.value = null; SensorBox.readings.value = emptyMap() }
-            if (paused) { delay(300); continue }
+            // nor is another device on the same hub opened (it resets a board) while the ECU's ROM is worked with
+            if (paused || kg.forester.sg.ecuflash.EcuFlash.busy) { delay(300); continue }
             // L4 («Дополнения»): switched off, the loop waits for the switch instead of looking every second
             if (kg.forester.sg.addons.IdleRules.linkIdle(boxOn(), Repo.demoOn.value)) {
                 kotlinx.coroutines.withTimeoutOrNull(10_000) {

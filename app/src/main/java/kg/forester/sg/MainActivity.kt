@@ -635,6 +635,9 @@ fun App() {
             }
         }
     }
+    // a write into the ECU was cut off: the app opens on it, whatever it was left at
+    val unfinished by kg.forester.sg.ecuflash.EcuFlash.pending.collectAsState()
+    LaunchedEffect(unfinished) { if (unfinished) screen = Screen.Roms }
     val opened by Repo.openScreen.collectAsState()
     LaunchedEffect(opened) { opened?.let { (_, name) -> screenRestored(name)?.let { screen = it } } }
     kg.forester.sg.ui.ThemeSizes()
