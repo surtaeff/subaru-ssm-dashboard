@@ -1709,8 +1709,8 @@ class EcuService : Service() {
         fun silent(run: Int): Boolean = extras.silent(watched, run, guard, sides, more)
     }
 
-    /** How many of a watched list streamed beside the guard's few and how many didn't, by [watchKey] (StreamExtras.moreKnown). */
-    private val streamMore = HashMap<String, Pair<Int, Int>>()
+    /** How many of a watched list streamed beside the guard's few and how many didn't (StreamExtras.moreKnown). */
+    private val streamMore = StreamMoreMemory(load = { Repo.settings.streamMore }, save = { Repo.settings.streamMore = it })
 
     /**
      * The addresses of the stream about to start on [rom]: the regular ones [addrs] and what goes with them (into [load]).
@@ -1723,10 +1723,9 @@ class EcuService : Service() {
         // (the ones left out of the stream are read here each time it starts)
         // everything comes in each frame now, nothing waits for its turn
         kg.forester.sg.data.RrAge.turnMs = 0L
-        val listKey = watchKey(rom, ecuWatch.addresses)
-        load.extras.before = listKey in streamedWatch
-        if (load.extras.moreOk > 0) streamMore[listKey] = load.extras.moreOk to load.extras.moreBad
-        else streamMore[listKey]?.let { (ok, bad) -> load.extras.moreKnown(ok, bad) }
+        load.extras.before = watchKey(rom, ecuWatch.addresses) in streamedWatch
+        if (load.extras.moreOk > 0 || load.extras.moreBad > 0) streamMore.found(rom, ecuWatch.addresses, load.extras.moreOk, load.extras.moreBad)
+        else streamMore.of(rom, ecuWatch.addresses)?.let { (ok, bad) -> load.extras.moreKnown(ok, bad) }
         if (load.extras.backIn(if (fragile) 0L else android.os.SystemClock.elapsedRealtime() - load.droppedAtMs))
             SsmTrace.log("fast poll: the watched addresses back in the stream once: " +
                 if (load.extras.before) "they streamed in an earlier connection" else "a second try")
@@ -2090,7 +2089,7 @@ class EcuService : Service() {
             // when it doesn't, and for this ROM when its restarts have fallen silent (see StreamRestarts) or the host
             // kernel errored out on the big stream-init TX earlier in this run (see [usbGuiltyRoms])
             // the Fast Poll switch turned on again: this run's USB blame goes too (the stream restarts' count goes in off())
-            Repo.fastPollRetry.value.let { if (it != fastPollRetrySeen) { fastPollRetrySeen = it; usbGuiltyRoms.clear(); streamBlame.clear(); earlyBlame.clear(); streamNever.clear() } }
+            Repo.fastPollRetry.value.let { if (it != fastPollRetrySeen) { fastPollRetrySeen = it; usbGuiltyRoms.clear(); streamBlame.clear(); earlyBlame.clear(); streamNever.clear(); streamMore.clear() } }
             val usbGuilty = init.romId in usbGuiltyRoms
             val never = streamNever.off(init.romId)
             val restartsOff = streamRestarts.off(init.romId)
@@ -2308,7 +2307,7 @@ class EcuService : Service() {
                 // whichever way the switch went)
                 val retryNow = Repo.fastPollRetry.value
                 if (StreamExtras.retryNow(retrySeen, retryNow, fast, Repo.settings.streamOn, transport is kg.forester.sg.ssm.KLineTransport)) {
-                    fastPollRetrySeen = retryNow; usbGuiltyRoms.clear(); streamBlame.clear(); earlyBlame.clear(); streamNever.clear()
+                    fastPollRetrySeen = retryNow; usbGuiltyRoms.clear(); streamBlame.clear(); earlyBlame.clear(); streamNever.clear(); streamMore.clear()
                     // the drive's count of silent restarts goes with the switch (see StreamRestarts.retries)
                     streamRestarts.off(init.romId)
                     fast = true; fastFrameSeen = false; streamExtras.listChanged()
@@ -2484,7 +2483,7 @@ class EcuService : Service() {
                             // one that has streamed far better than it answers plain requests: a mute at the start, the
                             // stream is tried again (see StreamPlan.retryNoStream), not off for the drive
                             noStreamAtMs = android.os.SystemClock.elapsedRealtime()
-                            if (fastRun == 0 && modeScore.preferStream(init.romId) != true) streamNever.silent(init.romId)
+                            if (fastRun == 0 && modeScore.preferStream(init.romId) != true) { streamNever.silent(init.romId); streamMore.forget(init.romId) }
                             SsmTrace.log("fast poll: no stream from this ECU ($fastRun answers), plain requests")
                         } else {
                             // silent right after a restart (the transmission read in between): see StreamRestarts
@@ -4724,9 +4723,9 @@ internal class StreamExtras {
         return if (moreTries >= MORE_TRIES || top - moreOk < MORE_STEP) minOf(moreOk, left) else moreOk + (top - moreOk + 1) / 2
     }
 
-    /** What an earlier connection of this run found out about this list: the stream starts with it at once. */
+    /** What an earlier connection found out about this list ([StreamMoreMemory]): the stream starts with it at once. */
     fun moreKnown(ok: Int, bad: Int) {
-        if (dropped || proven || ok <= 0) return
+        if (dropped || proven || (ok <= 0 && bad <= 0)) return
         dropped = true; guardProven = true
         moreOk = ok; moreBad = bad; moreTries = if (bad - ok in 1 until MORE_STEP) MORE_TRIES else 0
     }

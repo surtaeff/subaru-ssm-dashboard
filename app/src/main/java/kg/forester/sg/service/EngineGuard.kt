@@ -1181,7 +1181,8 @@ class EngineGuard {
         /**
          * Target boost relative to the atmosphere, whatever units this ROM's definition uses. Null when it can't be
          * trusted: an address borrowed from a sibling ROM (it may read a constant 0, which is about -100 kPa here), or a
-         * value no boost control asks for.
+         * value no boost control asks for. With the throttle closed a deep vacuum is asked for: ROM 2F04505406 has 345 mmHg
+         * absolute there, -55 kPa, and until 1.0-beta37 a target under -50 counted as none: gaps in its line at every idle.
          */
         fun targetKpa(raw: Float, units: String, atmKpa: Float, sibling: Boolean): Float? {
             if (sibling) return null
@@ -1192,8 +1193,11 @@ class EngineGuard {
                 "relative" in u -> raw * k
                 else -> raw * k - atmKpa
             }
-            return kpa.takeIf { it in -50f..300f }
+            return kpa.takeIf { it <= 300f && it + atmKpa >= TARGET_MIN_ABS_KPA }
         }
+
+        /** An absolute pressure no engine gets down to: an address read as 0, and no target. */
+        private const val TARGET_MIN_ABS_KPA = 10f
 
         /**
          * AFR from a fueling parameter read in its [units]: RomRaider gives "estimated AFR", "lambda" or the

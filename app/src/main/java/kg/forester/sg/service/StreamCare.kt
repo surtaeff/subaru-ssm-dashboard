@@ -142,6 +142,58 @@ internal class LostRequests(private val clock: () -> Long) {
 }
 
 /**
+ * How much of a watched list each ECU streams beside the guard's few, as the search in [StreamExtras] found it, kept over
+ * restarts of the app ([load]/[save]: "ROM:list=ok/bad@ms,…"). Until 1.0-beta37 it was known only within one run, and
+ * the search was made over again after each start: SVCDLGHS (2026-12-28) had four pauses of one to 2.6 s in the first
+ * minute of a drive. A silence in it may have been the ECU's own, so it is made anew after [KEEP_MS], after a stream
+ * without a single frame ([forget]) and when the driver turns the fast poll on again ([clear]).
+ */
+internal class StreamMoreMemory(load: () -> String = { "" }, private val save: (String) -> Unit = { }, private val clock: () -> Long = { System.currentTimeMillis() }) {
+    private data class Found(val ok: Int, val bad: Int, val atMs: Long)
+
+    private val lists = LinkedHashMap<String, Found>().also { m ->
+        load().split(',').forEach { e -> RECORD.matchEntire(e)?.destructured?.let { (key, ok, bad, at) ->
+            m[key] = Found(ok.toIntOrNull() ?: return@forEach, bad.toIntOrNull() ?: return@forEach, at.toLongOrNull() ?: return@forEach)
+        } }
+    }
+
+    private fun key(rom: String, addrs: IntArray) = rom.uppercase() + ":" + Integer.toHexString(addrs.sorted().hashCode())
+
+    // either way: a head unit's clock may start years back, and be set by the GPS later
+    private fun fresh(f: Found) = kotlin.math.abs(clock() - f.atMs) <= KEEP_MS
+
+    /** How many addresses more [rom] streamed and the fewest it was silent to (0: none known); null: not known. */
+    @Synchronized
+    fun of(rom: String, addrs: IntArray): Pair<Int, Int>? = lists[key(rom, addrs)]?.takeIf(::fresh)?.let { it.ok to it.bad }
+
+    @Synchronized
+    fun found(rom: String, addrs: IntArray, ok: Int, bad: Int) {
+        if (ok <= 0 && bad <= 0) return
+        val k = key(rom, addrs)
+        lists[k]?.let { if (it.ok == ok && it.bad == bad && fresh(it)) return }
+        lists.remove(k)
+        lists[k] = Found(ok, bad, clock())
+        // the longest unchanged ones go first, whatever the clock said then
+        while (lists.size > MAX) lists.remove(lists.keys.first())
+        persist()
+    }
+
+    @Synchronized
+    fun forget(rom: String) { if (lists.keys.removeAll { it.substringBefore(':') == rom.uppercase() }) persist() }
+
+    @Synchronized
+    fun clear() { if (lists.isNotEmpty()) { lists.clear(); persist() } }
+
+    private fun persist() = save(lists.entries.joinToString(",") { (k, f) -> "$k=${f.ok}/${f.bad}@${f.atMs}" })
+
+    companion object {
+        const val KEEP_MS = 14 * 86_400_000L
+        const val MAX = 8
+        private val RECORD = Regex("([^:=,]+:[0-9a-f]+)=(\\d+)/(\\d+)@(\\d+)")
+    }
+}
+
+/**
  * The pause before a stream is started again after an interruption, learnt per ROM: some ECUs may want the line quiet
  * before it. Each silent restart moves the ROM one step up [STEPS]; frames after a restart keep the step it is on. Kept
  * over drives ([load]/[save]: "ROM=ms,…"), a step only once the ECU has come back after it ([kept]): a head unit that

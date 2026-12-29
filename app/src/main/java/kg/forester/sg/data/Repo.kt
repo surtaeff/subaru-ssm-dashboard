@@ -695,6 +695,11 @@ class Settings private constructor(
         }
         set(v) = p.edit().putString("streamPauses", v).apply()
 
+    /** How much of the watched list each ECU streams (see [kg.forester.sg.service.StreamMoreMemory]). */
+    var streamMore: String
+        get() = p.getString("streamMore", "")!!
+        set(v) = p.edit().putString("streamMore", v).apply()
+
     /** How the starts of the stream fared by the way their bytes were sent, per ROM (see service/StartPace). */
     var startPace: String
         get() = p.getString("startPace", "")!!
