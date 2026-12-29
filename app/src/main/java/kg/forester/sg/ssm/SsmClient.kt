@@ -922,6 +922,9 @@ class SsmClient(val transport: SsmTransport) {
         return null
     }
 
+    /** Where the engine unit answers on this line, see [EngineAddr]; its usual address on CAN. */
+    val engineAt: Int get() = (transport as? KLineTransport)?.engine ?: ECU
+
     private fun initOf(data: ByteArray, ok: Int): EcuInit? {
         if (data.size < 9 || data[0] != ok.toByte()) return null
         return EcuInit(

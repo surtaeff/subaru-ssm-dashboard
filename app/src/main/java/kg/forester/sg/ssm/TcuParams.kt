@@ -99,6 +99,14 @@ object TcuParams {
         return (known.filter { init.supports(it.second, it.third) }.map { it.first } + RANGE + fwd + lamps).toIntArray()
     }
 
+    /**
+     * One unit runs the engine and the 4EAT: the engine's answered at [engineAt], not at 0x10, and lists the gear, the
+     * lock-up and the turbine's speed itself. A Hitachi of an EJ202 with an automatic on a bench (a log of 2026-12-30) was
+     * silent at 0x18 every minute; FreeSSM asks 01 for the transmission there too.
+     */
+    fun inEngine(engineAt: Int, init: EcuInit?): Boolean = engineAt != SsmClient.ECU && init != null &&
+        all.filter { it.first == GEAR || it.first == LOCK_UP || it.first == TURBINE }.all { init.supports(it.second, it.third) }
+
     /** The unit lists the SportShift manual-gate switch (0x6A bit 7) among its capabilities. */
     fun manualSwitch(init: EcuInit?): Boolean = init?.supports(28, 7) == true
 

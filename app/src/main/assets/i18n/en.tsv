@@ -8000,3 +8000,5 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 Если с кабелем экран сам что-то нажимает, не продолжайте. Так уже было от зарядного на аккумуляторе: его сняли, и всё прошло.	If the screen presses things by itself with the cable in, do not go on. It has happened because of a charger on the battery: it was taken off and it all stopped.
 // ecuflash/FlashRules.kt
 напряжение # В, а нужно хотя бы #: зарядите аккумулятор	the voltage is # V and at least # is needed: charge the battery
+// service/EcuService.kt
+Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя	No separate transmission unit: the engine unit runs the gearbox. Read the codes on the engine's side

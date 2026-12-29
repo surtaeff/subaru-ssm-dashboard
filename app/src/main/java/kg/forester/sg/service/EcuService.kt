@@ -165,6 +165,8 @@ class EcuService : Service() {
     private var tcuAtfOnly = false
     /** This connection's TCU let requests with 0x6A pass (see [pollTcu]): left out after a new init too. */
     private var tcuNoFwd = false
+    /** The engine unit's init when it runs the transmission too (see [TcuParams.inEngine]): asked there, never at 0x18 again. */
+    private var tcuInEngine: EcuInit? = null
     private var logger: CsvLogger? = null
     /** The defogger button's own file, next to [logger] (DefogLog, uxfix #19). */
     private var defogLogger: CsvLogger? = null
@@ -2122,7 +2124,7 @@ class EcuService : Service() {
             val dynoSkip = handBits.skippingJunk(unsupported)
             var failures = 0
             var cycle = 0
-            tcuAddrs = null; tcuMisses = 0; tcuAnswered = false; tcuNoFwd = false
+            tcuAddrs = null; tcuMisses = 0; tcuAnswered = false; tcuNoFwd = false; tcuInEngine = null
             tcuNextTryMs = 0
             SsmTrace.polling = true
             // «fast poll» (K-line): the ECU sends the values by itself, three times as often; off for this connection
@@ -4103,7 +4105,11 @@ class EcuService : Service() {
         var addrs = tcuAddrs
         if (addrs == null) {
             if (now < tcuNextTryMs) return
-            val init = EcuLink.mutex.withLock { client.init(SsmClient.TCU) }
+            val init = tcuInEngine ?: EcuLink.mutex.withLock { client.init(SsmClient.TCU) }
+                ?: Repo.ecuInit.value?.takeIf { !tcuAnswered && TcuParams.inEngine(client.engineAt, it) }?.also {
+                    tcuInEngine = it
+                    SsmTrace.log("TCU: silent at 18, the engine unit at %02X lists the transmission's values: read there".format(client.engineAt))
+                }
             if (init == null) {
                 // MY1999–2000 (Impreza GC/GF, Forester SF, Legacy BE/BH early): the engine already speaks SSM2 on the
                 // K-line, the TCU still the old SSM1 on its own line; FreeSSM can't read those either. One that has
@@ -4114,20 +4120,23 @@ class EcuService : Service() {
                 tcuNextTryMs = now + 60_000
                 return
             }
-            Repo.tcuInit.value = init
-            tcuWatch.setup(init)
+            // the shared unit's codes and memory are the engine's: as a transmission's of its own they would be read twice
+            Repo.tcuInit.value = init.takeIf { tcuInEngine == null }
+            if (tcuInEngine == null) tcuWatch.setup(init)
             tcuAtfOnly = Repo.settings.tcuAtfOnly
             addrs = tcuList(init)
             tcuAddrs = addrs
-            Repo.tcuStatus.value = "АКПП: ROM ${init.romId}"
+            Repo.tcuStatus.value = if (tcuInEngine == null) "АКПП: ROM ${init.romId}"
+                else "Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя"
         }
         if (addrs.isEmpty()) return
+        val inEngine = tcuInEngine
         if (Repo.settings.tcuAtfOnly != tcuAtfOnly) {
             tcuAtfOnly = Repo.settings.tcuAtfOnly
-            addrs = tcuList(Repo.tcuInit.value ?: return)
+            addrs = tcuList(inEngine ?: Repo.tcuInit.value ?: return)
             tcuAddrs = addrs
         }
-        val raw = EcuLink.mutex.withLock { client.read(addrs, SsmClient.TCU) }
+        val raw = EcuLink.mutex.withLock { client.read(addrs, if (inEngine != null) SsmClient.ECU else SsmClient.TCU) }
         if (raw == null) {
             tcuMisses++
             // 1.0-beta2 added the SportShift switch byte 0x6A wherever the init lists bit 7 of it: a unit that lists
@@ -4155,8 +4164,8 @@ class EcuService : Service() {
         tcuMisses = 0
         tcuAnswered = true
         // the ticked ones this read lacks only: 0x51 and 0x6D were read twice a turn
-        tcuWatch.pollAlongside(client, addrs, raw)
-        val t = lockUp(TcuParams.decode(addrs, raw, now, Repo.tcuInit.value), Repo.live.value, now)
+        if (inEngine == null) tcuWatch.pollAlongside(client, addrs, raw)
+        val t = lockUp(TcuParams.decode(addrs, raw, now, inEngine ?: Repo.tcuInit.value), Repo.live.value, now)
         Repo.tcu.value = t
         Repo.tcuRate.tick(android.os.SystemClock.elapsedRealtime())
         Repo.tcuHistory.add(t)
