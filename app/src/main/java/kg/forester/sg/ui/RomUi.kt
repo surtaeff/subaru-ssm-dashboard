@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -31,6 +33,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -90,7 +93,7 @@ private fun RomWarning(onAgree: () -> Unit) {
         Column(Modifier.weight(1f).cueScroll(null), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T(WARNING, 16.sp)
             T("Ошибка в таблице наддува, топлива или зажигания может разрушить двигатель, а повреждённый образ оставит машину без запуска.", 16.sp, C.Orange)
-            T("Проверено только на искусственных образах. На настоящей прошивке и на машине редактор ещё не пробовали.", 16.sp, C.Orange)
+            T("Редактор проверен на одной настоящей прошивке на 512 КБ и на искусственных образах. На машину изменённый в нём файл ещё никто не заливал.", 16.sp, C.Orange)
             T("Сохраните заводскую прошивку отдельно. Перед заливкой откройте новый файл в ECUFlash и сверьте таблицы и контрольную сумму.", 16.sp)
             T("Исходный файл не меняется: правки всегда сохраняются в новый.", 16.sp)
         }
@@ -112,6 +115,8 @@ private fun RomHome() {
     var defs by remember { mutableIntStateOf(0) }
     var toDelete by remember { mutableStateOf<File?>(null) }
     var toExport by remember { mutableStateOf<File?>(null) }
+    val all by RomWork.all.collectAsState()
+    BackHandler(all.isNotEmpty()) { RomWork.show(all.last()) }
     LaunchedEffect(again) { withContext(Dispatchers.IO) { RomStore.of(ctx).let { it.list() to it.defCount() } }.let { (r, d) -> roms = r; defs = d } }
     fun work(job: suspend () -> String?) {
         if (busy) return
@@ -131,6 +136,12 @@ private fun RomHome() {
         }
         T(if (defs == 0) "Описаний таблиц нет. Нужны файлы ECUFlash (.xml) для вашей прошивки вместе с базовым или архив .zip с ними." else "Описаний таблиц: $defs",
             13.sp, C.Sub, modifier = Modifier.padding(vertical = 8.dp))
+        if (all.isNotEmpty()) {
+            T(if (all.size < RomWork.MOST) "Уже открыты, их правки на месте. Следующая откроется рядом" else "Уже открыты, их правки на месте. Чтобы открыть ещё одну, закройте какую-нибудь", 13.sp, C.Sub)
+            FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                all.forEach { o -> Chip(o.file.name, false, { RomWork.show(o) }, Lucide.FileCog) }
+            }
+        }
         if (busy) T("Читаю файлы…", 14.sp, C.Sub) else said?.let { T(it, 14.sp, C.Text) }
         Spacer(Modifier.height(6.dp))
         if (roms.isEmpty()) T("Прошивок пока нет: добавьте образ .bin, считанный ECUFlash или другой программой.", 14.sp, C.Sub)
@@ -139,7 +150,7 @@ private fun RomHome() {
             items(roms, key = { it.name }) { f ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).background(C.idleFill(C.CardHi))
-                        .tapClickable { work { RomStore.of(ctx).open(f).let { (o, why) -> if (o != null) { RomWork.open.value = o; null } else "${f.name}: $why" } } }
+                        .tapClickable { RomWork.of(f)?.let { RomWork.show(it) } ?: work { RomStore.of(ctx).open(f).let { (o, why) -> if (o == null) "${f.name}: $why" else if (RomWork.show(o)) null else "Открыто уже прошивок: ${RomWork.MOST}. Закройте какую-нибудь" } } }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -148,7 +159,7 @@ private fun RomHome() {
                     T(f.name, 15.sp, modifier = Modifier.weight(1f), maxLines = 2)
                     T("${f.length() / 1024} КБ", 13.sp, C.Sub)
                     Box(Modifier.size(56.dp).tapClickable { toExport = f; pickPlace.save("application/octet-stream", f.name) }, contentAlignment = Alignment.Center) { Icon(Lucide.Download, "Выгрузить", tint = C.Violet, modifier = Modifier.size(20.dp)) }
-                    Box(Modifier.size(56.dp).tapClickable { toDelete = f }, contentAlignment = Alignment.Center) { Icon(Lucide.Trash2, "Удалить", tint = C.Sub, modifier = Modifier.size(20.dp)) }
+                    Box(Modifier.size(56.dp).tapClickable { if (RomWork.of(f) != null) said = "${f.name} открыта: сначала закройте её" else toDelete = f }, contentAlignment = Alignment.Center) { Icon(Lucide.Trash2, "Удалить", tint = C.Sub, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -168,7 +179,10 @@ private fun RomEditor(o: RomOpen) {
     val s = o.session
     val version by RomWork.version.collectAsState()
     val scope = rememberCoroutineScope()
-    var table by remember { mutableStateOf<RomTable?>(null) }
+    // the other ROM comes up at the table this one was left at
+    var table by remember { mutableStateOf(RomWork.table?.let { n -> s.tables.firstOrNull { it.name == n } }) }
+    LaunchedEffect(table) { RomWork.table = table?.name }
+    val all by RomWork.all.collectAsState()
     var query by remember { mutableStateOf("") }
     var onlyChanged by remember { mutableStateOf(false) }
     // three hundred tables in one run are not to be scrolled on the road's edge: the sections open one by one
@@ -185,7 +199,7 @@ private fun RomEditor(o: RomOpen) {
     val foreign = ecu?.romId?.uppercase()?.takeIf { s.def.ecuId.isNotEmpty() && it.isNotEmpty() && it != s.def.ecuId }
     val touch: () -> Unit = { RomWork.version.value++ }
 
-    fun close() { if (o.unsaved) ask = Ask.CLOSE else RomWork.open.value = null }
+    fun close() { if (o.unsaved) ask = Ask.CLOSE else RomWork.close(o) }
     val size = remember { TableSize() }
     BackHandler { table.let { t -> if (t != null) table = size.home(s, t) else close() } }
 
@@ -198,11 +212,15 @@ private fun RomEditor(o: RomOpen) {
     val head: @Composable () -> Unit = {
         val canSave = o.unsaved && sum != RomChecksum.State.UNKNOWN
         PanelTitle(Lucide.FileCog, s.def.internalId) { SmallAction("Закрыть", Lucide.X) { close() } }
-        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SmallAction("Сравнить", Lucide.GitCompare) { ask = Ask.COMPARE }
             SmallAction("Сохранить", Lucide.Save, if (canSave) C.Violet else C.Sub) { if (canSave) ask = Ask.SAVE }
+            if (all.size < RomWork.MOST) SmallAction("Ещё одна", Lucide.FilePlus) { RomWork.open.value = null }
         }
-        T(listOf(s.name, s.def.car).filter(String::isNotEmpty).joinToString(" · "), 13.sp, C.Sub, maxLines = 2)
+        if (all.size > 1) FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            all.forEach { r -> Chip(r.file.name, r === o, { RomWork.show(r) }) }
+        }
+        T(listOf(if (all.size > 1) "" else s.name, s.def.car).filter(String::isNotEmpty).joinToString(" · "), 13.sp, C.Sub, maxLines = 2)
         T("Эксперимент: файл не проверен на машине", 13.sp, C.Orange)
         when (sum) {
             RomChecksum.State.UNKNOWN -> T("Контрольная сумма этой прошивки неизвестна: только просмотр, сохранить нельзя.", 13.sp, C.Red)
@@ -280,7 +298,7 @@ private fun RomEditor(o: RomOpen) {
 
     when (ask) {
         Ask.NONE -> {}
-        Ask.CLOSE -> ConfirmDialog("Закрыть без сохранения?", "Несохранённые правки пропадут: таблиц ${changed.size}.", "Закрыть", { RomWork.open.value = null }, { ask = Ask.NONE })
+        Ask.CLOSE -> ConfirmDialog("Закрыть без сохранения?", "Несохранённые правки пропадут: таблиц ${changed.size}.", "Закрыть", { RomWork.close(o) }, { ask = Ask.NONE })
         Ask.SAVE -> {
             val odd = remember(version) { changed.filter { s.odd(it).isNotEmpty() } }
             val mixed = remember(version) { s.disordered() }
@@ -325,6 +343,8 @@ private class TableSize {
     var zoom by mutableStateOf(1f)
     var whole by mutableStateOf(false)
     var alone by mutableStateOf(false)
+    /** As a surface instead of figures, where the table has two axes. */
+    var solid by mutableStateOf(false)
 
     /** What the table has of the screen, in pixels. */
     var room by mutableStateOf(IntSize.Zero)
@@ -396,6 +416,13 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
     // not BoxWithConstraints: it composes while measuring, and the lines already shown follow the heading to a new width only afterwards
     Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { size.room = it }) {
         val room = size.room
+        if (size.solid && RomSurface.fits(t)) {
+            RomSurfaceView(remember(version) { RomSurface(t.cols, t.rows, g.v) }, picked, changed,
+                listOf(label(t.x, g.x.first(), 0), label(t.x, g.x.last(), t.cols - 1)), t.x?.name.orEmpty(),
+                listOf(label(t.y, g.y.first(), 0), label(t.y, g.y.last(), t.rows - 1)), t.y?.name.orEmpty(),
+                { RomSession.text(g.v[it], sc.decimals) }) { sel = RomSelection.tap(sel, it, area) }
+            return@Box
+        }
         val c = if (size.whole && room != IntSize.Zero) density.density.let { d -> RomCells.whole(room.width / d, room.height / d, t.cols, t.rows, chars, d) } else RomCells.zoomed(size.zoom, chars)
         val headPx = with(density) { c.head.dp.roundToPx() }.toFloat()
         val cellPx = with(density) { c.w.dp.roundToPx() }.toFloat()
@@ -470,16 +497,21 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
             (other?.let { ", в другом ${RomSession.text(s.value(t, one, it), sc.decimals)}" } ?: "")
         cells.isNotEmpty() -> "Выбрано ячеек: ${cells.size}"
         size.whole -> axes
+        size.solid && RomSurface.fits(t) -> "Нажмите узел, чтобы выбрать ячейку. Ведите пальцем, чтобы повернуть."
         else -> "Нажмите ячейку. Чтобы выделить область, удерживайте ячейку и ведите. Заголовок выделяет строку или столбец."
     }, 13.sp, C.Sub, maxLines = if (size.whole) 1 else 3)
     if (s.odd(t).isNotEmpty()) T("Есть значения за пределами описания (${sc.min?.let { RomSession.text(it, sc.decimals) } ?: "…"} … ${sc.max?.let { RomSession.text(it, sc.decimals) } ?: "…"})", 13.sp, C.Orange)
     if (cut.second > 0 && cut.first == sel) T("Не поместилось ячеек: ${cut.second}", 13.sp, C.Orange)
     if (can && cells.isNotEmpty() && piece?.let { it.units != sc.units && it.units.isNotEmpty() && sc.units.isNotEmpty() } == true) T("Скопировано в других единицах: ${piece!!.units}", 13.sp, C.Orange)
     Spacer(Modifier.height(6.dp))
+    val all by RomWork.all.collectAsState()
     Row(Modifier.cueRow(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val on = can && cells.isNotEmpty()
+        // the same table in the next ROM open
+        if (all.size > 1) all[(all.indexOf(o) + 1) % all.size].let { n -> Chip(n.file.name, false, { RomWork.show(n) }, Lucide.ArrowLeftRight) }
         Chip("Область", area, { area = !area })
-        Chip("Вся таблица", size.whole, { size.whole = !size.whole; if (!size.whole) size.zoom = 1f })
+        if (RomSurface.fits(t)) Chip("3D", size.solid, { size.solid = !size.solid }, Lucide.Box)
+        if (!size.solid || !RomSurface.fits(t)) Chip("Вся таблица", size.whole, { size.whole = !size.whole; if (!size.whole) size.zoom = 1f })
         if (cells.isNotEmpty()) Chip("Копировать", false, { RomWork.piece.value = s.copy(t, cells) })
         if (on) {
             piece?.let { p ->
@@ -521,6 +553,75 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
                 typing = null
             }
         }
+    }
+}
+
+/**
+ * The table as a surface, the picked cells marked on it: a finger turns it, a tap picks a cell, and the buttons under the
+ * table work on what is picked here as well. The colours are the table's own.
+ */
+@Composable
+private fun RomSurfaceView(s: RomSurface, picked: Set<Int>, changed: Set<Int>, xEnds: List<String>, xName: String, yEnds: List<String>, yName: String, value: (Int) -> String, onPick: (Int) -> Unit) {
+    var look by remember { mutableStateOf(RomSurface.Look()) }
+    val pick by rememberUpdatedState(onPick)
+    val now by rememberUpdatedState(s)
+    val ink = C.Text; val faint = C.Sub; val mark = Color(0xFF1D4ED8)
+    val texts = androidx.compose.ui.text.rememberTextMeasurer(64)
+    val small = androidx.compose.ui.text.TextStyle(color = faint, fontSize = 13.sp)
+    val strong = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    androidx.compose.foundation.Canvas(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectDragGestures { e, d -> e.consume(); look = look.drawn(d.x / density, d.y / density) } }
+            .pointerInput(Unit) { detectTapGestures { at -> now.at(now.spots(look, size.width.toFloat(), size.height - 20f * density), at.x, at.y, 40f * density)?.let(pick) } },
+    ) {
+        // a line at the bottom is left for the name of a short axis; the tap above counts the same
+        val room = size.height - 20.dp.toPx()
+        val p = s.spots(look, size.width, room)
+        val f = s.floor(look, size.width, room)
+        fun at(i: Int) = Offset(p.x[i], p.y[i])
+        fun corner(i: Int) = Offset(f.x[i], f.y[i])
+        for (i in 0 until 4) drawLine(faint.copy(alpha = .5f), corner(i), corner((i + 1) % 4), 1.dp.toPx())
+        val path = androidx.compose.ui.graphics.Path()
+        for (q in s.order(look)) {
+            val c = listOf(q, q + 1, q + 1 + s.cols, q + s.cols)
+            path.rewind()
+            c.forEachIndexed { n, i -> if (n == 0) path.moveTo(p.x[i], p.y[i]) else path.lineTo(p.x[i], p.y[i]) }
+            path.close()
+            drawPath(path, HeatColours.cell(c.map { s.heat[it] }.average().toFloat(), true))
+            drawPath(path, Color(0xFF111827).copy(alpha = .55f), style = androidx.compose.ui.graphics.drawscope.Stroke(1f))
+        }
+        // over the surface, also when a hill stands before them: what is picked must be seen from every side
+        for (i in changed) drawCircle(Color(0xFF111827), 3.dp.toPx(), at(i))
+        for (i in picked) { drawCircle(Color.White, 6.dp.toPx(), at(i)); drawCircle(mark, 4.5.dp.toPx(), at(i)) }
+        fun put(t: String, style: androidx.compose.ui.text.TextStyle, c: Offset, back: Color? = null) {
+            if (t.isEmpty()) return
+            val l = texts.measure(t, style, maxLines = 1)
+            val x = (c.x - l.size.width / 2).coerceIn(0f, (size.width - l.size.width).coerceAtLeast(0f))
+            val y = (c.y - l.size.height / 2).coerceIn(0f, (size.height - l.size.height).coerceAtLeast(0f))
+            val pad = 5.dp.toPx()
+            if (back != null) drawRoundRect(back, Offset(x - pad, y - pad / 2), androidx.compose.ui.geometry.Size(l.size.width + 2 * pad, l.size.height + pad), androidx.compose.ui.geometry.CornerRadius(pad))
+            drawText(l, topLeft = Offset(x, y))
+        }
+        // the axes' names and ends along the two edges of the floor that are nearer to the eye
+        val mid = Offset(f.x.average().toFloat(), f.y.average().toFloat())
+        fun edge(a: Int, b: Int, ends: List<String>, name: String) {
+            val line = corner(b) - corner(a)
+            // clear of its slanting line: under a flat one, beside a steep one
+            fun beside(o: Offset, t: String, style: androidx.compose.ui.text.TextStyle, lower: Float = 0f) {
+                if (t.isEmpty()) return
+                val l = texts.measure(t, style, maxLines = 1)
+                val gap = 5.dp.toPx(); val w = l.size.width / 2f; val h = l.size.height / 2f
+                val flat = kotlin.math.abs(line.y) <= kotlin.math.abs(line.x)
+                put(t, style, if (flat) o + Offset(0f, h + gap + lower + w * kotlin.math.abs(line.y / line.x)) else o + Offset((w + gap + h * kotlin.math.abs(line.x / line.y)) * (if (o.x < mid.x) -1 else 1), 0f))
+            }
+            beside(corner(a) + line * .1f, ends[0], small); beside(corner(b) - line * .1f, ends[1], small)
+            // no room between the ends on a short edge: a line lower
+            val all = (ends + name).sumOf { texts.measure(it, small, maxLines = 1).size.width }
+            beside(corner(a) + line / 2f, name, small.copy(color = ink), if (kotlin.math.abs(line.x) * .8f < all) 16.sp.toPx() else 0f)
+        }
+        if (f.depth[0] + f.depth[1] > f.depth[3] + f.depth[2]) edge(0, 1, xEnds, xName) else edge(3, 2, xEnds, xName)
+        if (f.depth[0] + f.depth[3] > f.depth[1] + f.depth[2]) edge(0, 3, yEnds, yName) else edge(1, 2, yEnds, yName)
+        picked.singleOrNull()?.let { put(value(it), strong, at(it) - Offset(0f, 24.dp.toPx()), mark) }
     }
 }
 

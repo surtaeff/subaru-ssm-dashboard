@@ -1122,7 +1122,6 @@ G-метр и крен	G-meter and roll
 Давление в шинах (TPMS)	Tyre pressure (TPMS)
 Слушать Bluetooth-датчики давления. Разрешение и порог — в «Мониторинг» → «Шины»	Listen to Bluetooth pressure sensors. Permission and threshold are in “Monitoring” → “Tyres”
 Лампа переключения передач	Shift light
-Края экрана мигают, когда обороты выше порога	Screen edges flash when rpm is above the threshold
 Порог, об/мин (EJ20 турбо ~6300, EJ25 атмо ~5800)	Threshold, rpm (EJ20 turbo ~6300, EJ25 NA ~5800)
 Что писать в лог	What to log
 Время пишется всегда. Отмеченные параметры ЭБУ с экрана «Датчики» добавляются в конец. Новый выбор начинает новый файл.	Time is always written. ECU parameters ticked on the “Sensors” screen are added at the end. A new choice starts a new file.
@@ -7626,7 +7625,6 @@ Android ещё не разрешил CarPulse показываться пове�
 Не удалось записать файл	Could not write the file
 Редактор прошивок: эксперимент	Firmware editor: experimental
 Ошибка в таблице наддува, топлива или зажигания может разрушить двигатель, а повреждённый образ оставит машину без запуска.	A mistake in a boost, fuel or ignition table can destroy the engine, and a damaged image will leave the car unable to start.
-Проверено только на искусственных образах. На настоящей прошивке и на машине редактор ещё не пробовали.	Tested only on made-up images. The editor has not been tried on real firmware or in a car yet.
 Сохраните заводскую прошивку отдельно. Перед заливкой откройте новый файл в ECUFlash и сверьте таблицы и контрольную сумму.	Keep the stock firmware in a separate place. Before flashing, open the new file in ECUFlash and check its tables and checksum.
 Исходный файл не меняется: правки всегда сохраняются в новый.	The source file is not changed: edits always go to a new one.
 Понимаю риск, открыть редактор	I understand the risk, open the editor
@@ -7748,3 +7746,18 @@ Android ещё не разрешил CarPulse показываться пове�
 Остаток в баке не изменился: вы вписали его позже этой заправки	Fuel left not changed: you entered it after this refill
 // ui/RefillEditor.kt
 Коэффициент при изменении не пересчитывается. Остаток поправится на разницу литров, если заправка новее последней полной и остатка, который вы вписали сами	Changes don't recalculate the coefficient. The level is corrected by the difference in litres if the refill is newer than the last full one and than the level you entered yourself
+// ui/LogSettingsScreens.kt
+Показывает поверх любого экрана, что пора переключаться	Shows over any screen that it is time to shift
+Загораются за 2000 оборотов до порога и сходятся к середине вверху экрана, на пороге мигают все	They come on from 2000 rpm below the threshold and meet in the middle at the top of the screen; at the threshold all of them flash
+// data/RevLights.kt
+Мигают края	Flashing edges
+Огоньки к центру	Lights to the centre
+// ui/RomUi.kt
+Уже открыты, их правки на месте. Следующая откроется рядом	Already open, their edits are in place. The next one opens beside them
+Уже открыты, их правки на месте. Чтобы открыть ещё одну, закройте какую-нибудь	Already open, their edits are in place. To open one more, close one of them
+Открыто уже прошивок: {}. Закройте какую-нибудь	ROMs already open: {}. Close one of them
+{} открыта: сначала закройте её	{} is open: close it first
+Ещё одна	One more
+Нажмите узел, чтобы выбрать ячейку. Ведите пальцем, чтобы повернуть.	Tap a point to pick a cell. Draw a finger to turn it.
+// ui/RomUi.kt
+Редактор проверен на одной настоящей прошивке на 512 КБ и на искусственных образах. На машину изменённый в нём файл ещё никто не заливал.	The editor has been checked on one real 512 KB ROM and on made-up images. Nobody has flashed a file edited in it to a car yet.

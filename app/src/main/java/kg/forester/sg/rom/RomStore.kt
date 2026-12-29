@@ -16,7 +16,32 @@ class RomOpen(val file: File, val session: RomSession, val missing: List<String>
 }
 
 object RomWork {
+    /** Each is a megabyte or more, twice over, on a head unit with little memory. */
+    const val MOST = 3
+    /** The ROMs open side by side, in the order they were opened. */
+    val all = MutableStateFlow<List<RomOpen>>(emptyList())
+    /** The one on the screen; null: the list of files, with the open ones kept. */
     val open = MutableStateFlow<RomOpen?>(null)
+    /** The name of the table shown, so the other ROM comes up at the same one. */
+    var table: String? = null
+
+    /** The one already open from [f]: opened a second time, its edits would be in one of them and not in the other. */
+    fun of(f: File): RomOpen? = all.value.firstOrNull { it.file == f }
+
+    /** Shows [o], beside those already open; false: there are [MOST] of them. */
+    fun show(o: RomOpen): Boolean {
+        if (o !in all.value) { if (all.value.size >= MOST) return false; all.value += o }
+        open.value = o
+        return true
+    }
+
+    /** The one opened last of those left comes up. */
+    fun close(o: RomOpen) {
+        all.value -= o
+        if (open.value === o) open.value = all.value.lastOrNull()
+        if (all.value.isEmpty()) table = null
+    }
+
     /** Up by one with every edit. */
     val version = MutableStateFlow(0)
     /** What was copied last: it outlives the ROM it came from, to go into another one. */
