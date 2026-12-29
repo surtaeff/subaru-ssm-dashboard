@@ -62,6 +62,13 @@ class FlashShelf(private val dir: File) {
     fun same(ecu: String, family: EcuFamily, sums: List<Int>): ByteArray? =
         copies(ecu).asReversed().firstNotNullOfOrNull { c -> load(c.sha)?.takeIf { it.size == family.romSize && EcuFlasher.sums(family, it) == sums } }
 
+    /** The ECU [rom] was once found in or written to, byte for byte; null: this file was in none of them. */
+    fun whose(rom: ByteArray): String? {
+        val sha = EcuFamily.sha(rom)
+        return dir.listFiles().orEmpty().filter { it.name.endsWith(".json") && it.name != noteFile.name }.map { it.name.removeSuffix(".json") }
+            .firstOrNull { ecu -> copies(ecu).any { it.sha == sha } }
+    }
+
     fun note(): FlashNote? = noteFile.takeIf { it.isFile }?.let { f -> runCatching { FlashNote.of(f.readText()) }.getOrNull() }
     fun begin(n: FlashNote) = write(noteFile, n.json().toByteArray())
     fun done() { noteFile.delete() }

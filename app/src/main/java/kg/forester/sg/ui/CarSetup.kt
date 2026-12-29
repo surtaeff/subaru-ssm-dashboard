@@ -444,6 +444,8 @@ internal fun ExchangeLogSettings() {
         Box(Modifier.weight(1f)) { ActionButton("Сохранить в Загрузки", true) { manualReport(share = false) } }
     }
     if (saved.isNotEmpty()) { Spacer(Modifier.height(4.dp)); T(saved, 11.sp, C.Sub) }
+    Spacer(Modifier.height(4.dp))
+    SettingHint("Разработчику хватит «Отправить журнал». «Поделиться» и «Сохранить» нужны, если нет интернета или журнал нужен вам.")
     Spacer(Modifier.height(8.dp))
     LogUploadBlock()
     Spacer(Modifier.height(8.dp))

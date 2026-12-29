@@ -64,7 +64,21 @@ object EcuFlash {
      * The ECU loop, the USB repairs and the update keep out: the cable is in use here, or the ECU waits for the rest of a write.
      * Then no other question may go to it either: over CAN its program could take one for the end of a command cut off.
      */
-    val busy: Boolean get() = pending.value || state.value.let { it is EcuFlashState.Working || it is EcuFlashState.Tried || it is EcuFlashState.Failed && it.begun }
+    val busy: Boolean get() = open || pending.value || state.value.let { it is EcuFlashState.Working || it is EcuFlashState.Tried || it is EcuFlashState.Failed && it.begun }
+    /**
+     * The section is on the screen, before the work and after it. The poll stands then too: the cable is quiet while the driver
+     * reads and ticks (on a bench its traffic made the phone's panel press by itself), and after the work the ECU runs our
+     * program and would not answer anyway.
+     */
+    @Volatile private var open = false
+    /** The device the ECU loop had when it was sent away: the one to take if there are several. */
+    @Volatile private var loopHad: String? = null
+
+    fun onScreen(yes: Boolean) {
+        if (yes && !open) loopHad = SensorBoxLink.ecuDevice
+        open = yes
+    }
+
     /** Something is or may be erased: the app must not be closed. */
     val writing: Boolean get() = state.value.let { it is EcuFlashState.Working && !it.stoppable }
 
@@ -216,7 +230,7 @@ object EcuFlash {
         val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
         val all = kg.forester.sg.service.adapterProber.findAllDrivers(usb).filter { it.ports.isNotEmpty() }
         val answered = SensorBoxLink.ecuAnsweredOn()
-        val (name, why) = FlashPick.choose(all.map { d -> d.device.deviceName.let { FlashPick.Cable(it, kind(d), it == SensorBoxLink.ecuDevice, it in answered) } })
+        val (name, why) = FlashPick.choose(all.map { d -> d.device.deviceName.let { FlashPick.Cable(it, kind(d), it == (SensorBoxLink.ecuDevice ?: loopHad), it in answered) } })
         val d = all.firstOrNull { it.device.deviceName == name } ?: throw FlashTrouble(why ?: "кабель не найден")
         val id = "%04X:%04X".format(d.device.vendorId, d.device.productId)
         FlashLog.say("cable $id ${kind(d)}")

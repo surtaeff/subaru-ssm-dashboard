@@ -91,8 +91,25 @@ object LogUpload {
     private fun gz(t: String) = ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { it.write(t.toByteArray(Charsets.UTF_8)) } }.toByteArray()
 
     fun prepare(sys: String, header: String, lines: String, known: Set<String>): Prepared {
-        val head = LogScrub.scrub("$sys\n$header\n\n", known)
-        var body = LogScrub.scrub(lines, known)
+        return fit(LogScrub.scrub("$sys\n$header\n\n", known), LogScrub.scrub(lines, known))
+    }
+
+    /** The longest note taken with a log. */
+    const val NOTE_MAX = 300
+
+    /** [note] as it goes: one line, cleaned like the log itself; empty when there is nothing to say. */
+    fun noteLine(note: String, known: Set<String>): String =
+        note.replace(Regex("\\s+"), " ").trim().take(NOTE_MAX).let { if (it.isEmpty()) "" else "Сообщение: " + LogScrub.scrub(it, known) }
+
+    /** [p] with what the person wrote under its head: an ECU that does not answer here has an ID in another program. */
+    fun withNote(p: Prepared, note: String, known: Set<String>): Prepared {
+        val said = noteLine(note, known)
+        val at = p.text.indexOf("\n\n")
+        return if (said.isEmpty() || at < 0) p else fit(p.text.substring(0, at) + "\n" + said + "\n\n", p.text.substring(at + 2))
+    }
+
+    private fun fit(head: String, lines: String): Prepared {
+        var body = lines
         var p = Prepared(head + body, gz(head + body))
         // too long (as the text the receiver gets, base64): the oldest lines go, the end of the log shows the failure
         while (p.payload.length > MAX_BODY && body.isNotEmpty()) {
@@ -332,6 +349,21 @@ object LogUpload {
     /** What the button's last send came to, for the screen; it outlives the screen (a press and away still says how it went). */
     val manual = kotlinx.coroutines.flow.MutableStateFlow("")
 
+    internal const val GOING = "Отправляю…"
+    internal const val QUEUED = "Отправка уже идёт, этот журнал уйдёт сразу после неё…"
+    internal const val GONE = "Отправлено"
+    internal const val KEPT_GONE = "Журнал, который не ушёл в прошлый раз, отправлен"
+
+    enum class Sent { NONE, GOING, GONE, FAILED }
+
+    /** What [manual] says, for the picture and the colour beside the words. */
+    fun sentState(said: String): Sent = when {
+        said.isEmpty() -> Sent.NONE
+        said == GOING || said == QUEUED -> Sent.GOING
+        said == GONE || said == KEPT_GONE -> Sent.GONE
+        else -> Sent.FAILED
+    }
+
     /**
      * One send of the button's at a time: a press while one goes (another press, or the kept one tried again) waits
      * for it and goes right after, the newest press only.
@@ -367,11 +399,18 @@ object LogUpload {
     fun failedText(reason: String) = "Не вышло: $reason. Журнал сохранён и уйдёт сам, когда будет связь"
 
     /** The button: at once, whatever the limits say, off the caller's thread; a failure is kept and told about. */
-    fun sendManual(ctx: Context, p: Prepared) {
+    fun sendManual(ctx: Context, p: Prepared, note: String = "") {
         val app = ctx.applicationContext
+        if (note.isBlank()) { press(app, p); return }
+        // packed again with the note: a long log takes a weak unit a while
+        manual.value = GOING
+        Thread({ press(app, runCatching { withNote(p, note, known() + DeviceId.key(app)) }.getOrDefault(p)) }, "log-note").apply { isDaemon = true; start() }
+    }
+
+    private fun press(app: Context, p: Prepared) {
         if (endpointOf(Repo.settings.logEndpoint) == null) { manual.value = "Не вышло: адрес приёма не известен"; return }
-        if (!manualQueue.offer(p)) { manual.value = "Отправка уже идёт, этот журнал уйдёт сразу после неё…"; return }
-        manual.value = "Отправляю…"
+        if (!manualQueue.offer(p)) { manual.value = QUEUED; return }
+        manual.value = GOING
         worker(app, p)
     }
 
@@ -442,11 +481,11 @@ object LogUpload {
                 if (first == null) runCatching {
                     val url = endpointOf(Repo.settings.logEndpoint)
                     if (url != null && retryManual(Http, url, DeviceId.get(app), DeviceId.key(app), dir(app), System.currentTimeMillis()))
-                        manual.value = "Журнал, который не ушёл в прошлый раз, отправлен"
+                        manual.value = KEPT_GONE
                 }
                 var p = first ?: manualQueue.done()
                 while (p != null) {
-                    if (p !== first) manual.value = "Отправляю…"
+                    if (p !== first) manual.value = GOING
                     sendPressed(app, p)
                     p = manualQueue.done()
                 }
@@ -460,7 +499,7 @@ object LogUpload {
             val r = sendTries(Http, url, DeviceId.get(app), DeviceId.key(app), p.payload)
             if (r.ok) {
                 SsmTrace.log("log upload: sent by the button", keep = true)
-                manual.value = "Отправлено"
+                manual.value = GONE
             } else {
                 val kept = keepManual(dir(app), p.payload)
                 SsmTrace.log("log upload: the button's send failed: ${r.reason}${if (kept) ", kept" else ""}", keep = true)

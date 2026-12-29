@@ -130,7 +130,7 @@ class FlashSessionTest {
         assertTrue("32 КБ" in no(edited(was).also { it[0x7FFF] = (it[0x7FFF] + 1).toByte() })!!)
         assertTrue("не сходится" in no(edited(was).also { it[0x24000]++ })!!)
         assertTrue("не умеет" in no(edited(was).also { it.fill(1, it.size - 0x480, it.size - 0x100) })!!)
-        assertTrue("уже эта" in no(was.copyOf())!!)
+        assertTrue("уже точно такая" in no(was.copyOf())!!)
         assertTrue("пусто" in no(edited(was).also { it.fill(-1, 0x30000, 0x40000); RomChecksum.fix(it) })!!)
         assertTrue("не запустит" in no(edited(was).also { it.fill(-1, it.size - 4, it.size) })!!)
         val off = edited(was).also { b -> val w = java.nio.ByteBuffer.wrap(b); for (i in 0 until 17) { val at = b.size - 0x480 + i * 12; w.putInt(at, 0); w.putInt(at + 4, 0); w.putInt(at + 8, RomChecksum.TOTAL) } }

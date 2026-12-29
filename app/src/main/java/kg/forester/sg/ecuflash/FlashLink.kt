@@ -59,7 +59,7 @@ class KernelRefused(val cmd: Int, val code: ByteArray) : FlashTrouble("прог�
 
 /** The program in the ECU answered before and does not any more, or the cable is gone. */
 class EcuLost : FlashTrouble("блок перестал отвечать: проверьте кабель и зажигание")
-class FlashStopped : FlashTrouble("остановлено, в блоке ничего не изменилось")
+class FlashStopped : FlashTrouble("вы нажали «Остановить», поэтому работа прервана. В блоке ничего не изменилось")
 
 /** What the ECU says about itself while its own ROM runs. [rpm] and [volts]: null when it did not say. */
 class EcuSays(val id: String, val rpm: Int?, val volts: Double?)

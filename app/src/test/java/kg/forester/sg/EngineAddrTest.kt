@@ -85,6 +85,9 @@ class EngineAddrTest {
         assertTrue(EngineAddr.others(0x10, known = false, echo = true, round = 1).isEmpty())
         assertTrue("nothing on the line", EngineAddr.others(0x10, known = false, echo = false, round = 0).isEmpty())
         assertTrue("a car that answers at 10: its silence is the ignition", EngineAddr.others(0x10, known = true, echo = true, round = 0).isEmpty())
+        // but the phone may be on another car by now: they are asked a round later, and now and then after it
+        assertEquals(listOf(1, 5, 9), (0..11).filter { EngineAddr.others(0x10, known = true, echo = true, round = it) == listOf(0x01, 0x02) })
+        assertTrue("no Subaru at all", (0..11).all { EngineAddr.others(0x10, known = true, echo = true, round = it, otherMake = true).isEmpty() })
         // the cable went from that unit to a usual car
         assertEquals(listOf(0x10, 0x02), EngineAddr.others(0x01, known = true, echo = true, round = 0))
     }

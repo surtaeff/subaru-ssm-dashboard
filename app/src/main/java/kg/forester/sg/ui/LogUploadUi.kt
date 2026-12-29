@@ -11,20 +11,24 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -32,6 +36,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.TriangleAlert
 import kg.forester.sg.data.DeviceId
 import kg.forester.sg.data.Repo
 import kg.forester.sg.service.LogUpload
@@ -97,9 +105,35 @@ fun LogSendButton() {
     if (!known) SettingHint(if (looked) "Нет связи с сервером приёма. Подключите магнитолу к интернету или сохраните журнал в Загрузки." else "Ищу адрес приёма…")
     if (result.isNotEmpty()) {
         Spacer(Modifier.height(4.dp))
-        T(result, 13.sp, when { result.startsWith("Не ") -> C.Orange; result.startsWith("Отправлено") -> C.Green; else -> C.Sub })
+        T(result, 13.sp, sentColor(result))
     }
-    preview?.let { p -> LogPreview(p, { preview = null }) { preview = null; LogUpload.sendManual(ctx, p) } }
+    var sent by remember { mutableStateOf(false) }
+    preview?.let { p -> LogPreview(p, { preview = null }) { note -> preview = null; LogUpload.sendManual(ctx, p, note); sent = true } }
+    if (sent) LogSentSheet(result) { sent = false }
+}
+
+@Composable
+private fun sentColor(said: String): Color = when (LogUpload.sentState(said)) { LogUpload.Sent.FAILED -> C.Orange; LogUpload.Sent.GONE -> C.Green; else -> C.Sub }
+
+/** How the send goes, in the place of the text that was just looked at: under the button it stood too small, and below the edge of a phone. */
+@Composable
+internal fun LogSentSheet(said: String, onClose: () -> Unit) {
+    CarSheet(onClose, width = 480.dp) {
+        val state = LogUpload.sentState(said)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(when (state) { LogUpload.Sent.GONE -> Lucide.CircleCheck; LogUpload.Sent.FAILED -> Lucide.TriangleAlert; else -> Lucide.Send }, null, tint = sentColor(said), modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            T(if (state == LogUpload.Sent.GONE) "Журнал отправлен" else if (state == LogUpload.Sent.FAILED) "Журнал не ушёл" else "Отправляю журнал", 20.sp, weight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        T(when (state) {
+            LogUpload.Sent.GONE -> "Он уже у разработчика. Если пишете нам в Telegram, файл прикладывать не нужно: просто расскажите, что случилось."
+            LogUpload.Sent.FAILED -> said
+            else -> "Это займёт несколько секунд. Окно можно закрыть, журнал всё равно уйдёт."
+        }, 15.sp)
+        Spacer(Modifier.height(12.dp))
+        ActionButton(if (state == LogUpload.Sent.GOING) "Закрыть" else "Понятно", true, onClick = onClose)
+    }
 }
 
 /** The switch of the automatic upload and the id of this unit. */
@@ -122,22 +156,31 @@ fun LogUploadBlock() {
 
 /** The exact text that goes, before it goes. */
 @Composable
-private fun LogPreview(p: LogUpload.Prepared, onClose: () -> Unit, onSend: () -> Unit) {
+internal fun LogPreview(p: LogUpload.Prepared, onClose: () -> Unit, onSend: (String) -> Unit) {
     val ctx = LocalContext.current
+    var note by remember { mutableStateOf("") }
+    val known by produceState(emptySet<String>()) { value = withContext(Dispatchers.IO) { runCatching { LogUpload.known() + DeviceId.key(ctx) }.getOrDefault(emptySet()) } }
     CarSheet(onClose, width = 640.dp, maxHeight = 560.dp) {
         T("Вот что уйдёт", 18.sp, weight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         SettingHint("Это точный текст, другого не отправляется. ID: ${DeviceId.get(ctx)}")
         Spacer(Modifier.height(6.dp))
+        FormField("Что случилось или ID блока", note, Modifier.fillMaxWidth()) { note = it.take(LogUpload.NOTE_MAX) }
+        SettingHint("Блок здесь не подключается, а другая программа его видит? Напишите, какая это программа и какой ID она показала.")
+        Spacer(Modifier.height(6.dp))
         val lines = remember(p) { p.text.lines() }
+        val said = remember(note, known) { LogUpload.noteLine(note, known) }
+        val head = remember(lines) { lines.indexOf("").coerceAtLeast(0) }
         val listed = androidx.compose.foundation.lazy.rememberLazyListState()
         LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().scrollCue(listed, C.CardHi).clip(RoundedCornerShape(10.dp)).background(C.CardHi).padding(8.dp), state = listed) {
-            items(lines.size) { i -> T(lines[i], 11.sp, C.Text) }
+            items(head) { i -> T(lines[i], 11.sp, C.Text) }
+            if (said.isNotEmpty()) item { T(said, 11.sp, C.Violet) }
+            items(lines.size - head) { i -> T(lines[head + i], 11.sp, C.Text) }
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) { ActionButton("Отмена", true, onClick = onClose) }
-            Box(Modifier.weight(1f)) { ActionButton("Отправить", true, onClick = onSend) }
+            Box(Modifier.weight(1f)) { ActionButton("Отправить", true) { onSend(note) } }
         }
     }
 }

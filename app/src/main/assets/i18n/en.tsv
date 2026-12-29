@@ -7793,7 +7793,6 @@ CarPulse работает с блоком двигателя	CarPulse is working
 блок отказал ({}, код #)	the ECU refused ({}, code #)
 программа в блоке отказала (команда #, код {})	the program in the ECU refused (command #, code {})
 блок перестал отвечать: проверьте кабель и зажигание	the ECU stopped answering: check the cable and the ignition
-остановлено, в блоке ничего не изменилось	stopped, nothing has changed in the ECU
 // ecuflash/FlashPick.kt
 на USB несколько похожих кабелей: оставьте только кабель блока двигателя	there are several similar cables on USB: leave only the engine ECU's one
 ELM327 для этого не годится: он не умеет нужных скоростей. Подойдёт OpenPort 2.0, а для блоков с K-Line ещё OpenPort 1.3 или обычный KKL	an ELM327 will not do: it cannot run at the speeds needed. Use an OpenPort 2.0, or for K-Line ECUs an OpenPort 1.3 or an ordinary KKL
@@ -7807,10 +7806,8 @@ ELM327 для этого не годится: он не умеет нужных 
 файл отличается от блока в первых 32 КБ: там загрузчик, его приложение не трогает	the file differs from the ECU in the first 32 KB: that is the bootloader, the app does not touch it
 в файле пусто там, где в блоке программа ({})	the file is empty where the ECU has code ({})
 в файле отключена проверка контрольной суммы, а в блоке она включена	the checksum check is switched off in the file but on in the ECU
-в блоке уже эта прошивка, записывать нечего	the ECU already has this ROM, there is nothing to write
 блок не сказал обороты: непонятно, заглушен ли двигатель	the ECU did not give the engine speed: no way to tell whether the engine is off
 двигатель работает ({} об/мин): заглушите его и включите только зажигание	the engine is running ({} rpm): stop it and switch on only the ignition
-напряжение # В, а нужно хотя бы #: зарядите аккумулятор или подключите зарядное	the voltage is # V and at least # is needed: charge the battery or connect a charger
 телефон заряжен на {} %, а нужно хотя бы {}: поставьте его на зарядку	the phone is at {} % and at least {} is needed: put it on charge
 // ecuflash/FlashSession.kt
 в блоке осталась программа с прошлого раза. Выключите зажигание на 10 секунд, включите и начните сначала	a program is left in the ECU from last time. Switch the ignition off for 10 seconds, switch it on and start again
@@ -7853,24 +7850,20 @@ ELM327 для этого не годится: он не умеет нужных 
 Записать {} в блок	Write {} into the ECU
 // ui/EcuFlashUi.kt
 Чтение и запись блока: эксперимент	Reading and writing the ECU: experimental
-Этим разделом ещё никто не прошивал настоящий блок: он проверен только на имитаторе. Начните с чтения, а писать попробуйте сначала в запасной блок на столе.	Nobody has flashed a real ECU with this section yet: it has only been tested on a simulator. Start with reading, and try writing on a spare ECU on the bench first.
 Если запись прервётся или файл окажется неправильным, машина может не завестись. Тогда блок, возможно, придётся снимать и восстанавливать программатором на столе.	If the write is cut off or the file turns out to be wrong, the car may not start. The ECU may then have to be taken out and restored on the bench with a programmer.
 Без полной копии и пробной записи приложение писать не станет, при любом несовпадении остановится. Но за питание, кабель и то, что вы поменяли в таблицах, отвечаете вы.	The app will not write without a full copy and a trial write, and it stops at any mismatch. But the power, the cable and what you changed in the tables are your responsibility.
 Работает с бензиновыми Subaru на блоках Denso SH7055 (512 КБ) и SH7058 (1 МБ), если для них загружено описание ECUFlash. Другие блоки, дизели и коробки не трогает.	Works with petrol Subarus on Denso SH7055 (512 KB) and SH7058 (1 MB) ECUs, if an ECUFlash definition is loaded for them. It does not touch other ECUs, diesels or gearboxes.
 Нужен OpenPort 2.0. Для блоков с K-Line подойдёт и OpenPort 1.3 или обычный KKL. ELM327 не годится.	You need an OpenPort 2.0. For K-Line ECUs an OpenPort 1.3 or an ordinary KKL will do too. An ELM327 will not.
 Понимаю, что могу остаться без рабочего блока, и беру риск на себя	I understand that I may be left without a working ECU, and I take the risk
 Зажигание включено, двигатель заглушен	Ignition on, engine off
-Аккумулятор заряжен, а лучше подключено зарядное	Battery charged, or better, a charger connected
 Фары, печка, подогревы и музыка выключены	Headlights, heater, seat heating and music off
 Кабель вставлен плотно, его никто не заденет	The cable is plugged in firmly and nobody will catch it
 Телефон заряжен, магнитола сама не выключится	The phone is charged, the head unit will not switch itself off
 Чтение прошивки из блока	Reading the ROM from the ECU
 Запись прошивки в блок	Writing the ROM into the ECU
 Приложение прочитает всю память блока и сохранит в «Прошивки». Это займёт до 5 минут. В блоке ничего не меняется.	The app will read all of the ECU's memory and save it in Firmware. This takes up to 5 minutes. Nothing changes in the ECU.
-Сначала приложение сверит блок с копией, а если её нет, прочитает его целиком. Потом будет пробная запись: всё как настоящая, только без стирания. Настоящую вы подтвердите отдельно.	First the app compares the ECU with the copy, or reads it whole if there is none. Then comes a trial write: everything as in the real one, only without erasing. You confirm the real one separately.
 Всё это время опроса не будет: приборы встанут.	There is no polling during all this time: the gauges stand still.
 Прочитать прошивку	Read the ROM
-Пробная запись, блок не изменится	Trial write, the ECU does not change
 Подключаюсь к блоку	Connecting to the ECU
 Загружаю программу в память блока	Loading the program into the ECU's memory
 Сверяю блок с копией	Comparing the ECU with the copy
@@ -7896,8 +7889,6 @@ ELM327 для этого не годится: он не умеет нужных 
 SHA-# нового файла: {}	SHA-# of the new file: {}
 SHA-# копии: {}	SHA-# of the copy: {}
 Чтобы записать, введите последние четыре знака номера блока: {}	To write, type the last four characters of the ECU ID: {}
-Записать в блок: держите 3 секунды	Write into the ECU: hold for 3 seconds
-Введите четыре знака номера блока	Type the four characters of the ECU ID
 Не записывать	Do not write
 Не записывать?	Do not write?
 Блок останется как есть. {}	The ECU stays as it is. {}
@@ -7970,3 +7961,42 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 Отдельный файл «…_rec» от нажатия до нажатия, на заглушенном моторе тоже. Обычный лог при этом пишется как шёл.	A separate “…_rec” file from press to press, with the engine stopped too. The usual log goes on as it was.
 // ui/InfoTexts.kt
 Новый файл-таблица (CSV) начинается при запуске двигателя и закрывается, когда он заглушен. В нём параметры двигателя, АКПП и GPS на каждом опросе. С «Запись лога кнопкой обогрева» нажатие обогрева заднего стекла пишет ещё и отдельный файл «…_defog», обычный лог при этом не прерывается. То же делает кнопка «Начать запись»: её файл «…_rec». Старые файлы удаляются по сроку хранения, папка — не больше 200 МБ.	A new spreadsheet file (CSV) starts when the engine starts and closes when it stops. It holds the engine, gearbox and GPS values of every poll. With “Log by the defogger button”, pressing the rear window defogger also writes a separate “…_defog” file; the usual log is not interrupted. The “Start recording” button does the same: its file is “…_rec”. Old files are deleted after the keep time; the folder stays under 200 MB.
+// ui/EcuFlashUi.kt
+Чтение проверено на настоящем блоке SH7055, запись пока только на имитаторе. Начните с чтения, а писать попробуйте сначала в запасной блок на столе.	Reading has been tested on a real SH7055 ECU, writing only on a simulator so far. Start with reading, and try writing on a spare ECU on the bench first.
+Шаг 1 из 2: пробная запись	Step 1 of 2: trial write
+Шаг 2 из 2: настоящая запись	Step 2 of 2: the real write
+// ui/LogUploadUi.kt
+Журнал отправлен	The log has been sent
+Журнал не ушёл	The log did not go
+Отправляю журнал	Sending the log
+Он уже у разработчика. Если пишете нам в Telegram, файл прикладывать не нужно: просто расскажите, что случилось.	The developer has it now. If you write to us in Telegram, there is no need to attach the file: just tell us what happened.
+Это займёт несколько секунд. Окно можно закрыть, журнал всё равно уйдёт.	This takes a few seconds. You can close this window, the log will go anyway.
+// ui/CarSetup.kt
+Разработчику хватит «Отправить журнал». «Поделиться» и «Сохранить» нужны, если нет интернета или журнал нужен вам.	“Send log” is all the developer needs. “Share” and “Save to Downloads” are for when there is no internet or you want the log yourself.
+// ecuflash/FlashRules.kt
+// ui/EcuFlashUi.kt
+Остановить: держите 2 секунды	Stop: hold for 2 seconds
+// ecuflash/FlashLink.kt
+вы нажали «Остановить», поэтому работа прервана. В блоке ничего не изменилось	you pressed “Stop”, so the work was broken off. Nothing has changed in the ECU
+// ui/EcuFlashUi.kt
+Сначала пробная запись, она ничего не стирает. Кнопка настоящей записи появится на следующем экране, когда пробная пройдёт.	First comes the trial write, it erases nothing. The button for the real write appears on the next screen, once the trial has passed.
+При пробной записи приложение сверяет блок с копией, а если её нет, читает его целиком. Потом делает всё как при настоящей, только без стирания.	In the trial write the app compares the ECU with the copy, or reads it whole if there is none. Then it does everything a real write does, only without erasing.
+Записать: держите 3 секунды	Write: hold for 3 seconds
+Сначала введите {}	First type {}
+// ui/EcuFlashUi.kt
+Этот файл не изменён: такой же уже был в блоке {}. Если он там и сейчас, записывать будет нечего.	This file is unchanged: the ECU {} already held the same one. If it is still there, there will be nothing to write.
+Поменяйте что-нибудь в редакторе и сохраните: правки попадут в новый файл.	Change something in the editor and save: the edits go into a new file.
+Правки редактор сохранил в другой файл. Записать его?	The editor saved your edits in another file. Write that one?
+// ecuflash/FlashRules.kt
+в блоке уже точно такая прошивка, записывать нечего. Правки редактор сохраняет в новый файл, в его имени есть edit: записывайте его	the ECU already has exactly this ROM, there is nothing to write. The editor saves edits in a new file, with “edit” in its name: write that one
+// service/LogUpload.kt
+Сообщение: {}	Message: {}
+// ui/LogUploadUi.kt
+Блок здесь не подключается, а другая программа его видит? Напишите, какая это программа и какой ID она показала.	This app cannot connect to the ECU but another program can? Say which program it is and what ID it showed.
+// ui/LogUploadUi.kt
+Что случилось или ID блока	What happened, or the ECU ID
+// ui/EcuFlashUi.kt
+Аккумулятор заряжен, зарядное с него снято	Battery charged, its charger taken off
+Если с кабелем экран сам что-то нажимает, не продолжайте. Так уже было от зарядного на аккумуляторе: его сняли, и всё прошло.	If the screen presses things by itself with the cable in, do not go on. It has happened because of a charger on the battery: it was taken off and it all stopped.
+// ecuflash/FlashRules.kt
+напряжение # В, а нужно хотя бы #: зарядите аккумулятор	the voltage is # V and at least # is needed: charge the battery

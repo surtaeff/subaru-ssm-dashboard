@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kg.forester.sg.service.TouchStats
+import kg.forester.sg.ssm.SsmTrace
 
 /**
  * The window's room on the app's canvas ([carDensity]). LocalConfiguration says it in the window's own dp, which are
@@ -183,8 +185,16 @@ fun Window.dragsLikeFinger() {
     if (inner !is FingerCallback) callback = FingerCallback(inner)
 }
 
+/** Of all the app's windows together. */
+private val touches = TouchStats { SsmTrace.log(it, keep = true) }
+
 private class FingerCallback(private val inner: Window.Callback) : Window.Callback by inner {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touches.down(event.eventTime)
+            MotionEvent.ACTION_POINTER_DOWN -> touches.more(event.pointerCount)
+            MotionEvent.ACTION_UP -> touches.up(event.eventTime)
+        }
         val finger = event.asFinger() ?: return inner.dispatchTouchEvent(event)
         return try { inner.dispatchTouchEvent(finger) } finally { finger.recycle() }
     }

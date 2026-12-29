@@ -1827,6 +1827,8 @@ class EcuService : Service() {
         var noEchoRounds = 0
         /** The reason «K-line OBD try skipped» was last logged with in this connection. */
         var obdSkipTold = ""
+        // that the engine unit was asked for at the other addresses is logged once per connection
+        var othersTold = false
         // the K-line already held low once for that silent ECU: the next silent round reopens the cable
         var lineHeldLow = false
         // the pre-1999 SSM1 probes of this session (1953 baud GET_ID, see SsmP1Probe.Policy)
@@ -1871,7 +1873,11 @@ class EcuService : Service() {
             if (transport.passive) { passiveRound(transport, EcuParams.pollAddresses, emptySet()); continue }
             val answer = EcuLink.mutex.withLock {
                 client.init() ?: (transport as? kg.forester.sg.ssm.KLineTransport)?.let { k ->
-                    client.initAt(kg.forester.sg.ssm.EngineAddr.others(k.engine, Repo.settings.lastRomId.isNotEmpty() || kg.forester.sg.data.CarKind.other.value, k.heardEcho, silentRounds))
+                    val more = kg.forester.sg.ssm.EngineAddr.others(k.engine, Repo.settings.lastRomId.isNotEmpty(), k.heardEcho, silentRounds, kg.forester.sg.data.CarKind.other.value)
+                    val at = k.engine
+                    client.initAt(more).also {
+                        if (more.isNotEmpty() && !othersTold) { othersTold = true; SsmTrace.log("K-line: no engine unit at %02X, asked at %s too: ${if (it == null) "silence" else "an answer"}".format(at, more.joinToString(" ") { a -> "%02X".format(a) })) }
+                    }
                 }
             }
             if (answer == null && transport.passive) continue

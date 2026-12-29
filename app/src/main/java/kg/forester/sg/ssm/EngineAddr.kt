@@ -11,8 +11,13 @@ object EngineAddr {
     /**
      * The addresses to try after the init at [at] went unanswered in silent round [round] (from 0): in the first and every
      * third, each costs 0.6 s. None on a line that carries nothing ([echo] false: the ignition off, no car), and none for
-     * a car [known] to answer at 0x10 or to be no Subaru.
+     * [otherMake]. The last ECU [known] to answer at 0x10: its silence is mostly the ignition, so its own address has the
+     * first round alone. But it may be another car on the same phone: with a unit from the bench remembered, beta38
+     * never asked the next one there anywhere else (166 inits at 10, a log of 2026-12-30).
      */
-    fun others(at: Int, known: Boolean, echo: Boolean, round: Int): List<Int> =
-        if (!echo || (known && at == SsmClient.ECU) || round % 3 != 0) emptyList() else ALL - at
+    fun others(at: Int, known: Boolean, echo: Boolean, round: Int, otherMake: Boolean = false): List<Int> = when {
+        !echo || (otherMake && at == SsmClient.ECU) -> emptyList()
+        known && at == SsmClient.ECU -> if (round % 4 == 1) ALL - at else emptyList()
+        else -> if (round % 3 == 0) ALL - at else emptyList()
+    }
 }

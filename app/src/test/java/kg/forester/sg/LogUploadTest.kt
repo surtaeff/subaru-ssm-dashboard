@@ -228,7 +228,7 @@ class LogUploadTest {
 
     @Test fun theButtonsSendOutlivesTheScreenAndIsTried() {
         val ui = text("ui/LogUploadUi.kt")
-        assertTrue(ui.contains("LogUpload.sendManual(ctx, p)"))
+        assertTrue(ui.contains("LogUpload.sendManual(ctx, p, note)"))
         assertTrue(ui.contains("LogUpload.manual.collectAsState()"))
         assertFalse("no send in the screen's own scope", ui.contains("LogUpload.sendNow"))
         val svc = text("service/EcuService.kt")

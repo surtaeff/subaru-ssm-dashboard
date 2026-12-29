@@ -347,9 +347,21 @@ object RomFiles {
         else -> null
     }
 
+    private fun stem(name: String) = name.substringAfterLast('/').substringBeforeLast('.').replace(Regex("""-edit\d+$"""), "").replace(Regex("""[^\p{L}\p{N} _.()-]"""), "").trim('.', ' ').ifEmpty { "rom" }
+
+    /** A long [name] by its end: «edit1» stands there, and it is what tells the file from the one it was made of. */
+    fun tail(name: String, most: Int = 26): String = if (name.length <= most) name else "…" + name.takeLast(most - 1)
+
+    /** Of the files [all], those with edits saved from [name], the newest number first; [name] itself is not one. */
+    fun editsOf(name: String, all: List<String>): List<String> {
+        val own = Regex(Regex.escape(stem(name)) + """-edit(\d+)\.bin""", RegexOption.IGNORE_CASE)
+        return all.filter { !it.equals(name, true) }.mapNotNull { n -> own.matchEntire(n)?.let { n to (it.groupValues[1].toIntOrNull() ?: 0) } }
+            .sortedByDescending { it.second }.map { it.first }
+    }
+
     /** "stock.bin" to "stock-edit1.bin", the next number that is free: the original and the earlier copies stay. */
     fun nextName(name: String, taken: Set<String>): String {
-        val stem = name.substringAfterLast('/').substringBeforeLast('.').replace(Regex("""-edit\d+$"""), "").replace(Regex("""[^\p{L}\p{N} _.()-]"""), "").trim('.', ' ').ifEmpty { "rom" }
+        val stem = stem(name)
         var n = 1
         while (taken.any { it.equals("$stem-edit$n.bin", true) }) n++
         return "$stem-edit$n.bin"
