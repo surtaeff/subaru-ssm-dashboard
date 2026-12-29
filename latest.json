@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta38",
- "name": "1.0-beta38",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta38/subaru-ssm-dashboard.apk",
- "size": 90625469,
- "notes": "Откаты зажигания видны прямо на таблицах в редакторе прошивок. На странице «Лог» есть кнопка «Начать запись». На старых ЭБУ (SSM1) лог больше не должен рваться на мелкие файлы.",
+ "tag": "v1.0-beta39",
+ "name": "1.0-beta39",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta39/subaru-ssm-dashboard.apk",
+ "size": 90633038,
+ "notes": "Приложение впервые прочитало прошивку настоящего ЭБУ. Кнопка «Записать в блок» больше не срабатывает от простого касания, если в телефоне отключены анимации. После отправки журнала видно, ушёл ли он.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "1764db789455d0f638bfd1e150ad244862cf0a4700af31263a0c611509b509dd"
+ "sha256": "b3347ccd129160aae7c9713cd503e3ccc0fcda75fcd4bebad95abc7686f9dd1d"
 }
