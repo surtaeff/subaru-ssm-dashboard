@@ -244,6 +244,93 @@ class RefillBookTest {
         }
     }
 
+    // ---- the level the driver wrote in, and refills older than it
+
+    /** Gas: 40 l written in at 5 000, a tank of 48. */
+    private val told = TankCounters(40.0, 0.0, 0.0, false, true, 1.2, 0.0, levelMs = 5_000)
+
+    private fun gasChange(c: TankCounters, before: List<Refill>, was: Refill?, now: Refill?): Pair<TankCounters, List<String>> {
+        val after = (before.filter { it.id != (was ?: now)?.id } + listOfNotNull(now)).sortedByDescending { it.timeMs }
+        return RefillBook.afterChange(c, before, after, was, now, 48.0, true, false)
+    }
+
+    @Test fun oldRefillsMadeGasLeaveTheTypedLevelAlone() {
+        // the gas system set up, the litres in its tank written in, then the old refills changed from petrol to gas
+        val old = refill(1, 1_000, 30.0, false, gas = true)
+        val (c, notes) = gasChange(told, emptyList(), null, old)
+        assertEquals(told, c)
+        assertTrue(notes.toString(), notes.single().contains("не изменился"))
+        // the wrong one, put back; its litres corrected; deleted: the level is still the driver's
+        assertEquals(told, gasChange(told, listOf(old), old, null).first)
+        assertEquals(told, gasChange(told, listOf(old), old, old.copy(liters = 15.0)).first)
+        // nothing of the level in it: nothing to say
+        assertTrue(gasChange(told, listOf(old), old, old.copy(pricePerL = 40.0)).second.isEmpty())
+    }
+
+    @Test fun aRefillAfterTheTypedLevelStillMovesIt() {
+        val new = refill(2, 6_000, 5.0, false, gas = true)
+        assertEquals(45.0, gasChange(told, emptyList(), null, new).first.atRefillL, 1e-9)
+        val with = told.copy(atRefillL = 45.0)
+        assertEquals(43.0, gasChange(with, listOf(new), new, new.copy(liters = 3.0)).first.atRefillL, 1e-9)
+        // its date put before the driver's figure: it is in that figure
+        assertEquals(40.0, gasChange(with, listOf(new), new, new.copy(timeMs = 4_000)).first.atRefillL, 1e-9)
+    }
+
+    @Test fun whatDidntFitTheTankComesOffFirst() {
+        // no typed level: 30 l on 40 in a tank of 48, and back again. It was 18 l then
+        val c0 = told.copy(levelMs = 0)
+        val r = refill(1, 1_000, 30.0, false, gas = true)
+        val full = gasChange(c0, emptyList(), null, r).first
+        assertEquals(48.0, full.atRefillL, 1e-9)
+        assertEquals(22.0, full.overL, 1e-9)
+        assertEquals(c0, gasChange(full, listOf(r), r, null).first)
+        // less by a part of it only
+        assertEquals(45.0, gasChange(full, listOf(r), r, r.copy(liters = 5.0)).first.atRefillL, 1e-9)
+        // the same for a refill just added and deleted
+        val added = add(counters(atRefill = 55.0, sinceRefill = 0.0), 20.0, false, 3_000)
+        assertEquals(60.0, added.counters.atRefillL, 1e-9)
+        assertEquals(15.0, added.counters.overL, 1e-9)
+        assertEquals(55.0, RefillBook.afterChange(added.counters, listOf(added.row), emptyList(), added.row, null, 60.0, false, false).first.atRefillL, 1e-9)
+        // the next refill starts from what is in the tank
+        assertEquals(0.0, add(added.counters.copy(usedSinceRefillL = 30.0), 10.0, false, 4_000).counters.overL, 0.0)
+    }
+
+    @Test fun aRefillEnteredWithATimeBeforeTheTypedLevel() {
+        // poured in, the level written in, the refill entered after that with its own time
+        val part = add(counters(atRefill = 40.0, sinceRefill = 2.0).copy(levelMs = 5_000), 15.0, false, 4_000, since = 3.0)
+        assertEquals(40.0, part.counters.atRefillL, 0.0)
+        assertEquals(2.0, part.counters.usedSinceRefillL, 0.0)
+        assertTrue(part.levelKept)
+        assertTrue(part.note, part.note.contains("не изменился"))
+        // a full one calibrates as ever, the level stays the driver's
+        val full = add(counters(atRefill = 58.0, sinceRefill = 2.0, sinceFull = 43.0).copy(levelMs = 5_000), 44.0, true, 4_000, since = 3.0)
+        assertEquals(58.0, full.counters.atRefillL, 0.0)
+        assertEquals(2.0, full.counters.usedSinceRefillL, 0.0)
+        assertEquals(3.0, full.counters.usedSinceFullL, 0.0)
+        assertEquals(40.0, full.row.odoComputedL, 0.0)
+        assertEquals(1.1, full.counters.k, 1e-9)
+        assertTrue(full.levelKept)
+        // after it: as before
+        assertFalse(add(counters().copy(levelMs = 2_000), 34.0, true, 3_000).levelKept)
+    }
+
+    @Test fun marksOfFullBeforeTheTypedLevel() {
+        val r = refill(1, 1_000, 30.0, false, gas = true)
+        val (c, notes) = gasChange(told, listOf(r), r, r.copy(full = true))
+        // full then, not now
+        assertEquals(40.0, c.atRefillL, 0.0)
+        assertFalse(c.hadFull)
+        assertFalse(notes.toString(), notes.any { it.contains("Проверьте") || it.contains("считается от полного") })
+        // without a typed level the driver is still asked to look at it
+        assertTrue(gasChange(told.copy(levelMs = 0, hadFull = true), listOf(r.copy(full = true)), r.copy(full = true), null).second.any { it.contains("Проверьте") })
+    }
+
+    @Test fun theTimeOfTheTypedLevelFromAWrongClock() {
+        assertEquals(5_000L, RefillBook.levelTime(5_000, 9_000))
+        assertEquals(0L, RefillBook.levelTime(50_000, 9_000))
+        assertEquals(0L, RefillBook.levelTime(0, 9_000))
+    }
+
     @Test fun theSuggestionOfAFullRefill() {
         // the full one of id 2: 50 in since the full one before, 48 counted at k 1.1 → 1.1 × 50/48
         val s = RefillBook.suggestion(journal[2], journal, 1.3, FuelCal.K_RANGE, FuelCal.MIN_COMPUTED_L)

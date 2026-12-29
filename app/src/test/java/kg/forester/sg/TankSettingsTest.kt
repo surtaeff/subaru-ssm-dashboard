@@ -70,6 +70,23 @@ class TankSettingsTest {
         assertFalse("nor after a restart", Settings.over(prefs).levelGuessed)
     }
 
+    /** The refills older than the driver's figure must not move it (see RefillBook), so its time is kept with it. */
+    @Test fun theDriversLevelKeepsItsTime() {
+        val s = Settings.over(prefs)
+        assertEquals(0L, s.fuelLevelMs)
+        assertEquals(0L, s.lpgLevelMs)
+        s.fuelOverL = 5.0; s.lpgOverL = 6.0; s.lpgUsedSinceRefillL = 7.0
+        val from = System.currentTimeMillis()
+        s.levelEntered(20.0)
+        s.lpgLevelEntered(30.0)
+        assertTrue(s.fuelLevelMs in from..System.currentTimeMillis())
+        assertTrue(s.lpgLevelMs in from..System.currentTimeMillis())
+        assertEquals(30.0, s.lpgAtRefillL, 0.0)
+        assertEquals(0.0, s.lpgUsedSinceRefillL, 0.0)
+        assertEquals(0.0, s.fuelOverL, 0.0)
+        assertEquals(0.0, s.lpgOverL, 0.0)
+    }
+
     @Test fun aFullTankOfUnknownSizeWaitsForTheSize() {
         CarKind.other.value = true
         val s = Settings.over(prefs)

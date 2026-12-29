@@ -80,6 +80,10 @@ data class TankCounters(
     val levelKnown: Boolean,
     val k: Double,
     val oddK: Double,
+    /** When the driver wrote the level in, 0 = not known. What was poured in before that is in their figure already. */
+    val levelMs: Long = 0L,
+    /** Litres the last refill put over a full tank: counted out of [atRefillL], taken first when that refill shrinks or goes. */
+    val overL: Double = 0.0,
 )
 
 /** What a full refill tells of the coefficient: litres put in against litres counted, and the k that would match. */
@@ -103,7 +107,10 @@ object RefillBook {
     /** [TankCounters.atRefillL] of a level nobody knows. */
     private const val UNKNOWN_L = -1.0
 
-    data class Added(val counters: TankCounters, val row: Refill, val note: String, val journalOnly: Boolean)
+    data class Added(val counters: TankCounters, val row: Refill, val note: String, val journalOnly: Boolean, val levelKept: Boolean = false)
+
+    /** The saved time of the driver's level; one from a clock that ran ahead would make every refill older than it. */
+    fun levelTime(savedMs: Long, nowMs: Long): Long = if (savedMs in 1..nowMs) savedMs else 0L
 
     /** Units of a fuel in the notes. */
     private fun unit(gas: Boolean, methane: Boolean) = if (gas && methane) "м³" else "л"
@@ -131,28 +138,40 @@ object RefillBook {
                 else "Заправка раньше последней в журнале: записана, коэффициент не пересчитан"
             return Added(next, row, (listOf(head) + notes).joinToString(". "), true)
         }
-        val after = since.coerceIn(0.0, c.usedSinceRefillL.coerceAtLeast(0.0))
+        val known = c.atRefillL >= 0 && c.levelKnown
+        // the driver wrote the level in after this refill: it is in that figure, which stays as it is
+        val kept = known && timeMs < c.levelMs
+        // the count since the level began after the refill then, the one since the full tank holds both
+        val after = since.coerceIn(0.0, (if (kept) c.usedSinceFullL else c.usedSinceRefillL).coerceAtLeast(0.0))
         val computedAt = (c.usedSinceFullL - after).coerceAtLeast(0.0)
         val row = Refill(timeMs = timeMs, liters = liters, pricePerL = price, full = full, odoComputedL = computedAt, gas = gas, kBefore = c.k)
-        val known = c.atRefillL >= 0 && c.levelKnown
         val leftAt = if (known) (c.atRefillL - (c.usedSinceRefillL - after)).coerceAtLeast(0.0) else 0.0
         if (full) {
             // litres put in since the previous full tank: this one and the partial ones in between
             val actual = liters + journal.takeWhile { !it.full }.sumOf { it.liters }
             val r = FuelCal.step(c.k, actual, computedAt, c.hadFull, c.oddK, range, minComputed, minActual)
+            val note = calibrationNote(r, actual, computedAt, gas, u)
+            if (kept) {
+                val next = c.copy(usedSinceFullL = after, hadFull = true, k = r.k, oddK = r.oddK)
+                return Added(next, row, note.trimEnd('.') + ". " + keptNote(gas), false, levelKept = true)
+            }
             val next = c.copy(
                 atRefillL = if (usable > 0) usable else if (known) leftAt + liters else UNKNOWN_L,
                 usedSinceRefillL = after, usedSinceFullL = after,
-                hadFull = true, levelKnown = gas || usable > 0 || known, k = r.k, oddK = r.oddK,
+                hadFull = true, levelKnown = gas || usable > 0 || known, k = r.k, oddK = r.oddK, overL = 0.0,
             )
-            return Added(next, row, calibrationNote(r, actual, computedAt, gas, u), false)
+            return Added(next, row, note, false)
         }
-        if (!known) return Added(c.copy(atRefillL = UNKNOWN_L, usedSinceRefillL = after, levelKnown = gas), row, unknownNote(liters, gas, u), false)
+        if (kept) return Added(c, row, "Добавлено ${fmt(liters)} $u. " + keptNote(gas), false, levelKept = true)
+        if (!known) return Added(c.copy(atRefillL = UNKNOWN_L, usedSinceRefillL = after, levelKnown = gas, overL = 0.0), row, unknownNote(liters, gas, u), false)
         val level = (leftAt + liters).let { if (usable > 0) it.coerceAtMost(usable) else it }
-        val next = c.copy(atRefillL = level, usedSinceRefillL = after)
+        val next = c.copy(atRefillL = level, usedSinceRefillL = after, overL = leftAt + liters - level)
         val where = if (gas) "В баллоне" else "В баке"
         return Added(next, row, "Добавлено ${fmt(liters)} $u. $where ≈ ${fmt(level, 0)} $u", false)
     }
+
+    private fun keptNote(gas: Boolean) = if (gas) "Остаток в баллоне не изменился: вы вписали его позже этой заправки"
+        else "Остаток в баке не изменился: вы вписали его позже этой заправки"
 
     /** A part of a tank on a level nobody knew. */
     private fun unknownNote(liters: Double, gas: Boolean, u: String) =
@@ -185,8 +204,11 @@ object RefillBook {
         }
     }
 
-    /** The litres of the partial refills since the last full one ([list] newest first): what the level was built of. */
-    fun windowSum(list: List<Refill>): Double = list.takeWhile { !it.full }.sumOf { it.liters }
+    /**
+     * The litres of the partial refills since the last full one ([list] newest first), and since the driver wrote the
+     * level in ([sinceMs]): what the level was built of.
+     */
+    fun windowSum(list: List<Refill>, sinceMs: Long = 0L): Double = list.takeWhile { !it.full && it.timeMs >= sinceMs }.sumOf { it.liters }
 
     /**
      * The counters after a refill of this fuel was changed or deleted: [before] and [after] are this fuel's journal
@@ -194,7 +216,9 @@ object RefillBook {
      * coefficient never changes here. A partial refill since the last full one moves the level by its litres. When
      * the last full refill is another one after the change, the next calibration would compare the wrong stretch:
      * it is skipped (the next full tank starts over), except for the newest refill marked full now, which starts the
-     * stretch itself.
+     * stretch itself. A level the driver wrote in ([TankCounters.levelMs]) holds everything poured in before it: such
+     * refills are history for the level (someone set the gas up, wrote its litres in, then changed the old refills from
+     * petrol to gas, and every change moved the litres).
      */
     fun afterChange(c: TankCounters, before: List<Refill>, after: List<Refill>, was: Refill?, now: Refill?, usable: Double, gas: Boolean, methane: Boolean): Pair<TankCounters, List<String>> {
         val u = unit(gas, methane)
@@ -203,25 +227,33 @@ object RefillBook {
         val moved = fullBefore?.id != fullAfter?.id || fullBefore?.timeMs != fullAfter?.timeMs
         val notes = ArrayList<String>()
         if (!moved) {
-            val d = windowSum(after) - windowSum(before)
-            if (abs(d) > 1e-9 && c.atRefillL >= 0) {
-                val level = (c.atRefillL + d).coerceAtLeast(0.0).let { if (usable > 0) it.coerceAtMost(usable) else it }
-                notes += (if (gas) "Остаток в баллоне" else "Остаток в баке") + " поправлен на ${if (d > 0) "+" else "−"}${fmt(abs(d))} $u"
-                return c.copy(atRefillL = level) to notes
+            val d = windowSum(after, c.levelMs) - windowSum(before, c.levelMs)
+            if (c.atRefillL < 0) return c to notes
+            if (abs(d) > 1e-9) {
+                // what didn't fit the tank goes before what did, or a refill put in by mistake and taken back would
+                // leave less than there was (40 + 30 in a tank of 48, then − 30: 18)
+                val sum = (c.atRefillL + c.overL + d).coerceAtLeast(0.0)
+                val level = if (usable > 0) sum.coerceAtMost(usable) else sum
+                val shown = level - c.atRefillL
+                if (abs(shown) > 1e-9) notes += (if (gas) "Остаток в баллоне" else "Остаток в баке") + " поправлен на ${if (shown > 0) "+" else "−"}${fmt(abs(shown))} $u"
+                return c.copy(atRefillL = level, overL = sum - level) to notes
             }
+            if (abs(windowSum(after) - windowSum(before)) > 1e-9) notes += keptNote(gas)
             return c to notes
         }
-        val markedFull = was != null && now != null && now.full && !was.full && after.firstOrNull()?.id == now.id && fullAfter?.id == now.id
+        // the driver's figure is newer than both marks: it stands, whatever they say now
+        val told = c.atRefillL >= 0 && maxOf(fullBefore?.timeMs ?: 0L, fullAfter?.timeMs ?: 0L) < c.levelMs
+        val markedFull = !told && was != null && now != null && now.full && !was.full && after.firstOrNull()?.id == now.id && fullAfter?.id == now.id
         if (markedFull) {
             notes += "Заправка отмечена «до полного»: остаток считается от полного " + (if (gas) "баллона" else "бака") +
                 ", следующая калибровка — от этой заправки"
             return c.copy(
                 atRefillL = if (usable > 0) usable else c.atRefillL, usedSinceFullL = c.usedSinceRefillL, hadFull = true,
-                levelKnown = usable > 0 || c.levelKnown, oddK = 0.0,
+                levelKnown = usable > 0 || c.levelKnown, oddK = 0.0, overL = 0.0,
             ) to notes
         }
         notes += "Отметка «до полного» в журнале изменилась: следующая заправка до полного начнёт новый отсчёт, коэффициент по ней не изменится"
-        if (c.atRefillL >= 0) notes += if (gas) "Проверьте остаток газа в настройках ГБО" else "Проверьте остаток в баке («Сейчас в баке» в настройках)"
+        if (c.atRefillL >= 0 && !told) notes += if (gas) "Проверьте остаток газа в настройках ГБО" else "Проверьте остаток в баке («Сейчас в баке» в настройках)"
         return c.copy(hadFull = false, oddK = 0.0) to notes
     }
 
@@ -251,8 +283,8 @@ object RefillBook {
     private val s get() = Repo.settings
 
     fun counters(gas: Boolean): TankCounters = if (gas)
-        TankCounters(s.lpgAtRefillL, s.lpgUsedSinceRefillL, s.lpgUsedSinceFullL, s.lpgHadFull, true, s.lpgK, s.lpgOddK)
-    else TankCounters(s.fuelAtRefillL, s.usedSinceRefillL, s.usedSinceFullL, s.hadFullRefill, s.fuelLevelKnown, s.fuelK, s.fuelOddK)
+        TankCounters(s.lpgAtRefillL, s.lpgUsedSinceRefillL, s.lpgUsedSinceFullL, s.lpgHadFull, true, s.lpgK, s.lpgOddK, levelTime(s.lpgLevelMs, System.currentTimeMillis()), s.lpgOverL)
+    else TankCounters(s.fuelAtRefillL, s.usedSinceRefillL, s.usedSinceFullL, s.hadFullRefill, s.fuelLevelKnown, s.fuelK, s.fuelOddK, levelTime(s.fuelLevelMs, System.currentTimeMillis()), s.fuelOverL)
 
     /** Writes what changed only: the tracker adds its burn to the used-since counters every 30 s. */
     private fun store(gas: Boolean, was: TankCounters, c: TankCounters) {
@@ -263,6 +295,7 @@ object RefillBook {
             if (c.hadFull != was.hadFull) s.lpgHadFull = c.hadFull
             if (c.k != was.k) s.lpgK = c.k
             if (c.oddK != was.oddK) s.lpgOddK = c.oddK
+            if (c.overL != was.overL) s.lpgOverL = c.overL
         } else {
             if (c.atRefillL != was.atRefillL) s.fuelAtRefillL = c.atRefillL
             if (c.usedSinceRefillL != was.usedSinceRefillL) s.usedSinceRefillL = c.usedSinceRefillL
@@ -271,6 +304,7 @@ object RefillBook {
             if (c.levelKnown != was.levelKnown) s.fuelLevelKnown = c.levelKnown
             if (c.k != was.k) s.fuelK = c.k
             if (c.oddK != was.oddK) s.fuelOddK = c.oddK
+            if (c.overL != was.overL) s.fuelOverL = c.overL
             // a new count from a full tank with nothing calibrated: no reason to keep the old injector size
             if (c.k == 1.0 && c.oddK == 0.0 && c.usedSinceFullL < 1.0) s.naInjectorCc = FuelCalc.NA_CC
         }
@@ -300,7 +334,7 @@ object RefillBook {
             val r = add(c, liters, price, full, timeMs, gas, s.lpgMethane, usable(gas), since, journal, range(gas), minComputed(gas), minActual(gas))
             store(gas, c, r.counters)
             Repo.db.addRefill(r.row)
-            if (!gas && full && !r.journalOnly && !s.tankEntered && (s.tankL > 0 || guessed || r.counters.atRefillL < 0)) s.fullOfDefaultTank()
+            if (!gas && full && !r.journalOnly && !r.levelKept && !s.tankEntered && (s.tankL > 0 || guessed || r.counters.atRefillL < 0)) s.fullOfDefaultTank()
             if (guessed && !full && !r.journalOnly) unknownNote(liters, gas, unit(gas, false)) else r.note
         }
         Repo.touch()

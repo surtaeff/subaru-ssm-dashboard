@@ -305,7 +305,7 @@ internal fun LpgSettings() {
         f.left?.let { v ->
             // what the tracker counted up to now goes first, then the level starts from what the driver says
             RefillBook.flush?.invoke()
-            synchronized(RefillBook.lock) { s.lpgAtRefillL = v; s.lpgUsedSinceRefillL = 0.0 }
+            synchronized(RefillBook.lock) { s.lpgLevelEntered(v) }
         }
         d.saved()
         Repo.touch()

@@ -158,8 +158,17 @@ class Settings private constructor(
 
     /** The driver says there are [l] litres in the tank now. */
     fun levelEntered(l: Double) {
-        p.edit().putFloat("fuelAtRefill", l.toFloat()).putFloat("usedSinceRefill", 0f).putBoolean("fuelKnown", true).putBoolean("fuelGuess", false).apply()
+        p.edit().putFloat("fuelAtRefill", l.toFloat()).putFloat("usedSinceRefill", 0f).putBoolean("fuelKnown", true).putBoolean("fuelGuess", false)
+            .putLong("fuelLevelMs", System.currentTimeMillis()).putFloat("fuelOver", 0f).apply()
     }
+
+    /** When [levelEntered] was last: refills older than it are in its litres (see RefillBook.afterChange); 0 = not known. */
+    val fuelLevelMs: Long get() = p.getLong("fuelLevelMs", 0L)
+
+    /** See TankCounters.overL. */
+    var fuelOverL: Double
+        get() = p.getFloat("fuelOver", 0f).toDouble()
+        set(v) = p.edit().putFloat("fuelOver", v.toFloat()).apply()
 
     var pricePerL: Double
         get() = p.getFloat("price", 82f).toDouble()
@@ -290,6 +299,19 @@ class Settings private constructor(
     var lpgAtRefillL: Double
         get() = p.getFloat("lpgAtRefill", -1f).toDouble()
         set(v) = p.edit().putFloat("lpgAtRefill", v.toFloat()).apply()
+
+    /** The driver says there are [l] litres (m³) of gas now. */
+    fun lpgLevelEntered(l: Double) {
+        p.edit().putFloat("lpgAtRefill", l.toFloat()).putFloat("lpgUsedSinceRefill", 0f)
+            .putLong("lpgLevelMs", System.currentTimeMillis()).putFloat("lpgOver", 0f).apply()
+    }
+
+    /** As [fuelLevelMs], for gas. */
+    val lpgLevelMs: Long get() = p.getLong("lpgLevelMs", 0L)
+
+    var lpgOverL: Double
+        get() = p.getFloat("lpgOver", 0f).toDouble()
+        set(v) = p.edit().putFloat("lpgOver", v.toFloat()).apply()
 
     var lpgUsedSinceRefillL: Double
         get() = p.getFloat("lpgUsedSinceRefill", 0f).toDouble()

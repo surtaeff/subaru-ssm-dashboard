@@ -124,7 +124,7 @@ fun RefillEditDialog(r: Refill, onClose: () -> Unit, onDone: (String) -> Unit) {
             } else T(applied, 13.sp, C.Green)
         }
         Spacer(Modifier.height(6.dp))
-        T("Коэффициент при изменении не пересчитывается. Остаток поправится на разницу литров, если заправка после последней полной", 12.sp, C.Sub)
+        T("Коэффициент при изменении не пересчитывается. Остаток поправится на разницу литров, если заправка новее последней полной и остатка, который вы вписали сами", 12.sp, C.Sub)
         if (error.isNotEmpty()) T(error, 13.sp, C.Red)
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
