@@ -438,6 +438,13 @@ internal object StreamPlan {
      * Not in a stop for the codes ([codesStop]): the two together are a hole in the graphs (see [CodeParts]).
      */
     fun watchAtStart(sinceMs: Long, newList: Boolean, codesStop: Boolean = false): Boolean = newList || (sinceMs >= WATCH_AT_START_MS && !codesStop)
+    /**
+     * Whether a start reads watched ones apart: those not in the stream at all ([inStream] false), or the few [leftOut] of
+     * it because a request carries 64 addresses. The running stream is stopped for both ([watchApartDue]); up to beta36 the
+     * start read only the first, so the second were due again after every frame (746T4Z4J, 2026-12-29: 75 values a minute).
+     */
+    fun apartAtStart(inStream: Boolean, leftOut: Boolean, sinceMs: Long, newList: Boolean, codesStop: Boolean = false): Boolean =
+        (!inStream || leftOut) && watchAtStart(sinceMs, newList, codesStop)
     /** Just under the shortest usual gap of the transmission's turns ([TcuCalm.EVENT_GAP_MS]): each of those brings them too. */
     const val WATCH_AT_START_MS = 14_000L
 

@@ -1742,7 +1742,7 @@ class EcuService : Service() {
         // request of a quarter second each time, 4QGQ9K3N on beta24)
         val codesStop = load.codesStop
         load.codesStop = false
-        if ((!ecuWatch.answers || load.extras.dropped) && StreamPlan.watchAtStart(load.startMs - load.readMs, load.isNew, codesStop)) {
+        if (StreamPlan.apartAtStart(ecuWatch.answers && !load.extras.dropped, load.apart, load.startMs - load.readMs, load.isNew, codesStop)) {
             // what the stream has just brought (the guard's few of them) is not asked for again
             val had = load.frame?.takeIf { ecuWatch.answers && it.first === was && load.startMs - it.third in 0L..FRAME_FRESH_MS }
             if (had != null) ecuWatch.pollAlongside(client, had.first, had.second) else ecuWatch.poll(client)
