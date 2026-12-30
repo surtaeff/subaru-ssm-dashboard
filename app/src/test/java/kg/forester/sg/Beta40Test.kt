@@ -86,6 +86,9 @@ class Beta40Test {
         val mine = read(RomFacts.fixed(defs, sf5))
         assertEquals(3.178, mine.getValue("P12"), 1e-3)
         assertEquals(0.257, mine.getValue("P200"), 1e-3)
+        // the driver's own definition file has it right already: not scaled twice
+        val own = defs.map { if (it.id == "P12") it.copy(expr = kg.forester.sg.ssm.RrExpr.parse("x/65535*250")) else it }
+        assertEquals(3.178, read(RomFacts.fixed(own, sf5)).getValue("P12"), 1e-3)
         assertTrue("the others' list is left as it is", RomFacts.fixed(defs, "1B04400405") === defs)
         val service = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
         assertTrue("set before anybody sees the new ECU", service.indexOf("EcuParams.mafCounts = ") in 1 until service.indexOf("Repo.ecuInit.value = init\n"))

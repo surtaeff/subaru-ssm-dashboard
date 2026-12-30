@@ -17,11 +17,14 @@ object RomFacts {
     /** Where to look for the IAM byte besides the definitions' addresses. */
     fun iam(rom: String): List<Int> = if (rom.uppercase() == "1904400505") listOf(0x80224A) else emptyList()
 
-    /** [defs] with the airflow (RomRaider's P12) as this ROM counts it; what is worked out of it follows. */
+    /**
+     * [defs] with the airflow (RomRaider's P12) as this ROM counts it; what is worked out of it follows. One that isn't by
+     * the protocol's hundredth is left alone: it comes from the driver's own definition file, put right there already.
+     */
     fun fixed(defs: List<RrParam>, rom: String): List<RrParam> {
         val counts = mafCounts(rom)
         if (counts == MAF_COUNTS) return defs
         val k = (MAF_COUNTS / counts).toDouble()
-        return defs.map { p -> if (p.id != "P12") p else p.copy(expr = p.expr?.scaled(k), conversions = p.conversions.mapValues { it.value.scaled(k) }) }
+        return defs.map { p -> if (p.id != "P12" || p.expr?.eval(MAF_COUNTS.toDouble()) { _, _ -> null } != 1.0) p else p.copy(expr = p.expr?.scaled(k), conversions = p.conversions.mapValues { it.value.scaled(k) }) }
     }
 }
