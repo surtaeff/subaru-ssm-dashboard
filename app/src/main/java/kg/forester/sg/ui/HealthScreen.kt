@@ -116,7 +116,8 @@ private fun CheckTab() {
     val demo by Repo.demoOn.collectAsState()
     val turbo = Repo.guard.collectAsState().value.turboCar
     val old by Repo.ssm1.collectAsState()
-    val engine = remember(init, old, demo, turbo) { kg.forester.sg.ssm.EngineId.detect(ctx) }
+    val sizes by Repo.carVersion.collectAsState() // the driver may say the size (EngineId.sized)
+    val engine = remember(init, old, demo, turbo, sizes) { kg.forester.sg.ssm.EngineId.detect(ctx) }
     val own by kg.forester.sg.data.IdleOwn.chosen.collectAsState()
     val table = remember(engine, own) { kg.forester.sg.service.IdleRef.forEngine(engine)?.let { kg.forester.sg.service.IdleRef.own(it, own) } }
     // the row whose own norm is being set
@@ -573,10 +574,10 @@ internal fun KnockDetails() {
     val refills = rememberQuery(Unit) { runCatching { Repo.db.refills(gas = false) }.getOrDefault(emptyList()) }.value ?: emptyList()
     val iam = g.iam
     Row(verticalAlignment = Alignment.Bottom) {
-        T(iam?.let { "%.2f".format(it) } ?: "—", 34.sp, iam?.let { iamColor(it.toDouble()) } ?: C.Sub, FontWeight.Bold)
+        T(iam?.let { kg.forester.sg.data.IamScale.text(it) } ?: "—", 34.sp, iam?.let { iamColor(it.toDouble()) } ?: C.Sub, FontWeight.Bold)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.padding(bottom = 6.dp)) {
-            T("IAM", 13.sp, C.Sub)
+            T("IAM ${kg.forester.sg.data.tr(kg.forester.sg.data.IamScale.unit)}".trim(), 13.sp, C.Sub)
             T(when { iam == null -> "нет данных"; iam >= 0.95f -> "норма"; iam >= 0.75f -> "снижен"; else -> "низкий" }, 14.sp,
                 iam?.let { iamColor(it.toDouble()) } ?: C.Sub, FontWeight.Medium)
         }
@@ -612,7 +613,7 @@ internal fun KnockDetails() {
             Box(Modifier.size(8.dp).clip(CircleShape).background(iamColor(v)))
             Spacer(Modifier.width(8.dp))
             T(fmt.format(Date(t)), 13.sp, C.Sub, modifier = Modifier.width(roomFor(72.dp, 13f)), maxLines = 1)
-            T("%.2f".format(v), 15.sp, iamColor(v), FontWeight.SemiBold, Modifier.width(roomFor(52.dp, 15f)), maxLines = 1)
+            T(kg.forester.sg.data.IamScale.text(v.toFloat()), 15.sp, iamColor(v), FontWeight.SemiBold, Modifier.width(roomFor(52.dp, 15f)), maxLines = 1)
             T(refill?.let { "после заправки ${fmt.format(Date(it.timeMs))}" } ?: "", 12.sp, C.Sub, maxLines = 1)
         }
     }
@@ -689,7 +690,7 @@ internal fun WatchedDetails() {
 @Composable
 private fun WatchedList() {
     listOf(
-        Triple(Lucide.Flame, "Детонация", "IAM ниже 0,75, −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает"),
+        Triple(Lucide.Flame, "Детонация", "IAM ниже 0,75 (12 из 16), −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает"),
         Triple(Lucide.Droplets, "Смесь", "ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция на пределе или качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе"),
         Triple(Lucide.Fan, "Наддув", "перенаддув и крип, отсечка топлива, езда на пружине, недобор цели при соленоиде на пределе, плавающий наддув, точка выхода на наддув уехала вверх, бедная смесь под наддувом, турботаймер"),
         Triple(Lucide.Gauge, "Холостой ход", "плавающие, высокие или низкие обороты, AVCS не возвращается, слабое разрежение"),

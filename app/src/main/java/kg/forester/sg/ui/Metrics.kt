@@ -12,6 +12,7 @@ import com.composables.icons.lucide.*
 import kg.forester.sg.data.shownKmh
 import kg.forester.sg.data.Derived
 import kg.forester.sg.data.DistanceUnits
+import kg.forester.sg.data.IamScale
 import kg.forester.sg.data.Mixture
 import kg.forester.sg.service.RulesHost
 import kg.forester.sg.data.Scales
@@ -84,6 +85,8 @@ class Indicator(
      * names are lambda. Kept in AFR like everything kept (the trip's min and max, the log).
      */
     val mixture: Boolean = false,
+    /** The IAM: [source] gives a share of 1, the driver may see it out of 16 ([IamScale]). */
+    private val iam: Boolean = false,
     /** A real λ to show in lambda mode instead of AFR / 14.7 (a wideband controller's own, whatever its stoichiometry). */
     private val lambdaSource: ((MetricCtx) -> Float?)? = null,
     /** The value is the last one read and may have changed since: drawn dimmed (the gear between two reads). */
@@ -96,10 +99,11 @@ class Indicator(
     val read: (MetricCtx) -> Float? = when {
         kind != null -> { c -> source(c)?.let { DistanceUnits.shown(kind, it) } }
         mixture -> { c -> if (!Mixture.lambda) source(c) else lambdaSource?.invoke(c) ?: Mixture.shown(source(c)) }
+        iam -> { c -> source(c)?.let(IamScale::shown) }
         else -> source
     }
-    val unit: String get() = kind?.let { if (it == DistanceUnits.Kind.PRESSURE) DistanceUnits.unitShown(fixedUnit) else DistanceUnits.unit(it) } ?: unitNow?.invoke() ?: if (mixture) Mixture.unit(fixedUnit) else fixedUnit
-    val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: if (lambdaNow) Mixture.shown(b) else b }
+    val unit: String get() = kind?.let { if (it == DistanceUnits.Kind.PRESSURE) DistanceUnits.unitShown(fixedUnit) else DistanceUnits.unit(it) } ?: unitNow?.invoke() ?: if (iam) IamScale.unit else if (mixture) Mixture.unit(fixedUnit) else fixedUnit
+    val warnBelow: Float? get() = fixedBelow?.let { b -> kind?.let { DistanceUnits.shown(it, b) } ?: if (iam) IamScale.shown(b) else if (lambdaNow) Mixture.shown(b) else b }
     private val fixedUnit = unit
     private val fixedBelow = warnBelow
     private val fixedTitle = title
@@ -112,11 +116,11 @@ class Indicator(
     val mark: String get() = markNow?.invoke() ?: ""
     val title: String get() = name + mark
     val short: String get() = (namesNow?.invoke()?.second ?: if (mixture) Mixture.label(fixedShort) else fixedShort) + mark
-    val format: String get() = if (mixture) Mixture.format(fixedFormat) else DistanceUnits.format(kind, fixedFormat)
+    val format: String get() = if (iam) IamScale.format else if (mixture) Mixture.format(fixedFormat) else DistanceUnits.format(kind, fixedFormat)
     private val pressure = kind == DistanceUnits.Kind.PRESSURE
     val min: Float get() = if (pressure) DistanceUnits.pressure(fixedMin) else if (lambdaNow) Mixture.shown(fixedMin) else fixedMin
     private val fixedMax = max
-    val max: Float get() = maxNow?.invoke()?.let { if (pressure) DistanceUnits.pressure(it) else it } ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
+    val max: Float get() = maxNow?.invoke()?.let { if (pressure) DistanceUnits.pressure(it) else it } ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (iam) IamScale.shown(fixedMax) else if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
     private val fixedWarn = warnAbove
     val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn?.let { if (pressure) DistanceUnits.pressure(it) else if (lambdaNow) Mixture.shown(it) else it }
     fun text(v: Float?) = v?.takeIf { !it.isNaN() }?.let { format.format(it) } ?: "—"
@@ -195,7 +199,7 @@ object Metrics {
         // ignition and knock
         Indicator("timing", "УОЗ", "УОЗ", Lucide.Zap, "°", "%.1f", -10f, 50f, "Зажигание") { it.e.timingDeg },
         Indicator("knock", "Откат по детонации", "Детонация", Lucide.AudioWaveform, "°", "%.1f", -10f, 2f, "Зажигание", warnBelow = Warn.of("knock").below) { it.e.knockDeg },
-        Indicator("iamV", "IAM", "IAM", Lucide.Scale, "", "%.2f", 0f, 1f, "Зажигание", warnBelow = 0.75f) { it.guard.iam },
+        Indicator("iamV", "IAM", "IAM", Lucide.Scale, "", "%.2f", 0f, 1f, "Зажигание", warnBelow = 0.75f, iam = true) { it.guard.iam },
         Indicator("fbkc", "FBKC (откат)", "FBKC", Lucide.SquareActivity, "°", "%.1f", -8f, 0f, "Зажигание", warnBelow = Warn.of("fbkc").below) { it.guard.fbkc },
         Indicator("flkc", "FLKC (обучение)", "FLKC", Lucide.Waves, "°", "%.1f", -8f, 0f, "Зажигание", warnBelow = Warn.of("flkc").below) { it.guard.flkc },
         // boost
@@ -370,14 +374,14 @@ object Metrics {
     }
 
     /** A ticked «Датчики» parameter (or the user's own address) as a metric; its scale comes from what it has shown. */
-    fun ofParam(p: RrParam): Indicator {
+    fun ofParam(p: RrParam, name: String = p.name): Indicator {
         if (p.id in kg.forester.sg.ssm.RomRaider.ECU_EGT) return Indicator(
             "rr:${p.id}", "Температура выхлопа", "Выхлоп", Lucide.ThermometerSun, "°C", "%.0f", 0f, 1000f, "Двигатель", warnAbove = EGT_WARN_C,
         ) { it.rr[p.id]?.toFloat() }
         val dec = p.format.substringAfter('.', "").length.coerceAtMost(3)
         val scale = kg.forester.sg.data.Scales.ofParam(p)
         return Indicator(
-            "rr:${p.id}", p.name, p.name, iconOf(p), p.unitsRu,
+            "rr:${p.id}", name, name, iconOf(p), p.unitsRu,
             "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
             mixture = Mixture.isAfrUnit(p.unitsRu), old = if (p.target == 2) null else ({ kg.forester.sg.data.RrAge.old(p.id) }),
         ) { kg.forester.sg.data.Unread.clean(p.id, p.units, it.rr[p.id], it.rr)?.toFloat() }
@@ -419,7 +423,7 @@ object Metrics {
 
     /** [id] as a metric: built in, "rr:<id>" for a parameter of this car's units (null while not connected), "box_<input>" ("box:" in beta18 tests), "can_<channel>"; on a pre-1999 unit a card it has no value for gives the block that stands in for it. */
     fun of(id: String, avail: List<RrParam>): Indicator? =
-        kg.forester.sg.ssm.SsmP1Defs.standIn(id, avail)?.let(::ofParam) ?: byId[id] ?: if (id.startsWith("rr:")) avail.firstOrNull { it.id == id.removePrefix("rr:") }?.let(::ofParam)
+        kg.forester.sg.ssm.SsmP1Defs.standIn(id, avail)?.let { ofParam(it, kg.forester.sg.ssm.SsmP1Defs.CARD_NAMES.getValue(id)) } ?: byId[id] ?: if (id.startsWith("rr:")) avail.firstOrNull { it.id == id.removePrefix("rr:") }?.let { ofParam(it) }
         else if (id.startsWith("box_") || id.startsWith("box:")) kg.forester.sg.data.SensorBox.slot(id.drop(4))?.let(::ofBox)
         else if (id.startsWith("can_")) kg.forester.sg.data.CanChannels.list().firstOrNull { it.id == id.drop(4) }?.let(::ofCan) else null
 
@@ -433,7 +437,7 @@ object Metrics {
         // the values of switched-off add-ons (SensorBox, ШДК, ГБО) aren't offered; [of] still gives them for the cards kept
         val box = kg.forester.sg.addons.Addons.isOn(kg.forester.sg.addons.AddonCatalog.SENSORBOX)
         return (builtIn + (if (Repo.settings.rearWb) rearWideband else emptyList()) + (if (Repo.settings.avcsBoth) avcsSides else emptyList()) + (if (Repo.settings.avcsCurrent) ocvCurrents else emptyList()) + misfires.take(Repo.guard.value.misfires?.size ?: 0) + (if (Repo.lpgOn.value) lpgValues else emptyList()) + (if (box) derivedNow() else emptyList()) +
-            avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map(::ofParam) +
+            avail.filter { (it.id in watch || it.id in kg.forester.sg.ssm.RomRaider.ECU_EGT || it.id.startsWith(kg.forester.sg.data.CanEcu.PREFIX)) && it.id !in canIds }.map { ofParam(it) } +
             kg.forester.sg.data.SensorBox.slots.value.map(::ofBox) + can.map(::ofCan)).filter { kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     }
 }

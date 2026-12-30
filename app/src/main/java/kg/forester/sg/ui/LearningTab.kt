@@ -112,11 +112,11 @@ internal fun LearningTab() {
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
                     val iam = r.iam
-                    T(iam?.let { "%.3f".format(it) } ?: "—", 40.sp,
+                    T(iam?.let { if (kg.forester.sg.data.IamScale.sixteen) kg.forester.sg.data.IamScale.text(it.toFloat()) else "%.3f".format(it) } ?: "—", 40.sp,
                         if (iam == null) C.Sub else if (iam >= 0.95) C.Green else if (iam >= 0.75) C.Orange else C.Red, FontWeight.Bold)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.padding(bottom = 7.dp)) {
-                        T("IAM", 13.sp, C.Sub)
+                        T("IAM ${kg.forester.sg.data.tr(kg.forester.sg.data.IamScale.unit)}".trim(), 13.sp, C.Sub)
                         T(fmt.format(Date(r.timeMs)), 12.sp, C.Sub)
                     }
                 }

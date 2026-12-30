@@ -165,8 +165,15 @@ object SsmP1Defs {
     /** The bars of the cards, of what the sensors give; a warmed-up lambda probe stays under a volt. */
     private val GAUGE = mapOf(
         "MB_THV" to (0f to 5f), "MB_QA" to (0f to 5f), "MB_O2" to (0f to 1f), "MB_VB" to (10f to 15f), "MB_EREV" to (0f to 7000f),
-        "MB_TW" to (40f to 110f), "MB_ADVS" to (-10f to 50f), "MB_TIM" to (0f to 20f), "MB_ALPHA" to (-25f to 25f), "MB_RTRDRAW" to (0f to 10f),
+        "MB_TW" to (40f to 110f), "MB_ADVS" to (-10f to 50f), "MB_TIM" to (0f to 20f), "MB_ALPHA" to (-25f to 25f), "MB_RTRDRAW" to (0f to 255f),
     )
+
+    /**
+     * These units don't clear the engine speed when the engine stops, they keep the last one they measured: an A30113 on a
+     * car stood at 150, 200 and 225 with the ignition on and the engine off (2026-12-30). Below this nothing runs, a
+     * starter at most.
+     */
+    const val TURNING_RPM = 300
 
     /**
      * The blocks that fill the common snapshot, so the home screen, the log and the trips work as on SSM2. Only those
@@ -178,7 +185,7 @@ object SsmP1Defs {
         fun v(base: String) = values.entries.filter { baseKey(it.key) == base }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
         return EcuSnapshot(
             timeMs = now,
-            rpm = v("MB_EREV")?.toInt(),
+            rpm = v("MB_EREV")?.toInt()?.let { if (it < TURNING_RPM) 0 else it },
             speedKmh = v("MB_VSP")?.toInt(),
             coolantC = v("MB_TW")?.toInt(),
             batteryV = v("MB_VB")?.toFloat(),
@@ -196,6 +203,9 @@ object SsmP1Defs {
     private val STAND_INS = mapOf(
         "throttle" to setOf("MB_THV"), "maf" to setOf("MB_QA"), "afr" to setOf("MB_O2"), "knock" to setOf("MB_RTRD", "MB_RTRDRAW"),
     )
+
+    /** The stand-in's name on a card, where the parameter's own is cut off: the unit beside the number says the rest. */
+    val CARD_NAMES = mapOf("throttle" to "Дроссель", "maf" to "MAF", "afr" to "Лямбда-зонд", "knock" to "Детонация (код)")
 
     /** The block [key] stands in for the card [card] (the probe's own reading, not its minimum or maximum). */
     private fun standsIn(card: String, key: String) =

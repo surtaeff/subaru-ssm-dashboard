@@ -41,7 +41,9 @@ object EngineProfiles {
     fun of(e: EngineInfo): EngineProfile {
         // a sports ECU or no ECU says nothing of the engine, boost or not; the diesel has no numbers of its own
         if (e.source == "Link" || e.source == "нет" || e.source == "SSM1" || e.diesel) return GENERIC
-        return byCode(e.code, e.turbo, e.car?.let { EngineId.yearOf(it) }) ?: byFamily(e.family, e.turbo) ?: if (e.turbo) EJ_T else GENERIC
+        // by the ROM's number alone the car isn't known, and a code's redline is another one from car to car
+        val coded = byCode(e.code, e.turbo, e.car?.let { EngineId.yearOf(it) })?.let { if (e.source == "ROM") it.copy(redlineRpm = null) else it }
+        return coded ?: byFamily(e.family, e.turbo) ?: if (e.turbo) EJ_T else GENERIC
     }
 
     private fun byCode(code: String, turbo: Boolean, year: Int?): EngineProfile? = if (turbo) when (code) {

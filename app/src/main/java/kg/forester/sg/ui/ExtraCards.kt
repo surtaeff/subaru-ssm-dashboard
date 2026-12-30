@@ -243,7 +243,7 @@ fun IamCard(info: String, m: Modifier) {
                     (kc?.let { " · коррекция сейчас %.1f°".format(it) } ?: ""), LocalCar.current.secondary, Modifier.fillMaxWidth(), C.Sub, maxLines = 3)
             } else {
                 val lvl = when { iam == null -> 0; iam >= 0.95f -> 0; iam >= 0.75f -> 1; else -> 2 }
-                FitValue(iam?.let { "%.2f".format(it) } ?: "—", "IAM", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f), sevColor(lvl), widest = "8.88")
+                FitValue(iam?.let { kg.forester.sg.data.IamScale.text(it) } ?: "—", if (kg.forester.sg.data.IamScale.sixteen) kg.forester.sg.data.IamScale.OF16 else "IAM", LocalCar.current.value.value, Modifier.fillMaxWidth().weight(1f), sevColor(lvl), widest = "8.88")
                 FitText(listOfNotNull(
                     g.fbkc?.let { "FBKC %.1f°".format(it) }, g.flkc?.let { "FLKC %.1f°".format(it) },
                 ).joinToString(" · ").ifEmpty {

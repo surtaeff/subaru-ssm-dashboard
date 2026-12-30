@@ -123,9 +123,9 @@ class DefogLogTest {
 
     @Test fun theServiceWritesEachFile() {
         val svc = java.io.File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
-        assertTrue(svc.contains("logger = logFile(logger, running && want.auto, extras, \"\")"))
-        assertTrue(svc.contains("defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX)"))
-        assertTrue(svc.contains("handLogger = logFile(handLogger, hand, extras, HandLog.FILE_SUFFIX)"))
+        assertTrue(svc.contains("logger = logFile(logger, running && want.auto, extras, settled, \"\")"))
+        assertTrue(svc.contains("defogLogger = logFile(defogLogger, running && want.defog, extras, settled, DefogLog.FILE_SUFFIX)"))
+        assertTrue(svc.contains("handLogger = logFile(handLogger, hand, extras, settled, HandLog.FILE_SUFFIX)"))
         // every disconnect closes them all
         assertEquals("only in closeLogs", 1, Regex("logger\\?\\.close\\(\\); logger = null").findAll(svc).count())
         assertTrue(svc.contains("private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null\n" +

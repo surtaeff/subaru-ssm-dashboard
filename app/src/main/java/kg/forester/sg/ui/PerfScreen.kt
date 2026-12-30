@@ -405,7 +405,7 @@ private fun DynoTab() {
                     T(listOfNotNull(cur?.let(::dynoMass), "%.0f замеров в секунду".format(v.hz),
                         v.slopePct?.let { "уклон %+.1f %% учтён".format(it) } ?: "уклон меньше 3 % или не измерен, дорога считается ровной",
                         cur?.iatC?.let { "IAT $it°" }, cur?.baroKpa?.let { "%.1f кПа".format(it) }, cur?.coolantC?.let { "ОЖ $it°" },
-                        cur?.iam?.let { "IAM %.2f".format(it) }).joinToString(" · "), 11.sp, C.Sub, maxLines = 3)
+                        cur?.iam?.let { "IAM ${kg.forester.sg.data.IamScale.text(it)}" }).joinToString(" · "), 11.sp, C.Sub, maxLines = 3)
                 }
                 }
             }

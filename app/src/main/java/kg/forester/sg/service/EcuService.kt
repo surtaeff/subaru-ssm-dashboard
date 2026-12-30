@@ -172,6 +172,7 @@ class EcuService : Service() {
     private var defogLogger: CsvLogger? = null
     private var handLogger: CsvLogger? = null
     private val logRun = LogRun()
+    private val logSettle = LogSettle()
 
     /** For a switch of the unit's source, which may end the app: the trip, the fuel count and the CSV written now. */
     private val saveDrive: () -> Unit = {
@@ -184,11 +185,11 @@ class EcuService : Service() {
     private fun closeLogs() { logger?.close(); logger = null; defogLogger?.close(); defogLogger = null; Repo.defogLogFile.value = null
         handLogger?.close(); handLogger = null; HandLog.file.value = null }
 
-    /** [l] for this sample: kept, begun anew when the columns changed, or closed when not [wanted]. */
-    private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
+    /** [l] for this sample: kept, begun anew when the columns changed (and [settled], see [LogSettle]), or closed when not [wanted]. */
+    private fun logFile(l: CsvLogger?, wanted: Boolean, extras: List<RrParam>?, settled: Boolean, suffix: String, onNew: (CsvLogger) -> Unit): CsvLogger? {
         if (!wanted || extras == null) { l?.close(); return null }
-        if (l != null && l.extras == extras && l.columns.map { it.key } == LogColumns.enabled().map { it.key } &&
-            l.fullNames == Repo.settings.logFullNames && !l.clockMoved()) return l
+        if (l != null && !l.clockMoved() && (!settled || l.extras == extras && l.columns.map { it.key } == LogColumns.enabled().map { it.key } &&
+            l.fullNames == Repo.settings.logFullNames)) return l
         l?.close()
         return CsvLogger(this, extras, suffix).also(onNew)
     }
@@ -2947,11 +2948,13 @@ class EcuService : Service() {
             val extras = if (hand || running && (want.auto || want.defog))
                 LogColumns.extras(Repo.rrPolled.value, guard.roleIds(), Repo.internalWatch.value - guard.avcsIds(), Repo.settings.watchIds)
             else null
-            logger = logFile(logger, running && want.auto, extras, "") { Repo.logFile.value = it.file.name }
-            defogLogger = logFile(defogLogger, running && want.defog, extras, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
+            val settled = extras != null &&
+                logSettle.settled(Triple(extras, LogColumns.enabled().map { it.key }, Repo.settings.logFullNames), kg.forester.sg.data.Mono.ms())
+            logger = logFile(logger, running && want.auto, extras, settled, "") { Repo.logFile.value = it.file.name }
+            defogLogger = logFile(defogLogger, running && want.defog, extras, settled, DefogLog.FILE_SUFFIX) { Repo.defogLogFile.value = it.file.name }
             // the button's file, once closed, can be deleted at once (wip/uxfix review: it stayed «being written» until the next press)
             if (defogLogger == null && Repo.defogLogFile.value != null) Repo.defogLogFile.value = null
-            handLogger = logFile(handLogger, hand, extras, HandLog.FILE_SUFFIX) { HandLog.file.value = it.file.name }
+            handLogger = logFile(handLogger, hand, extras, settled, HandLog.FILE_SUFFIX) { HandLog.file.value = it.file.name }
             if (handLogger == null && HandLog.file.value != null) HandLog.file.value = null
             val rr = kg.forester.sg.data.RrAge.fresh(Repo.rrValues.value)
             logger?.write(snap, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, rr)

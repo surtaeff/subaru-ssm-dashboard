@@ -54,8 +54,8 @@ class KnockBumpTest {
         assertEquals(1, r.stats.bumpCount)
         assertNull(r.stats.maxPullDeg)
         val head = r.file.readLines().first()
-        assertTrue(head, head.endsWith(",bump,shock_g"))
-        assertTrue(r.rows()[0], r.rows()[0].endsWith(",1,0.60"))
+        assertTrue(head, head.endsWith(",bump,shock_g,boost_kpa,afr"))
+        assertTrue(r.rows()[0], r.rows()[0].endsWith(",1,0.60,-15.00,"))
     }
 
     @Test fun noSensorMeansNoMarksAtAll() {
@@ -63,7 +63,7 @@ class KnockBumpTest {
         r.blip()
         assertFalse(r.stats.events[0].bump)
         assertEquals(1, r.stats.count)
-        assertTrue(r.rows()[0], r.rows()[0].endsWith(",0,"))
+        assertTrue(r.rows()[0], r.rows()[0].endsWith(",0,,-15.00,"))
     }
 
     @Test fun eachConditionKeepsItAKnock() {
@@ -117,7 +117,7 @@ class KnockBumpTest {
         r.file.writeText("time,duration_s,max_pull_deg,rpm,load_g_rev,throttle_pct,speed_kmh,coolant_c,timing_deg\nold,row\n")
         r.blip(); r.blip()
         val lines = r.file.readLines()
-        assertTrue(lines[0].endsWith(",bump,shock_g"))
+        assertTrue(lines[0].endsWith(",bump,shock_g,boost_kpa,afr"))
         assertEquals("old,row", lines[1])
         assertEquals(4, lines.size)
     }

@@ -258,7 +258,8 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
     // the engine of this car: from the ECU's ROM, else the car set up; unknown: the generic EJ drawn here
     val demoOn by Repo.demoOn.collectAsState()
     val old by Repo.ssm1.collectAsState()
-    val engine = remember(init, old, guardTurbo, demoOn) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
+    val sizes by Repo.carVersion.collectAsState() // the driver may say the size (EngineId.sized)
+    val engine = remember(init, old, guardTurbo, demoOn, sizes) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
     // the real model when the app has it rendered for this family, else the one drawn here; its JSON is read off the
     // main thread, and the room stands empty until then (which one it is decides where everything goes)
     val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
@@ -499,7 +500,7 @@ private fun SpotValue(m: Indicator, ctx: State<MetricCtx>) {
 
 /** What the engine guard adds to a part's callout: a short state and its colour. */
 private fun guardNote(id: String, g: kg.forester.sg.service.GuardState): Pair<String, Color>? = when (id) {
-    "knock" -> g.iam?.let { "IAM %.2f".format(it) to iamColor(it.toDouble()) }
+    "knock" -> g.iam?.let { "IAM ${kg.forester.sg.data.IamScale.text(it)}" to iamColor(it.toDouble()) }
         ?: g.flkc?.let { "FLKC %.1f°".format(it) to (if (it <= -2.8f) C.Red else if (it < -1f) C.Orange else C.Green) }
     "oil" -> if (g.oilC == null) null else if (g.cold) "холодный" to C.Orange else "прогрет" to C.Green
     "turbo" -> when {
@@ -513,12 +514,13 @@ private fun guardNote(id: String, g: kg.forester.sg.service.GuardState): Pair<St
 }
 
 /** How the engine was found, in one line under its name. */
-internal fun engineSource(e: kg.forester.sg.ssm.EngineInfo): String = when (e.source) {
+internal fun engineSource(e: kg.forester.sg.ssm.EngineInfo): String = if (e.sizeTyped) "ЭБУ ответил: ROM ${e.romId}. Объём указан в настройках" else when (e.source) {
     "ЭБУ" -> "Определён по ЭБУ: ROM ${e.romId}, ${e.car}"
     "ROM" -> "Определён по коду прошивки ЭБУ ${e.romId} (её нет в базе: тип и объём по ROM ID)"
     "прошлое" -> "По ЭБУ при прошлом подключении: ROM ${e.romId ?: "—"}"
     "ЭБУ без модели" -> "ЭБУ ответил, но по ROM ${e.romId} модель не определить"
-    "SSM1" -> "Старый ЭБУ (SSM1) ответил: ROM ${e.romId}. Точную модель и объём он не сообщает"
+    "SSM1" -> if (e.family == "EJ") "Старый ЭБУ (SSM1) ответил: ROM ${e.romId}. Точную модель и объём он не сообщает"
+        else "Старый ЭБУ (SSM1) ответил: ROM ${e.romId}. Точную модель он не сообщает"
     "демо" -> "Демо: пример мотора, не ваша машина"
     "Link" -> "Спортивный ЭБУ Link: модель мотора он не сообщает, турбо по увиденному наддуву"
     else -> "Определится, когда ответит ЭБУ (настройки не используются)"

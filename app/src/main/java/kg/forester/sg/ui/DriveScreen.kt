@@ -138,7 +138,7 @@ fun DriveScreen() {
             fun Chart(title: String, lines: ChartLines, min: Float, max: Float, fmt: String = "%.1f", zero: Boolean = false) =
                 ChartCard(title, lines, min, max, m, fmt, zero, info)
             // a pre-1999 unit: the throttle and the airflow come in volts (see SsmP1Defs.standIn)
-            kg.forester.sg.ssm.SsmP1Defs.standIn(t.id, avail)?.let(Metrics::ofParam)?.let { ind ->
+            kg.forester.sg.ssm.SsmP1Defs.standIn(t.id, avail)?.let { Metrics.of(t.id, avail) }?.let { ind ->
                 val v by metricSlot(ctx, t.id to avail) { ind.read(it) }
                 Mini(ind.icon, ind.name, v, ind.min, ind.max, ind.unit, ind.format)
                 return@BoardScreen

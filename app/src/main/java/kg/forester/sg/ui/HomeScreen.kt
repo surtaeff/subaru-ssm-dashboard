@@ -537,7 +537,8 @@ internal fun shownTripRange(key: String, v: Float?, all: Map<String, Pair<Float,
         // the speed's extremes by the same factor as the speed beside them (SpeedShown; by GPS too, near enough)
         val f = if (key == "speed") kg.forester.sg.data.SpeedShown.factor else 1f
         kg.forester.sg.data.DistanceUnits.shownRange(k, kept.first * f, kept.second * f) }
-        ?: if (key == "afr" || key == "afrExt") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second) else kept
+        ?: if (key == "afr" || key == "afrExt") kg.forester.sg.data.Mixture.shownRange(kept.first, kept.second)
+        else if (key == "iamV") kg.forester.sg.data.IamScale.shown(kept.first) to kg.forester.sg.data.IamScale.shown(kept.second) else kept
     minOf(lo, v ?: lo) to maxOf(hi, v ?: hi)
 }
 

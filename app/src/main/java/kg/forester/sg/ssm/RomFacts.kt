@@ -14,8 +14,22 @@ object RomFacts {
      */
     fun mafCounts(rom: String): Float = if (rom.uppercase() == "1904400505") 65535f / 250f else MAF_COUNTS
 
-    /** Where to look for the IAM byte besides the definitions' addresses. */
-    fun iam(rom: String): List<Int> = if (rom.uppercase() == "1904400505") listOf(0x80224A) else emptyList()
+    /** The engine of a ROM the base doesn't know, by its unit's part number: the turbo Forester SF was only ever a 2.0, its owner says EJ205. */
+    fun engine(rom: String): EngineInfo? =
+        if (rom.uppercase() == "1904400505") EngineInfo("EJ20", true, "EJ205", "ROM", rom.uppercase()) else null
+
+    /**
+     * Where to look for the IAM byte besides the definitions' addresses. 80224A was read on cars with 1904400505, and by a
+     * tuner of these units (2026-12-30) it holds for every turbo JECS, the twin turbo and the European ones too, but for
+     * one Impreza STi's. Where something else stands there, the reading throws it out (see [RomProbe.plausible]).
+     */
+    fun iam(rom: String): List<Int> = if (jecsTurbo(rom)) listOf(0x80224A) else emptyList()
+
+    /** A turbo's unit of before 2001 (the first byte under 1B; none is in the base), by the bytes [EngineId.fromRomId] goes by. */
+    fun jecsTurbo(rom: String): Boolean {
+        val b = rom.chunked(2).map { it.toIntOrNull(16) ?: return false }
+        return rom.length == 10 && b[0] in 1 until 0x1B && b[0] !in 0x13..0x14 && b[2] in 0x40 until 0xD0 && b[4] == 5
+    }
 
     /**
      * [defs] with the airflow (RomRaider's P12) as this ROM counts it; what is worked out of it follows. One that isn't by

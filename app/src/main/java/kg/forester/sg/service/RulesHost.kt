@@ -34,7 +34,9 @@ object RulesHost {
     /** The displacement [displacement] found for the connected ROM, for places without a Context (gauges, the log); null before it ran. */
     fun displacementNow(): Float? = litresFor?.takeIf { it.first == romNow() }?.second
 
-    private fun romNow(): String? = Repo.ecuInit.value?.romId ?: Repo.ssm1.value?.romId
+    /** What the cached answers stand for: the ROM connected and the size the driver gave for one that tells none. */
+    private fun romNow(): String =
+        "${Repo.ecuInit.value?.romId ?: Repo.ssm1.value?.romId} ${runCatching { Repo.settings.engineLitres }.getOrDefault(0f)}"
 
     /** Engine displacement by what the ECU says (EJ20 2.0, EJ25 2.5…), null when the size isn't known; cached per ROM. */
     fun displacement(ctx: Context): Float? {
@@ -48,7 +50,7 @@ object RulesHost {
 
     /** Litres of an engine family (EJ20 2.0, EJ25 2.5…), null for one of no single size ("EJ", "FB"). */
     fun litresOf(family: String): Float? =
-        when (family) { "EJ20", "FA20" -> 2.0f; "EJ22" -> 2.2f; "EJ25" -> 2.5f; "EZ30" -> 3.0f; "EZ36" -> 3.6f; else -> null }
+        when (family) { "EJ20", "FA20" -> 2.0f; "EJ22" -> 2.2f; "EJ25" -> 2.5f; "EZ30" -> 3.0f; "EG33" -> 3.3f; "EZ36" -> 3.6f; else -> null }
 
     /**
      * What is normal for this engine, by what the ECU says; cached per ROM and for whatever else detect goes by (boost

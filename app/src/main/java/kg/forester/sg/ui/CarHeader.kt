@@ -24,7 +24,7 @@ fun rememberCarHeader(typed: Boolean = true): Pair<String, String> {
     val s = Repo.settings
     val guard = Repo.guard.collectAsState()
     val turbo by remember { androidx.compose.runtime.derivedStateOf { guard.value.turboCar } }
-    val engine = remember(init, old, demo, turbo) { EngineId.detect(ctx) }
+    val engine = remember(init, old, demo, turbo, s.engineLitres) { EngineId.detect(ctx) }
     // another make: what its VIN says (the make, the model year), no Subaru model or engine
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if (other) {

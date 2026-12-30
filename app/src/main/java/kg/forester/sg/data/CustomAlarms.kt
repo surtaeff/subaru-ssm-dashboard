@@ -61,6 +61,13 @@ object CustomAlarms {
         }
     }
 
+    /** [list] with the lines of the IAM out of 16 or back, as the scale it is shown on changed ([IamScale]). */
+    fun inIamScale(list: List<CustomAlarm>, sixteen: Boolean): List<CustomAlarm> {
+        val (from, to) = if (sixteen) "" to IamScale.OF16 else IamScale.OF16 to ""
+        val k = if (sixteen) 16f else 1 / 16f
+        return list.map { if (it.metric == "iamV" && it.unit == from) it.copy(limit = it.limit * k, hyst = it.hyst * k, unit = to) else it }
+    }
+
     fun nextId(list: List<CustomAlarm>): Int = (list.maxOfOrNull { it.id } ?: 0) + 1
 
     /** What the driver typed as a number: a comma is a point; null when it is none. */

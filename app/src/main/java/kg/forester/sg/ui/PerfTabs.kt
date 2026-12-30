@@ -118,7 +118,7 @@ fun condLine(run: PerfRun): String {
     val c = run.cond
     return listOfNotNull(
         c.iatC?.let { "IAT $it°" }, c.baroKpa?.let { "%.1f кПа".format(it) }, c.ectC?.let { "ОЖ $it°" },
-        c.iam?.let { "IAM %.2f".format(it) }, c.label.takeIf { it.isNotEmpty() }?.let { "«$it»" }, c.note.takeIf { it.isNotEmpty() },
+        c.iam?.let { "IAM ${kg.forester.sg.data.IamScale.text(it)}" }, c.label.takeIf { it.isNotEmpty() }?.let { "«$it»" }, c.note.takeIf { it.isNotEmpty() },
     ).joinToString(" · ")
 }
 

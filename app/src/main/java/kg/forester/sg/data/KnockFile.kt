@@ -4,7 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 /** A finished pull as logs/knock.csv has it, at its deepest point. */
-class KnockPull(val ms: Long, val rpm: Int, val load: Float, val deg: Float)
+class KnockPull(val ms: Long, val rpm: Int, val load: Float, val deg: Float, val boostKpa: Float? = null, val afr: Float? = null)
 
 /** Reads logs/knock.csv ([kg.forester.sg.service.KnockWatch] writes it): the pulls for a ROM's tables, and the file by rpm and load. */
 object KnockFile {
@@ -12,6 +12,7 @@ object KnockFile {
         private val names = head.split(',').map { it.trim() }
         val time = names.indexOf("time"); val deg = names.indexOf("max_pull_deg"); val rpm = names.indexOf("rpm"); val load = names.indexOf("load_g_rev")
         val throttle = names.indexOf("throttle_pct"); val speed = names.indexOf("speed_kmh"); val coolant = names.indexOf("coolant_c"); val bump = names.indexOf("bump")
+        val boost = names.indexOf("boost_kpa"); val afr = names.indexOf("afr")
     }
 
     /**
@@ -30,7 +31,7 @@ object KnockFile {
             val ms = f.getOrNull(c.time)?.let { runCatching { clock.parse(it)?.time }.getOrNull() } ?: return@mapNotNull null
             val lifted = num(c.throttle)?.let { it < 1f } == true && rpm > 1300 && (num(c.speed) ?: 0f) > 10f
             val noise = num(c.bump) == 1f || lifted || (load < 0.75f && rpm < 3000) || (num(c.coolant) ?: 0f) < 60f
-            if (noise || ms < sinceMs) null else KnockPull(ms, rpm, load, deg)
+            if (noise || ms < sinceMs) null else KnockPull(ms, rpm, load, deg, num(c.boost), num(c.afr))
         }
     }
 

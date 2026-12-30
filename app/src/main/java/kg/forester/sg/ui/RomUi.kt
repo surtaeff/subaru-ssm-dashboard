@@ -535,6 +535,8 @@ private fun ColumnScope.RomTableView(o: RomOpen, t: RomTable, version: Int, othe
             cells.isEmpty() -> "Красные точки: откаты зажигания из ваших поездок, всего $n, самый глубокий %.1f°. Крупная точка: 2° и глубже.".format(worst)
             else -> "Откатов здесь: $n, самый глубокий %.1f°".format(worst)
         }, 13.sp, if (worst == null) C.Sub else C.Red, maxLines = 2)
+        // the pull's own moment, for a mixture table: asked for by a user who tunes the mixture by the boost
+        RomKnock.moment(here)?.let { T("В момент самого глубокого отката: $it", 13.sp, C.Sub, maxLines = 1) }
     }
     if (s.odd(t).isNotEmpty()) T("Есть значения за пределами описания (${sc.min?.let { RomSession.text(it, sc.decimals) } ?: "…"} … ${sc.max?.let { RomSession.text(it, sc.decimals) } ?: "…"})", 13.sp, C.Orange)
     if (cut.second > 0 && cut.first == sel) T("Не поместилось ячеек: ${cut.second}", 13.sp, C.Orange)

@@ -448,7 +448,7 @@ object RomProbe {
         return f.picks.mapNotNull { pk ->
             template(pk.id)?.let { t ->
                 t.copy(addr = pk.addr, len = pk.len, bit = pk.bit, more = emptyList(),
-                    desc = if (donor == OWN_DONOR) "$NOTE: адрес ${hex(pk.addr)} сообщил владелец такого же блока, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. " + t.desc
+                    desc = if (donor == OWN_DONOR) "$NOTE: адрес ${hex(pk.addr)} известен по таким же блокам, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. " + t.desc
                         else if (donor == STD_DONOR) "$NOTE: стандартный адрес $STD_DONOR, блок о нём не сообщает, но отвечает. Сверьте значение с другой программой. " + t.desc
                         else "$NOTE по ROM $donor: адрес проверен чтением на этом ЭБУ, в определениях его нет. " + t.desc)
             }

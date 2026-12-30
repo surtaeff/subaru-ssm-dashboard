@@ -309,7 +309,7 @@ MP-T: в ровном круизе скважность небольшая, ра
 Forester держит боковой крен до ~30°, но на мягком грунте опрокидывается раньше. Жёлтый — от 15°, красный — от 25°.	A Forester holds a side roll up to ~30°, but on soft ground tips earlier. Yellow from 15°, red from 25°.
 IAM — множитель, с которым ЭБУ Subaru добавляет опережение зажигания. 1,00 — мотор доверяет бензину, ниже — была детонация.	IAM: the multiplier with which a Subaru ECU adds ignition advance. 1.00: the engine trusts the fuel; lower: there was knock.
 Из базы RomRaider по ROM ID вашей прошивки (стандартный P90 или расширенный адрес). FBKC — мгновенный откат по датчику детонации, FLKC — выученная по режимам коррекция. Если для прошивки адресов нет, показывается «—».	From the RomRaider base by your firmware's ROM ID (standard P90 or extended address). FBKC: instant retard by the knock sensor; FLKC: correction learned by mode. If the firmware has no addresses, “—” shows.
-IAM 1,00. JDMScan и старые программы показывают его от 0 до 16: 16 там это 1,00 здесь, 10 — 0,63. Ниже 0,75 — сильная детонация: другой бензин, свечи, нагар. FLKC до −2,8° постоянно — ищите причину.	IAM 1.00. JDMScan and older programs show it from 0 to 16: 16 there is 1.00 here, 10 is 0.63. Below 0.75: strong knock: other fuel, plugs, carbon. FLKC down to −2.8° all the time: find the cause.
+IAM 1,00, а на старых блоках (JECS, 16-битные) и в JDMScan 16: это одно и то же, 10 из 16 — 0,63. Шкалу можно выбрать: Настройки → Внешний вид. Ниже 0,75 (12 из 16) — сильная детонация: другой бензин, свечи, нагар. FLKC до −2,8° постоянно — ищите причину.	IAM 1.00, and on older ECUs (JECS, 16-bit) and in JDMScan 16: the same thing, 10 of 16 is 0.63. The scale can be chosen: Settings → Appearance. Below 0.75 (12 of 16): strong knock: other fuel, plugs, carbon. FLKC down to −2.8° all the time: find the cause.
 Целевой наддув, который ЭБУ хочет (по таблицам прошивки), и фактический.	Target boost the ECU wants (by firmware tables) and actual.
 Цель — из расширенных параметров RomRaider для вашей прошивки, пересчитана в бар относительно атмосферы. Факт — давление во впуске минус атмосферное.	Target from RomRaider extended parameters for your firmware, converted to bar relative to atmosphere. Actual: intake pressure minus atmospheric.
 Факт чуть ниже цели — норма. Факт сильно выше цели (красный) — перенаддув: соленоид, шланги, вестгейт.	Actual slightly below target is normal. Actual well above target (red) is overboost: solenoid, hoses, wastegate.
@@ -2490,7 +2490,7 @@ Link не передаёт IAM и коррекции детонации: ими 
 Макс. ОЖ	Max coolant
 за сеанс	this session
 Макс. ATF	Max ATF
-IAM ниже 0,75, −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает	IAM below 0.75, −0.1 in a trip or after a refill, FLKC −1.4 / −2.8 / −4°, FBKC retard under boost and acceleration, cylinder by counters, retard map. Doesn't raise false alarms after an ECU reset, at light load, on a cold engine and automatic shifts
+IAM ниже 0,75 (12 из 16), −0,1 за поездку или после заправки, FLKC −1,4 / −2,8 / −4°, откат FBKC под наддувом и на разгоне, цилиндр по счётчикам, карта откатов. После сброса ЭБУ, на малой нагрузке, холодном моторе и переключениях АКПП не пугает	IAM below 0.75 (12 of 16), −0.1 in a trip or after a refill, FLKC −1.4 / −2.8 / −4°, FBKC retard under boost and acceleration, cylinder by counters, retard map. Doesn't raise false alarms after an ECU reset, at light load, on a cold engine and automatic shifts
 Смесь	Mixture
 ЭБУ долго добавляет или убирает больше 15 % топлива, подсос только на холостых, коррекция на пределе или качается от упора до упора, датчик расхода завышает, датчик состава смеси не работает или его нет, форсунки на пределе	The ECU adds or removes over 15 % fuel for long, a leak only at idle, the trim at its limit or swinging stop to stop, MAF reading high, mixture sensor not working or absent, injectors at the limit
 перенаддув и крип, отсечка топлива, езда на пружине, недобор цели при соленоиде на пределе, плавающий наддув, точка выхода на наддув уехала вверх, бедная смесь под наддувом, турботаймер	overboost and creep, fuel cut, running on the spring, target shortfall with the solenoid at its limit, hunting boost, boost onset moved up, lean mixture under boost, turbo timer
@@ -3241,7 +3241,7 @@ IAM сейчас #, а в конце прошлой поездки с прило
 Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол	If there was no reset, fill up with good fuel and stay off full throttle for now
 IAM растёт: в начале поездки был #, сейчас #. 	IAM is rising: # at the start of the trip, # now. 
 ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. 	The ECU is giving timing back little by little: this happens after an ECU reset and after bad fuel. 
-Пока IAM не дошёл до 1.00, не давите газ в пол	Stay off full throttle until IAM is back at 1.00
+Пока IAM не дошёл до максимума, не давите газ в пол	Stay off full throttle until IAM is back at its maximum
 Сброс случается, когда снимают клемму аккумулятора или стирают ошибки. 	A reset happens when the battery terminal is taken off or the codes are cleared. 
 Откатов сейчас нет. 	No retards now. 
 {}Заправьтесь хорошим бензином и понаблюдайте	{}Fill with good fuel and watch
@@ -7440,7 +7440,7 @@ YouTube не отдаёт это видео (возрастное, удален�
 вольт	volts
 миль на галлон	miles per gallon
 литров на сотню	litres per hundred
-{}ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. Пока IAM не дошёл до #, не давите газ в пол	{}The ECU is giving the ignition timing back little by little: that happens after an ECU reset and after bad fuel. Until the IAM reaches #, don't floor it
+{}ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. Пока IAM не дошёл до максимума, не давите газ в пол	{}The ECU is giving the ignition timing back little by little: that happens after an ECU reset and after bad fuel. Until the IAM reaches its maximum, don't floor it
 {}Так бывает, если ЭБУ сбрасывали (снимали клемму, стирали ошибки) или если мотор детонировал, пока приложение не было подключено. Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол	{}This happens if the ECU was reset (the battery disconnected, the codes cleared) or if the engine knocked while the app was not connected. If there was no reset, fill up with good fuel and don't floor it for now
 Идёт звонок: связь с ЭБУ на паузе, чтобы собеседник вас слышал	A call is on: the ECU link is paused so that you can be heard
 {}. Был подключён и пропал: магнитола могла перезагрузиться с зажиганием. Перевоткните кабель или попробуйте другой USB-порт	{}. It was connected and went away: the head unit may have restarted with the ignition. Plug the cable in again or try another USB port
@@ -8002,9 +8002,9 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 // service/EcuService.kt
 Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя	No separate transmission unit: the engine unit runs the gearbox. Read the codes on the engine's side
 // ssm/RomProbe.kt
-{}: адрес {} сообщил владелец такого же блока, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. {}	{}: the address {} comes from an owner of the same ECU and was checked by reading it on this one. Check the value against another program. {}
+{}: адрес {} известен по таким же блокам, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. {}	{}: the address {} is known from ECUs of this kind and was checked by reading it on this one. Check the value against another program. {}
 // ui/EcuDefsUi.kt
-ROM {}: IAM читается по адресу {}, его сообщил владелец такого же блока	ROM {}: IAM is read at the address {}, given by an owner of the same ECU
+ROM {}: IAM читается по адресу {}, он известен по таким же блокам	ROM {}: IAM is read at the address {}, known from ECUs of this kind
 // ui/LogSettingsScreens.kt
 При пороге {} первые огоньки загораются с {} об/мин, выше часть их горит всё время. Сходятся к середине вверху экрана, на пороге мигают все	With the threshold at {} the first lights come on from {} rpm, and above that some of them stay lit. They meet in the middle at the top of the screen; at the threshold all of them flash
 // ssm/SsmP1Defs.kt
@@ -8013,3 +8013,18 @@ ROM {}: IAM читается по адресу {}, его сообщил вла�
 старый ЭБУ {}	old ECU {}
 // ui/Engine3D.kt
 Старый ЭБУ (SSM1) ответил: ROM {}. Точную модель и объём он не сообщает	The old ECU (SSM1) answered: ROM {}. It does not tell the exact model or displacement
+// ssm/SsmP1Defs.kt
+Лямбда-зонд	Lambda sensor
+Детонация (код)	Knock (code)
+// ui/Engine3D.kt
+ЭБУ ответил: ROM {}. Объём указан в настройках	ECU answered: ROM {}. Displacement is set in the settings
+Старый ЭБУ (SSM1) ответил: ROM {}. Точную модель он не сообщает	The old ECU (SSM1) answered: ROM {}. It does not tell the exact model
+// ui/CarSetup.kt
+Объём двигателя	Engine displacement
+ЭБУ его не сообщил, выберите свой. По нему считаются наполнение (VE) и нормы на холостых, если ЭБУ отдаёт нужные датчики.	The ECU did not tell it, pick yours. The volumetric efficiency (VE) and the idle norms are worked out from it, if the ECU gives the sensors they need.
+// ui/LogSettingsScreens.kt
+Старые блоки (JECS, 16-битные) и JDMScan считают IAM от 0 до 16, новые от 0 до 1: 16 это 1,00. «Как в прошивке» берёт шкалу подключённого ЭБУ. Меняется только показ, в файле лога CSV остаётся от 0 до 1	Older ECUs (JECS, 16-bit) and JDMScan count IAM from 0 to 16, newer ones from 0 to 1: 16 is 1.00. “As in the ROM” takes the scale of the connected ECU. Only the display changes, the CSV log file stays from 0 to 1
+Как в прошивке	As in the ROM
+из 16	of 16
+// ui/RomUi.kt
+В момент самого глубокого отката: {}	At the deepest pull: {}

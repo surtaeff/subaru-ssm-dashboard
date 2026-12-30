@@ -6,7 +6,7 @@ import kg.forester.sg.data.Repo
 /**
  * Which engine the car has, from what the ECU itself says, never from what the driver typed in the settings:
  * the ROM ID looked up in the base of known ROMs (assets/ecu_ids.json: "JDM Forester XT 2003 AT" → EJ20 turbo),
- * else decoded from the ROM ID's own bytes, else what the ECU said at the last connection. A wastegate or boost
+ * else decoded from the ROM ID's own bytes, else what the ECU said at the last connection. Only a size no ECU told is the driver's to say. A wastegate or boost
  * seen makes it a turbo. The family is sure; the exact code (EJ205, EJ257…) is the likely one for that market and year.
  */
 data class EngineInfo(
@@ -22,9 +22,13 @@ data class EngineInfo(
     val source: String,
     val romId: String? = null,
     val car: String? = null,
+    /** The size is the driver's word (see [EngineId.sized]), the ECU told none. */
+    val sizeTyped: Boolean = false,
 ) {
-    val cylinders get() = if (family.startsWith("EZ")) 6 else 4
-    val litres get() = when (family) { "EJ25", "FB" -> "2.5"; "EJ22" -> "2.2"; "EZ30" -> "3.0"; "EZ36" -> "3.6"; "EJ" -> ""; else -> "2.0" }
+    val cylinders get() = if (family.startsWith("EZ") || family == "EG33") 6 else 4
+    val litres get() = when (family) { "EJ25", "FB" -> "2.5"; "EJ22" -> "2.2"; "EZ30" -> "3.0"; "EG33" -> "3.3"; "EZ36" -> "3.6"; "EJ" -> ""; else -> "2.0" }
+    /** The ECU answered and told no size: the driver may say it. */
+    val asksSize get() = sizeTyped || (family == "EJ" && (source == "ЭБУ без модели" || source == "ROM" || source == "SSM1"))
     val diesel get() = family == "EE20"
     /** Known from the ECU (now or at the last connection), not a placeholder. */
     val known get() = source == "ЭБУ" || source == "ROM" || source == "прошлое"
@@ -142,9 +146,11 @@ object EngineId {
         val init = Repo.ecuInit.value
         val seen = Repo.guard.value.turboCar
         // a pre-1999 unit has no init: up to beta40 the header said «подключите ЭБУ», or named the last car, while it answered
-        if (init == null) Repo.ssm1.value?.let { return fromSsm1(it, seen) }
+        val own = runCatching { Repo.settings.engineLitres }.getOrDefault(0f)
+        if (init == null) Repo.ssm1.value?.let { return sized(fromSsm1(it, seen), own) }
         val base = when {
             init != null -> EcuIds.car(ctx, init.romId)?.let { fromBase(it, init.romId) }
+                ?: RomFacts.engine(init.romId)
                 ?: fromRomId(init.romId)
                 ?: EngineInfo("EJ", false, "EJ", "ЭБУ без модели", init.romId)
             else -> saved(ctx) ?: EngineInfo("EJ", false, "EJ", "нет")
@@ -153,12 +159,35 @@ object EngineId {
         val turbo = if (init != null) turbo(ctx, init, seen || Repo.settings.boostRom == init.romId) else seen || base.turbo
         val e = if (turbo != base.turbo) base.copy(turbo = turbo) else base
         if (init != null && e.source != "ЭБУ без модели") save(ctx, e)
-        return e
+        return if (init != null) sized(e, own) else e
     }
 
-    /** What a pre-1999 unit tells of the engine: turbo if it drives a wastegate or boost was seen, nothing of the size. */
-    fun fromSsm1(m: SsmP1Defs.Match, boostSeen: Boolean): EngineInfo =
-        EngineInfo("EJ", boostSeen || "MB_WGC" in m.rom.mbs, "EJ", "SSM1", m.romId, m.rom.name.ifEmpty { null })
+    /**
+     * What a pre-1999 unit tells of the engine: turbo if it drives a wastegate or boost was seen, the size where the name
+     * of this very ROM in the base has one. The turbos of those years are the 2.0 but for the US Legacy's 2.2, which the
+     * base calls just «1991-1994 Turbo»: its size, as that of a ROM taken from its family, stays open.
+     */
+    fun fromSsm1(m: SsmP1Defs.Match, boostSeen: Boolean): EngineInfo {
+        val name = m.rom.name
+        val family = when {
+            "SVX" in name || "3.3" in name -> "EG33"
+            !m.exact -> "EJ"
+            "EJ22" in name -> "EJ22"
+            listOf("2.0", "WRX", "GT ").any { it in name } -> "EJ20"
+            else -> "EJ"
+        }
+        return EngineInfo(family, boostSeen || "MB_WGC" in m.rom.mbs, family, "SSM1", m.romId, name.ifEmpty { null })
+    }
+
+    /** The sizes an EJ comes in, for the driver of a car whose ECU told none. */
+    val SIZES = listOf(2.0f, 2.2f, 2.5f)
+
+    /** [e] with the driver's [litres], where its ECU told no size; anything the ECU did tell stands. */
+    fun sized(e: EngineInfo, litres: Float): EngineInfo {
+        if (!e.asksSize) return e
+        val family = when (litres) { 2.0f -> "EJ20"; 2.2f -> "EJ22"; 2.5f -> "EJ25"; else -> return e }
+        return e.copy(family = family, code = family, sizeTyped = true)
+    }
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE)
 
@@ -183,5 +212,5 @@ object EngineId {
 
     /** Turbo by the ECU alone (its ROM ID): null = can't tell. */
     fun romTurbo(ctx: Context, romId: String): Boolean? =
-        EcuIds.car(ctx, romId)?.let { fromBase(it, romId).turbo } ?: fromRomId(romId)?.takeIf { it.family != "EJ" || it.turbo }?.turbo
+        EcuIds.car(ctx, romId)?.let { fromBase(it, romId).turbo } ?: RomFacts.engine(romId)?.turbo ?: fromRomId(romId)?.takeIf { it.family != "EJ" || it.turbo }?.turbo
 }

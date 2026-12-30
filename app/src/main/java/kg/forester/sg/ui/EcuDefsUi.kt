@@ -236,7 +236,7 @@ private fun RomProbeBlock(rom: String, version: Int) {
     val f = e?.found
     if (e != null && f != null) {
         val labels = kg.forester.sg.ssm.RomProbe.labels(f).joinToString(", ") { kg.forester.sg.data.tr(it) }
-        T(if (f.donors.firstOrNull() == kg.forester.sg.ssm.RomProbe.OWN_DONOR) "ROM $rom: IAM читается по адресу ${"%06X".format(f.picks.first().addr)}, его сообщил владелец такого же блока"
+        T(if (f.donors.firstOrNull() == kg.forester.sg.ssm.RomProbe.OWN_DONOR) "ROM $rom: IAM читается по адресу ${"%06X".format(f.picks.first().addr)}, он известен по таким же блокам"
             else if (f.donors.firstOrNull() == kg.forester.sg.ssm.RomProbe.STD_DONOR) "ROM $rom: IAM читается по стандартному адресу ${f.donors.first()}"
             else "ROM $rom: подобрано по ROM ${f.donors.firstOrNull().orEmpty()}: $labels", 12.sp, if (e.off) C.Sub else C.Green)
         Spacer(Modifier.height(4.dp))

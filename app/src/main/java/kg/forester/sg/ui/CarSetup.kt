@@ -115,7 +115,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             // the car is what its ECU says: model, year and engine by the ROM, nothing to pick here
             val demoOn by Repo.demoOn.collectAsState()
             val turboCar = Repo.guard.collectAsState().value.turboCar
-            val engine = remember(init, old, demoOn, turboCar) { kg.forester.sg.ssm.EngineId.detect(ctx) }
+            val engine = remember(init, old, demoOn, turboCar, s.engineLitres) { kg.forester.sg.ssm.EngineId.detect(ctx) }
             val (hTitle, hSub) = carHeader(engine, s.carTitle, s.carSub, s.carTitleCustom)
             val link = engine.source == "Link"
             T(when {
@@ -126,6 +126,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
                 else -> "Модель определится, когда ответит ЭБУ"
             }, 16.sp, weight = FontWeight.SemiBold)
             T(engineSource(engine), 11.sp, C.Sub)
+            if (!otherCar && engine.asksSize) EngineSizeRow()
             Spacer(Modifier.height(10.dp))
             TextBox(if (link) "Название в шапке, например WRX STI 2018" else "Своё название в шапке (необязательно)", title) {
                 title = it; s.carTitle = it; s.carTitleCustom = it.isNotBlank()
@@ -161,7 +162,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             SettingsSection("Топливо")
             FuelSettings()
             // the fuel count by the manifold pressure (an ECU with neither MAF nor injection time) needs the engine size
-            if (otherCar || kg.forester.sg.service.FuelCalc.source == "map" || s.engineLitres > 0f) EngineLitresField()
+            if (otherCar || kg.forester.sg.service.FuelCalc.source == "map" || (s.engineLitres > 0f && !engine.asksSize)) EngineLitresField()
             if (kg.forester.sg.addons.Addons.state.collectAsState().value.on.contains(kg.forester.sg.addons.AddonCatalog.LPG)) {
                 SettingsSection("ГБО (газ)")
                 LpgSettings()
@@ -622,6 +623,20 @@ internal fun TextBox(label: String, value: String, onChange: (String) -> Unit) {
         ),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** The size of an EJ whose ECU tells none: a tap on the chosen one takes it back. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun EngineSizeRow() {
+    val s = Repo.settings
+    Spacer(Modifier.height(10.dp))
+    SettingTitle("Объём двигателя")
+    SettingHint("ЭБУ его не сообщил, выберите свой. По нему считаются наполнение (VE) и нормы на холостых, если ЭБУ отдаёт нужные датчики.")
+    Spacer(Modifier.height(6.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        kg.forester.sg.ssm.EngineId.SIZES.forEach { l -> Chip("%.1f л".format(l), s.engineLitres == l, { s.engineLitres = if (s.engineLitres == l) 0f else l }) }
+    }
 }
 
 /** The engine size for the fuel count by MAP, saved as typed; empty = by the ECU (a Subaru) or 2.0 l. */

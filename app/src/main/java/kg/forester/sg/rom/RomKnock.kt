@@ -1,7 +1,9 @@
 package kg.forester.sg.rom
 
+import kg.forester.sg.data.DistanceUnits
 import kg.forester.sg.data.KnockCell
 import kg.forester.sg.data.KnockPull
+import kg.forester.sg.data.Mixture
 import kotlin.math.abs
 
 /** The driver's timing pulls laid over a table by rpm and load: which cells to look at. It only shows, nothing in the ROM changes by it. */
@@ -25,8 +27,16 @@ object RomKnock {
             val down = if (rpm(t.x)) p.load.toDouble() else p.rpm.toDouble()
             val i = t.cell(near(g.x, across), near(g.y, down))
             val c = m[i] ?: KnockCell()
-            m[i] = c.copy(count = c.count + 1, worstDeg = minOf(c.worstDeg, p.deg))
+            m[i] = if (p.deg < c.worstDeg) KnockCell(c.count + 1, 0, p.deg, p.boostKpa, p.afr) else c.copy(count = c.count + 1)
         }
         return m
+    }
+
+    /** The boost and the mixture at the deepest pull of [cells], as the driver chose to see them; null where it has neither (an older row). */
+    fun moment(cells: Collection<KnockCell>): String? {
+        val w = cells.minByOrNull { it.worstDeg } ?: return null
+        val boost = w.boostKpa?.let { "${if (it < 0f) "разрежение" else "наддув"} ${DistanceUnits.pressureText(abs(it))} ${DistanceUnits.pressureUnit}" }
+        val afr = w.afr?.let { "${Mixture.label("AFR")} ${Mixture.text(it)}" }
+        return listOfNotNull(boost, afr).takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 }

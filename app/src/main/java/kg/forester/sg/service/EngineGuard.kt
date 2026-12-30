@@ -279,6 +279,7 @@ class EngineGuard {
             *DefogLog.SWITCHES.mapNotNull { (bit, id) -> pick("sw64_$bit", id)?.takeIf { Repo.settings.logByDefogger }?.let { "sw64_$bit" to it } }.toTypedArray(),
         ).toMap() + CustomParam.STAND_IN.mapNotNull { r -> pick(r)?.let { r to it } }
         kg.forester.sg.data.PollPace.roleIds = roles.mapValues { it.value.id }
+        if ("iam" in roles) Repo.settings.iamEcu16 = kg.forester.sg.data.IamScale.whole(list.map { it.id }.toSet(), Repo.ecuInit.value?.romId)
         // «Engine oil temperature» first, then «Oil temperature», then the rest (measured, pulse sensor, calculated…)
         oilObdb = if (roles["oil"] != null) emptyList() else list
             .filter { it.id.startsWith(kg.forester.sg.ssm.Obdb.PREFIX) && it.units == "°C" && oilName.containsMatchIn(it.name) && !notOil.containsMatchIn(it.name) }

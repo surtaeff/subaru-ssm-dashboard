@@ -28,10 +28,12 @@ class KnockWatch internal constructor(
     /** FLKC and IAM now. */
     private val learned: () -> Pair<Float?, Float?>,
     private val beeping: Boolean,
+    /** The mixture as measured now, AFR. */
+    private val afr: (EcuSnapshot) -> Float? = { it.afr },
 ) {
     constructor(ctx: Context) : this(
         file(ctx), Motion::shockG,
-        { Repo.guard.value.let { it.flkc to it.iam } }, true,
+        { Repo.guard.value.let { it.flkc to it.iam } }, true, ::measured,
     )
 
     private var stats = KnockStats(sinceMs = System.currentTimeMillis())
@@ -119,7 +121,7 @@ class KnockWatch internal constructor(
 
     private fun event(s: EcuSnapshot, k: Float, startMs: Long) = KnockEvent(
         startMs = startMs, maxPullDeg = k, rpm = s.rpm, loadGRev = s.loadGRev, throttlePct = s.throttlePct,
-        speedKmh = s.speedKmh, coolantC = s.coolantC, timingDeg = s.timingDeg,
+        speedKmh = s.speedKmh, coolantC = s.coolantC, timingDeg = s.timingDeg, boostKpa = s.gaugeKpa, afr = afr(s),
     )
 
     private fun close(e: KnockEvent, now: Long, record: Boolean) {
@@ -145,14 +147,16 @@ class KnockWatch internal constructor(
         Repo.knock.value = stats
     }
 
-    /** A file from before these columns: its header is corrected once, the old rows simply have them empty. */
+    /** A file from before some of the columns: its header is corrected once, the old rows simply have them empty. */
     private fun oldHeader() {
         if (headerChecked) return
         headerChecked = true
         if (!file.exists()) return
         val first = file.bufferedReader().use { it.readLine() } ?: return
-        if (first.endsWith(COLUMNS_ADDED)) return
-        Housekeeping.replace(file, listOf(first + COLUMNS_ADDED) + file.readLines().drop(1))
+        val have = first.split(',').map { it.trim() }
+        val missing = COLUMNS_ADDED.filter { it !in have }
+        if (missing.isEmpty()) return
+        Housekeeping.replace(file, listOf((listOf(first) + missing).joinToString(",")) + file.readLines().drop(1))
     }
 
     private fun append(e: KnockEvent) {
@@ -160,21 +164,27 @@ class KnockWatch internal constructor(
         oldHeader()
         val fresh = !file.exists()
         FileWriter(file, true).use { w ->
-            if (fresh) w.write("time,duration_s,max_pull_deg,rpm,load_g_rev,throttle_pct,speed_kmh,coolant_c,timing_deg$COLUMNS_ADDED\n")
+            if (fresh) w.write("time,duration_s,max_pull_deg,rpm,load_g_rev,throttle_pct,speed_kmh,coolant_c,timing_deg,${COLUMNS_ADDED.joinToString(",")}\n")
             fun f(x: Float?) = x?.let { "%.2f".format(Locale.US, it) } ?: ""
             w.write(
                 listOf(
                     SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(e.startMs)),
                     "%.1f".format(Locale.US, e.durationMs / 1000.0), f(e.maxPullDeg), e.rpm?.toString() ?: "",
                     f(e.loadGRev), f(e.throttlePct), e.speedKmh?.toString() ?: "", e.coolantC?.toString() ?: "", f(e.timingDeg),
-                    if (e.bump) "1" else "0", f(e.shockG),
+                    if (e.bump) "1" else "0", f(e.shockG), f(e.boostKpa), f(e.afr),
                 ).joinToString(",") + "\n"
             )
         }
     }
 
     companion object {
-        private const val COLUMNS_ADDED = ",bump,shock_g"
+        /** After the first ones, in the order they came: a row is written by place. */
+        private val COLUMNS_ADDED = listOf("bump", "shock_g", "boost_kpa", "afr")
+
+        /** A wideband of the driver's own before the factory sensor: under boost it is the one a tuner goes by. */
+        private fun measured(s: EcuSnapshot): Float? =
+            kg.forester.sg.data.Wideband.state.value.afr(android.os.SystemClock.elapsedRealtime())
+                ?: Repo.guard.value.afrExt ?: kg.forester.sg.data.SensorBox.role("afr") ?: s.afr
 
         fun file(ctx: Context) = File(File(ctx.getExternalFilesDir(null), "logs"), "knock.csv")
 

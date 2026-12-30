@@ -1244,10 +1244,10 @@ class Settings private constructor(
         get() = p.getFloat("injectorDeadMs", 0f)
         set(v) = p.edit().putFloat("injectorDeadMs", v).apply()
 
-    /** Engine displacement, litres, for the fuel count by the manifold pressure (no MAF, no injection time); 0 = by the ECU or 2.0. */
+    /** Engine displacement, litres: for the fuel count by the manifold pressure (no MAF, no injection time) and for an EJ whose ECU tells no size; 0 = by the ECU or 2.0. */
     var engineLitres: Float
         get() = p.getFloat("engineLitres", 0f)
-        set(v) = p.edit().putFloat("engineLitres", v).apply()
+        set(v) { p.edit().putFloat("engineLitres", v).apply(); Repo.carVersion.value++ }
 
     /** Body colour of the 3D car (see CarPaints). */
     var carPaint: String
@@ -1455,6 +1455,23 @@ class Settings private constructor(
     var mixtureLambda: Boolean
         get() = p.getBoolean("mixtureLambda", false)
         set(v) { p.edit().putBoolean("mixtureLambda", v).apply(); Mixture.lambda = v }
+
+    /** «IAM»: the scale it is shown on; kept and logged from 0 to 1 all the same (see [IamScale]). */
+    var iamScale: String
+        get() = p.getString("iamScale", IamScale.ECU) ?: IamScale.ECU
+        set(v) { p.edit().putString("iamScale", v).apply(); IamScale.mode = v; iamAlarms() }
+
+    /** The last connected ECU keeps its IAM as a whole number to 16. */
+    var iamEcu16: Boolean
+        get() = p.getBoolean("iamEcu16", false)
+        set(v) { if (v != iamEcu16) p.edit().putBoolean("iamEcu16", v).apply(); IamScale.ecu16 = v; iamAlarms() }
+
+    /** The own alarms on the IAM get their line on the scale it is shown on now. */
+    private fun iamAlarms() {
+        val old = customAlarms
+        val now = CustomAlarms.inIamScale(old, IamScale.sixteen)
+        if (now != old) customAlarms = now
+    }
 
     var textScale: Int
         get() = p.getInt("textScale", 100)
@@ -1800,6 +1817,8 @@ object Repo {
             SpeedShown.manualPct = settings.speedManualPct
             SpeedShown.learnt = settings.speedK.toFloat()
             Mixture.lambda = settings.mixtureLambda
+            IamScale.mode = settings.iamScale
+            IamScale.ecu16 = settings.iamEcu16
             screenInches.value = settings.screenInches
             carTurbo.value = settings.carTurbo
             PollRates.chosen.value = settings.pollRates

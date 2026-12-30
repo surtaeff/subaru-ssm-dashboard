@@ -110,7 +110,7 @@ private fun reportInput(ctx: Context, car: String): DiagReport.Input {
         e.rpm?.let { "Обороты" to "$it" },
         num(e.afCorrPct, 1, " %")?.let { "Коррекция A/F" to it },
         num(e.afLearnPct, 1, " %")?.let { "Обучение A/F" to it },
-        num(g.iam, 2, "")?.let { "IAM" to it },
+        g.iam?.let { "IAM" to "${kg.forester.sg.data.IamScale.text(it)} ${tr(kg.forester.sg.data.IamScale.unit)}".trim() },
         num(g.flkc, 2, "°")?.let { "FLKC" to it },
         num(g.learnedDeg, 1, "°")?.let { "Выученный УОЗ" to it },
         if (demo || e.rpm == null) null else Repo.ecuRate.look(android.os.SystemClock.elapsedRealtime()).let { "Обновление данных" to tr(RateText.rate(it)) },

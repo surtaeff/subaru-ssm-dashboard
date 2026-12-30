@@ -19,6 +19,9 @@ data class KnockEvent(
     val bump: Boolean = false,
     /** The strongest vertical shock around the pull, g; null with no accelerometer. Logged so the limit can be checked. */
     val shockG: Float? = null,
+    /** The boost over the atmosphere and the measured AFR at the deepest point: a mixture table is judged by both. */
+    val boostKpa: Float? = null,
+    val afr: Float? = null,
 )
 
 /**
@@ -95,7 +98,11 @@ data class KnockStats(val sinceMs: Long = 0, val events: List<KnockEvent> = empt
 }
 
 /** Pulls in one cell of the [KnockMap]: real ones, ones at an automatic gearbox shift, the deepest of them. */
-data class KnockCell(val count: Int = 0, val shift: Int = 0, val worstDeg: Float = 0f)
+data class KnockCell(
+    val count: Int = 0, val shift: Int = 0, val worstDeg: Float = 0f,
+    /** The boost and the AFR at the deepest pull, over a ROM's table only ([kg.forester.sg.rom.RomKnock]). */
+    val boostKpa: Float? = null, val afr: Float? = null,
+)
 
 /**
  * Timing pulls by where they happened, engine speed × load (g/rev), a count per cell: the knock map owners read in

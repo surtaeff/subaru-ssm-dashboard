@@ -217,7 +217,7 @@ private fun CurrentValues() {
     val ignition = listOf(
         LiveRow(Lucide.Zap, "УОЗ", "°") { e, _ -> e.timingDeg?.let { fmtF(it) } },
         LiveRow(Lucide.Flame, "P23: поправка УОЗ (сумма, не откат)", "°") { e, _ -> e.kcaDeg?.let { fmtF(it) } },
-        LiveRow(Lucide.Scale, "IAM", "") { _, g -> g.iam?.let { fmtF(it, 2) } },
+        LiveRow(Lucide.Scale, "IAM", kg.forester.sg.data.IamScale.unit) { _, g -> g.iam?.let { kg.forester.sg.data.IamScale.text(it) } },
         LiveRow(Lucide.SquareActivity, "FBKC (откат)", "°") { _, g -> g.fbkc?.let { fmtF(it) } },
         LiveRow(Lucide.Waves, "FLKC (обучение)", "°") { _, g -> g.flkc?.let { fmtF(it) } },
     )
@@ -555,6 +555,23 @@ private fun MixtureChooser() {
     }
 }
 
+/** «IAM»: only what is shown changes, see [kg.forester.sg.data.IamScale]. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun IamChooser() {
+    val s = kg.forester.sg.data.Repo.settings
+    val scale = kg.forester.sg.data.IamScale
+    SettingTitle("IAM")
+    SettingHint("Старые блоки (JECS, 16-битные) и JDMScan считают IAM от 0 до 16, новые от 0 до 1: 16 это 1,00. " +
+        "«Как в прошивке» берёт шкалу подключённого ЭБУ. Меняется только показ, в файле лога CSV остаётся от 0 до 1")
+    Spacer(Modifier.height(6.dp))
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Chip("Как в прошивке", scale.mode == scale.ECU, { s.iamScale = scale.ECU })
+        Chip("0–1", scale.mode == scale.ONE, { s.iamScale = scale.ONE })
+        Chip("0–16", scale.mode == scale.SIXTEEN, { s.iamScale = scale.SIXTEEN })
+    }
+}
+
 /** «Внешний вид»: what the driver sees of the app. Left: the look; right: the screen's size and what is on it. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -599,6 +616,8 @@ private fun AppearanceSettings() {
             SpeedSourceChooser()
             Spacer(Modifier.height(12.dp))
             MixtureChooser()
+            Spacer(Modifier.height(12.dp))
+            IamChooser()
             SettingsSection("Меню и панели")
             var menu by remember { mutableStateOf(false) }
             SettingTitle("Меню")

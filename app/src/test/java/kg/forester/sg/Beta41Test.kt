@@ -116,7 +116,7 @@ class Beta41Test {
         val throttle = Metrics.of("throttle", avail)!!
         assertEquals("1.20 В", "%s %s".format(throttle.text(throttle.read(now)).replace(',', '.'), throttle.unit))
         assertEquals(0f to 5f, throttle.min to throttle.max)
-        assertTrue("напряжение" in throttle.title)
+        assertEquals("Дроссель", throttle.title)
         // the probe itself, not its minimum; read whether ticked or not
         assertEquals("SSM1_MB_O2_R", SsmP1Defs.standIn("afr", avail)!!.id)
         assertTrue(SsmP1Defs.standsIn("MB_O2_R") && SsmP1Defs.standsIn("MB_QA_Lseries") && !SsmP1Defs.standsIn("MB_O2_Rmax"))

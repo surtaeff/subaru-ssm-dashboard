@@ -1,6 +1,7 @@
 package kg.forester.sg.service
 
 import kg.forester.sg.data.Derived
+import kg.forester.sg.data.IamScale.text as iamText
 import kg.forester.sg.data.KnockMap
 import kg.forester.sg.data.KnockStats
 import kg.forester.sg.ssm.EcuSnapshot
@@ -880,7 +881,7 @@ class Analyzer(
         }
         val reset = afterReset(iam)
         if (iam != null && reset) {
-            say("iamRelearn", "После сброса ЭБУ заново подбирает угол зажигания, IAM сейчас %.2f. Это нормально. ".format(iam) +
+            say("iamRelearn", "После сброса ЭБУ заново подбирает угол зажигания, IAM сейчас %s. Это нормально. ".format(iamText(iam)) +
                 "Сброс случается, когда снимают клемму аккумулятора или стирают ошибки. " +
                 kg.forester.sg.data.DistanceUnits.prose("Первые 50–100 км поездите спокойно, без полного газа на холодном моторе"), Alerts.Level.INFO, 24 * 3600_000L)
         }
@@ -897,9 +898,9 @@ class Analyzer(
             // coming back by itself with no knock heard: after a reset nobody told of, or after bad fuel
             val climbing = iam - start >= 0.05f && !knocking
             if (climbing && iam < 0.95f) {
-                say("iamRelearn", "IAM растёт: в начале поездки был %.2f, сейчас %.2f. ".format(start, iam) +
+                say("iamRelearn", "IAM растёт: в начале поездки был %s, сейчас %s. ".format(iamText(start), iamText(iam)) +
                     "ЭБУ понемногу возвращает угол зажигания: так бывает после сброса ЭБУ и после плохого бензина. " +
-                    "Пока IAM не дошёл до 1.00, не давите газ в пол", Alerts.Level.INFO, 24 * 3600_000L)
+                    "Пока IAM не дошёл до максимума, не давите газ в пол", Alerts.Level.INFO, 24 * 3600_000L)
             }
             // the trip began at the initial value, and not after a higher one, with no FLKC learned since: the ECU is
             // relearning (or never learned), not pulling timing for knock; knock seen overrides it
@@ -910,7 +911,7 @@ class Analyzer(
             val before = refill?.let { store.iamBefore(it) }
             if (refill != null && before != null && before - iam >= 0.1f && !iamFuelSaid) {
                 iamFuelSaid = true
-                say("iamFuel", "IAM упал после заправки ${SimpleDateFormat("dd.MM в HH:mm", Locale("ru")).format(Date(refill))}: был %.2f, сейчас %.2f. ".format(before, iam) +
+                say("iamFuel", "IAM упал после заправки ${SimpleDateFormat("dd.MM в HH:mm", Locale("ru")).format(Date(refill))}: был %s, сейчас %s. ".format(iamText(before), iamText(iam)) +
                     "Этот бензин хуже прошлого, или прошивка настроена под бензин с большим октановым числом. Не давите в пол до заправки на проверенной АЗС",
                     Alerts.Level.WARN, 24 * 3600_000L)
             }
@@ -919,27 +920,27 @@ class Analyzer(
             val dropHeld = iamDropHold.ms(start - iam >= 0.1f, now) >= 5000L
             when {
                 lowHeld -> if (knocking) {
-                    say("iam", "IAM сейчас %.2f, и мотор недавно детонировал: ЭБУ убирает угол зажигания. ".format(iam) +
+                    say("iam", "IAM сейчас %s, и мотор недавно детонировал: ЭБУ убирает угол зажигания. ".format(iamText(iam)) +
                         "Не давите газ в пол и не грузите мотор, пока не заправитесь хорошим бензином", if (x.turbo) Alerts.Level.DANGER else Alerts.Level.WARN, 30 * 60_000L)
                 } else if (iamPrevTrip - start >= 0.2f) {
                     // (NaN, no last drive: false)
-                    say("iam", "IAM сейчас %.2f, а в конце прошлой поездки с приложением был %.2f. ".format(iam, iamPrevTrip) +
+                    say("iam", "IAM сейчас %s, а в конце прошлой поездки с приложением был %s. ".format(iamText(iam), iamText(iamPrevTrip)) +
                         "Так бывает, если ЭБУ сбрасывали (снимали клемму, стирали ошибки) или если мотор детонировал, пока приложение не было подключено. " +
                         "Если сброса не было, заправьтесь хорошим бензином и пока не давите газ в пол", Alerts.Level.WARN, 30 * 60_000L)
                 } else {
-                    say("iam", "IAM держится на %.2f, это ниже нормы: ЭБУ слышал детонацию и убавил угол, или его недавно сбрасывали. ".format(iam) +
+                    say("iam", "IAM держится на %s, это ниже нормы: ЭБУ слышал детонацию и убавил угол, или его недавно сбрасывали. ".format(iamText(iam)) +
                         (if (x.fbkc == 0f && x.flkc == 0f) "Откатов сейчас нет. " else "") +
                         "Заправьтесь хорошим бензином и понаблюдайте", Alerts.Level.WARN, 30 * 60_000L)
                 }
                 dropHeld && !iamFuelSaid -> {
                     val fuel = tripRefill?.let { wall - it < 2 * 24 * 3600_000L } == true
-                    say("iamDrop", "IAM снизился с %.2f до %.2f за поездку: была детонация.".format(start, iam) +
+                    say("iamDrop", "IAM снизился с %s до %s за поездку: была детонация.".format(iamText(start), iamText(iam)) +
                         if (fuel) " Вы недавно заправлялись, скорее всего дело в бензине" else " Проверьте бензин", Alerts.Level.WARN, 30 * 60_000L)
                 }
             }
             if (belowMaxHold.ms(iam < 0.95f && (!parked || knocking) && !climbing, now) >= 10 * 60_000L) {
-                say("iamBelow", "IAM %.2f, ниже максимума: ЭБУ раньше слышал детонацию и убавил угол в таблице опережения от детонации. ".format(iam) +
-                    "Заметно это мало: при %.2f на клетке в 6° это около %.1f°. Чаще всего помогает хороший бензин".format(iam, 6f * (1f - iam)), Alerts.Level.INFO, 24 * 3600_000L)
+                say("iamBelow", "IAM %s, ниже максимума: ЭБУ раньше слышал детонацию и убавил угол в таблице опережения от детонации. ".format(iamText(iam)) +
+                    "Заметно это мало: при %s на клетке в 6° это около %.1f°. Чаще всего помогает хороший бензин".format(iamText(iam), 6f * (1f - iam)), Alerts.Level.INFO, 24 * 3600_000L)
             }
         } else belowMaxHold.ms(false, now)
 
