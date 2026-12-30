@@ -269,6 +269,19 @@ object DtcRepo {
         return out.values.toList()
     }
 
+    /** A map of the memory of a unit whose code addresses are not known, to the log ([kg.forester.sg.ssm.Ssm1Map]). */
+    class Survey(val changes: List<kg.forester.sg.ssm.Ssm1Map.Change>?)
+
+    suspend fun surveySsm1(progress: (Int) -> Unit): Survey? {
+        val m = Repo.ssm1.value ?: return null
+        val map = kg.forester.sg.ssm.Ssm1Map.take(progress) { addrs -> withSsm1 { c -> addrs.map { c.readByte(it) } } } ?: return null
+        kg.forester.sg.ssm.SsmTrace.log("SSM1 map of ${m.romId}, engine ${Repo.live.value.rpm ?: 0} rpm", keep = true)
+        kg.forester.sg.ssm.Ssm1Map.lines(map).forEach { kg.forester.sg.ssm.SsmTrace.log("SSM1 map $it", keep = true) }
+        val changes = kg.forester.sg.ssm.Ssm1Map.compare(m.romId, map, m.rom.mbs.values.toSet())
+        if (changes != null) kg.forester.sg.ssm.SsmTrace.log("SSM1 map changed: " + changes.joinToString("; ") { it.text() }.ifEmpty { "nothing" }, keep = true)
+        return Survey(changes)
+    }
+
     private suspend fun <T> withSsm1(block: (kg.forester.sg.ssm.SsmP1Client) -> T): T? = EcuLink.mutex.withLock {
         val c = EcuLink.ssm1 ?: return@withLock null
         runCatching { block(c) }.getOrNull()
@@ -349,6 +362,8 @@ fun DtcScreen() {
     var hits by remember { mutableStateOf<List<DtcHit>?>(null) }
     var status by remember { mutableStateOf("Нажмите «Прочитать ошибки»") }
     var busy by remember { mutableStateOf(false) }
+    // what differs from the memory map before, null: no map, or the first one
+    var mapChanges by remember { mutableStateOf<List<String>?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     // the demo as it was when «Сбросить ошибки» was pressed: a demo that ends under the dialog sends nothing to the car
     // that just came on line (wip/uxfix review)
@@ -393,18 +408,35 @@ fun DtcScreen() {
             }
             return
         }
+        // a pre-1999 unit nobody has published the code addresses of: a map of its memory instead, to find them by
+        if (Repo.ssm1.value?.rom?.dc?.isEmpty() == true) {
+            mapChanges = null
+            if ((Repo.live.value.rpm ?: 0) > 0) {
+                status = "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны. Чтобы их найти, приложение снимает карту его памяти, " +
+                    "но только на стоящем моторе: заглушите его, оставьте зажигание включённым и нажмите ещё раз"
+                return
+            }
+            busy = true; status = "Снимаю карту памяти…"
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { DtcRepo.surveySsm1 { p -> status = "Снимаю карту памяти: $p%" } }
+                hits = null
+                mapChanges = r?.changes?.map { it.text() }
+                status = if (r == null) "Не удалось прочитать (нет связи с ЭБУ)"
+                else "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его " +
+                    "(Настройки → Система → Журнал обмена), по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
+                busy = false
+            }
+            return
+        }
         // a pre-1999 unit over SSM1: its own code bytes (FreeSSM), the two-digit codes
-        Repo.ssm1.value?.let { m ->
+        if (Repo.ssm1.value != null) {
             busy = true; status = "Чтение…"
             scope.launch {
                 val r = withContext(Dispatchers.IO) { DtcRepo.readSsm1(ctx) }
                 hits = r
-                // a unit with no known code addresses was not read at all
-                if (r != null && m.rom.dc.isNotEmpty()) withContext(Dispatchers.IO) { DtcRepo.note(false, r, demo = false); CodeJournal.readByHand(false, r) }
+                if (r != null) withContext(Dispatchers.IO) { DtcRepo.note(false, r, demo = false); CodeJournal.readByHand(false, r) }
                 status = when {
                     r == null -> "Не удалось прочитать (нет связи с ЭБУ)"
-                    m.rom.dc.isEmpty() -> "Для этого старого ЭБУ (SSM1) адреса кодов ошибок пока неизвестны, показания при этом читаются. " +
-                        "Коды можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
                     r.isEmpty() -> "Ошибок нет"
                     else -> "Найдено: ${r.size}"
                 }
@@ -496,6 +528,10 @@ fun DtcScreen() {
             }
             Spacer(Modifier.height(16.dp))
             T(status, 14.sp)
+            mapChanges?.let { c ->
+                Spacer(Modifier.height(6.dp))
+                T(if (c.isEmpty()) "С прошлой карты ничего не изменилось" else "С прошлой карты изменилось: ${c.take(8).joinToString("; ")}", 12.sp, C.Sub)
+            }
             if (unitTcu) {
                 val tcu by Repo.tcu.collectAsState()
                 val tcuStatus by Repo.tcuStatus.collectAsState()

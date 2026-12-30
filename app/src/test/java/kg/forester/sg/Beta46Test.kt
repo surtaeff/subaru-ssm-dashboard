@@ -11,6 +11,7 @@ import kg.forester.sg.service.LogRow
 import kg.forester.sg.service.Ssm1Plan
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.LockState
+import kg.forester.sg.ssm.Ssm1Map
 import kg.forester.sg.ssm.SsmP1Defs
 import kg.forester.sg.ssm.TcuSnapshot
 import kg.forester.sg.ui.Metrics
@@ -175,6 +176,31 @@ class Beta46Test {
         fun gives(key: String, old: Set<String>?, mt: Boolean = false) = LogColumns.gives(LogColumns.all.single { it.key == key }, row, old, mt)
         assertTrue(gives("boost_kpa", given) && gives("gps_lat", given) && !gives("iam", given) && !gives("gear", given))
         assertTrue(gives("coolant_c", null) && gives("gear", null) && !gives("gear", null, mt = true) && !gives("avcs_deg", null))
+    }
+
+    /** A sensor unplugged between two maps shows as its bit; the live values that move by themselves do not. */
+    @Test
+    fun aMapOfAnOldUnitsMemoryShowsTheBitOfASensor() = kotlinx.coroutines.runBlocking {
+        val memory = IntArray(0x100) { it xor 0x5A }
+        val asked = ArrayList<Int>(); val told = ArrayList<Int>()
+        suspend fun take() = Ssm1Map.take({ told += it }) { a -> asked += a; a.map { if (it == 0x30) null else memory[it] } }
+        val one = take()!!
+        assertEquals((0..0xFF).toList(), asked)
+        assertEquals(100, told.last()); assertEquals(told.sorted(), told)
+        assertEquals(16, Ssm1Map.lines(one).size)
+        assertEquals("0030: -- 6B 68 69 6E 6F 6C 6D 62 63 60 61 66 67 64 65", Ssm1Map.lines(one)[3])
+        assertNull(Ssm1Map.compare("A30113", one, setOf(0x07)))
+        memory[0x07] = 1; memory[0x45] = memory[0x45] xor 0x08
+        val two = Ssm1Map.compare("A30113", take()!!, setOf(0x07))!!
+        assertEquals(listOf("0045 1F→17 (bit 4)"), two.map { it.text() })
+        assertEquals(emptyList<Ssm1Map.Change>(), Ssm1Map.compare("A30113", take()!!, setOf(0x07)))
+        // another unit's map is no "before" of this one
+        assertNull(Ssm1Map.compare("744014", take()!!, emptySet()))
+        // the unit gone half way: no map, and no waiting for the rest
+        var n = 0
+        assertNull(Ssm1Map.take({}) { a -> n += a.size; a.map { if (it < 0x20) 1 else null } })
+        assertEquals(0x30, n)
+        assertNull(Ssm1Map.take({}) { null })
     }
 
     /** The run before ended at 6250 with the throttle closed: «падает после 7150, было 6250 (+900)» compared a fall with a lift. */

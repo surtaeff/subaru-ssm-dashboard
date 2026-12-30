@@ -5210,7 +5210,12 @@ K-линия занята другим прибором: только слуша
 Заглушите двигатель, зажигание оставьте включённым	Switch the engine off, keep the ignition on
 Поставьте селектор в P	Put the selector in P
 // ui/DtcScreen.kt, ui/ObdexUi.kt, ui/CarSetup.kt, ssm/SsmP1Defs.kt, service/EcuService.kt, ui/GaugePresets.kt (2026-11-16)
-Для этого старого ЭБУ (SSM1) адреса кодов ошибок пока неизвестны, показания при этом читаются. Коды можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)	The trouble code addresses of this old ECU (SSM1) are not known yet; its live values are read. The codes can be read from the Check Engine lamp's flashes (the «No scanner» button)
+Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны. Чтобы их найти, приложение снимает карту его памяти, но только на стоящем моторе: заглушите его, оставьте зажигание включённым и нажмите ещё раз	The trouble code addresses of this old ECU (SSM1) are not known yet. To find them the app takes a map of its memory, but only with the engine stopped: switch it off, leave the ignition on and press again
+Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его (Настройки → Система → Журнал обмена), по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)	The trouble code addresses of this old ECU (SSM1) are not known yet, so a map of its memory has been taken. It is in the log: send it (Settings → System → Exchange log), and the codes will be found by it. For now they can be read from the flashes of the Check Engine lamp (the “Without a scanner” button)
+Снимаю карту памяти…	Taking a memory map…
+Снимаю карту памяти: {}%	Taking a memory map: {}%
+С прошлой карты ничего не изменилось	Nothing has changed since the map before
+С прошлой карты изменилось: {}	Changed since the map before: {}
 У старых ЭБУ (SSM1) сброс отсюда пока не делается. Обычно коды стирают, отключив минусовую клемму АКБ на пару минут (сбросятся и адаптации)	Old ECUs (SSM1) can't be cleared from here yet. The usual way is to disconnect the battery's negative terminal for a couple of minutes (the adaptations are reset too)
 Скрыть подробности	Hide details
 Причины, симптомы и примерная цена ремонта из открытой базы obdex. Базу нужно скачать один раз, около {} МБ. Тексты в ней на английском.	Causes, symptoms and a rough repair cost from the open obdex base. It is downloaded once, about {} MB. Its texts are in English.
