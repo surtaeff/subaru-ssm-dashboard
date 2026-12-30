@@ -8029,6 +8029,8 @@ ROM {}: IAM читается по адресу {}, он известен по т
 из 16	of 16
 // ui/RomUi.kt
 В момент самого глубокого отката: {}	At the deepest pull: {}
+Наддува и смеси у этого отката нет: они записываются с beta42	No boost or mixture for this pull: they are recorded since beta42
+Наддува и смеси у самого глубокого отката нет: они записываются с beta42	No boost or mixture for the deepest pull: they are recorded since beta42
 // ui/PerfScreen.kt
 Пересчитать этот заезд с массой # кг	Count this pull again with a mass of # kg
 // ui/FreezeAdvice.kt

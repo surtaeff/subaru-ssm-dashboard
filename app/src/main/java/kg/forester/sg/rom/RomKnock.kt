@@ -39,4 +39,12 @@ object RomKnock {
         val afr = w.afr?.let { "${Mixture.label("AFR")} ${Mixture.text(it)}" }
         return listOfNotNull(boost, afr).takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
+
+    /** [moment] as the editor says it, or why there is none: a pull without it beside others with it read as a fault. */
+    fun momentLine(cells: Collection<KnockCell>): String? = when {
+        cells.isEmpty() -> null
+        moment(cells) != null -> "В момент самого глубокого отката: ${moment(cells)}"
+        cells.sumOf { it.count } > 1 -> "Наддува и смеси у самого глубокого отката нет: они записываются с beta42"
+        else -> "Наддува и смеси у этого отката нет: они записываются с beta42"
+    }
 }

@@ -126,4 +126,13 @@ class Beta44Test {
         val c = kg.forester.sg.service.DynoCalc.curve(pull(3.0, 1), 1620f, 1f)
         for (p in c.filter { it.rpm in 2500..7300 }) assertEquals("at ${p.rpm}", truth(p.rpm.toDouble()), p.hp.toDouble(), truth(p.rpm.toDouble()) * 0.03)
     }
+
+    /** A car's older pulls stood in the editor without the boost and the mixture beside newer ones with them, and it read as a fault. */
+    @Test fun aPullWithoutItsMomentSaysWhy() {
+        val old = kg.forester.sg.data.KnockCell(1, 0, -1.5f)
+        assertEquals("Наддува и смеси у этого отката нет: они записываются с beta42", kg.forester.sg.rom.RomKnock.momentLine(listOf(old)))
+        assertTrue(kg.forester.sg.rom.RomKnock.momentLine(listOf(old.copy(boostKpa = 55f, afr = 13.6f)))!!.startsWith("В момент самого глубокого отката: наддув"))
+        assertEquals("Наддува и смеси у самого глубокого отката нет: они записываются с beta42", kg.forester.sg.rom.RomKnock.momentLine(listOf(old.copy(count = 2))))
+        assertEquals(null, kg.forester.sg.rom.RomKnock.momentLine(emptyList()))
+    }
 }
