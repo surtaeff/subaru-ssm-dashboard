@@ -2,7 +2,8 @@ package kg.forester.sg.ssm
 
 /**
  * What an owner of the very same ROM found out about it and no definition says, by the ROM's id. Each is checked against
- * that ROM's own readings before it goes in here, and an address again on the car (see [RomProbe.probe]).
+ * that ROM's own readings before it goes in here, or is a tuner's note of what stands in the ROM, and an address again on
+ * the car (see [RomProbe.probe]).
  */
 object RomFacts {
     /** Counts of the airflow's standard word (bytes 13 and 14) in one g/s: a hundred by the protocol. */
@@ -10,9 +11,17 @@ object RomFacts {
 
     /**
      * 1904400505 (22611AG380, a Forester SF's turbo): the word is 0…250 g/s. By the protocol's hundredth two drives of
-     * 2026-12-27 idled at 8.2 g/s and pulled 407 g/s, 5 g a revolution; this way 3.2, 155 and 1.9.
+     * 2026-12-27 idled at 8.2 g/s and pulled 407 g/s, 5 g a revolution; this way 3.2, 155 and 1.9. A tuner of these units
+     * found the same 250 in the ROM itself, and 247 in the twin turbo's of 1999, and gives them for the family (2026-12-31):
+     * the ROMs that keep the airflow at the same place, [MAF_MAX].
      */
-    fun mafCounts(rom: String): Float = if (rom.uppercase() == "1904400505") 65535f / 250f else MAF_COUNTS
+    fun mafCounts(rom: String): Float = MAF_MAX[rom.uppercase()]?.let { 65535f / it } ?: MAF_COUNTS
+
+    /** The airflow of the full word, g/s, by ROM. */
+    private val MAF_MAX: Map<String, Float> = mapOf(
+        250f to listOf("1604400405", "1604690505", "1644500505", "1904400505", "1944500405", "1944540405", "1944540505", "1944580505", "2304490005"),
+        247f to listOf("1A04440105", "1A04440205"),
+    ).flatMap { (max, roms) -> roms.map { it to max } }.toMap()
 
     /** The engine of a ROM the base doesn't know, by its unit's part number: the turbo Forester SF was only ever a 2.0, its owner says EJ205. */
     fun engine(rom: String): EngineInfo? =

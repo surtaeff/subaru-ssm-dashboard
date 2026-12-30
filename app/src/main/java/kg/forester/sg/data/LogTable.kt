@@ -307,6 +307,25 @@ fun logHoles(t: DoubleArray, limitS: Double): BitSet {
 }
 
 /**
+ * A column with empty cells between its numbers, up to [limitS] of them: read now and then (a pull on the dyno has rows of
+ * what the fast poll reads, the rest comes with each full read), so its line goes on over them. The breaks it then has:
+ * [holes] and those after longer silences of its own. Null: it has no such cells and is drawn as ever.
+ */
+fun emptyCells(v: FloatArray, t: DoubleArray, holes: BitSet, limitS: Double = 5.0): BitSet? {
+    var last = -1
+    var own: BitSet? = null
+    var any = false
+    for (i in 0 until minOf(v.size, t.size)) {
+        if (v[i].isNaN()) continue
+        if (last >= 0 && i - last > 1) {
+            if (t[i] - t[last] <= limitS) any = true else (own ?: (holes.clone() as BitSet).also { own = it }).set(i)
+        }
+        last = i
+    }
+    return if (any) own ?: holes else null
+}
+
+/**
  * A log's column with the lowest, highest, sum and number of each [SIZE] rows kept: a zoomed out chart and its min / mean
  * / max go by blocks instead of by the 40 000 rows of an hour on every step of two fingers. [holes]: see [logHoles].
  */

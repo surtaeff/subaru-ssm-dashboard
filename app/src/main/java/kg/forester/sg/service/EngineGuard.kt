@@ -805,6 +805,12 @@ class EngineGuard {
                 misfires = misfires, mafV = side("mafV")?.takeIf { it in 0f..5.2f }, afCorr2Pct = side("afCorr2"),
                 fuelPumpPct = side("fpDuty")?.takeIf { it in 0f..100.5f }))
         }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
+        // a fast frame of the dyno: the two that can't wait for the next full read, by what it read itself
+        else if (fresh.isNotEmpty()) runCatching {
+            analyzer?.pullFrame(RuleInput(e, null, wall, now, fbkc = if (fKnock) fbkc else null, turbo = turboCar, sportEcu = sport, mods = s.carMods,
+                diesel = kg.forester.sg.ssm.Fuel.current().kind == kg.forester.sg.ssm.FuelSpec.Kind.DIESEL, lpg = Repo.trip.value.lpg?.mode == FuelMode.GAS,
+                other = kg.forester.sg.data.CarKind.other.value), fresh)
+        }.onFailure { kg.forester.sg.ssm.SsmTrace.log("analyzer: $it") }
 
         // --- maintenance reminder once a day when driving off
         if (fService && running && (maintenanceChecked == 0L || now - maintenanceChecked > 24 * 3600_000L)) {
@@ -910,12 +916,23 @@ class EngineGuard {
 
     /**
      * What of this ROM's own values the dyno's short list can carry: the FBKC (one borrowed from a sibling ROM doesn't
-     * count, its live pull needs the stale P23 too) and the direct manifold pressure.
+     * count, its live pull needs the stale P23 too), the direct manifold pressure, the wideband on the rear O2 input (the
+     * driver who has one looks at a pull's mixture by it), and the mixture the ECU asks for where the driver ticked it on
+     * «Датчики»: beside the measured one it tells a late sensor from a late ECU.
      */
-    fun fastRoles(): Pair<RrParam?, RrParam?> {
-        val fbkc = roles["fbkc"]?.takeIf { !kg.forester.sg.ssm.RomRaider.borrowed(it) }
-        return fbkc to fastMap(roles)
+    class FastRoles(val fbkc: RrParam?, val map: RrParam?, val rear: RrParam?, val asked: RrParam?, private val named: Set<String>) {
+        val all get() = listOfNotNull(fbkc, map, rear, asked)
+
+        /** [DynoPoll.freshIds] of a short frame [short] in which those of [got] came. */
+        fun fresh(short: EcuSnapshot, got: Collection<RrParam>): Set<String> {
+            val ids = DynoPoll.freshIds(short, fbkc?.takeIf { it in got }?.id, map?.takeIf { it in got }?.id, ownMap = map != null,
+                ownKnock = "fbkc" in named, own = named intersect kg.forester.sg.data.CustomParam.STAND_IN.toSet())
+            return ids + listOfNotNull(rear, asked).filter { it in got }.map { "rr:${it.id}" } + (if (rear != null && rear in got) setOf("rearO2", "afrExt") else emptySet())
+        }
     }
+
+    fun fastRoles() = FastRoles(roles["fbkc"]?.takeIf { !kg.forester.sg.ssm.RomRaider.borrowed(it) }, fastMap(roles), roles["rearO2"],
+        roles["afrTarget"]?.takeIf { it.id in Repo.settings.watchIds }, roles.keys.toSet())
 
     /** Min / max of every home card value over the trip (like BtSSM), only while the engine runs; of a merged frame what it read, [fresh]. */
     private fun updateRange(e: EcuSnapshot, t: TcuSnapshot?, nowMs: Long, fresh: Set<String>? = null) {

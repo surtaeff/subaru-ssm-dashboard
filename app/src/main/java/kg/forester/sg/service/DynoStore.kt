@@ -56,7 +56,7 @@ fun niceStep(range: Float, n: Int): Float {
 /** The counting of a pull, all of it from the raw samples: a run of any age is counted again by the current code. */
 object DynoCalc {
     /** Raised when the counting changes; the curves are never stored, only counted from the samples. */
-    const val ALGO = 5
+    const val ALGO = 6
     /** A run needs this many cells to be a curve. */
     const val MIN_CELLS = 4
     private const val MIN_CELL_SAMPLES = 3
@@ -100,8 +100,8 @@ object DynoCalc {
     const val HP_PER_GS = 1.25f
 
     /**
-     * The pull's peak MAF, g/s, or null when the pull did not read it. The dyno's fast poll leaves the MAF out (a
-     * merged frame repeats the last full read's value), so a pull needs three different values of its own besides
+     * The pull's peak MAF, g/s, or null when the pull did not read it. The dyno's fast poll by plain requests leaves the
+     * MAF out, as every pull up to 1.0-beta47 did (a merged frame repeats the last full read's value), so a pull needs three different values of its own besides
      * the first sample's: else its peak is the MAF from before the pull, far too low.
      */
     fun mafPeak(samples: List<DynoSample>): Float? {
@@ -160,7 +160,7 @@ object DynoCalc {
     }
 
     /** Half the smoothing window: ±150 ms where the samples are dense enough for it, else ±300 ms. */
-    fun windowMs(samples: List<DynoSample>): Long = if (hz(samples) >= 20f) 150L else 300L
+    fun windowMs(samples: List<DynoSample>): Long = if (hz(samples) >= 15f) 150L else 300L
 
     /**
      * Power at the wheels at each sample: (m·a·δ + air + rolling + grade) · v. The ECU's speed comes in whole km/h, too
@@ -177,7 +177,7 @@ object DynoCalc {
     }
 
     /**
-     * [samples] cut at the holes a full read leaves in the short stream (DynoPoll.fullDue, every 2 s). The frame of that
+     * [samples] cut at the holes a full read leaves in the short stream (DynoPoll.fullDue, every few seconds). The frame of that
      * read stands alone in the hole and the first one after it comes late: their rpm is older than their time, so the
      * slope through them has a dip and a spike, and the peak was the tallest spike (746T4Z4J: 364 hp for about 265). The
      * lone frames and the first [SETTLE_MS] after a hole are left out: the stream only starts there, its first frames can
@@ -186,8 +186,7 @@ object DynoCalc {
      */
     internal fun runs(samples: List<DynoSample>): List<List<DynoSample>> {
         if (samples.size < 3) return listOf(samples)
-        val mid = samples.zipWithNext { a, b -> b.tMs - a.tMs }.sorted().let { it[it.size / 2] }
-        val hole = maxOf(mid * 5 / 2, MIN_HOLE_MS)
+        val hole = holeMs(stepMs(samples))
         val out = ArrayList<List<DynoSample>>()
         var from = 0
         for (i in 1..samples.size) {
@@ -200,11 +199,36 @@ object DynoCalc {
         }
         return out
     }
+
+    /** The usual time from one sample to the next, and what is a hole beside it. */
+    private fun stepMs(samples: List<DynoSample>): Long = samples.zipWithNext { a, b -> b.tMs - a.tMs }.sorted().let { it[it.size / 2] }
+    private fun holeMs(step: Long): Long = maxOf(step * 5 / 2, MIN_HOLE_MS)
+
+    /**
+     * The time the samples cover: a hole counts for one usual step. A window is measured in it, so beside a hole it takes
+     * as many samples from the other side as anywhere else. By the clock it ended in the hole: the acceleration was that
+     * of one side, all the cells of a second around the hole were missing, and the last three frames before it stood
+     * alone as a hump (263 hp at 6500 where both gears have 245-250; a turbo Legacy, 2026-12-31).
+     */
+    private fun covered(samples: List<DynoSample>): LongArray {
+        val at = LongArray(samples.size)
+        if (samples.size < 3) { for (i in 1 until at.size) at[i] = samples[i].tMs - samples[0].tMs; return at }
+        val step = stepMs(samples)
+        val hole = holeMs(step)
+        for (i in 1 until at.size) at[i] = at[i - 1] + (samples[i].tMs - samples[i - 1].tMs).let { if (it > hole) step else it }
+        return at
+    }
     private const val MIN_HOLE_MS = 150L
     private const val MIN_RUN = 4
     private const val SETTLE_MS = 300L
 
-    /** The slope of the revs over a window, rad/s², its standard error by how far the samples lie off the line, and the window's mean revs, rad/s. */
+    /**
+     * The slope of the revs over a window, rad/s², its standard error by how far the samples lie off the line, and [mid]:
+     * the revs it is the slope at, rad/s. That is the middle of a window filled evenly; with a dozen samples before a hole
+     * and two after it the two weigh as much by their distance, and the slope is that of the hole, not of the dozen's
+     * revs. For a line that bends evenly the place is Σu³ / 2Σu² from the mean time. (By the mean revs the power of the
+     * hole, falling, stood too low in them: 3 % too much at the top, made-up pulls, 2026-12-31.)
+     */
     private class Slope(val a: Double, val err: Double, val mid: Double)
 
     private fun slope(samples: List<DynoSample>, from: Int, to: Int): Slope? {
@@ -214,14 +238,14 @@ object DynoCalc {
         var sx = 0.0; var sy = 0.0
         for (q in from..to) { sx += (samples[q].tMs - t0) / 1000.0; sy += omega(samples[q].rpm) }
         val mx = sx / n; val my = sy / n
-        var sxx = 0.0; var sxy = 0.0; var syy = 0.0
+        var sxx = 0.0; var sxy = 0.0; var syy = 0.0; var s3 = 0.0
         for (q in from..to) {
             val x = (samples[q].tMs - t0) / 1000.0 - mx; val y = omega(samples[q].rpm) - my
-            sxx += x * x; sxy += x * y; syy += y * y
+            sxx += x * x; sxy += x * y; syy += y * y; s3 += x * x * x
         }
         if (sxx < 1e-9) return null
         val a = sxy / sxx
-        return Slope(a, sqrt(((syy - a * sxy) / (n - 2)).coerceAtLeast(0.0) / sxx), my)
+        return Slope(a, sqrt(((syy - a * sxy) / (n - 2)).coerceAtLeast(0.0) / sxx), my + a * s3 / (2 * sxx))
     }
 
     /**
@@ -230,24 +254,39 @@ object DynoCalc {
      * edge of a hole) that is a fifth of the slope over ±300 ms. The curve then had teeth of 10–15 % above 6000 rpm and
      * the peak was one of them: 387 hp beside a level 300, now 314 (a real pull, 2026-12-30).
      *
-     * The power stands at the window's mean revs, not at the sample's: at the edge of a hole or of the pull the window
+     * The power stands at the window's own revs ([Slope.mid]), not at the sample's: at the edge of a hole or of the pull the window
      * lies to one side, and the acceleration of 6300 rpm was put down to 6450, where the engine pulls less. That made the
      * peak, 276 hp for some 265 (the same car, the same evening).
+     *
+     * From one window to the next over a hole that place moves by more revs than a frame does, and the cells of 100 rpm
+     * between them had too few to count: there the curve goes on evenly, a point every [FILL_RPM].
+     *
+     * At an end of the pull half the window is missing. Where the revs climb slowly the half left is one sway of theirs
+     * (±40 rpm beside 80 of climb, 4th gear): the last cell stood 8 % over its neighbours and was the pull's peak
+     * (the same car, 2026-12-31). There the window takes the missing half from the other side, up to [END_RPM] of climb.
      */
     private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rhoCda: Double): List<Raw> {
         val m = massKg.toDouble()
         val grade = m * 9.81 * (slopePct ?: 0f) / 100.0
         val out = ArrayList<Raw>(samples.size)
+        val at = covered(samples)
+        var overHole = false
         for (i in samples.indices) {
-            val t = samples[i].tMs
+            val t = at[i]
             var from = i
             var to = i
             var h = half
             var s: Slope?
             while (true) {
-                while (from > 0 && samples[from - 1].tMs >= t - h) from--
-                while (to + 1 < samples.size && samples[to + 1].tMs <= t + h) to++
+                while (from > 0 && at[from - 1] >= t - h) from--
+                while (to + 1 < samples.size && at[to + 1] <= t + h) to++
                 s = slope(samples, from, to)
+                if (from == 0 || to == samples.lastIndex) {
+                    val rpmPerMs = (s?.a ?: 0.0) * 30 / PI / 1000
+                    if (to == samples.lastIndex) while (from > 0 && at[from - 1] >= at[to] - 2 * h && (at[to] - at[from]) * rpmPerMs < END_RPM) from--
+                    if (from == 0) while (to < samples.lastIndex && at[to + 1] <= at[0] + 2 * h && (at[to] - at[0]) * rpmPerMs < END_RPM) to++
+                    s = slope(samples, from, to)
+                }
                 if (h >= MAX_HALF_MS || s != null && s.a > 0 && s.err <= s.a * SLOPE_ERR) break
                 h = minOf(h + HALF_STEP_MS, MAX_HALF_MS)
             }
@@ -259,11 +298,27 @@ object DynoCalc {
             val v = k * w
             val force = m * a * PerfCalc.rotatingMass(rpm, v) + 0.5 * rhoCda * v * v + 0.015 * m * 9.81 + grade
             val watts = force * v
-            out += Raw(rpm, (watts / 735.5).toFloat(), (watts / w).toFloat())
+            val now = Raw(rpm, (watts / 735.5).toFloat(), (watts / w).toFloat())
+            // the window's time by the clock against the time its samples cover
+            val over = samples[to].tMs - samples[from].tMs > at[to] - at[from]
+            val was = out.lastOrNull()
+            if (was != null && (over || overHole)) {
+                val n = (rpm - was.rpm) / FILL_RPM
+                if (n in 1..MAX_FILL) for (q in 1..n) {
+                    val f = q / (n + 1f)
+                    out += Raw((was.rpm + (rpm - was.rpm) * f).roundToInt(), was.hp + (now.hp - was.hp) * f, was.nm + (now.nm - was.nm) * f)
+                }
+            }
+            overHole = over
+            out += now
         }
         return out
     }
     private const val MAX_HALF_MS = 900L
+    private const val FILL_RPM = 25
+    private const val END_RPM = 300
+    /** A thousand revs: more is another gear, not a hole. */
+    private const val MAX_FILL = 40
     private const val HALF_STEP_MS = 100L
     /** The error's share of the slope a window may have. 0.05 left a jump of 15 hp at 4000 rpm out of the rpm's own shiver. */
     private const val SLOPE_ERR = 0.025
@@ -502,11 +557,13 @@ class DynoTracker {
 /**
  * The fast poll of the dyno. With the dyno on the screen and the pedal floored the ECU is asked only for the rpm, speed,
  * gas and manifold pressure (and the ROM's own FBKC and direct pressure, where the watched list has them proven to
- * answer), and the transmission is left out. Everything else stays what the last full read gave ([merge]), so nothing on
- * the screen disappears; but a merged frame's old values with a new time must not count as seen again, so those frames
- * don't go to the rules ([route]). No full read in the first [FIRST_FULL_MS] of a pull, as each one leaves a hole in the
- * measured rpm; then one every [FULL_EVERY_MS]. After [MAX_SHORT_MS] the full list comes back until the pedal is lifted.
- * Any other time nothing changes.
+ * answer), in a stream also for what a pull is looked through for: the mixture, timing, airflow and injectors ([WIDE]).
+ * The transmission is left out. Everything else stays what the last full read gave ([merge]), so nothing on the screen
+ * disappears; but a merged frame's old values with a new time must not count as seen again, so those frames don't go to
+ * the rules ([route]) but for the two a pull is dangerous without, lean and knock ([Analyzer.pullFrame]). In the log a
+ * merged frame has what it read, the slow values, and empty cells ([LogColumns.pullCells]). No full read in the first
+ * [FIRST_FULL_MS] of a pull, as each one leaves a hole of near a second in the measured rpm; then one every
+ * [FULL_EVERY_MS]. After [MAX_SHORT_MS] the full list comes back until the pedal is lifted. Any other time nothing changes.
  */
 class DynoPoll {
     /** The last full snapshot. */
@@ -533,7 +590,8 @@ class DynoPoll {
     class Route(val rules: Boolean, val scales: Boolean, val knock: Boolean)
 
     companion object {
-        const val FULL_EVERY_MS = 2000L
+        /** With the read itself still under the 5 s after which a held condition of the rules starts over. */
+        const val FULL_EVERY_MS = 3500L
         const val FIRST_FULL_MS = 6000L
         const val MAX_SHORT_MS = 30_000L
         /** As the pull itself counts it (see [Perf]); lower on the way down, so a wobble doesn't restart the stream. */
@@ -542,8 +600,16 @@ class DynoPoll {
         private const val MIN_KMH = 10
 
         /**
+         * What a stream's short list has besides, the first wanted most: 2 ms a byte there, some 10 in all. A plain request
+         * pays 8 ms for each, so it goes without. Up to 1.0-beta47 a pull on the dyno left only its full reads in the log,
+         * one in three seconds, and no lean mixture was told of in its first six.
+         */
+        private val WIDE = listOf(intArrayOf(EcuParams.AF_SENSOR), intArrayOf(EcuParams.TIMING), intArrayOf(EcuParams.MAF_H, EcuParams.MAF_L),
+            intArrayOf(EcuParams.INJ_PW), intArrayOf(EcuParams.KNOCK))
+
+        /**
          * A merged frame reaches neither the rules (a sustained rule would count an old value as held, a pull's peak and
-         * spool point would be made of them) nor the learned scales. The knock events take it only with the FBKC read in
+         * spool point would be made of them) nor the learned scales. The knock events take it only with the pull read in
          * that very frame ([knockFresh]). The trip's marks and the driver's own alarms take from it what it read itself
          * ([freshIds]): up to 1.0-beta27 a pull's top rpm and boost were not in them for up to 6 s, nor an alarm on them said.
          */
@@ -551,32 +617,41 @@ class DynoPoll {
 
         /**
          * The short list out of what this ECU answers, with [extras] (the ROM's own FBKC and pressure) if one request can
-         * carry them: null where it can't work without rpm, speed and gas, or where a cable asks one address at a time
-         * (ELM327, too slow for this at any list).
+         * carry them, and in a stream ([wide]) as much of [WIDE] as there is room for: null where it can't work without
+         * rpm, speed and gas, or where a cable asks one address at a time (ELM327, too slow for this at any list).
          */
-        fun shortList(addrs: IntArray, skip: Set<Int>, maxReadAddrs: Int, extras: IntArray = IntArray(0)): IntArray? {
+        fun shortList(addrs: IntArray, skip: Set<Int>, maxReadAddrs: Int, extras: IntArray = IntArray(0), wide: Boolean = false): IntArray? {
             if (maxReadAddrs < 5) return null
             val has = { a: Int -> a in addrs && a !in skip }
             if (!has(EcuParams.RPM_H) || !has(EcuParams.RPM_L) || !has(EcuParams.SPEED)) return null
             if (!has(EcuParams.THROTTLE) && !has(EcuParams.PEDAL)) return null
             val base = intArrayOf(EcuParams.RPM_H, EcuParams.RPM_L, EcuParams.SPEED, EcuParams.THROTTLE, EcuParams.PEDAL, EcuParams.MAP).filter(has)
             val more = extras.filter { it !in base }.distinct()
-            return (if (base.size + more.size <= maxReadAddrs) base + more else base).toIntArray()
+            var out = if (base.size + more.size <= maxReadAddrs) base + more else base
+            if (wide) for (a in WIDE) if (a.all(has) && a.none { it in out } && out.size + a.size <= maxReadAddrs) out = out + a.toList()
+            return out.toIntArray()
         }
 
         /**
          * The card ids of what a short frame read itself ([short] as decoded, before [merge]): the rest of the merged
          * snapshot is of the last full read. [knock], [direct]: the RomRaider ids of the ROM's own FBKC and pressure if
-         * they came in this frame; [ownMap]: this ROM has such a pressure, and it is shown in place of the MAP byte.
+         * they came in this frame; [ownMap]: this ROM has such a pressure, and it is shown in place of the MAP byte;
+         * [ownKnock]: it has an FBKC of some kind, and without that read the byte 0x22 is not the live pull. [own]: the
+         * guard's roles the driver gave an address of their own: that number is shown, and it was not read here.
          */
-        fun freshIds(short: EcuSnapshot, knock: String?, direct: String?, ownMap: Boolean): Set<String> = buildSet {
+        fun freshIds(short: EcuSnapshot, knock: String?, direct: String?, ownMap: Boolean, ownKnock: Boolean = true, own: Set<String> = emptySet()): Set<String> = buildSet {
             if (short.rpm != null) add("rpm")
             if (short.speedKmh != null) add("speed")
-            if (short.throttlePct != null) add("throttle")
+            if (short.throttlePct != null && "throttle" !in own) add("throttle")
             if (short.pedalPct != null) add("pedal")
             if (direct != null || (!ownMap && short.mapKpa != null)) { add("map"); add("boost"); add("gaugeKpa") }
             if (knock != null) { add("knock"); add("fbkc"); add("rr:$knock") }
+            else if (!ownKnock && short.knockDeg != null) add("knock")
             if (direct != null) add("rr:$direct")
+            if (short.mafGs != null && "maf" !in own) { add("maf"); if (short.rpm != null) add("load") }
+            if (short.injPwMs != null && "injPw" !in own) { add("inj"); if (short.rpm != null) add("injDuty") }
+            if (short.timingDeg != null && "timing" !in own) add("timing")
+            if (short.lambda != null && "afr" !in own) add("afr")
         }
 
         /** Is card [id] of now in a merged frame that read [fresh]: one of these, or not the ECU's at all (GPS, SensorBox, CAN). */
@@ -591,6 +666,12 @@ class DynoPoll {
             throttlePct = short.throttlePct ?: full.throttlePct,
             pedalPct = short.pedalPct ?: full.pedalPct,
             mapKpa = short.mapKpa ?: full.mapKpa,
+            mafGs = short.mafGs ?: full.mafGs,
+            timingDeg = short.timingDeg ?: full.timingDeg,
+            injPwMs = short.injPwMs ?: full.injPwMs,
+            lambda = short.lambda ?: full.lambda,
+            knockDeg = short.knockDeg ?: full.knockDeg,
+            kcaDeg = short.kcaDeg ?: full.kcaDeg,
         )
     }
 }

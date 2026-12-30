@@ -571,6 +571,11 @@ class Settings private constructor(
         get() = p.getString("watch", "")!!.split(',').filter { it.isNotBlank() }.toSet()
         set(v) { p.edit().putString("watch", v.joinToString(",")).apply(); Repo.watchVersion.value++ }
 
+    /** «Датчики»: what is ticked as a board of tiles, not as a table. */
+    var sensorsTiles: Boolean
+        get() = p.getBoolean("sensorsTiles", false)
+        set(v) = p.edit().putBoolean("sensorsTiles", v).apply()
+
     private fun str(k: String, d: String) = p.getString(k, d)!!
     private fun putStr(k: String, v: String) = p.edit().putString(k, v).apply()
 

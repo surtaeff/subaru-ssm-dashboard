@@ -70,6 +70,7 @@ import kg.forester.sg.data.LogBlocks
 import kg.forester.sg.data.LogGrid
 import kg.forester.sg.data.LogReader
 import kg.forester.sg.data.LogRole
+import kg.forester.sg.data.emptyCells
 import kg.forester.sg.data.logHoles
 import kg.forester.sg.data.Repo
 import kg.forester.sg.service.LogColumns
@@ -93,9 +94,14 @@ private class LogSeries(
     val key: String, val title: String, val unit: String, val group: String, val v: FloatArray, private val holes: java.util.BitSet,
     /** What it is, on the first column of the log that is that. */
     val role: LogRole? = null,
+    /** Empty cells among its numbers (see emptyCells). */
+    private val patchy: Boolean = false,
 ) {
     /** The same in another unit. */
-    fun times(k: Float, unit: String) = LogSeries(key, title, unit, group, FloatArray(v.size) { v[it] * k }, holes, role)
+    fun times(k: Float, unit: String) = LogSeries(key, title, unit, group, FloatArray(v.size) { v[it] * k }, holes, role, patchy)
+    /** The same with what its empty cells ask for, the rows being at [t]. */
+    fun over(t: DoubleArray): LogSeries =
+        if (nowAndThen) this else emptyCells(v, t, holes)?.let { LogSeries(key, title, unit, group, v, it, role, patchy = true) } ?: this
     // worked out off the main thread for the table, which needs all of them at once
     val blocks by lazy(LazyThreadSafetyMode.PUBLICATION) { LogBlocks(v, holes) }
     val decimals by lazy(LazyThreadSafetyMode.PUBLICATION) { LogGrid.decimals(v) }
@@ -106,7 +112,7 @@ private class LogSeries(
         else -> LogGrid.Kind.PLAIN
     }
     /** Read now and then, with empty cells between (the gearbox's, the ones ticked on «Датчики»): a thin line joins the reads. */
-    val nowAndThen get() = group == LogColumns.GEARBOX || group == TICKED_ECU || group == TICKED_TCU
+    val nowAndThen get() = patchy || group == LogColumns.GEARBOX || group == TICKED_ECU || group == TICKED_TCU
 }
 
 /**
@@ -252,7 +258,7 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             key in kg.forester.sg.data.KnockFile.TITLES -> kg.forester.sg.data.KnockFile.TITLES.getValue(key).let { (name, u) -> LogSeries(key, name, u, "Зажигание и детонация", v, holes) }
             else -> LogSeries(key, key, "", "Прочее", v, holes)
         }
-    }
+    }.map { it.over(t) }
     // the journal of pulls is a row for each of them, not a recording: no rate, no pauses, no full-throttle runs in it
     if ("max_pull_deg" in keys) return LogData(t, wall, series, tb.sep, seconds = true)
     val pulls = pullsOf(t, series)

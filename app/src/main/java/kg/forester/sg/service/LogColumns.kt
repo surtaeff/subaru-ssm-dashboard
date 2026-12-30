@@ -35,6 +35,31 @@ object LogColumns {
     /** The gas system's columns: offered only with it turned on, after all the others. */
     const val LPG = "ГБО"
     const val LAMBDA = "lambda"
+    /** Which card of a fast frame ([DynoPoll.freshIds]) a column shows: with it read, the cell is of this very row. */
+    private val pullIds = mapOf(
+        "rpm" to "rpm", "speed_kmh" to "speed", "throttle_pct" to "throttle", "pedal_pct" to "pedal", "map_kpa" to "map", "boost_kpa" to "boost", "boost_bar" to "boost",
+        "load_grev" to "load", "maf_gs" to "maf", "inj_pw_ms" to "inj", "inj_duty_pct" to "injDuty", "timing_deg" to "timing", "knock_deg" to "knock", "kca_deg" to "knock",
+        "fbkc_deg" to "fbkc", "afr" to "afr", LAMBDA to "afr", "afr_ext" to "rearO2", "rear_o2_v" to "rearO2", "gps_speed_kmh" to "gps", "gps_alt_m" to "gps", "gps_lat" to "gps", "gps_lon" to "gps",
+    )
+    /** What hardly moves between two full reads: a fast row goes on with it, as a line of its own dots would tell less. */
+    private val pullSlow = setOf("coolant_c", "intake_c", "battery_v", "atm_kpa", "af_learn_pct", "iam", "oil_c", "oil_estimated", "fuel_mode")
+
+    /**
+     * The cells of a row of the dyno's fast poll: what the frame read itself ([fresh]), what the phone and the wideband
+     * give by themselves, the slow values as last read. The rest is empty: the last full read's number would stand there
+     * for seconds as if it were measured. Up to 1.0-beta47 there was no row at all, and a pull was a line in three seconds.
+     */
+    fun pullCells(columns: List<LogColumn>, row: LogRow, fresh: Set<String>): List<String> = columns.map { c ->
+        val id = pullIds[c.key]
+        val here = when {
+            c.key in pullSlow || c.group == WIDEBAND || c.group == "Перегрузки" -> true
+            id != null -> DynoPoll.isFresh(id, fresh)
+            c.key == "ve_pct" -> "maf" in fresh && "map" in fresh
+            else -> false
+        }
+        if (here) c.get(row) else ""
+    }
+
     /** The ECU's misfire counters by cylinder: offered only while the ROM gives them, after all the others. */
     const val MISFIRE = "Пропуски зажигания"
     /** How old the values of a row are, where the ECU is asked for them in turn (SlowPoll): offered once it is, after all the others. */

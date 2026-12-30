@@ -949,8 +949,7 @@ class Analyzer(
         } else belowMaxHold.ms(false, now)
 
         val heavy = load?.let { it >= 1.0f } ?: ((thr ?: 0f) >= 60f)
-        val hot = x.e.intakeC?.takeIf { it >= if (x.turbo) 50 else 55 }
-        val hotNote = hot?.let { " Воздух во впуске очень горячий ($it°), от этого мотор склонен к детонации. Дайте машине проехать спокойно, чтобы впуск остыл" } ?: ""
+        val hotNote = hotNote(x)
         val flkc = x.flkc
         if (flkc != null && valid) {
             when {
@@ -962,21 +961,7 @@ class Analyzer(
                     Alerts.Level.INFO, 6 * 3600_000L)
             }
         }
-        val fbkc = x.fbkc
-        if (fbkc != null && valid) {
-            val boosted = (gauge ?: 0f) > 20f
-            if (boosted && fbkc <= -4f) {
-                if (!fbkcInEvent) { fbkcInEvent = true; fbkcEvents++ }
-                val bad = fbkc <= -6f || fbkcEvents >= 3
-                say("fbkc", "Сильный откат зажигания %.1f° под наддувом".format(fbkc) +
-                    (if (bad) ", и не первый раз за поездку. Не разгоняйтесь в пол до проверки бензина и смеси" else "") + ".$hotNote",
-                    if (bad) Alerts.Level.DANGER else Alerts.Level.WARN, if (bad) 10 * 60_000L else 5 * 60_000L)
-            } else if (pull && heavy && fbkc <= KNOCK_WARN_DEG) {
-                say("fbkcPull", "Во время разгона мотор детонировал, ЭБУ убрал %.1f°. Если повторяется на тех же оборотах, ".format(fbkc) +
-                    "не разгоняйтесь в пол до проверки бензина и смеси.$hotNote", Alerts.Level.WARN, 10 * 60_000L)
-            }
-        }
-        if ((fbkc ?: 0f) > KNOCK_WARN_DEG) fbkcInEvent = false
+        knockNow(x.fbkc, valid, gauge, pull && heavy, hotNote)
 
         // lean under boost: the stock sensor is poor there and reads rich at worst, so lean is worth a warning. Not on a
         // diesel, which always runs lean, nor with the injectors shut (a lifted foot, a limiter)
@@ -993,6 +978,64 @@ class Analyzer(
                 leanLong && lean == LeanBoost.NOTE -> say("leanBoost", text, Alerts.Level.INFO, 24 * 3600_000L)
             }
         }
+    }
+
+    /** What a pull in hot intake air is told besides. */
+    private fun hotNote(x: RuleInput): String {
+        val hot = x.e.intakeC?.takeIf { it >= if (x.turbo) 50 else 55 }
+        return hot?.let { " Воздух во впуске очень горячий ($it°), от этого мотор склонен к детонации. Дайте машине проехать спокойно, чтобы впуск остыл" } ?: ""
+    }
+
+    /** The knock correction of this very sample: [valid] where it means knock, [heavyPull] in a full-throttle pull at a real load. */
+    private fun knockNow(fbkc: Float?, valid: Boolean, gauge: Float?, heavyPull: Boolean, hotNote: String) {
+        if (fbkc != null && valid) {
+            val boosted = (gauge ?: 0f) > 20f
+            if (boosted && fbkc <= -4f) {
+                if (!fbkcInEvent) { fbkcInEvent = true; fbkcEvents++ }
+                val bad = fbkc <= -6f || fbkcEvents >= 3
+                say("fbkc", "Сильный откат зажигания %.1f° под наддувом".format(fbkc) +
+                    (if (bad) ", и не первый раз за поездку. Не разгоняйтесь в пол до проверки бензина и смеси" else "") + ".$hotNote",
+                    if (bad) Alerts.Level.DANGER else Alerts.Level.WARN, if (bad) 10 * 60_000L else 5 * 60_000L)
+            } else if (heavyPull && fbkc <= KNOCK_WARN_DEG) {
+                say("fbkcPull", "Во время разгона мотор детонировал, ЭБУ убрал %.1f°. Если повторяется на тех же оборотах, ".format(fbkc) +
+                    "не разгоняйтесь в пол до проверки бензина и смеси.$hotNote", Alerts.Level.WARN, 10 * 60_000L)
+            }
+        }
+        if ((fbkc ?: 0f) > KNOCK_WARN_DEG) fbkcInEvent = false
+    }
+
+    /** When the dyno's fast frames of this pull began, and the last of them. */
+    private var fastFrom = Long.MIN_VALUE
+    private var fastLast = Long.MIN_VALUE
+    private val leanFastHold = Hold()
+
+    /**
+     * A merged frame of the dyno's fast poll ([DynoPoll]), full throttle by itself: only what an engine is lost by within
+     * a pull, and only by what this very frame read ([fresh], the card ids). The full reads come 6 s into the pull and
+     * then every few seconds. Lean here is what no map asks for ([LeanBoost.LEAN_LAMBDA]): the AFR the ECU asks for is
+     * not in the frame, and what lies between waits for a full read, which has it. Held for two seconds: the stock sensor
+     * and the change to the full-throttle map are late by near that at the start of a pull.
+     */
+    fun pullFrame(x: RuleInput, fresh: Set<String>) {
+        val now = x.mono
+        val e = x.e
+        val rpm = e.rpm ?: return
+        if (fastLast == Long.MIN_VALUE || now - fastLast > 2000L) fastFrom = now
+        fastLast = now
+        if (!on("knock") || runningSince == 0L) return
+        val thr = e.throttlePct ?: e.pedalPct
+        val gauge = e.gaugeKpa?.takeIf { "gaugeKpa" in fresh }
+        val load = e.loadGRev?.takeIf { "load" in fresh }
+        val c = e.coolantC ?: 0
+        val warm = c >= maxOf(60, Warmup.rulesWarmC(x.mods.thermostat)) && now - runningSince >= 5 * 60_000L
+        // the first second and a half: the foot has just moved
+        val settled = now - fastFrom >= 1500L
+        if ("fbkc" in fresh) knockNow(x.fbkc, warm && settled, gauge, settled && (load ?: 0f) >= 1.0f, hotNote(x))
+        if ("knock" in fresh && load != null) knockMap(x, now, rpm, load, decel = false)
+        val lam = e.lambda?.takeIf { "afr" in fresh }
+        val lean = x.turbo && !x.diesel && lam != null && lam > LeanBoost.LEAN_LAMBDA && (gauge ?: 0f) > 50f && (thr ?: 0f) >= 90f && (e.injPwMs ?: 1f) >= 0.5f
+        if (leanFastHold.ms(lean, now) >= 2000L && LeanBoost.judge(lam!!, null, x.other) == LeanBoost.DANGER)
+            say("leanBoost", leanBoostText(lam * 14.7f, null, LeanBoost.DANGER, x.other, x.lpg), Alerts.Level.DANGER, 10 * 60_000L)
     }
 
     // ---------------------------------------------------------------- knock map, knock at a shift, per cylinder (K16…K18)

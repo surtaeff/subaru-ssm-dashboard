@@ -2362,7 +2362,7 @@ class EcuService : Service() {
                 retrySeen = retryNow
                 val dynoNow = System.currentTimeMillis()
                 val dynoShort = if (dynoFine && dynoPoll.wanted(Repo.dynoTab.value, Repo.live.value, dynoNow))
-                    DynoPoll.shortList(addrs, dynoSkip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().toList().filterNotNull())) else null
+                    DynoPoll.shortList(addrs, dynoSkip, client.transport.maxReadAddrs, ecuWatch.proven(guard.fastRoles().all), wide = fast) else null
                 // the round counts to its mode's rate when it reads the regular list: not a side job's reads (RomProbe),
                 // the dyno's short list, or the plain wait for the codes' start-up look (see ModeScore.at)
                 modeScore.at(init.romId, if (EcuLink.sideReads === client || EcuLink.streamHeld || dynoShort != null || codeWatch.holdsStream(kg.forester.sg.data.Mono.ms())) null
@@ -2623,7 +2623,7 @@ class EcuService : Service() {
                     val now = System.currentTimeMillis()
                     if (short != null) {
                         failures = 0
-                        val snap = decodeEcu(dynoShort, short, now, skip)
+                        val snap = decodeEcu(dynoShort, short, now, skip).let { if (afSensor) it else it.copy(lambda = null) }
                         val fresh = dynoFresh(dynoShort, short, snap)
                         onSnapshot(dynoPoll.full?.let { DynoPoll.merge(it, snap) } ?: snap, now, merged = true, fresh = fresh)
                         modeScore.sample()
@@ -2890,10 +2890,10 @@ class EcuService : Service() {
      * What this frame ([short] as decoded) is fresh for: with the FBKC in it, the knock events too.
      */
     private fun dynoFresh(read: IntArray, raw: ByteArray, short: EcuSnapshot): Set<String> {
-        val (fbkc, map) = guard.fastRoles()
-        val got = listOfNotNull(fbkc, map).filter { ecuWatch.proven(listOf(it)).let { a -> a.isNotEmpty() && a.all { x -> x in read } } }
+        val own = guard.fastRoles()
+        val got = own.all.filter { ecuWatch.proven(listOf(it)).let { a -> a.isNotEmpty() && a.all { x -> x in read } } }
         ecuWatch.takeOnly(got, read, raw)
-        return DynoPoll.freshIds(short, if (fbkc != null && fbkc in got) fbkc.id else null, if (map != null && map in got) map.id else null, ownMap = map != null)
+        return own.fresh(short, got)
     }
 
     /**
@@ -2902,7 +2902,7 @@ class EcuService : Service() {
      * [RateMeter]).
      */
     private fun onSnapshot(raw0: EcuSnapshot, now: Long, merged: Boolean = false, fresh: Set<String> = emptySet(), answered: Boolean = true) {
-        val route = DynoPoll.route(merged, "fbkc" in fresh)
+        val route = DynoPoll.route(merged, "knock" in fresh)
         // what the CAN bus broadcasts fills what the diagnostics did not give
         val raw = if (Repo.settings.canListen && !kg.forester.sg.data.CarKind.other.value) kg.forester.sg.ssm.CanBroadcast.fill(raw0, now) else raw0
         // the own CAN channels heard on the same bus: read like the ticked parameters (a CANable session has them already)
@@ -2936,12 +2936,14 @@ class EcuService : Service() {
         if (!Repo.linkDemo.value) tracker.process(snap, Repo.gps.value) // first: a new trip clears the knock events
         else linkDemoLpg(snap, now) // its gas system (ГБО) switches as a drive's would, counted in memory only
         if (route.scales) kg.forester.sg.data.Scales.process(snap)
-        // a merged frame's MAF and timing are from the last full read: a load from them with the fresh rpm would put a
-        // full-throttle knock down as part throttle
-        if (route.knock) knock.process(if (merged) snap.copy(mafGs = null, timingDeg = null) else snap)
+        // a merged frame's MAF and timing may be from the last full read (a short list without them): a load from them with
+        // the fresh rpm would put a full-throttle knock down as part throttle
+        if (route.knock) knock.process(if (!merged) snap else snap.copy(mafGs = snap.mafGs.takeIf { "maf" in fresh },
+            timingDeg = snap.timingDeg.takeIf { "timing" in fresh }, lambda = snap.lambda.takeIf { "afr" in fresh }))
         extras(snap, now, route.rules, fresh)
-        // merged rows stay out of the log: old values with a new time. DynoStore keeps the fast samples
-        if (merged) { /* the file goes on with the next full read */ }
+        // a merged frame goes into the files already open with what it read itself (see LogColumns.pullCells); which files
+        // there are is settled with the next full read
+        if (merged) { for (l in listOfNotNull(logger, defogLogger, handLogger)) l.write(snap, Repo.gps.value, null, Repo.tcu.value, Repo.rrValues.value, fresh) }
         // the usual log by its switch, on a running engine; «Запись лога кнопкой обогрева»: a press of the rear
         // defogger starts a file of its own next to it, the release ends it (DefogLog: it no longer replaces the usual one)
         else {
@@ -5083,10 +5085,11 @@ class CsvLogger(ctx: Context, val extras: List<RrParam> = emptyList(), suffix: S
         w.write(LogColumns.header(LogColumns.names(columns, fullNames) + extras.map { p -> "${p.id} ${p.nameEn} ${p.units}".trim().replace(',', ' ') }) + "\n")
     }
 
-    fun write(s: kg.forester.sg.ssm.EcuSnapshot, g: GpsFix?, lh: Double?, t: TcuSnapshot?, extra: Map<String, Double> = emptyMap()) {
+    /** [fresh]: a frame of the dyno's fast poll, and what it read itself; null: a full read. */
+    fun write(s: kg.forester.sg.ssm.EcuSnapshot, g: GpsFix?, lh: Double?, t: TcuSnapshot?, extra: Map<String, Double> = emptyMap(), fresh: Set<String>? = null) {
         val row = LogRow(s, g, lh, t, Repo.guard.value)
-        val values = columns.map { it.get(row) } + extras.map { p ->
-            extra[p.id]?.let { v ->
+        val values = (if (fresh == null) columns.map { it.get(row) } else LogColumns.pullCells(columns, row, fresh)) + extras.map { p ->
+            extra[p.id]?.takeIf { fresh == null || DynoPoll.isFresh("rr:${p.id}", fresh) || DynoPoll.isFresh(p.id, fresh) }?.let { v ->
                 if (kotlin.math.abs(v) >= 1e7) "%.6g".format(Locale.US, v)
                 else "%.4f".format(Locale.US, v).trimEnd('0').trimEnd('.')
             } ?: ""
