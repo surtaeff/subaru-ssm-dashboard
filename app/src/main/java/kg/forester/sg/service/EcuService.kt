@@ -2923,7 +2923,11 @@ class EcuService : Service() {
         if (!merged && answered && !Repo.linkDemo.value) Repo.ecuRate.tick(tickMs)
         // a sample from the car: the ignition is on, an ACC off or a screen off from before it was not the key (see
         // UnitPower.ecuAnswered); not the Link demo's made-up drive
-        if (!Repo.linkDemo.value) UnitPower.state.ecuAnswered()
+        if (!Repo.linkDemo.value) {
+            UnitPower.state.ecuAnswered()
+            FreezeNote.sampleAt = android.os.SystemClock.uptimeMillis()
+            linkAwake.sample(tickMs)
+        }
         addHistory(snap)
         if (route.rules) battery.process(snap, kg.forester.sg.data.Mono.ms())
         // the Link demo's made-up drive is no trip of this car (as the regular demo's isn't)
@@ -4264,6 +4268,7 @@ class EcuService : Service() {
     private val gpsTaken = GapLog("gps taken", 1500) { SsmTrace.gap(it) }
     private val gpsArrived = GapLog("gps arrived", 1500) { SsmTrace.gap(it) }
     private val sampleGaps = GapLog("ecu sample", 500) { SsmTrace.gap(it) }
+    private val linkAwake by lazy { LinkAwake.of(this) }
     private var gpsSourceLogged = ""
 
     private val gpsListener = object : LocationListener {

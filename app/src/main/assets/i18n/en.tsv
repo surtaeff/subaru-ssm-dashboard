@@ -8030,3 +8030,10 @@ ROM {}: IAM читается по адресу {}, он известен по т
 В момент самого глубокого отката: {}	At the deepest pull: {}
 // ui/PerfScreen.kt
 Пересчитать этот заезд с массой # кг	Count this pull again with a mass of # kg
+// ui/FreezeAdvice.kt
+В логе пропуск {}	A gap of {} in the log
+Пока CarPulse был в фоне или экран погашен, телефон остановил приложение, и чтение ЭБУ прервалось. Разрешите ему работать в фоне, тогда запись не остановится.	While CarPulse was in the background or the screen was off, the phone stopped the app and the ECU reading broke off. Let it work in the background, and the recording will not stop.
+Пока CarPulse был в фоне или экран погашен, телефон остановил приложение, и чтение ЭБУ прервалось. Android его уже не ограничивает, значит, это экономия заряда самого телефона. Найдите в его настройках батареи запуск приложений или контроль активности и разрешите CarPulse работать в фоне.	While CarPulse was in the background or the screen was off, the phone stopped the app and the ECU reading broke off. Android does not restrict it any more, so this is the phone's own battery saving. Find app launch or activity control in the phone's battery settings and let CarPulse work in the background.
+Настройки приложения	App settings
+// service/LinkAwake.kt
+{} мин {} с	{} min {} s

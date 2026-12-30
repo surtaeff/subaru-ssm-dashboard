@@ -198,6 +198,8 @@ object MainWatch {
     @Volatile private var ackMs = 0L
     private val pending = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
+    /** The whole process stood still: how long, and when it ended (uptime). */
+    @Volatile var onFrozen: ((Long, Long) -> Unit)? = null
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
@@ -223,7 +225,10 @@ object MainWatch {
                     }
                     is Stall.Over -> if (told) { told = false; report(stallText(s, emptyArray())) }
                     // not in the trail: a phone does it many times a day, and it is no trouble of the app's
-                    is Stall.Frozen -> if (freezes++ < MAX_REPORTS) SsmTrace.log(stallText(s, emptyArray()))
+                    is Stall.Frozen -> {
+                        if (freezes++ < MAX_REPORTS) SsmTrace.log(stallText(s, emptyArray()))
+                        runCatching { onFrozen?.invoke(s.ms, now) }
+                    }
                     null -> {}
                 }
                 if (now - beat >= BEAT_MS) { beat = now; RunTrail.touch() }

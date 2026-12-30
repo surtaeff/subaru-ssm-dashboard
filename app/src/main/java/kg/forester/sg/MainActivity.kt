@@ -244,6 +244,7 @@ class MainActivity : ComponentActivity() {
                             var setup by remember { mutableStateOf(!Repo.settings.setupDone || kg.forester.sg.addons.Addons.state.value.profilePending) }
                             if (setup) kg.forester.sg.ui.FirstRunSetup { setup = false }
                             kg.forester.sg.ui.PermissionSteps(!setup)
+                            kg.forester.sg.ui.FreezeAdvice(!setup)
                             kg.forester.sg.ui.AddonGateHost()
                         }
                         // the picture is up: now the service, then the app. Composing the app holds the main thread for seconds

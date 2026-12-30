@@ -28,6 +28,7 @@ class CarPulseApp : Application() {
         // how the previous run ended when it left no crash trace (a kill, an ANR, a native crash), and a watch on the
         // main thread that logs where it is stuck before Android's ANR kills the process
         RunTrail.start(this, CrashLog.version)
+        MainWatch.onFrozen = { ms, now -> kg.forester.sg.service.FreezeNote.frozen(this, ms, now) }
         MainWatch.start()
         Thread({
             ExitInfo.logNew(this)
