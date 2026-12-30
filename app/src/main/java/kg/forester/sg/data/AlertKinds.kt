@@ -148,6 +148,16 @@ object AlertKinds {
 
     /** The groups in their order, each with its kinds. */
     val groups: List<Pair<String, List<AlertKind>>> = ALL.groupBy { it.group }.toList()
+
+    /** About a head unit wired into the car: a phone is taken out with its owner, and no link there means just that. */
+    private val HEAD_UNIT_ONLY = setOf("headUnitOn")
+
+    /** Whether the kind [key] has anything to say on this device. */
+    fun fits(key: String, phone: Boolean) = !phone || key !in HEAD_UNIT_ONLY
+
+    /** [groups] as this device's list shows them. */
+    fun groupsFor(phone: Boolean): List<Pair<String, List<AlertKind>>> =
+        groups.map { (g, kinds) -> g to kinds.filter { fits(it.key, phone) } }.filter { it.second.isNotEmpty() }
 }
 
 /**

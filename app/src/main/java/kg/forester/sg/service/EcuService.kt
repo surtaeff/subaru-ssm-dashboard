@@ -323,7 +323,8 @@ class EcuService : Service() {
         scope.launch(Dispatchers.Main) { Addons.state.map { GpsRate.ms(it.on) }.distinctUntilChanged().drop(1).collect { startGps() } }
         wakeWatch.start(scope)
         FloatWidgets(this).start(scope)
-        scope.launch { headUnitWatch() }
+        // a phone out of the car has lost the link and nothing else: it went on about the head unit draining the battery
+        if (kg.forester.sg.data.AlertKinds.fits("headUnitOn", kg.forester.sg.isPhone(this))) scope.launch { headUnitWatch() }
         scope.launch(Dispatchers.Main) {
             while (isActive) { delay(30_000); runCatching { gpsWatchdog() }; runCatching { Voice.ensure(this@EcuService) } }
         }
@@ -2916,6 +2917,7 @@ class EcuService : Service() {
         }
         if (snap.ages != null) LogColumns.turnsSeen = true
         Repo.live.value = snap
+        settleSlip(snap)
         freshSample()
         val tickMs = android.os.SystemClock.elapsedRealtime()
         sampleGaps.tick(tickMs)
@@ -4184,6 +4186,8 @@ class EcuService : Service() {
         if (inEngine == null) tcuWatch.pollAlongside(client, addrs, raw)
         val t = lockUp(TcuParams.decode(addrs, raw, now, inEngine ?: Repo.tcuInit.value), Repo.live.value, now)
         Repo.tcu.value = t
+        tcuReadMs = System.currentTimeMillis()
+        beforeTcu = Repo.live.value
         Repo.tcuRate.tick(android.os.SystemClock.elapsedRealtime())
         Repo.tcuHistory.add(t)
     }
@@ -4204,6 +4208,19 @@ class EcuService : Service() {
     }
 
     private val lockWatch = LockWatch()
+
+    /** When the transmission's last answer came, and the engine's sample before it: see [settleSlip]. */
+    private var tcuReadMs = 0L
+    private var beforeTcu: EcuSnapshot? = null
+
+    /** The first engine sample after a transmission's read: its slip worked out anew, by the revs of its own moment. */
+    private fun settleSlip(after: EcuSnapshot) {
+        val before = beforeTcu ?: return
+        beforeTcu = null
+        val t = Repo.tcu.value ?: return
+        val rpm = LockWatch.rpmAt(before.rpm, before.timeMs, after.rpm, after.timeMs, tcuReadMs) ?: return
+        Repo.tcu.value = LockWatch.settled(t, rpm)
+    }
     private val tcuPace = TcuAge.Pace()
 
     /**

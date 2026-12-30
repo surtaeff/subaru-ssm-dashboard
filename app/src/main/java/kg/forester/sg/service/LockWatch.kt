@@ -31,7 +31,7 @@ class LockWatch {
      * latest sample, read at [rpmAtMs].
      */
     fun step(duty: Float?, turbineRpm: Int?, rpm: Int?, speedKmh: Int?, rpmAtMs: Long, now: Long): Out {
-        val slip = turbineRpm?.let { tr -> if (rpm != null && rpm > 800) (rpm - tr) * 100f / rpm else null }
+        val slip = slip(rpm, turbineRpm)
         // the speed's change against the newest sample at least ACCEL_MIN_MS old: km/h are whole numbers, and one tick
         // over 2 s is 0.5 km/h a second; the same engine sample seen by several TCU reads (a fast round) counts once
         val accel = speedKmh?.let { v ->
@@ -57,6 +57,32 @@ class LockWatch {
     fun reset() { sinceMs = 0L; speeds.clear() }
 
     companion object {
+        /** The converter's slip, %: null with the engine near idle, where a stall is the ordinary thing. */
+        fun slip(rpm: Int?, turbineRpm: Int?): Float? =
+            if (rpm != null && turbineRpm != null && rpm > 800) (rpm - turbineRpm) * 100f / rpm else null
+
+        /**
+         * The engine's revs at the moment [atMs] of a transmission's read, between the engine's samples before and after
+         * it; null where these two don't surround it or are over [BETWEEN_MS] apart. A pull climbs 600–700 rpm a second:
+         * the turbine read a quarter of a second after the revs made a locked converter «slip» by −3 % going up and by
+         * +5 % coming down (a pull with a variator, 30.12), and at a full command it was shown as still engaging.
+         */
+        fun rpmAt(before: Int?, beforeMs: Long, after: Int?, afterMs: Long, atMs: Long): Int? {
+            if (before == null || after == null || afterMs <= beforeMs || afterMs - beforeMs > BETWEEN_MS) return null
+            if (atMs !in beforeMs..afterMs) return null
+            return before + ((after - before) * (atMs - beforeMs) / (afterMs - beforeMs)).toInt()
+        }
+
+        /**
+         * [t] with the slip by the engine's revs [rpm] of its own moment. «Не держит» is [step]'s to say and to take
+         * back, at a steady speed, where the two ways give the same.
+         */
+        fun settled(t: kg.forester.sg.ssm.TcuSnapshot, rpm: Int?): kg.forester.sg.ssm.TcuSnapshot {
+            val s = slip(rpm, t.turbineRpm) ?: return t
+            return t.copy(slipPct = s, lock = if (t.lock == LockState.SLIPPING) t.lock else LockState.of(t.lockUpPct, s, 0L))
+        }
+
+        const val BETWEEN_MS = 2000L
         const val FULL_DUTY = 90f
         const val SLIP_PCT = 10f
         const val MIN_RPM = 1200

@@ -57,7 +57,8 @@ fun AlertMuteList() {
         Box(Modifier.width(side), contentAlignment = Alignment.Center) { T("Экран", 12.sp, C.Sub, maxLines = 1, textAlign = TextAlign.Center) }
         Box(Modifier.width(side), contentAlignment = Alignment.Center) { T("Голос", 12.sp, C.Sub, maxLines = 1, textAlign = TextAlign.Center) }
     }
-    AlertKinds.groups.forEach { (group, kinds) ->
+    val phone = kg.forester.sg.isPhone(androidx.compose.ui.platform.LocalContext.current)
+    AlertKinds.groupsFor(phone).forEach { (group, kinds) ->
         SettingsSection(group)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { kinds.forEach { KindRow(it, mute) } }
     }
