@@ -296,7 +296,7 @@ private fun KnockBoostTab() {
                     if (map.shiftTotal > 0) " · ещё ${map.shiftTotal} при переключении АКПП" else ""
             }, 13.sp, C.Sub)
             Spacer(Modifier.height(6.dp))
-            KnockGrid(map, g.turboCar, picked) { picked = if (picked == it) null else it }
+            KnockGrid(map, g.turboCar, d.allKnock.high || d.tripKnock.high, picked) { picked = if (picked == it) null else it }
             Spacer(Modifier.height(6.dp))
             val cell = picked?.let { map.cells[it] }
             if (picked != null) {
@@ -313,7 +313,7 @@ private fun KnockBoostTab() {
             } else {
                 ColorLegend(listOf(C.Orange to "мало", C.Red to "часто", C.Violet to "при переключении АКПП (вероятно ложные)"))
                 Spacer(Modifier.height(4.dp))
-                T("Считаются откаты от 0,3°. На сбросе газа, на малой нагрузке ниже 3000 об/мин и на холодном моторе не считаются: это шум датчика. Нажмите на клетку, чтобы увидеть подробности.", 12.sp, C.Sub)
+                T("Считаются откаты от 0,3°. На сбросе газа, при глубоком разрежении, на малой нагрузке ниже 3000 об/мин и на холодном моторе не считаются: это шум датчика. Нажмите на клетку, чтобы увидеть подробности.", 12.sp, C.Sub)
             }
             Spacer(Modifier.height(8.dp))
             val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -359,10 +359,11 @@ private fun KnockBoostTab() {
 
 /** The knock map's grid: high load on top, a count in each cell, the rpm under it. */
 @Composable
-private fun KnockGrid(map: kg.forester.sg.data.KnockMap, turbo: Boolean, picked: Int?, onPick: (Int) -> Unit) {
+private fun KnockGrid(map: kg.forester.sg.data.KnockMap, turbo: Boolean, high: Boolean, picked: Int?, onPick: (Int) -> Unit) {
     val km = kg.forester.sg.data.KnockMap
-    // an atmospheric engine never gets near 1.7 g/rev: its grid stops at the «1,4 and up» row
-    val rows = if (turbo) km.ROWS else km.LOAD.indexOfFirst { it >= 1.4f } + 1
+    // an atmospheric engine never gets near 1.7 g/rev: its grid stops at the «1,4 and up» row; a turbo one
+    // goes on above 2.4 once it has had a pull there
+    val rows = if (turbo && high) km.ROWS else if (turbo) km.OLD_TOP + 1 else km.LOAD.indexOfFirst { it >= 1.4f } + 1
     val most = map.cells.values.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     for (row in rows - 1 downTo 0) {
         Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {

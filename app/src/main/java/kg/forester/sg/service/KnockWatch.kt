@@ -164,7 +164,7 @@ class KnockWatch internal constructor(
         oldHeader()
         val fresh = !file.exists()
         FileWriter(file, true).use { w ->
-            if (fresh) w.write("time,duration_s,max_pull_deg,rpm,load_g_rev,throttle_pct,speed_kmh,coolant_c,timing_deg,${COLUMNS_ADDED.joinToString(",")}\n")
+            if (fresh) w.write(COLUMNS.joinToString(",") + "\n")
             fun f(x: Float?) = x?.let { "%.2f".format(Locale.US, it) } ?: ""
             w.write(
                 listOf(
@@ -180,6 +180,8 @@ class KnockWatch internal constructor(
     companion object {
         /** After the first ones, in the order they came: a row is written by place. */
         private val COLUMNS_ADDED = listOf("bump", "shock_g", "boost_kpa", "afr")
+        /** The header of a new file. */
+        internal val COLUMNS = listOf("time", "duration_s", "max_pull_deg", "rpm", "load_g_rev", "throttle_pct", "speed_kmh", "coolant_c", "timing_deg") + COLUMNS_ADDED
 
         /** A wideband of the driver's own before the factory sensor: under boost it is the one a tuner goes by. */
         private fun measured(s: EcuSnapshot): Float? =

@@ -112,12 +112,12 @@ private class LogSeries(
 /**
  * A CSV log read back: [t] seconds from the first line, [startMs] the wall clock of the first line if known;
  * [sep] the file's separator (to cut a piece of the file out the same way); [rate] how often it has a row and its pauses
- * (null for battery.csv, whose records are minutes apart); [pulls] its full-throttle pulls, null when it has no revs or
+ * (null for battery.csv and knock.csv, whose records are minutes and days apart); [seconds]: they matter in a record's time; [pulls] its full-throttle pulls, null when it has no revs or
  * no gas to tell them by.
  */
 private class LogData(
     val t: DoubleArray, val startMs: Long?, val series: List<LogSeries>, val sep: Char = ',',
-    val rate: LogRate? = null, val pulls: PullFinder.Found? = null,
+    val rate: LogRate? = null, val pulls: PullFinder.Found? = null, val seconds: Boolean = rate != null,
 ) {
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
     val rpm get() = of(LogRole.RPM)?.v
@@ -139,7 +139,7 @@ private class LogData(
 private const val TICKED_ECU = "Датчики ЭБУ"
 private const val TICKED_TCU = "Датчики АКПП"
 
-private val KNOCK = Regex("(?i)fbkc|flkc|knock_deg|knock corr|knock learn|детонац")
+private val KNOCK = Regex("(?i)fbkc|flkc|knock_deg|max_pull|knock corr|knock learn|детонац")
 private val IAM = Regex("(?i)\\b[id]am\\b|advance multiplier")
 
 /** The colour of the chart in place [i] of up to [LogGrid.MOST_CHARTS]. Red is kept for what is wrong. */
@@ -249,9 +249,12 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) TICKED_TCU else TICKED_ECU, shownValues(param.unitsRu), holes)
             old != null -> LogSeries(key, old.second, old.third, TICKED_ECU, shownValues(old.third), holes)
             Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", TICKED_ECU, v, holes)
+            key in kg.forester.sg.data.KnockFile.TITLES -> kg.forester.sg.data.KnockFile.TITLES.getValue(key).let { (name, u) -> LogSeries(key, name, u, "Зажигание и детонация", v, holes) }
             else -> LogSeries(key, key, "", "Прочее", v, holes)
         }
     }
+    // the journal of pulls is a row for each of them, not a recording: no rate, no pauses, no full-throttle runs in it
+    if ("max_pull_deg" in keys) return LogData(t, wall, series, tb.sep, seconds = true)
     val pulls = pullsOf(t, series)
     return LogData(t, wall, series, tb.sep, rate, pulls)
 }
@@ -1018,7 +1021,7 @@ private fun LogTableView(
         LaunchedEffect(most) { view.top = view.top.coerceIn(0f, most) }
         val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
         // the hour of a record and, for the battery's weeks, its day
-        val clocks = remember(d) { SimpleDateFormat(if (d.rate == null) "HH:mm" else "HH:mm:ss", Locale.US) to SimpleDateFormat("dd.MM", Locale.US) }
+        val clocks = remember(d) { SimpleDateFormat(if (d.seconds) "HH:mm:ss" else "HH:mm", Locale.US) to SimpleDateFormat("dd.MM", Locale.US) }
         // the last one given: it goes by the charts' window, which a tap before this one may have moved
         val pickRow by androidx.compose.runtime.rememberUpdatedState(onRow)
         val labels = listOf(kg.forester.sg.data.I18n.pick("мин", "min"), kg.forester.sg.data.I18n.pick("ср", "avg"), kg.forester.sg.data.I18n.pick("макс", "max"))

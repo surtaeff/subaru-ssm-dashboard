@@ -73,7 +73,10 @@ internal fun DiagReportSheet(onClose: () -> Unit) {
         }
     }) {
         val i = input ?: return@CarSheet
-        if (i.engine == null && i.gearbox == null) {
+        if (i.memory != null && i.memory.ms == null) {
+            T("Карта памяти блока ещё не снята. Закройте отчёт, нажмите «Прочитать ошибки» на заглушённом моторе и откройте его снова", 14.sp, C.Orange)
+            Spacer(Modifier.height(8.dp))
+        } else if (i.memory == null && i.engine == null && i.gearbox == null) {
             T("Ошибки ещё не прочитаны. Закройте отчёт, нажмите «Прочитать ошибки» и откройте его снова: коды попадут сюда", 14.sp, C.Orange)
             Spacer(Modifier.height(8.dp))
         }
@@ -130,6 +133,9 @@ private fun reportInput(ctx: Context, car: String): DiagReport.Input {
         engine = read(false), gearbox = read(true),
         hasGearbox = s.gearbox != "mt" && !obd && Repo.ssm1.value == null && !kg.forester.sg.data.CarKind.other.value,
         obd = diag?.let(::obdLines).orEmpty(), live = live, journal = journal,
+        memory = Repo.ssm1.value?.takeIf { !demo && it.rom.dc.isEmpty() }?.let { u ->
+            DtcRepo.lastSurvey?.takeIf { it.romId == u.romId }?.let { m -> DiagReport.Memory(m.ms, m.lines, m.changes?.map { it.text() }) } ?: DiagReport.Memory()
+        },
     )
 }
 

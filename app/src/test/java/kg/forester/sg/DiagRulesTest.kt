@@ -447,6 +447,6 @@ class DiagRulesTest {
         assertEquals(-2.1f, m.worstDeg!!, 0.01f)
         assertEquals(m, KnockMap.fromJson(m.toJson()))
         assertNull(KnockMap.indexOf(900, 1f))
-        assertEquals(KnockMap.ROWS * KnockMap.COLS - 1, KnockMap.indexOf(7200, 3f))
+        assertEquals(KnockMap.ROWS * KnockMap.COLS - 1, KnockMap.indexOf(7200, 4.2f))
     }
 }

@@ -135,6 +135,13 @@ object RulesHost {
         override var knockMap: String
             get() = p.getString("knockMap", "")!!
             set(v) = p.edit().putString("knockMap", v).apply()
+        /** Once after the update: the grid got rows above 2.4 g/rev and noise at a deep vacuum went out of it ([kg.forester.sg.data.KnockMap.spread]). */
+        fun spreadKnock(lines: () -> List<String>) {
+            val s = knockMap
+            if (!kg.forester.sg.data.KnockMap.toSpread(s)) return
+            val pulls = runCatching { kg.forester.sg.data.KnockFile.pulls(lines(), faint = true) }.getOrDefault(emptyList())
+            knockMap = kg.forester.sg.data.KnockMap.fromJson(s).spread(pulls).toJson()
+        }
         override var spikeDrives: Int
             get() = p.getInt("spikeDrives", 0)
             set(v) = p.edit().putInt("spikeDrives", v).apply()
@@ -223,6 +230,7 @@ object RulesHost {
         val sink = RuleSink { id, text, level, cooldown -> Alerts.raise(id, text, level, cooldown, speak = level != Alerts.Level.INFO) }
         // the demo's made-up drives must not become this car's memory (IAM, usual boost, parking time)
         val real = Store(ctx)
+        real.spreadKnock { KnockWatch.lines(ctx) }
         val demo = MemoryRuleStore()
         val store = object : RuleStore {
             private val s get() = if (Repo.settings.demo) demo else real

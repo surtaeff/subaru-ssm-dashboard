@@ -3474,6 +3474,8 @@ class EcuService : Service() {
             var rounds = 0
             var began = 0L
             var misses = 0
+            // the bytes themselves, for the log: a sender says «pressure stands still», and only they tell whether the unit does
+            val raws = java.util.TreeMap<Int, Int>()
             while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false && !kg.forester.sg.ecuflash.EcuFlash.busy) {
                 val now = System.currentTimeMillis()
                 val ticked = Repo.settings.watchIds + Repo.internalWatch.value
@@ -3487,14 +3489,18 @@ class EcuService : Service() {
                 val round = fast + slow.filter { it.first.key in asked }
                 // the pace in the log, once it has settled: how fast these units go is known from a few cars only
                 if (rounds == PACE_FROM) began = now
-                if (rounds++ == PACE_TO) SsmTrace.log("SSM1: ${(now - began) / (PACE_TO - PACE_FROM)} ms a round, ${round.size} values of ${fast.size + slow.size}" +
-                    if (client.quick) "" else ", with the pause", keep = true)
+                if (rounds++ == PACE_TO) {
+                    SsmTrace.log("SSM1: ${(now - began) / (PACE_TO - PACE_FROM)} ms a round, ${round.size} values of ${fast.size + slow.size}" +
+                        if (client.quick) "" else ", with the pause", keep = true)
+                    SsmTrace.log("SSM1 bytes: " + raws.entries.joinToString(" ") { "%04X=%02X".format(it.key, it.value) }, keep = true)
+                }
                 var got = 0
                 for ((mb, addr) in round) {
                     if (!scope.isActive) break
                     val raw = EcuLink.mutex.withLock { runCatching { client.readByte(addr) }.getOrNull() }
                     if (raw == null) { values.read(mb.key, null); continue }
                     got++
+                    raws[addr] = raw
                     values.read(mb.key, mb.value(raw))
                 }
                 if (got == 0) {

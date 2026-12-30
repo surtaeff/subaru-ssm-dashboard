@@ -891,7 +891,7 @@ class Analyzer(
         }
         // knock counts only where it means something: warm, not a light-load tap, not a throttle stab or a shift
         val c = x.e.coolantC ?: 0
-        val loaded = if (load != null) !(load < 0.75f && rpm < 3000) else (thr ?: 0f) >= 40f || rpm >= 3000
+        val loaded = if (load != null) !KnockMap.noise(rpm, load) else (thr ?: 0f) >= 40f || rpm >= 3000
         val valid = warm && c >= 60 && loaded && !transient
         if (valid && ((x.fbkc ?: 0f) < KNOCK_WARN_DEG || (x.flkc ?: 0f) <= -1.4f)) knockEvidenceMs = now
         if ((x.flkc ?: 0f) != 0f) flkcLearned = true
@@ -999,7 +999,7 @@ class Analyzer(
 
     /**
      * Timing pulls into the map, the way KnockWatch counts them (any pull of 0.3° or more, flicker within 3 s is
-     * one): placed at their deepest point, kept out on a lifted foot, at light load below 3000 rpm, on a cold engine.
+     * one): placed at their deepest point, kept out on a lifted foot, at a light load ([KnockMap.noise]), on a cold engine.
      */
     private fun knockMap(x: RuleInput, now: Long, rpm: Int, load: Float?, decel: Boolean) {
         val k = x.e.knockDeg ?: x.fbkc ?: return
@@ -1007,7 +1007,7 @@ class Analyzer(
         val p = mapPull
         if (k <= KnockStats.START_DEG) {
             if (p == null) {
-                val lowLoad = load == null || (load < 0.75f && rpm < 3000)
+                val lowLoad = load == null || KnockMap.noise(rpm, load)
                 val valid = (x.e.coolantC ?: 0) >= 60 && !decel && now >= closingUntil && !lowLoad
                 mapPull = MapPull(now, now, k, rpm, load ?: 0f, valid)
             } else {

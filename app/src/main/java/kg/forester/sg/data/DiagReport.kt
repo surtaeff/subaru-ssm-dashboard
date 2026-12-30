@@ -19,6 +19,12 @@ object DiagReport {
      */
     data class Read(val ms: Long, val codes: List<Code>, val obd: Boolean = false, val partly: Boolean = false)
 
+    /**
+     * In place of the codes of a unit whose code addresses nobody knows (7440xx, A301xx): the map of its memory
+     * ([kg.forester.sg.ssm.Ssm1Map]) as [lines], and what [changed] since the one before. Null [ms]: none was taken.
+     */
+    data class Memory(val ms: Long? = null, val lines: List<String> = emptyList(), val changed: List<String>? = null)
+
     data class Input(
         val version: String, val nowMs: Long, val demo: Boolean = false,
         val car: String = "", val rom: String = "", val vin: String = "", val showVin: Boolean = false, val mileage: String = "",
@@ -32,6 +38,8 @@ object DiagReport {
         val live: List<Pair<String, String>> = emptyList(),
         /** The journal's lines, newest first. */
         val journal: List<String> = emptyList(),
+        /** The engine's unit is one of those with no known codes. */
+        val memory: Memory? = null,
     )
 
     fun text(i: Input): String = buildList<String> {
@@ -42,7 +50,7 @@ object DiagReport {
         if (i.vin.isNotBlank()) add("VIN: ${if (i.showVin) i.vin else hidden(i.vin)}")
         if (i.mileage.isNotBlank()) add("Пробег: ${i.mileage}")
         add("")
-        unit("Двигатель", i.engine)
+        if (i.memory != null) memory(i.memory) else unit("Двигатель", i.engine)
         addAll(i.obd)
         if (i.hasGearbox) unit("АКПП", i.gearbox)
         add("")
@@ -73,6 +81,14 @@ object DiagReport {
             add("${c.code} ($state)" + if (c.text.isBlank()) "" else ": ${tr(c.text)}")
             if (c.idle) add("На этой прошивке ЭБУ этот признак ставится и у исправных машин")
         }
+    }
+
+    private fun MutableList<String>.memory(m: Memory) {
+        add("Двигатель: адреса кодов ошибок у этого блока пока неизвестны")
+        if (m.ms == null) { add("Карта памяти блока не снята"); return }
+        add("Карта памяти блока, снята ${at(m.ms)}:")
+        addAll(m.lines)
+        if (m.changed != null) add(if (m.changed.isEmpty()) "С прошлой карты ничего не изменилось" else "С прошлой карты изменилось: ${m.changed.joinToString("; ")}")
     }
 
     /** The make, model and body stay readable, the car's own number does not. */

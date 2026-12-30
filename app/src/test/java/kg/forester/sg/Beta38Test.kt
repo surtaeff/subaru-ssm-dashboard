@@ -68,7 +68,7 @@ class Beta38Test {
             "junk",
         )
         assertEquals(0, KnockFile.pulls(lines).size)
-        assertEquals(1, KnockFile.pulls(lines + row("2026-12-28 10:00:00", "-1.00", "3400", "0.40")).size)
+        assertEquals(1, KnockFile.pulls(lines + row("2026-12-28 10:00:00", "-1.00", "3400", "0.50")).size)
     }
 
     /** The map started over after a repair or another ROM: the pulls before it say nothing any more. */

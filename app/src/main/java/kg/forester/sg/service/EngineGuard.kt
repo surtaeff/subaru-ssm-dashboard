@@ -410,7 +410,7 @@ class EngineGuard {
             injQtyMm3 = own("injQty")?.takeIf { it in 0f..150f } ?: e.injQtyMm3,
             altDutyPct = alive(deadAlt, e.altDutyPct, e, "alternator duty"),
             // a wastegate is dead only if it stays put under boost: at 0 % through a gentle drive it reads a real 0
-            wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty", busy = (e.gaugeKpa ?: 0f) >= 30f),
+            wastegatePct = alive(deadWgdc, e.wastegatePct, e, "wastegate duty", busy = (e.gaugeKpa ?: 0f) >= 30f, known = Repo.ssm1.value != null),
             pedalPct = alive(deadPedal, e.pedalPct, e, "accelerator pedal"),
             avcsDeg = stuckInR.feed(e.avcsDeg, e.rpm),
         )
@@ -461,16 +461,16 @@ class EngineGuard {
     private val stuckExL = kg.forester.sg.ssm.StuckAngle()
     private val stuckExR = kg.forester.sg.ssm.StuckAngle()
 
-    private fun alive(d: kg.forester.sg.ssm.DeadValue, v: Float?, e: EcuSnapshot, name: String, busy: Boolean? = null): Float? {
+    private fun alive(d: kg.forester.sg.ssm.DeadValue, v: Float?, e: EcuSnapshot, name: String, busy: Boolean? = null, known: Boolean = false): Float? {
         val was = d.dead
         val seen = d.seen
-        val out = d.feed(v, e.rpm, kg.forester.sg.data.Mono.ms(), busy)
+        val out = d.feed(v, e.rpm, kg.forester.sg.data.Mono.ms(), busy, known)
         // no log has it yet: the first ECU that reports it should show in one
         if (d === deadAlt && d.seen && !seen) {
             kg.forester.sg.data.Unread.altReported = true
             kg.forester.sg.ssm.SsmTrace.log("$name: this ECU reports it, first %.1f".format(v))
         }
-        if (d.dead != was) kg.forester.sg.ssm.SsmTrace.log(if (d.dead) "$name: the same %.1f for 5 min from idle to ${if (busy != null) "boost" else "2500 rpm"}, shown as «—»".format(v) else "$name: moves again")
+        if (d.dead != was) kg.forester.sg.ssm.SsmTrace.log(if (d.dead) "$name: the same %.1f for 5 min from idle to ${if (busy != null) "boost" else "2500 rpm"}${if (known) "" else ", shown as «—»"}".format(v) else "$name: moves again")
         return out
     }
 

@@ -270,16 +270,21 @@ object DtcRepo {
     }
 
     /** A map of the memory of a unit whose code addresses are not known, to the log ([kg.forester.sg.ssm.Ssm1Map]). */
-    class Survey(val changes: List<kg.forester.sg.ssm.Ssm1Map.Change>?)
+    class Survey(val changes: List<kg.forester.sg.ssm.Ssm1Map.Change>?, val romId: String = "", val lines: List<String> = emptyList(), val ms: Long = 0L)
+
+    /** The last map taken, for the report. */
+    @Volatile var lastSurvey: Survey? = null
+        private set
 
     suspend fun surveySsm1(progress: (Int) -> Unit): Survey? {
         val m = Repo.ssm1.value ?: return null
         val map = kg.forester.sg.ssm.Ssm1Map.take(progress) { addrs -> withSsm1 { c -> addrs.map { c.readByte(it) } } } ?: return null
         kg.forester.sg.ssm.SsmTrace.log("SSM1 map of ${m.romId}, engine ${Repo.live.value.rpm ?: 0} rpm", keep = true)
-        kg.forester.sg.ssm.Ssm1Map.lines(map).forEach { kg.forester.sg.ssm.SsmTrace.log("SSM1 map $it", keep = true) }
+        val lines = kg.forester.sg.ssm.Ssm1Map.lines(map)
+        lines.forEach { kg.forester.sg.ssm.SsmTrace.log("SSM1 map $it", keep = true) }
         val changes = kg.forester.sg.ssm.Ssm1Map.compare(m.romId, map, m.rom.mbs.values.toSet())
         if (changes != null) kg.forester.sg.ssm.SsmTrace.log("SSM1 map changed: " + changes.joinToString("; ") { it.text() }.ifEmpty { "nothing" }, keep = true)
-        return Survey(changes)
+        return Survey(changes, m.romId, lines, System.currentTimeMillis()).also { lastSurvey = it }
     }
 
     private suspend fun <T> withSsm1(block: (kg.forester.sg.ssm.SsmP1Client) -> T): T? = EcuLink.mutex.withLock {
@@ -364,6 +369,8 @@ fun DtcScreen() {
     var busy by remember { mutableStateOf(false) }
     // what differs from the memory map before, null: no map, or the first one
     var mapChanges by remember { mutableStateOf<List<String>?>(null) }
+    // a map was just taken: the journal that has it is sent from here, the way to it in the settings was not found
+    var mapTaken by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // the demo as it was when «Сбросить ошибки» was pressed: a demo that ends under the dialog sends nothing to the car
     // that just came on line (wip/uxfix review)
@@ -410,7 +417,7 @@ fun DtcScreen() {
         }
         // a pre-1999 unit nobody has published the code addresses of: a map of its memory instead, to find them by
         if (Repo.ssm1.value?.rom?.dc?.isEmpty() == true) {
-            mapChanges = null
+            mapChanges = null; mapTaken = false
             if ((Repo.live.value.rpm ?: 0) > 0) {
                 status = "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны. Чтобы их найти, приложение снимает карту его памяти, " +
                     "но только на стоящем моторе: заглушите его, оставьте зажигание включённым и нажмите ещё раз"
@@ -420,10 +427,10 @@ fun DtcScreen() {
             scope.launch {
                 val r = withContext(Dispatchers.IO) { DtcRepo.surveySsm1 { p -> status = "Снимаю карту памяти: $p%" } }
                 hits = null
-                mapChanges = r?.changes?.map { it.text() }
+                mapChanges = r?.changes?.map { it.text() }; mapTaken = r != null
                 status = if (r == null) "Не удалось прочитать (нет связи с ЭБУ)"
                 else "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его " +
-                    "(Настройки → Система → Журнал обмена), по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
+                    "кнопкой ниже, по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
                 busy = false
             }
             return
@@ -532,6 +539,7 @@ fun DtcScreen() {
                 Spacer(Modifier.height(6.dp))
                 T(if (c.isEmpty()) "С прошлой карты ничего не изменилось" else "С прошлой карты изменилось: ${c.take(8).joinToString("; ")}", 12.sp, C.Sub)
             }
+            if (mapTaken) { Spacer(Modifier.height(8.dp)); LogSendButton() }
             if (unitTcu) {
                 val tcu by Repo.tcu.collectAsState()
                 val tcuStatus by Repo.tcuStatus.collectAsState()

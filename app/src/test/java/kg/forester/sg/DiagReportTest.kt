@@ -91,4 +91,17 @@ class DiagReportTest {
         assertTrue(t, t.contains("Engine, read 25.12.2026 17:10, codes: 1"))
         assertTrue(t, t.contains("P0420 (present now, stored): CATALYST"))
     }
+
+    /** A pre-1999 unit with unknown code addresses: «коды не читались» said nothing though the map had been taken. */
+    @Test fun aUnitWithoutKnownCodesGivesItsMap() {
+        val old = Input(version = "1", nowMs = now, hasGearbox = false)
+        val map = DiagReport.Memory(now, listOf("0000: 01 0B", "0010: 00 83"), listOf("0045 00→08 (bit 4)"))
+        val t = DiagReport.text(old.copy(memory = map)).lines()
+        val i = t.indexOf("Двигатель: адреса кодов ошибок у этого блока пока неизвестны")
+        assertTrue(i > 0)
+        assertEquals(listOf("Карта памяти блока, снята 25.12.2026 17:10:", "0000: 01 0B", "0010: 00 83", "С прошлой карты изменилось: 0045 00→08 (bit 4)"), t.subList(i + 1, i + 5))
+        assertFalse(t.any { "не читались" in it })
+        assertTrue("Карта памяти блока не снята" in DiagReport.text(old.copy(memory = DiagReport.Memory())).lines())
+        assertFalse(DiagReport.text(old.copy(memory = map.copy(changed = null))).contains("С прошлой карты"))
+    }
 }

@@ -106,7 +106,7 @@ data class KnockCell(
 
 /**
  * Timing pulls by where they happened, engine speed × load (g/rev), a count per cell: the knock map owners read in
- * BTSSM. Pulls on a lifted foot, at light load below 3000 rpm and on a cold engine never get here (noise, see
+ * BTSSM. Pulls on a lifted foot, at a light load ([noise]) and on a cold engine never get here (noise, see
  * engine-ej K07, K08, K13); those within ~0.5 s of an automatic gearbox shift are counted apart in [KnockCell.shift]:
  * mostly the valve body's click or the TCU's own torque cut, not knock (engine-ej K16).
  */
@@ -127,14 +127,54 @@ data class KnockMap(val sinceMs: Long = 0, val cells: Map<Int, KnockCell> = empt
     fun toJson(): String {
         val a = org.json.JSONArray()
         cells.forEach { (i, c) -> a.put(org.json.JSONArray().put(i).put(c.count).put(c.shift).put(c.worstDeg.toDouble())) }
-        return org.json.JSONObject().put("since", sinceMs).put("cells", a).toString()
+        return org.json.JSONObject().put("since", sinceMs).put("rows", ROWS).put("cells", a).toString()
+    }
+
+    /** Anything at 2.4 g/rev and up: the grid then goes on to its top, an engine that never gets there keeps the short one. */
+    val high get() = cells.keys.any { it / COLS >= OLD_TOP }
+
+    /**
+     * A map of beta46 or older by the rules of now, as logs/knock.csv tells of its [pulls]: what was in the last row, open
+     * then, goes up by its load, what is only noise ([noise]) goes away. A cell that holds pulls at an automatic's shift too
+     * stays as it is: the file doesn't say which ones those were.
+     */
+    fun spread(pulls: List<KnockPull>): KnockMap {
+        fun old(p: KnockPull) = indexOf(p.rpm, minOf(p.load, LOAD[OLD_TOP]))
+        val out = HashMap(cells)
+        for ((from, ps) in pulls.filter { it.ms >= sinceMs }.groupBy(::old)) {
+            val was = cells[from ?: continue]?.takeIf { it.shift == 0 } ?: continue
+            val (go, stay) = ps.partition { noise(it.rpm, it.load) || indexOf(it.rpm, it.load) != from }
+            // no more than the map counted: the file may have pulls the map left out
+            val gone = go.sortedByDescending { it.ms }.take(was.count)
+            if (gone.isEmpty()) continue
+            for (p in gone) if (!noise(p.rpm, p.load)) {
+                val to = indexOf(p.rpm, p.load) ?: continue
+                val c = out[to] ?: KnockCell()
+                out[to] = c.copy(count = c.count + 1, worstDeg = minOf(c.worstDeg, p.deg))
+            }
+            val left = was.count - gone.size
+            if (left == 0) out.remove(from) else out[from] = was.copy(count = left, worstDeg = stay.minOfOrNull { it.deg } ?: was.worstDeg)
+        }
+        return copy(cells = out)
     }
 
     companion object {
         /** Lower edges of the columns, rpm; the last one is open. */
         val RPM = IntArray(12) { 1000 + it * 500 }
         /** Lower edges of the rows, g/rev, bottom to top; the last one is open. */
-        val LOAD = floatArrayOf(0f, 0.6f, 0.8f, 1.0f, 1.2f, 1.4f, 1.7f, 2.0f, 2.4f)
+        val LOAD = floatArrayOf(0f, 0.6f, 0.8f, 1.0f, 1.2f, 1.4f, 1.7f, 2.0f, 2.4f, 2.8f, 3.2f, 3.6f, 4.0f)
+        /**
+         * Below this, g/rev, at any rpm a pull is not knock but the sensor's noise: 0.25 at 4400 rpm is a vacuum of 0.73 bar,
+         * the foot just lifted and the drivetrain slapping (an owner's map, 2026-12-31). [LIGHT] goes for the low revs.
+         */
+        const val FAINT = 0.45f
+        private const val LIGHT = 0.75f
+        private const val LIGHT_RPM = 3000
+
+        fun noise(rpm: Int, load: Float): Boolean = load < FAINT || (load < LIGHT && rpm < LIGHT_RPM)
+
+        /** The row that was the last, open one up to beta46; a tuned engine at 3.3 g/rev had all its pulls in it. */
+        const val OLD_TOP = 8
         val COLS = RPM.size
         val ROWS = LOAD.size
 
@@ -144,6 +184,9 @@ data class KnockMap(val sinceMs: Long = 0, val cells: Map<Int, KnockCell> = empt
             val row = LOAD.indexOfLast { load >= it }.coerceAtLeast(0)
             return row * COLS + col
         }
+
+        /** [s] was saved by beta46 or older and has pulls: [spread] is due. */
+        fun toSpread(s: String): Boolean = runCatching { !org.json.JSONObject(s).has("rows") && fromJson(s).cells.isNotEmpty() }.getOrDefault(false)
 
         fun fromJson(s: String): KnockMap = runCatching {
             val o = org.json.JSONObject(s)
