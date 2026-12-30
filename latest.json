@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta40",
- "name": "1.0-beta40",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta40/subaru-ssm-dashboard.apk",
- "size": 90636681,
- "notes": "Для блока 22611AG380 (ROM 1904400505, Forester SF turbo) исправлен расход воздуха, а с ним нагрузка, расход топлива и мощность, и добавлен IAM. Там, где мотором и автоматом управляет один блок, видны данные коробки.",
+ "tag": "v1.0-beta41",
+ "name": "1.0-beta41",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta41/subaru-ssm-dashboard.apk",
+ "size": 90639696,
+ "notes": "Старые ЭБУ до 1999 года: шапка показывает номер блока, а не «подключите ЭБУ», на «Главной» то, что блок реально отдаёт, исправлена коррекция по детонации (показывала −32°). Подсказка огоньков переключения называет настоящие обороты.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "6a5fb52e1e2a7470e46cc752fc7deea8ef49dd13c4795fdb02ba26550f8fe526"
+ "sha256": "244a2c5344bce016c6abc3fa01409c34468f5a9f4443d4c441d950c0593f1635"
 }
