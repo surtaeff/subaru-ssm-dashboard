@@ -103,5 +103,11 @@ class DiagReportTest {
         assertFalse(t.any { "не читались" in it })
         assertTrue("Карта памяти блока не снята" in DiagReport.text(old.copy(memory = DiagReport.Memory())).lines())
         assertFalse(DiagReport.text(old.copy(memory = map.copy(changed = null))).contains("С прошлой карты"))
+        // its codes were found on a car: they go first, the map after them
+        val seen = DiagReport.text(old.copy(memory = map.copy(seen = setOf("45")), engine = DiagReport.Read(now, listOf(DiagReport.Code("45", "Датчик давления", now = true, stored = true))))).lines()
+        val at = seen.indexOf("45 (есть сейчас, в памяти): Датчик давления")
+        assertTrue(at > 0)
+        assertEquals(listOf("Коды этого блока проверены на машине не все (45), остальные номера взяты с похожих блоков", "Карта памяти блока, снята 25.12.2026 17:10:", "0000: 01 0B"), seen.subList(at + 1, at + 4))
+        assertFalse(seen.any { "неизвестны" in it })
     }
 }

@@ -21,6 +21,13 @@ object SsmP1Defs {
     data class Rom(
         val b1: Int, val b2: Int, val from: Int, val to: Int, val name: String, val source: String,
         val mbs: Map<String, Int>, val dc: List<DcBlock>, val clear: Pair<Int, Int>?,
+        /**
+         * Null: [dc] is from a published table. Otherwise its place was found on a car by these codes, the rest of the bits
+         * are as in a unit alike and may be wrong ([Ssm1Codes]).
+         */
+        val seen: Set<String>? = null,
+        /** Where such a unit keeps its codes as a whole: a bit there that [dc] has no code for counts too. */
+        val area: List<IntRange> = emptyList(),
     )
 
     data class Dtc(val code: String, val en: String)
@@ -59,6 +66,8 @@ object SsmP1Defs {
                         )
                     },
                     clear?.takeIf { it.length() == 2 }?.let { it.getInt(0) to it.getInt(1) },
+                    r.optJSONArray("seen")?.let { s -> (0 until s.length()).map { s.getString(it) }.toSet() },
+                    r.optJSONArray("area")?.let { x -> (0 until x.length()).map { x.getJSONArray(it).let { y -> y.getInt(0)..y.getInt(1) } } }.orEmpty(),
                 )
             }
         }

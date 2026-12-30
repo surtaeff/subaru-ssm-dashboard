@@ -5211,7 +5211,7 @@ K-линия занята другим прибором: только слуша
 Поставьте селектор в P	Put the selector in P
 // ui/DtcScreen.kt, ui/ObdexUi.kt, ui/CarSetup.kt, ssm/SsmP1Defs.kt, service/EcuService.kt, ui/GaugePresets.kt (2026-11-16)
 Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны. Чтобы их найти, приложение снимает карту его памяти, но только на стоящем моторе: заглушите его, оставьте зажигание включённым и нажмите ещё раз	The trouble code addresses of this old ECU (SSM1) are not known yet. To find them the app takes a map of its memory, but only with the engine stopped: switch it off, leave the ignition on and press again
-Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его кнопкой ниже, по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)	The trouble code addresses of this old ECU (SSM1) are not known yet, so a map of its memory has been taken. It is in the log: send it with the button below, and the codes will be found by it. For now they can be read from the flashes of the Check Engine lamp (the “Without a scanner” button)
+Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его кнопкой ниже, по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)	The trouble code addresses of this old ECU (SSM1) are not known yet, so a map of its memory has been taken. It is in the log: send it with the button below, and the codes will be found by it. For now they can be read from the flashes of the Check Engine lamp (the “No scanner” button)
 Снимаю карту памяти…	Taking a memory map…
 Снимаю карту памяти: {}%	Taking a memory map: {}%
 С прошлой карты ничего не изменилось	Nothing has changed since the map before
@@ -8068,3 +8068,6 @@ MAF (код)	MAF (code)
 Карта памяти блока не снята	No map of the unit's memory has been taken
 Карта памяти блока, снята {}:	Map of the unit's memory, taken {}:
 Карта памяти блока ещё не снята. Закройте отчёт, нажмите «Прочитать ошибки» на заглушённом моторе и откройте его снова	No map of the unit's memory yet. Close the report, press “Read codes” with the engine stopped and open it again
+Среди кодов есть и признаки, которых нет в таблице: {}. Отправьте журнал, по нему их можно добавить	Among the codes there are also flags the table does not have: {}. Send the log, and they can be added by it
+Где этот блок хранит коды, нашли на живой машине. Проверено: {}. Остальные номера взяты с похожих блоков Subaru: сверьте их с миганием лампы Check Engine (кнопка «Без сканера») и напишите, если не сойдётся	Where this ECU keeps its codes was found on a real car. Checked: {}. The other numbers are taken from similar Subaru ECUs: compare them with the flashes of the Check Engine lamp (the “No scanner” button) and write to us if they differ
+Коды этого блока проверены на машине не все ({}), остальные номера взяты с похожих блоков	Not all of this unit's codes have been checked on a car (only {}), the other numbers are taken from similar units

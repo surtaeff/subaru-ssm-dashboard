@@ -239,38 +239,30 @@ object DtcRepo {
 
     suspend fun clearObd(): Boolean = withObd { it.clearDtcs() } == true
 
-    /**
-     * The codes of a pre-1999 unit read over SSM1: each FreeSSM code block is a byte of flags for the current codes
-     * and one for the memorized ones. Null when the link is gone; empty when the unit's table has no code blocks
-     * (the 1994–98 WRX/Impreza/Forester units: their code addresses are not known yet).
-     */
-    suspend fun readSsm1(ctx: Context): List<DtcHit>? {
+    /** The codes of a pre-1999 unit, and the bits among them the app has no code for ([kg.forester.sg.ssm.Ssm1Codes]). */
+    class OldRead(val hits: List<DtcHit>, val strange: List<String>)
+
+    /** The code bytes of a pre-1999 unit alone, read over SSM1. Null when the link is gone or the unit doesn't keep its codes there. */
+    suspend fun readSsm1(ctx: Context): OldRead? {
         val m = Repo.ssm1.value ?: return null
-        val base = kg.forester.sg.ssm.SsmP1Defs.base(ctx)
-        val ru = load(ctx, "ssm_dtc_2digit.json").associate { it.code to it.descRu }
-        val out = LinkedHashMap<String, DtcHit>()
-        for (blk in m.rom.dc) {
-            val cur = blk.cur?.let { a -> withSsm1 { it.readByte(a) } ?: return null }
-            val mem = blk.mem?.let { a -> withSsm1 { it.readByte(a) } ?: return null }
-            for ((bit, id) in blk.bits) {
-                val mask = 1 shl (bit - 1)
-                val now = cur != null && cur and mask != 0
-                val stored = mem != null && mem and mask != 0
-                if (!now && !stored) continue
-                // a code FreeSSM sets a bit for but has no text of (DTC_49_SYS_ERR): its number from the name
-                val d = base.dtcs[id] ?: Regex("DTC_(\\d\\d)").find(id)?.let { kg.forester.sg.ssm.SsmP1Defs.Dtc(it.groupValues[1], "") } ?: continue
-                // a variant of FreeSSM's (DTC_14_Lseries: injectors 1 and 2) means something else than the plain code
-                val plain = id.count { it == '_' } == 1 || d.en.isEmpty()
-                val def = DtcDef(d.code, d.en, blk.cur ?: 0, blk.mem ?: 0, bit, if (plain) ru[d.code].orEmpty() else "")
-                val old = out[d.code]
-                out[d.code] = DtcHit(def, now || old?.current == true, stored || old?.memorized == true)
-            }
-        }
-        return out.values.toList()
+        val bytes = HashMap<Int, Int?>()
+        for (a in kg.forester.sg.ssm.Ssm1Codes.addresses(m.rom)) bytes[a] = withSsm1 { it.readByte(a) } ?: return null
+        return ssm1Codes(ctx, m.rom, bytes)
     }
 
-    /** A map of the memory of a unit whose code addresses are not known, to the log ([kg.forester.sg.ssm.Ssm1Map]). */
-    class Survey(val changes: List<kg.forester.sg.ssm.Ssm1Map.Change>?, val romId: String = "", val lines: List<String> = emptyList(), val ms: Long = 0L)
+    /** The codes in [bytes] of a unit's memory, null when it has none known. */
+    fun ssm1Codes(ctx: Context, rom: kg.forester.sg.ssm.SsmP1Defs.Rom, bytes: Map<Int, Int?>): OldRead? {
+        val found = kg.forester.sg.ssm.Ssm1Codes.of(kg.forester.sg.ssm.SsmP1Defs.base(ctx), rom, bytes) ?: return null
+        val ru = load(ctx, "ssm_dtc_2digit.json").associate { it.code to it.descRu }
+        return OldRead(found.map { DtcHit(DtcDef(it.code, it.en, it.cur, it.mem, it.bit, if (it.plain) ru[it.code].orEmpty() else ""), it.now, it.stored) },
+            kg.forester.sg.ssm.Ssm1Codes.strange(rom, bytes))
+    }
+
+    /** A map of the memory of a unit whose code addresses are not known, or not sure, to the log ([kg.forester.sg.ssm.Ssm1Map]). */
+    class Survey(
+        val changes: List<kg.forester.sg.ssm.Ssm1Map.Change>?, val romId: String = "", val lines: List<String> = emptyList(), val ms: Long = 0L,
+        val bytes: Map<Int, Int?> = emptyMap(),
+    )
 
     /** The last map taken, for the report. */
     @Volatile var lastSurvey: Survey? = null
@@ -278,13 +270,14 @@ object DtcRepo {
 
     suspend fun surveySsm1(progress: (Int) -> Unit): Survey? {
         val m = Repo.ssm1.value ?: return null
-        val map = kg.forester.sg.ssm.Ssm1Map.take(progress) { addrs -> withSsm1 { c -> addrs.map { c.readByte(it) } } } ?: return null
+        val page = kg.forester.sg.ssm.Ssm1Map.page(m.rom.mbs.values)
+        val map = kg.forester.sg.ssm.Ssm1Map.take(page, progress) { addrs -> withSsm1 { c -> addrs.map { c.readByte(it) } } } ?: return null
         kg.forester.sg.ssm.SsmTrace.log("SSM1 map of ${m.romId}, engine ${Repo.live.value.rpm ?: 0} rpm", keep = true)
         val lines = kg.forester.sg.ssm.Ssm1Map.lines(map)
         lines.forEach { kg.forester.sg.ssm.SsmTrace.log("SSM1 map $it", keep = true) }
         val changes = kg.forester.sg.ssm.Ssm1Map.compare(m.romId, map, m.rom.mbs.values.toSet())
         if (changes != null) kg.forester.sg.ssm.SsmTrace.log("SSM1 map changed: " + changes.joinToString("; ") { it.text() }.ifEmpty { "nothing" }, keep = true)
-        return Survey(changes, m.romId, lines, System.currentTimeMillis()).also { lastSurvey = it }
+        return Survey(changes, m.romId, lines, System.currentTimeMillis(), map).also { lastSurvey = it }
     }
 
     private suspend fun <T> withSsm1(block: (kg.forester.sg.ssm.SsmP1Client) -> T): T? = EcuLink.mutex.withLock {
@@ -371,6 +364,8 @@ fun DtcScreen() {
     var mapChanges by remember { mutableStateOf<List<String>?>(null) }
     // a map was just taken: the journal that has it is sent from here, the way to it in the settings was not found
     var mapTaken by remember { mutableStateOf(false) }
+    // bits among an old unit's codes that the table has nothing for
+    var strange by remember { mutableStateOf<List<String>>(emptyList()) }
     var confirmClear by remember { mutableStateOf(false) }
     // the demo as it was when «Сбросить ошибки» was pressed: a demo that ends under the dialog sends nothing to the car
     // that just came on line (wip/uxfix review)
@@ -415,10 +410,13 @@ fun DtcScreen() {
             }
             return
         }
-        // a pre-1999 unit nobody has published the code addresses of: a map of its memory instead, to find them by
-        if (Repo.ssm1.value?.rom?.dc?.isEmpty() == true) {
-            mapChanges = null; mapTaken = false
-            if ((Repo.live.value.rpm ?: 0) > 0) {
+        // a pre-1999 unit nobody has published the code addresses of: a map of its memory instead, to find them by. One
+        // whose codes were found that way gives both, on a stopped engine: the numbers not seen on a car yet need the map
+        val old = Repo.ssm1.value
+        val running = (Repo.live.value.rpm ?: 0) > 0
+        if (old != null && (old.rom.dc.isEmpty() || (old.rom.seen != null && !running))) {
+            mapChanges = null; mapTaken = false; strange = emptyList()
+            if (running) {
                 status = "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны. Чтобы их найти, приложение снимает карту его памяти, " +
                     "но только на стоящем моторе: заглушите его, оставьте зажигание включённым и нажмите ещё раз"
                 return
@@ -426,9 +424,12 @@ fun DtcScreen() {
             busy = true; status = "Снимаю карту памяти…"
             scope.launch {
                 val r = withContext(Dispatchers.IO) { DtcRepo.surveySsm1 { p -> status = "Снимаю карту памяти: $p%" } }
-                hits = null
+                val read = r?.let { withContext(Dispatchers.IO) { DtcRepo.ssm1Codes(ctx, old.rom, it.bytes) } }
+                hits = read?.hits; strange = read?.strange.orEmpty()
+                if (read != null) withContext(Dispatchers.IO) { DtcRepo.note(false, read.hits, demo = false); CodeJournal.readByHand(false, read.hits) }
                 mapChanges = r?.changes?.map { it.text() }; mapTaken = r != null
                 status = if (r == null) "Не удалось прочитать (нет связи с ЭБУ)"
+                else if (read != null) (if (read.hits.isEmpty()) "Ошибок нет" else "Найдено: ${read.hits.size}")
                 else "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его " +
                     "кнопкой ниже, по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
                 busy = false
@@ -436,16 +437,16 @@ fun DtcScreen() {
             return
         }
         // a pre-1999 unit over SSM1: its own code bytes (FreeSSM), the two-digit codes
-        if (Repo.ssm1.value != null) {
-            busy = true; status = "Чтение…"
+        if (old != null) {
+            busy = true; status = "Чтение…"; mapChanges = null; mapTaken = false
             scope.launch {
                 val r = withContext(Dispatchers.IO) { DtcRepo.readSsm1(ctx) }
-                hits = r
-                if (r != null) withContext(Dispatchers.IO) { DtcRepo.note(false, r, demo = false); CodeJournal.readByHand(false, r) }
+                hits = r?.hits; strange = r?.strange.orEmpty()
+                if (r != null) withContext(Dispatchers.IO) { DtcRepo.note(false, r.hits, demo = false); CodeJournal.readByHand(false, r.hits) }
                 status = when {
                     r == null -> "Не удалось прочитать (нет связи с ЭБУ)"
-                    r.isEmpty() -> "Ошибок нет"
-                    else -> "Найдено: ${r.size}"
+                    r.hits.isEmpty() -> "Ошибок нет"
+                    else -> "Найдено: ${r.hits.size}"
                 }
                 busy = false
             }
@@ -538,6 +539,15 @@ fun DtcScreen() {
             mapChanges?.let { c ->
                 Spacer(Modifier.height(6.dp))
                 T(if (c.isEmpty()) "С прошлой карты ничего не изменилось" else "С прошлой карты изменилось: ${c.take(8).joinToString("; ")}", 12.sp, C.Sub)
+            }
+            ssm1?.rom?.seen?.takeIf { hits != null }?.let { seen ->
+                Spacer(Modifier.height(6.dp))
+                if (strange.isNotEmpty()) {
+                    T("Среди кодов есть и признаки, которых нет в таблице: ${strange.joinToString("; ")}. Отправьте журнал, по нему их можно добавить", 12.sp, C.Orange)
+                    Spacer(Modifier.height(6.dp))
+                }
+                T("Где этот блок хранит коды, нашли на живой машине. Проверено: ${seen.joinToString(", ")}. Остальные номера взяты с похожих блоков Subaru: " +
+                    "сверьте их с миганием лампы Check Engine (кнопка «Без сканера») и напишите, если не сойдётся", 12.sp, C.Sub)
             }
             if (mapTaken) { Spacer(Modifier.height(8.dp)); LogSendButton() }
             if (unitTcu) {

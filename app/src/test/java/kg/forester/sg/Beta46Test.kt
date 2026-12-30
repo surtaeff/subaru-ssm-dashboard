@@ -183,7 +183,7 @@ class Beta46Test {
     fun aMapOfAnOldUnitsMemoryShowsTheBitOfASensor() = kotlinx.coroutines.runBlocking {
         val memory = IntArray(0x100) { it xor 0x5A }
         val asked = ArrayList<Int>(); val told = ArrayList<Int>()
-        suspend fun take() = Ssm1Map.take({ told += it }) { a -> asked += a; a.map { if (it == 0x30) null else memory[it] } }
+        suspend fun take() = Ssm1Map.take(0..0xFF, { told += it }) { a -> asked += a; a.map { if (it == 0x30) null else memory[it] } }
         val one = take()!!
         assertEquals((0..0xFF).toList(), asked)
         assertEquals(100, told.last()); assertEquals(told.sorted(), told)
@@ -198,9 +198,9 @@ class Beta46Test {
         assertNull(Ssm1Map.compare("744014", take()!!, emptySet()))
         // the unit gone half way: no map, and no waiting for the rest
         var n = 0
-        assertNull(Ssm1Map.take({}) { a -> n += a.size; a.map { if (it < 0x20) 1 else null } })
+        assertNull(Ssm1Map.take(0..0xFF, {}) { a -> n += a.size; a.map { if (it < 0x20) 1 else null } })
         assertEquals(0x30, n)
-        assertNull(Ssm1Map.take({}) { null })
+        assertNull(Ssm1Map.take(0..0xFF, {}) { null })
     }
 
     /** The run before ended at 6250 with the throttle closed: «падает после 7150, было 6250 (+900)» compared a fall with a lift. */

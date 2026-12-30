@@ -73,7 +73,7 @@ internal fun DiagReportSheet(onClose: () -> Unit) {
         }
     }) {
         val i = input ?: return@CarSheet
-        if (i.memory != null && i.memory.ms == null) {
+        if (i.memory != null && i.memory.ms == null && i.engine == null) {
             T("Карта памяти блока ещё не снята. Закройте отчёт, нажмите «Прочитать ошибки» на заглушённом моторе и откройте его снова", 14.sp, C.Orange)
             Spacer(Modifier.height(8.dp))
         } else if (i.memory == null && i.engine == null && i.gearbox == null) {
@@ -133,8 +133,9 @@ private fun reportInput(ctx: Context, car: String): DiagReport.Input {
         engine = read(false), gearbox = read(true),
         hasGearbox = s.gearbox != "mt" && !obd && Repo.ssm1.value == null && !kg.forester.sg.data.CarKind.other.value,
         obd = diag?.let(::obdLines).orEmpty(), live = live, journal = journal,
-        memory = Repo.ssm1.value?.takeIf { !demo && it.rom.dc.isEmpty() }?.let { u ->
-            DtcRepo.lastSurvey?.takeIf { it.romId == u.romId }?.let { m -> DiagReport.Memory(m.ms, m.lines, m.changes?.map { it.text() }) } ?: DiagReport.Memory()
+        memory = Repo.ssm1.value?.takeIf { !demo && (it.rom.dc.isEmpty() || it.rom.seen != null) }?.let { u ->
+            val m = DtcRepo.lastSurvey?.takeIf { it.romId == u.romId }
+            DiagReport.Memory(m?.ms, m?.lines.orEmpty(), m?.changes?.map { it.text() }, u.rom.seen)
         },
     )
 }

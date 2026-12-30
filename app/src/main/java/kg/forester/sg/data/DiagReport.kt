@@ -22,8 +22,9 @@ object DiagReport {
     /**
      * In place of the codes of a unit whose code addresses nobody knows (7440xx, A301xx): the map of its memory
      * ([kg.forester.sg.ssm.Ssm1Map]) as [lines], and what [changed] since the one before. Null [ms]: none was taken.
+     * [seen]: the codes the place of all of them was found by: such a unit has its codes in the report, and the map after them.
      */
-    data class Memory(val ms: Long? = null, val lines: List<String> = emptyList(), val changed: List<String>? = null)
+    data class Memory(val ms: Long? = null, val lines: List<String> = emptyList(), val changed: List<String>? = null, val seen: Set<String>? = null)
 
     data class Input(
         val version: String, val nowMs: Long, val demo: Boolean = false,
@@ -38,7 +39,7 @@ object DiagReport {
         val live: List<Pair<String, String>> = emptyList(),
         /** The journal's lines, newest first. */
         val journal: List<String> = emptyList(),
-        /** The engine's unit is one of those with no known codes. */
+        /** The engine's unit is one of those with no known codes, or with codes not sure yet. */
         val memory: Memory? = null,
     )
 
@@ -50,7 +51,8 @@ object DiagReport {
         if (i.vin.isNotBlank()) add("VIN: ${if (i.showVin) i.vin else hidden(i.vin)}")
         if (i.mileage.isNotBlank()) add("Пробег: ${i.mileage}")
         add("")
-        if (i.memory != null) memory(i.memory) else unit("Двигатель", i.engine)
+        if (i.memory == null || i.memory.seen != null) unit("Двигатель", i.engine)
+        if (i.memory != null) memory(i.memory)
         addAll(i.obd)
         if (i.hasGearbox) unit("АКПП", i.gearbox)
         add("")
@@ -84,7 +86,8 @@ object DiagReport {
     }
 
     private fun MutableList<String>.memory(m: Memory) {
-        add("Двигатель: адреса кодов ошибок у этого блока пока неизвестны")
+        if (m.seen == null) add("Двигатель: адреса кодов ошибок у этого блока пока неизвестны")
+        else add("Коды этого блока проверены на машине не все (${m.seen.joinToString(", ")}), остальные номера взяты с похожих блоков")
         if (m.ms == null) { add("Карта памяти блока не снята"); return }
         add("Карта памяти блока, снята ${at(m.ms)}:")
         addAll(m.lines)
