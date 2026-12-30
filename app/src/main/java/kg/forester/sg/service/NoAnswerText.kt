@@ -18,7 +18,9 @@ object NoAnswerText {
     else when (echo) {
         // the K-line's 12 V come from the car (pin 16): a cable that doesn't hear itself is not on a live line
         false -> "Кабель не слышит сам себя ($adapter): проверьте, что он до конца вставлен в разъём OBD и получает питание " +
-            "(контакт 16), попробуйте другой USB-порт или кабель"
+            // the cable for the old units has separate lines (pins 12 and 13): no echo is how it should be
+            "(контакт 16), попробуйте другой USB-порт или кабель. Для машин до 1999 года с кабелем на контакты 12 и 13 это нормально, " +
+            "подождите минуту: приложение спросит и по старому протоколу"
         true -> if (obdFailed) "K-линия в порядке, но ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ($adapter). Зажигание включено?"
             // the CAN on a stock Subaru is the ECU's own SSM over CAN: an OpenPort 2.0 or an ELM327 does it; «CAN-адаптер»
             // (CANable, RealDash) only listens to a Link ECU's dash stream and gets nothing from a stock ECU

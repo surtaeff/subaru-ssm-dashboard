@@ -135,4 +135,14 @@ class Beta44Test {
         assertEquals("Наддува и смеси у самого глубокого отката нет: они записываются с beta42", kg.forester.sg.rom.RomKnock.momentLine(listOf(old.copy(count = 2))))
         assertEquals(null, kg.forester.sg.rom.RomKnock.momentLine(emptyList()))
     }
+
+    /** A cable made for a pre-1999 car never hears itself, and its owner was sent to look for the fault in it (3LGVHJL9). */
+    @Test fun noEchoIsNoFaultOfAnOldCarsCable() {
+        val t = kg.forester.sg.service.NoAnswerText.of("KKL, K-Line, DTR 0 RTS 0", echo = false, obdFailed = false)
+        assertTrue(t, "12 и 13 это нормально" in t && "до 1999 года" in t)
+        val i18n = kg.forester.sg.data.I18n
+        i18n.install(java.io.File("src/main/assets/i18n/en.tsv").readLines()); i18n.english = true
+        try { assertTrue(kg.forester.sg.data.tr(t), kg.forester.sg.data.tr(t).endsWith("the app will ask by the old protocol too")) }
+        finally { i18n.english = false; i18n.install(emptyList()) }
+    }
 }

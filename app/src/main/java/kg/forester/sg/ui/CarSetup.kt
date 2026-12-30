@@ -453,7 +453,8 @@ internal fun ExchangeLogSettings() {
     Spacer(Modifier.height(8.dp))
     LogUploadBlock()
     Spacer(Modifier.height(8.dp))
-    ActionButton("Очистить журнал", true) { SsmTrace.clear(); saved = "" }
+    ActionButton("Очистить журнал", true) { SsmTrace.clear(); SsmTrace.log("the log was cleared by hand", keep = true); saved = "" }
+    SettingHint("Перед отправкой не очищайте: без начала записи не видно, как шло подключение.")
 }
 
 /** First start: the gearbox and the adapter; the car itself comes from its ECU. */

@@ -6489,7 +6489,7 @@ HUD-сетка	HUD grid
 Беречь быстрый опрос	Spare the fast poll
 Если ЭБУ замолкает, когда быстрый опрос прерывают (бывает на Legacy/Outback BP), АКПП читается раз в минуту, а коды ошибок — только в паузах опроса. Данные двигателя тогда идут без перерывов	If the ECU falls silent when the fast poll is interrupted (seen on the Legacy/Outback BP), the transmission is read once a minute and the trouble codes only in the poll's pauses. The engine data then come without breaks
 Ожидаю адаптер: поиск на паузе, пока экран выключен и телефон не заряжается	Waiting for the adapter: the search is paused while the screen is off and the phone isn't charging
-Кабель не слышит сам себя ({}): проверьте, что он до конца вставлен в разъём OBD и получает питание (контакт #), попробуйте другой USB-порт или кабель	The cable doesn't hear itself ({}): check that it sits fully in the OBD socket and gets power (pin #), try another USB port or cable
+Кабель не слышит сам себя ({}): проверьте, что он до конца вставлен в разъём OBD и получает питание (контакт #), попробуйте другой USB-порт или кабель. Для машин до # года с кабелем на контакты # и # это нормально, подождите минуту: приложение спросит и по старому протоколу	The cable doesn't hear itself ({}): check that it sits fully in the OBD socket and gets power (pin #), try another USB port or cable. For cars before # with a cable on pins # and # this is normal, wait a minute: the app will ask by the old protocol too
 K-линия в порядке, но ЭБУ не отвечает ни по SSM (Subaru), ни по стандартному OBD-II ({}). Зажигание включено?	The K-line is fine, but the ECU answers neither SSM (Subaru) nor standard OBD-II ({}). Ignition on?
 K-линия в порядке, но ЭБУ молчит ({}). Зажигание включено? На Subaru #+ без K-линии выберите адаптер CAN или ELM327	The K-line is fine, but the ECU is silent ({}). Ignition on? On a #+ Subaru without a K-line pick a CAN or ELM327 adapter
 Голос для предупреждений ещё не скачан (сервер с голосами недоступен), а в магнитоле нет русского голоса. Пока предупреждения звучат сигналом; голос скачается сам, когда сервер станет доступен	The voice for the warnings isn't downloaded yet (the voice server can't be reached), and the head unit has no Russian voice. Until then the warnings beep; the voice downloads by itself once the server is reachable
@@ -8029,6 +8029,7 @@ ROM {}: IAM читается по адресу {}, он известен по т
 из 16	of 16
 // ui/RomUi.kt
 В момент самого глубокого отката: {}	At the deepest pull: {}
+Перед отправкой не очищайте: без начала записи не видно, как шло подключение.	Don't clear it before sending: without its start the log doesn't show how the connection went.
 Наддува и смеси у этого отката нет: они записываются с beta42	No boost or mixture for this pull: they are recorded since beta42
 Наддува и смеси у самого глубокого отката нет: они записываются с beta42	No boost or mixture for the deepest pull: they are recorded since beta42
 // ui/PerfScreen.kt
