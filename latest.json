@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta41",
- "name": "1.0-beta41",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta41/subaru-ssm-dashboard.apk",
- "size": 90639696,
- "notes": "Старые ЭБУ до 1999 года: шапка показывает номер блока, а не «подключите ЭБУ», на «Главной» то, что блок реально отдаёт, исправлена коррекция по детонации (показывала −32°). Подсказка огоньков переключения называет настоящие обороты.",
+ "tag": "v1.0-beta42",
+ "name": "1.0-beta42",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta42/subaru-ssm-dashboard.apk",
+ "size": 90645743,
+ "notes": "IAM показан как в прошивке: на старых блоках «из 16», шкалу можно выбрать. В редакторе прошивок рядом с откатом видно наддув и смесь. Лог не режется на куски, пока вы отмечаете параметры. Объём мотора можно указать самому, если блок его не сообщает.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "244a2c5344bce016c6abc3fa01409c34468f5a9f4443d4c441d950c0593f1635"
+ "sha256": "691d07e82857a4c2fb563c96051d4f034ba6145e59621bbb1ba7ba6c8b3d208a"
 }
