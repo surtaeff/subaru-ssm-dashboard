@@ -1125,6 +1125,7 @@ G-метр и крен	G-meter and roll
 Порог, об/мин (EJ20 турбо ~6300, EJ25 атмо ~5800)	Threshold, rpm (EJ20 turbo ~6300, EJ25 NA ~5800)
 Что писать в лог	What to log
 Время пишется всегда. Отмеченные параметры ЭБУ с экрана «Датчики» добавляются в конец. Новый выбор начинает новый файл.	Time is always written. ECU parameters ticked on the “Sensors” screen are added at the end. A new choice starts a new file.
+Подключён старый ЭБУ (до 1999 года): в файл идёт только то, что он отдаёт. Дроссель, воздух, лямбда и детонация у него в своих единицах, они пишутся сами, отдельными столбцами в конце.	An old ECU (before 1999) is connected: only what it gives goes to the file. Its throttle, airflow, lambda and knock are in units of their own and are written by themselves, in separate columns at the end.
 АКПП	Transmission
 убрать все	clear all
 все	all

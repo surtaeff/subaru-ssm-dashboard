@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kg.forester.sg.data.Repo
+import kg.forester.sg.data.lhNow
 import kg.forester.sg.data.EcuCaps
 import kotlinx.coroutines.delay
 import java.io.File
@@ -1411,7 +1412,19 @@ private fun DefogLogSwitch() {
 @Composable
 private fun LogColumnsDialog(onClose: () -> Unit) {
     var off by remember { mutableStateOf(Repo.settings.logOff) }
-    val groups = kg.forester.sg.service.LogColumns.offered().groupBy { it.group }
+    val offered = kg.forester.sg.service.LogColumns.offered()
+    val linked = Repo.link.collectAsState().value == kg.forester.sg.data.LinkState.CONNECTED
+    val oldUnit by Repo.ssm1.collectAsState()
+    // what the car gives stands first, taken once: chips must not move under the finger
+    val given = remember(linked, oldUnit) {
+        val live = Repo.live.value
+        if (!linked || live.rpm == null) emptySet()
+        else kg.forester.sg.service.LogRow(live, Repo.gps.value, Repo.trip.value.lhNow, Repo.tcu.value, Repo.guard.value).let { row ->
+            val old = kg.forester.sg.service.LogColumns.oldUnitNow()
+            offered.filter { kg.forester.sg.service.LogColumns.gives(it, row, old, Repo.settings.gearbox == "mt") }.map { it.key }.toSet()
+        }
+    }
+    val groups = sections(offered, { it.group }, if (given.isEmpty()) null else { c -> c.key in given })
     CarAlertDialog(
         onDismissRequest = onClose, textScrolls = false,
         title = {
@@ -1424,8 +1437,10 @@ private fun LogColumnsDialog(onClose: () -> Unit) {
         text = {
             Column(Modifier.cueScroll(C.DialogHi), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingHint("Время пишется всегда. Отмеченные параметры ЭБУ с экрана «Датчики» добавляются в конец. Новый выбор начинает новый файл.")
+                if (oldUnit != null) SettingHint("Подключён старый ЭБУ (до 1999 года): в файл идёт только то, что он отдаёт. Дроссель, воздух, лямбда и детонация " +
+                    "у него в своих единицах, они пишутся сами, отдельными столбцами в конце.")
                 // one tap: the tuner's usual set and nothing else (a short file the tuner reads at a glance)
-                val keys = groups.values.flatten().map { it.key }
+                val keys = offered.map { it.key }
                 val wideband by kg.forester.sg.data.Wideband.config.collectAsState()
                 val turbo by Repo.carTurbo.collectAsState()
                 val tuner = kg.forester.sg.service.LogColumns.tunerKeys(keys, wideband.enabled, turbo, Repo.settings.gearbox != "mt")
@@ -1451,6 +1466,7 @@ private fun LogColumnsDialog(onClose: () -> Unit) {
                             "Наддув" -> Lucide.Fan
                             "GPS" -> Lucide.Satellite
                             "АКПП" -> Lucide.Cog
+                            NO_VALUE_NOW -> Lucide.EyeOff
                             else -> Lucide.Droplets
                         }
                         Icon(icon, null, tint = C.Violet, modifier = Modifier.size(18.dp))

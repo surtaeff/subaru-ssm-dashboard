@@ -4,7 +4,10 @@ import kg.forester.sg.data.AlertKinds
 import kg.forester.sg.service.DynoCalc
 import kg.forester.sg.service.DynoPoint
 import kg.forester.sg.service.DynoRun
+import kg.forester.sg.service.GuardState
 import kg.forester.sg.service.LockWatch
+import kg.forester.sg.service.LogColumns
+import kg.forester.sg.service.LogRow
 import kg.forester.sg.service.Ssm1Plan
 import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.LockState
@@ -151,6 +154,27 @@ class Beta46Test {
         assertTrue(rounds.all { it.size == 4 } && rounds.count { "MB_MAPREL" in it } > 280)
         assertTrue(rounds.count { "MB_ADVS" in it } >= 95 && rounds.count { "MB_BAROKPA" in it } >= 20)
         assertTrue(base.blocks(base.find("744014")!!.rom).none { "MAP" in it.first.key })
+    }
+
+    /** A friend's ride of an A30113 had 20 empty columns of 35, and the chooser offered them all, ticked. */
+    @Test
+    fun anOldUnitsLogHasOnlyWhatItGives() {
+        val base = SsmP1Defs.Base(File("src/main/assets/ssm1_engine.json").readText())
+        val gc8 = base.find("A30113")!!
+        val given = LogColumns.ofOldUnit(gc8.rom.mbs.keys)
+        assertEquals(setOf("rpm", "speed_kmh", "coolant_c", "battery_v", "timing_deg", "inj_pw_ms", "inj_duty_pct", "fuel_lh", "af_corr_pct",
+            "wgdc_pct", "boost_kpa", "boost_bar", "atm_kpa", "map_kpa", "oil_c", "oil_estimated"), given)
+        assertTrue(LogColumns.all.map { it.key }.containsAll(given))
+        // an own wideband fills the mixture's column of any car
+        assertEquals(setOf("afr", "lambda"), LogColumns.ofOldUnit(gc8.rom.mbs.keys, ownAfr = true) - given)
+        // a unit with no pressure: no boost
+        assertTrue(LogColumns.ofOldUnit(base.find("744014")!!.rom.mbs.keys).none { "boost" in it || it == "map_kpa" })
+
+        // the chooser: by that list on an old unit, by the values of the moment on another car; the phone's own columns always
+        val row = LogRow(EcuSnapshot(timeMs = 5, rpm = 800, coolantC = 80), null, null, null, GuardState(), elapsedMs = 0L)
+        fun gives(key: String, old: Set<String>?, mt: Boolean = false) = LogColumns.gives(LogColumns.all.single { it.key == key }, row, old, mt)
+        assertTrue(gives("boost_kpa", given) && gives("gps_lat", given) && !gives("iam", given) && !gives("gear", given))
+        assertTrue(gives("coolant_c", null) && gives("gear", null) && !gives("gear", null, mt = true) && !gives("avcs_deg", null))
     }
 
     /** The run before ended at 6250 with the throttle closed: «падает после 7150, было 6250 (+900)» compared a fall with a lift. */

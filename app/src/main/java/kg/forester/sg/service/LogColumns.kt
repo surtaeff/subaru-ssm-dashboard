@@ -227,7 +227,41 @@ object LogColumns {
 
     fun enabled(): List<LogColumn> {
         val off = Repo.settings.logOff
-        return offered().filter { it.key !in off }
+        val old = oldUnitNow()
+        return offered().filter { it.key !in off && (old == null || it.group !in FROM_CAR || it.key in old) }
+    }
+
+    /** The groups the car's units fill, against what the phone, the wideband or the gas system give. */
+    private val FROM_CAR = setOf("Двигатель", "Топливо", "Зажигание и детонация", "Наддув", GEARBOX, "Уровень топлива")
+
+    /**
+     * The columns of [FROM_CAR] a pre-1999 unit with the measuring blocks [blocks] can fill. The others can't ever come,
+     * so its log goes without them: a ride of an A30113 (2026-12-30) had 20 empty columns of 35.
+     * [ownAfr]: the driver's own wideband (the SensorBox, a CAN channel) stands in for the mixture.
+     */
+    fun ofOldUnit(blocks: Set<String>, ownAfr: Boolean = false): Set<String> = buildSet {
+        blocks.mapNotNullTo(this) { kg.forester.sg.ssm.SsmP1Defs.column(kg.forester.sg.ssm.SsmP1Defs.PREFIX + it) }
+        if ("inj_pw_ms" in this) { add("inj_duty_pct"); add("fuel_lh") }
+        if ("boost_kpa" in this) { add("boost_bar"); if ("atm_kpa" in this) add("map_kpa") }
+        // the guard's estimate
+        if ("coolant_c" in this) { add("oil_c"); add("oil_estimated") }
+        if (ownAfr) { add("afr"); add(LAMBDA) }
+    }
+
+    /** [ofOldUnit] of the unit on the line; null on any other car. */
+    fun oldUnitNow(): Set<String>? = Repo.ssm1.value?.let {
+        ofOldUnit(it.rom.mbs.keys, runCatching { kg.forester.sg.data.SensorBox.hasRole("afr") }.getOrDefault(false))
+    }
+
+    /**
+     * Whether the car gives the column [c] anything, for the chooser: by [old] on a pre-1999 unit, else by the values of
+     * the moment ([row]). The gearbox is read now and then only, so it is taken as there, unless [noGearbox].
+     */
+    fun gives(c: LogColumn, row: LogRow, old: Set<String>?, noGearbox: Boolean): Boolean = when {
+        c.group !in FROM_CAR -> true
+        old != null -> c.key in old
+        c.group == GEARBOX -> !noGearbox
+        else -> c.get(row).isNotEmpty()
     }
 
     /**
