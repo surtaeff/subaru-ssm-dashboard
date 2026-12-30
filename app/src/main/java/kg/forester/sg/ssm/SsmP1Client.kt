@@ -37,6 +37,18 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
     @Volatile private var ioError: Exception? = null
     /** The address the ECU was last asked to stream (its echo in a stream is no ROM id), -1 before any. */
     private var streamedAddr = -1
+    /** The address whose blocks were really seen since the last request, or -1: after a read that failed nobody knows what the unit streams. */
+    private var seenAddr = -1
+
+    /**
+     * Whether [readByte] looks for the new address's blocks at once, with no pause after the request. Reads that fail so
+     * ([QUICK_MISSES] within [QUICK_GOOD] good ones) bring the pause back for good: some unit may want its requests
+     * further apart. The read after a failed one waits the pause out in any case.
+     */
+    @Volatile var quick = true
+        private set
+    private var quickMisses = 0
+    private var quickGood = 0
 
     /** Writes the trace lines; the tests catch them here. */
     var trace: (String) -> Unit = { SsmTrace.log(it) }
@@ -66,6 +78,7 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
     private fun snapshot(): ByteArray = synchronized(lock) { inbox.toByteArray() }
 
     private fun send(bytes: ByteArray) {
+        seenAddr = -1
         (feed?.readError ?: ioError)?.let { throw IOException(it) }
         port.write(bytes, 1000)
         // the write returns once USB has the bytes; at 1953 baud they take 5.6 ms each on the line (11 bits with the
@@ -149,15 +162,26 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
      * This changes the ECU's streaming address, so to read many values call it in a round-robin over them.
      */
     fun readByte(addr: Int, cmd: Int = CMD_READ_ENGINE, timeoutMs: Long = T_READ_TIMEOUT_MS): Int? {
+        val old = seenAddr
         sendReadAddress(cmd, addr)
-        Thread.sleep(T_IC_WAIT_MS)
+        // the old address's last blocks can't pass for the new one's, so there is nothing to wait out (40 ms of some 125)
+        val now = quick && cmd == CMD_READ_ENGINE && old >= 0 && !mixable(old, addr)
+        if (!now) Thread.sleep(T_IC_WAIT_MS)
         clear()
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            Thread.sleep(15)
-            value(snapshot(), addr)?.let { return it }
+            Thread.sleep(T_LOOK_MS)
+            value(snapshot(), addr)?.let { seenAddr = addr; if (now) quickRead(true); return it }
         }
+        if (now) quickRead(false)
         return null
+    }
+
+    private fun quickRead(good: Boolean) {
+        if (good) { if (++quickGood >= QUICK_GOOD) { quickGood = 0; quickMisses = 0 }; return }
+        if (++quickMisses < QUICK_MISSES) return
+        quick = false
+        trace("SSM1: reads with no pause after the request fail, the pause is back")
     }
 
     /** Sends STOP_READING (0x12). The ECU stops streaming after the current message. */
@@ -209,6 +233,13 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
         }
 
         /**
+         * Blocks of the address [old] read from the middle could look like blocks of [addr]: `lo dd hi` as `hi lo dd`
+         * when the old low byte is the new high one, `dd hi lo` when the old high byte is the new low one.
+         */
+        internal fun mixable(old: Int, addr: Int): Boolean =
+            (old and 0xFF) == (addr shr 8) and 0xFF || (old shr 8) and 0xFF == addr and 0xFF
+
+        /**
          * The unit streams [addr]: its `hi lo` comes back every third byte, at least three times. Not a run of zeros alone:
          * that is what a line held low (a break) or a floating input gives, and it would pass for address 0000.
          */
@@ -247,6 +278,10 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
         // Timings (FreeSSM src/SSMP1base.h and procedures)
         const val T_IC_WAIT_MS = 40L
         const val T_ID_RECSTART_MAX_MS = 300L
+        /** How often [readByte] looks at what has come: a block takes 17 ms on the line. */
+        const val T_LOOK_MS = 8L
+        const val QUICK_MISSES = 3
+        const val QUICK_GOOD = 20
         /** Total time for GET_ID: FreeSSM uses (T_ID_RECSTART_MAX + 1000*3*8/1953)*2 ≈ 630 ms. */
         const val T_ID_TOTAL_MS = 700L
         /** Max stray bytes to drop while waiting for the ID head byte. */

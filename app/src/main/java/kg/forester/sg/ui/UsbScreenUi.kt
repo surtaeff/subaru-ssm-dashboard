@@ -446,7 +446,7 @@ private fun ValuePicker(id: String?, onPick: (String) -> Unit) {
         Chip(ind?.title ?: "пусто", ind != null, { open = true }, Lucide.ChevronDown)
         CarDropdownMenu(open, { open = false }, Modifier.heightIn(max = 420.dp)) {
             DropdownMenuItem(text = { Text("Ничего") }, onClick = { open = false; onPick("") })
-            all.groupBy { it.group }.forEach { (g, list) ->
+            offeredValues(all).forEach { (g, list) ->
                 DropdownMenuItem(text = { Text(g, color = C.Violet, fontWeight = FontWeight.SemiBold) }, onClick = {}, enabled = false)
                 list.forEach { m -> DropdownMenuItem(text = { Text(m.title) }, onClick = { open = false; onPick(m.id) }) }
             }

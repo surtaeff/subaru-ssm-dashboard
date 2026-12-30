@@ -8041,3 +8041,4 @@ ROM {}: IAM читается по адресу {}, он известен по т
 Настройки приложения	App settings
 // service/LinkAwake.kt
 {} мин {} с	{} min {} s
+Сейчас без данных: машина этого не отдаёт или ещё не опрошено	No data now: the car doesn't give it, or it hasn't been read yet

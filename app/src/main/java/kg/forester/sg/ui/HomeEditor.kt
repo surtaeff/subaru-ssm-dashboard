@@ -327,7 +327,10 @@ private fun AddMenu(edit: BoardEdit, names: CardNames, onClose: () -> Unit) {
     val inAddons = edit.list().count { names[it.id] != null && !kg.forester.sg.addons.Addons.cardAllowed(it.id) }
     val avail = Repo.rrAvailable.collectAsState().value
     // in sections, as in the rest of the app: a long flat list hid the sensor cards among the gauges
-    val groups = hidden.groupBy { cardGroup(it.id) }.entries.sortedBy { CARD_GROUPS.indexOf(it.key).let { i -> if (i < 0) 99 else i } }
+    // and what this car gives no value for at the end (a card that is no value, a map or a player, is always there)
+    val given = rememberGiven()
+    val groups = sections(hidden.sortedBy { CARD_GROUPS.indexOf(cardGroup(it.id)).let { i -> if (i < 0) 99 else i } }, { cardGroup(it.id) },
+        given?.let { g -> { t: TileCfg -> g(cardMetric(t.id)) } })
     CarPopup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 120), onDismissRequest = onClose) {
         Column(
             Modifier.width(LocalCar.current.secondary.value.dp * 20f).heightIn(max = minOf(520f, canvasScreen().screenHeightDp - 140f).dp).clip(RoundedCornerShape(14.dp)).background(C.Sheet)

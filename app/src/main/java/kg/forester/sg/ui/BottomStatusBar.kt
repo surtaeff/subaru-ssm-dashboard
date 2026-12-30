@@ -268,7 +268,7 @@ private fun BarEditor(
             T(if (slots.size >= max) "Панель заполнена: уберите что-нибудь, чтобы добавить другое" else "Добавить:", 13.sp, C.Sub)
             Spacer(Modifier.height(6.dp))
             Column {
-                all.groupBy { it.group }.forEach { (group, list) ->
+                offeredValues(all).forEach { (group, list) ->
                     T(group, 12.sp, C.Sub, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         list.forEach { m ->

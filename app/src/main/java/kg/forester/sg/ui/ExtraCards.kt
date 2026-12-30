@@ -489,7 +489,7 @@ fun SlotPicker(k: Int, onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.cueScroll()) {
-                Metrics.all(avail, Repo.settings.watchIds).groupBy { it.group }.forEach { (group, list) ->
+                offeredValues(Metrics.all(avail, Repo.settings.watchIds)).forEach { (group, list) ->
                     T(group, 12.sp, C.Sub, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                     androidx.compose.foundation.layout.FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -3466,19 +3466,25 @@ class EcuService : Service() {
             // each value with its failed reads: one that stops answering goes (C-05, see Ssm1Values)
             val values = Ssm1Values()
             val fastKeys = fast.map { it.first.key }.toSet()
-            var turn = 0
+            val plan = Ssm1Plan()
+            var rounds = 0
+            var began = 0L
             var misses = 0
             while (scope.isActive && !Repo.settings.demo && SensorBoxLink.ecuLease?.permitted != false && !kg.forester.sg.ecuflash.EcuFlash.busy) {
                 val now = System.currentTimeMillis()
                 val ticked = Repo.settings.watchIds + Repo.internalWatch.value
-                // the snapshot's slower values and what is ticked on «Датчики»: two of them a round, in turn
+                // the snapshot's slower values and what is ticked on «Датчики»: a few of them a round (see Ssm1Plan)
                 val slow = blocks.filter { (mb, _) ->
                     fast.none { f -> f.first.key == mb.key } && (kg.forester.sg.ssm.SsmP1Defs.baseKey(mb.key) in core ||
                         kg.forester.sg.ssm.SsmP1Defs.standsIn(mb.key) ||
                         kg.forester.sg.ssm.SsmP1Defs.PREFIX + mb.key in ticked)
                 }
-                val round = fast + if (slow.isEmpty()) emptyList() else List(minOf(2, slow.size)) { slow[(turn + it) % slow.size] }
-                turn += 2
+                val asked = plan.next(slow.map { it.first.key }, if (client.quick) Ssm1Plan.SLOTS_QUICK else Ssm1Plan.SLOTS)
+                val round = fast + slow.filter { it.first.key in asked }
+                // the pace in the log, once it has settled: how fast these units go is known from a few cars only
+                if (rounds == PACE_FROM) began = now
+                if (rounds++ == PACE_TO) SsmTrace.log("SSM1: ${(now - began) / (PACE_TO - PACE_FROM)} ms a round, ${round.size} values of ${fast.size + slow.size}" +
+                    if (client.quick) "" else ", with the pause", keep = true)
                 var got = 0
                 for ((mb, addr) in round) {
                     if (!scope.isActive) break
@@ -4519,6 +4525,10 @@ class EcuService : Service() {
     companion object {
         /** The charts' step (see addHistory): under the stream's shortest frame, 64 ms. */
         private const val HISTORY_STEP_MS = 50L
+
+        /** The SSM1 rounds whose pace goes to the log (see [ssm1Session]). */
+        private const val PACE_FROM = 10
+        private const val PACE_TO = 40
 
         /**
          * The stream's run between two transmission reads: N × 250 ms as with plain requests, but at least 3 s. Each

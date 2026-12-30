@@ -123,7 +123,7 @@ private fun FloatPicker(onClose: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.cueScroll()) {
-                Metrics.all(avail, Repo.settings.watchIds).groupBy { it.group }.forEach { (group, inds) ->
+                offeredValues(Metrics.all(avail, Repo.settings.watchIds)).forEach { (group, inds) ->
                     T(group, 12.sp, C.Sub, modifier = Modifier.padding(top = 6.dp, bottom = 4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         inds.forEach { ind ->

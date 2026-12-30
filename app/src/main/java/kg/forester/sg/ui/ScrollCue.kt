@@ -14,6 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -25,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -110,11 +115,17 @@ fun Modifier.scrollCue(state: LazyListState, fade: Color? = null): Modifier = dr
  * Whether [ListWithHead] pins its head: with plenty of room, and never at the [small] screens' larger text: there the
  * head alone was as tall as the panel (800×480, 7": not one parameter to be seen or scrolled to).
  */
-internal fun headStays(room: androidx.compose.ui.unit.Dp, roomyAt: androidx.compose.ui.unit.Dp, small: Boolean): Boolean = !small && room >= roomyAt
+internal fun headStays(room: androidx.compose.ui.unit.Dp, roomyAt: androidx.compose.ui.unit.Dp, small: Boolean,
+    head: androidx.compose.ui.unit.Dp = 0.dp): Boolean = !small && room >= roomyAt && room - head >= LIST_ROOM
+
+/** The least a list needs under its head: two or three rows. */
+internal val LIST_ROOM = 120.dp
 
 /**
  * A panel's list with what stands above it: [head] stays in place only when the panel has plenty of room ([roomyAt]); on
- * a low screen it goes up with the list. Pinned there, it took the whole panel and the list had no height left.
+ * a low screen it goes up with the list. Pinned there, it took the whole panel and the list had no height left. The same
+ * goes for a head that turns out taller than [roomyAt] counts on: larger text, more lines («Лог» on an XV, 2026-12-30:
+ * the head filled the panel to the last dp, and the files under it could be neither seen nor scrolled to).
  */
 @Composable
 fun androidx.compose.foundation.layout.ColumnScope.ListWithHead(
@@ -127,9 +138,15 @@ fun androidx.compose.foundation.layout.ColumnScope.ListWithHead(
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val roomy = headStays(maxHeight, roomyAt, LocalCar.current.small)
+        val density = LocalDensity.current
+        // the pinned head as laid out (cut at the panel's height when taller); it only grows, so the two layouts never alternate
+        var tall by remember(maxHeight) { mutableStateOf(0.dp) }
+        val roomy = headStays(maxHeight, roomyAt, LocalCar.current.small, tall)
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-            if (roomy) head()
+            if (roomy) androidx.compose.foundation.layout.Column(Modifier.onSizeChanged { s ->
+                val h = with(density) { s.height.toDp() }
+                if (h > tall) tall = h
+            }) { head() }
             androidx.compose.foundation.lazy.LazyColumn(modifier.fillMaxWidth().weight(1f).scrollCue(state, fade), state = state, verticalArrangement = verticalArrangement) {
                 if (!roomy) item(key = "head") { androidx.compose.foundation.layout.Column { head() } }
                 content()

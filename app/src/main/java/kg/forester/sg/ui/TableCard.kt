@@ -169,7 +169,7 @@ internal fun TableEditor(style: String, onChange: (String) -> Unit, onClose: () 
                 Chip(Metrics.of(id, avail)?.title ?: id.removePrefix("rr:"), true, { if (cfg.ids.size > 1) onChange(TableCfg(cfg.ids - id).format()) }, Lucide.X)
             }
         }
-        Metrics.all(avail, Repo.settings.watchIds).filter { it.id !in cfg.ids }.groupBy { it.group }.forEach { (group, list) ->
+        offeredValues(Metrics.all(avail, Repo.settings.watchIds).filter { it.id !in cfg.ids }).forEach { (group, list) ->
             T(group, 12.sp, C.Sub, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 list.forEach { ind -> Chip(ind.title, false, { if (cfg.ids.size < TableCfg.MAX) onChange(TableCfg(cfg.ids + ind.id).format()) }, ind.icon) }
