@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta42",
- "name": "1.0-beta42",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta42/subaru-ssm-dashboard.apk",
- "size": 90645743,
- "notes": "IAM показан как в прошивке: на старых блоках «из 16», шкалу можно выбрать. В редакторе прошивок рядом с откатом видно наддув и смесь. Лог не режется на куски, пока вы отмечаете параметры. Объём мотора можно указать самому, если блок его не сообщает.",
+ "tag": "v1.0-beta43",
+ "name": "1.0-beta43",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta43/subaru-ssm-dashboard.apk",
+ "size": 90647769,
+ "notes": "Первая настоящая запись прошивки из CarPulse прошла на блоке SH7055. Заряд телефона, напряжение и файл проверяются до входа в блок. Диностенд: убран ложный пик, один заезд можно пересчитать с другой массой.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "691d07e82857a4c2fb563c96051d4f034ba6145e59621bbb1ba7ba6c8b3d208a"
+ "sha256": "88599f9299c36ab977d2867545052533fd48b876f8e7419ded5fd5466a4b0387"
 }
