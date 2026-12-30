@@ -182,6 +182,18 @@ class FlashSessionTest {
         }
     }
 
+    /** The log of a write says what the power was like before it. */
+    @Test fun theLogCarriesThePower() {
+        val said = ArrayList<String>(); val was = kg.forester.sg.ecuflash.FlashLog.to
+        kg.forester.sg.ecuflash.FlashLog.to = { said.add(it) }
+        try {
+            val g = Garage(EcuFamily.STI04); g.ecu.volts = 12.4; g.phone = 57 to true
+            val s = g.session(); val to = edited(g.was); s.connect(to); val p = s.plan("a.bin", to); s.tryOut(p); g.volts = 12.3; s.write(p)
+        } finally { kg.forester.sg.ecuflash.FlashLog.to = was }
+        assertTrue(said.toString(), "ready? 12.4 V, phone 57 %, charging, 0 rpm" in said)
+        assertTrue(said.toString(), "before the write: 12.3 V, phone 57 %, charging" in said)
+    }
+
     /** The cable comes out at every stage of the write; put back, the write goes on, in a new run of the app too. */
     @Test fun anInterruptedWriteIsBroughtToItsEnd() {
         for (f in EcuFamily.entries) for ((cmd, n) in listOf(KernelCodec.ERASE to 3, KernelCodec.BUFFER to if (f == EcuFamily.STI04) 350 else 700, KernelCodec.COMMIT to 1, KernelCodec.COMMIT to 9, KernelCodec.ERASE to 4)) for (back in listOf(false, true)) {

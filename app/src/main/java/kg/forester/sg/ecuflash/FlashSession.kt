@@ -76,6 +76,7 @@ class FlashSession(
     /** A [FlashTrouble] when something stands against writing [rom] that is known without reading the ECU. */
     private fun ready(rom: ByteArray) {
         val (percent, charging) = phone()
+        FlashLog.say("ready? ${state(percent, charging)}, ${says!!.rpm ?: "no"} rpm")
         (FlashRules.now(says!!.rpm, volts(), percent, charging) ?: FlashRules.alone(ecu!!.family, rom))?.let { throw FlashTrouble(it) }
     }
 
@@ -112,6 +113,9 @@ class FlashSession(
 
     private fun version(k: EcuKnown, rom: ByteArray) = k.ids.firstOrNull { (id, at) -> RomDefs.fits(rom, id, at) }
 
+    private fun state(percent: Int?, charging: Boolean) =
+        "${volts()?.let { "%.1f V".format(java.util.Locale.US, it) } ?: "voltage unknown"}, phone ${percent?.let { "$it %" } ?: "without a battery"}${if (charging) ", charging" else ""}"
+
     private fun volts(): Double? = way?.volts() ?: says?.volts
 
     fun tryOut(p: FlashPlan) {
@@ -129,6 +133,7 @@ class FlashSession(
         val f = flasher()
         if (tried != p.romSha || EcuFamily.sha(p.rom) != p.romSha) throw FlashTrouble("сначала пробная запись этого же файла")
         val (percent, charging) = phone()
+        FlashLog.say("before the write: ${state(percent, charging)}")
         FlashRules.power(volts(), percent, charging)?.let { throw FlashTrouble(it) }
         // the copy is the way back: it must be there and be what the ECU holds
         if (shelf.load(p.copySha) == null || f.sums() != EcuFlasher.sums(p.family, p.copy)) throw FlashTrouble("копия не совпадает с тем, что в блоке: прочитайте его ещё раз")
