@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta46",
- "name": "1.0-beta46",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta46/subaru-ssm-dashboard.apk",
- "size": 90662247,
- "notes": "Impreza и Forester 1997–98 годов: наддув в барах на главной и в логе. Диностенд: мощность как на стенде, при +25°. Автомат: проскальзывание гидротрансформатора точнее.",
+ "tag": "v1.0-beta47",
+ "name": "1.0-beta47",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta47/subaru-ssm-dashboard.apk",
+ "size": 90669541,
+ "notes": "Impreza и Forester 1997–98 годов (блоки A301xx): «Прочитать ошибки» показывает коды двигателя. Карта откатов идёт до 4 г/об, ложные откаты на сбросе газа больше не считаются.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "59c2b05fc88a7f42839cd6bbd3ffdba01dfce36ab0eff7c8c4c69fcd24323b34"
+ "sha256": "a754b3643a107f188b72ab701f6d3e8347cc5954a778fcd556d2bb74a010086b"
 }
