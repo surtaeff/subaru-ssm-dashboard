@@ -388,7 +388,7 @@ IAM в начале каждой поездки с датой и последн�
 Скорость машины.	The car's speed.
 Источник выбирается в настройках, «Скорость на приборах»: из ЭБУ как есть, ЭБУ с поправкой или по GPS. В пробеге и расходе поправка учитывается всегда.	The source is chosen in the settings, “Speed on the gauges”: from the ECU as is, the ECU with a correction, or GPS. Distance and consumption always take the correction into account.
 Средний расход текущей поездки, л/100 км.	Average consumption of the current trip, l/100 km.
-Топливо за поездку / пройденные километры × 100. Показывается после первого километра.	Trip fuel / kilometres driven × 100. Shows after the first kilometre.
+Топливо за поездку / пройденные километры × 100. Показывается после первого километра. Стоянка с заведённым мотором тоже считается: после долгого прогрева и короткой поездки цифра бывает и 40, дальше в пути она падает.	Trip fuel / kilometres driven × 100. Shows after the first kilometre. Standing with the engine running counts too: after a long warm-up and a short drive it can read as much as 40, and it falls as you drive on.
 Сколько топлива ушло за текущую поездку, литры.	How much fuel the current trip has used, litres.
 Сумма мгновенного расхода (MAF с коррекциями и калибровкой по заправкам) с начала поездки.	Sum of instant consumption (MAF with corrections and refill calibration) since the trip start.
 Остаток топлива в баке, литры.	Fuel left in the tank, litres.
