@@ -159,7 +159,13 @@ object SsmP1Defs {
         id = PREFIX + mb.key, kind = RrParam.Kind.EXT, target = 1, name = mb.ru, nameEn = mb.en,
         desc = "SSM1, адрес 0x%04X".format(addr), addr = addr, len = 1, bit = -1,
         units = unitRu(mb.unit), format = if (mb.precision <= 0) "0" else "0." + "0".repeat(mb.precision),
-        storage = "", expr = null, deps = emptyList(), conversions = emptyMap(),
+        storage = "", expr = null, deps = emptyList(), conversions = emptyMap(), gauge = GAUGE[baseKey(mb.key)]?.takeIf { !mb.key.endsWith("_SVX") },
+    )
+
+    /** The bars of the cards, of what the sensors give; a warmed-up lambda probe stays under a volt. */
+    private val GAUGE = mapOf(
+        "MB_THV" to (0f to 5f), "MB_QA" to (0f to 5f), "MB_O2" to (0f to 1f), "MB_VB" to (10f to 15f), "MB_EREV" to (0f to 7000f),
+        "MB_TW" to (40f to 110f), "MB_ADVS" to (-10f to 50f), "MB_TIM" to (0f to 20f), "MB_ALPHA" to (-25f to 25f), "MB_RTRDRAW" to (0f to 10f),
     )
 
     /**
@@ -180,6 +186,38 @@ object SsmP1Defs {
             injPwMs = v("MB_TIM")?.toFloat(),
             afCorrPct = v("MB_ALPHA")?.toFloat(),
             wastegatePct = v("MB_WGC")?.toFloat(),
+        )
+    }
+
+    /**
+     * The cards whose unit these ECUs don't have, with the block of the same sensor: the throttle and the airflow in
+     * volts, the lambda probe instead of an AFR, the knock correction. Such a card shows the block, by its own name and unit.
+     */
+    private val STAND_INS = mapOf(
+        "throttle" to setOf("MB_THV"), "maf" to setOf("MB_QA"), "afr" to setOf("MB_O2"), "knock" to setOf("MB_RTRD", "MB_RTRDRAW"),
+    )
+
+    /** The block [key] stands in for the card [card] (the probe's own reading, not its minimum or maximum). */
+    private fun standsIn(card: String, key: String) =
+        baseKey(key) in STAND_INS[card].orEmpty() && "max" !in key && "min" !in key
+
+    /** [key] is shown by a card in place of its own value, so it is read whether ticked or not. */
+    fun standsIn(key: String): Boolean = STAND_INS.keys.any { standsIn(it, key) }
+
+    /** What [card] shows on a pre-1999 unit: its block among the parameters it gives ([avail]); null on any other. */
+    fun standIn(card: String, avail: List<RrParam>): RrParam? =
+        if (card !in STAND_INS || avail.firstOrNull()?.id?.startsWith(PREFIX) != true) null
+        else avail.firstOrNull { standsIn(card, it.id.removePrefix(PREFIX)) }
+
+    /** The home cards a unit with the blocks [keys] fills, in the usual order; the fuel is counted by the injectors. */
+    fun homeCards(keys: Set<String>): List<String> {
+        val has = keys.map(::baseKey).toSet()
+        fun card(id: String, vararg base: String) = id.takeIf { base.any { it in has } }
+        return listOfNotNull(
+            card("coolant", "MB_TW"), card("battery", "MB_VB"), card("throttle", "MB_THV"), card("maf", "MB_QA"), card("afr", "MB_O2"),
+            card("afcorr", "MB_ALPHA"), card("timing", "MB_ADVS"), card("knock", "MB_RTRD", "MB_RTRDRAW"),
+            card("inj", "MB_TIM"), card("injDuty", "MB_TIM"), card("wgdc", "MB_WGC"), card("fuel", "MB_TIM"),
+            card("rpm", "MB_EREV"), card("speed", "MB_VSP"), "gps",
         )
     }
 

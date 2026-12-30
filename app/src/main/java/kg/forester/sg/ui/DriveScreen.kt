@@ -113,6 +113,8 @@ fun DriveScreen() {
 
     val turbo by Repo.carTurbo.collectAsState()
     val saved by Repo.driveTiles.collectAsState()
+    val avail by Repo.rrAvailable.collectAsState()
+    val ctx = rememberMetricCtx()
     Column(Modifier.fillMaxSize()) {
         if (saved.isEmpty()) PresetHint(DriveEdit, ::driveRowWeight, DriveCards, "Настраивать долго? Начните с пресета: разгон, отклик, смесь, детонация, замеры")
         BoardScreen(DriveEdit, DriveCards, ::driveRowWeight, leading = { PresetsChip(DriveEdit, ::driveRowWeight, DriveCards) }, factoryKey = turbo) { t, m ->
@@ -135,6 +137,12 @@ fun DriveScreen() {
             @Composable
             fun Chart(title: String, lines: ChartLines, min: Float, max: Float, fmt: String = "%.1f", zero: Boolean = false) =
                 ChartCard(title, lines, min, max, m, fmt, zero, info)
+            // a pre-1999 unit: the throttle and the airflow come in volts (see SsmP1Defs.standIn)
+            kg.forester.sg.ssm.SsmP1Defs.standIn(t.id, avail)?.let(Metrics::ofParam)?.let { ind ->
+                val v by metricSlot(ctx, t.id to avail) { ind.read(it) }
+                Mini(ind.icon, ind.name, v, ind.min, ind.max, ind.unit, ind.format)
+                return@BoardScreen
+            }
             when (t.id) {
                 "pedal" -> Mini(Lucide.ChevronsUp, "Педаль газа", live.pick { it.pedalPct }, 0f, 100f, "%", "%.0f")
                 "throttle" -> Mini(Lucide.Disc, "Дроссель", live.pick { it.throttlePct }, 0f, 100f, "%", "%.0f")

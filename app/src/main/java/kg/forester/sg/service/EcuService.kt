@@ -2057,6 +2057,7 @@ class EcuService : Service() {
             Repo.obdMode.value = false
             // an SSM2 car on this cable now: the old one remembered goes, or every connection would ask SSM1 first
             if (Repo.settings.ssm1Rom.isNotEmpty()) Repo.settings.ssm1Rom = ""
+            if (Repo.oldUnitCards.value.isNotEmpty()) Repo.settings.oldUnitCards = emptyList()
             // with the sensors the driver says this ECU has although its list leaves them out (old JECS)
             val capsSeen = Repo.capsVersion.value
             val gentlePoll = Repo.settings.gentlePoll
@@ -3438,6 +3439,7 @@ class EcuService : Service() {
             val params = blocks.map { (mb, addr) -> kg.forester.sg.ssm.SsmP1Defs.param(mb, addr) }
             EcuLink.ssm1 = client
             Repo.ssm1.value = match
+            Repo.settings.oldUnitCards = kg.forester.sg.ssm.SsmP1Defs.homeCards(match.rom.mbs.keys)
             // the SVX's EG33 (FreeSSM's «1994 SVX», «3.3 MPFI») is the one six of these
             carNotFromRom(if (match.rom.name.contains("SVX") || match.rom.name.contains("3.3")) 6 else 4)
             Repo.obdMode.value = false
@@ -3465,6 +3467,7 @@ class EcuService : Service() {
                 // the snapshot's slower values and what is ticked on «Датчики»: two of them a round, in turn
                 val slow = blocks.filter { (mb, _) ->
                     fast.none { f -> f.first.key == mb.key } && (kg.forester.sg.ssm.SsmP1Defs.baseKey(mb.key) in core ||
+                        kg.forester.sg.ssm.SsmP1Defs.standsIn(mb.key) ||
                         kg.forester.sg.ssm.SsmP1Defs.PREFIX + mb.key in ticked)
                 }
                 val round = fast + if (slow.isEmpty()) emptyList() else List(minOf(2, slow.size)) { slow[(turn + it) % slow.size] }

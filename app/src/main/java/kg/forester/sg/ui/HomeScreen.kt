@@ -95,7 +95,8 @@ fun HomeScreen() {
     val carTurbo by Repo.carTurbo.collectAsState()
     val otherObd by kg.forester.sg.data.CarKind.other.collectAsState()
     val obd by Repo.obdMode.collectAsState()
-    val layout = remember(saved, car.small, carTurbo, otherObd, obd) { kg.forester.sg.data.HomeLayout.effective(saved, car.small) }
+    val oldUnit by Repo.oldUnitCards.collectAsState()
+    val layout = remember(saved, car.small, carTurbo, otherObd, obd, oldUnit) { kg.forester.sg.data.HomeLayout.effective(saved, car.small) }
     // the night road is another make's card: on a Subaru it waits, switched off, in a layout saved with it
     // and the cards of switched-off add-ons (Настройки → «Дополнения») the same way: hidden here, kept in the layout
     val addons by kg.forester.sg.addons.Addons.state.collectAsState()
@@ -294,6 +295,9 @@ private fun HomeTile(
     val (title, icon) = HomeTileInfo[id] ?: return
     WantsTcu(id, st)
     if (id in ExtraCards) { ExtraCard(id, "home.$id", m, st); return }
+    // a pre-1999 unit: the throttle and the airflow come in volts, the probe for the AFR (see SsmP1Defs.standIn)
+    val avail by Repo.rrAvailable.collectAsState()
+    if (kg.forester.sg.ssm.SsmP1Defs.standIn(id, avail) != null) { CommonCard(id, st, icon, null, avail, m); return }
     when (id) {
         "minimap" -> if (LocalFrozen.current != null) FrozenMap(m) else MiniMapCard(st, m) { HomeEdit.setStyle("minimap", it) }
         // a preset's picture (Frozen): the still car of LiveCar, not the scene with its live 3D, 2GIS and turn hints
@@ -358,16 +362,20 @@ private fun HomeTile(
         "atf" -> BarCard(st, "home.$id", icon, title, tcu.slot { it?.atfC?.toFloat() }, 0f, 130f, "°C", "%.0f", m, rule = Warn.of("atf"))
         "per100" -> BarCard(st, "home.$id", icon, kg.forester.sg.data.DistanceUnits.label(title), trip.slot { t -> kg.forester.sg.data.DistanceUnits.consumption(t.instPer100)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.CONSUMPTION, 30f), kg.forester.sg.data.DistanceUnits.consumptionUnit, "%.1f", m)
         "range" -> BarCard(st, "home.$id", icon, title + ABOUT_MARK, trip.slot { t -> kg.forester.sg.data.DistanceUnits.distance(t.rangeKm)?.toFloat() }, 0f, kg.forester.sg.data.DistanceUnits.top(kg.forester.sg.data.DistanceUnits.Kind.DISTANCE, 800f), kg.forester.sg.data.DistanceUnits.distanceUnit, "%.0f", m, rule = Warn.ofShown("range", kg.forester.sg.data.DistanceUnits.Kind.DISTANCE))
-        else -> {
-            // any other value of the common catalogue
-            val ind = Metrics.of(id, emptyList()) ?: return
-            val ctx = rememberMetricCtx()
-            val v = metricSlot(ctx, id) { ind.read(it) }
-            val said = saidOf(ctx, ind)
-            BarCard(st, "home.$id", icon, title + said.mark, v, ind.min, said.max, said.unit, ind.format, m.dimOld(ind, ctx),
-                rule = ind.warnRule)
-        }
+        // any other value of the common catalogue
+        else -> CommonCard(id, st, icon, title, emptyList(), m)
     }
+}
+
+/** A home card of the common catalogue's value [id]; [title] null: the value's own name. */
+@Composable
+private fun CommonCard(id: String, st: String, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String?, avail: List<kg.forester.sg.ssm.RrParam>, m: Modifier) {
+    val ind = Metrics.of(id, avail) ?: return
+    val ctx = rememberMetricCtx()
+    val v = metricSlot(ctx, id to avail) { ind.read(it) }
+    val said = saidOf(ctx, ind)
+    BarCard(st, "home.$id", icon, (title ?: ind.name) + said.mark, v, ind.min, said.max, said.unit, ind.format, m.dimOld(ind, ctx),
+        rule = ind.warnRule)
 }
 
 @Composable

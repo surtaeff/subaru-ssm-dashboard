@@ -1,12 +1,18 @@
 package kg.forester.sg
 
+import kg.forester.sg.service.GuardState
+import kg.forester.sg.data.HomeLayout
+import kg.forester.sg.data.Repo
 import kg.forester.sg.data.RevLights
 import kg.forester.sg.data.ShiftNow
 import kg.forester.sg.data.ShiftStyle
+import kg.forester.sg.data.TripState
 import kg.forester.sg.service.IdleRef
 import kg.forester.sg.ssm.EngineId
 import kg.forester.sg.ssm.EngineProfiles
 import kg.forester.sg.ssm.SsmP1Defs
+import kg.forester.sg.ui.MetricCtx
+import kg.forester.sg.ui.Metrics
 import kg.forester.sg.ui.carHeader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,5 +101,45 @@ class Beta41Test {
         val mb = old.blocks(old.find("A30113")!!.rom).single { it.first.key == "MB_EREV" }.first
         assertEquals(SsmP1Defs.MAX_RPM.toDouble(), mb.value(255)!!, 0.0)
         assertTrue("minOf(s.shiftRpm, kg.forester.sg.ssm.SsmP1Defs.MAX_RPM)" in File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText())
+    }
+
+    /** The EJ20G of 2026-12-30: half of the factory home screen was dashes, the log beside it had the throttle and the airflow in volts. */
+    @Test fun theHomeOfAnOldUnitShowsWhatItSends() {
+        val rom = old.find("A30113")!!.rom
+        val avail = old.blocks(rom).map { (mb, addr) -> SsmP1Defs.param(mb, addr) }
+        val cards = SsmP1Defs.homeCards(rom.mbs.keys)
+        assertEquals(listOf("coolant", "battery", "throttle", "maf", "afr", "afcorr", "timing", "knock", "inj", "injDuty", "wgdc", "fuel", "rpm", "speed", "gps"), cards)
+        // a reading of every block: each card but the GPS and the fuel, which come from elsewhere, has a number
+        val values = old.blocks(rom).associate { (mb, _) -> mb.key to mb.value(60)!! }
+        val now = MetricCtx(SsmP1Defs.snapshot(values, 1L), null, TripState(), null, GuardState(), values.mapKeys { SsmP1Defs.PREFIX + it.key })
+        for (id in cards - "gps" - "fuel") assertTrue(id, Metrics.of(id, avail)!!.read(now) != null)
+        val throttle = Metrics.of("throttle", avail)!!
+        assertEquals("1.20 В", "%s %s".format(throttle.text(throttle.read(now)).replace(',', '.'), throttle.unit))
+        assertEquals(0f to 5f, throttle.min to throttle.max)
+        assertTrue("напряжение" in throttle.title)
+        // the probe itself, not its minimum; read whether ticked or not
+        assertEquals("SSM1_MB_O2_R", SsmP1Defs.standIn("afr", avail)!!.id)
+        assertTrue(SsmP1Defs.standsIn("MB_O2_R") && SsmP1Defs.standsIn("MB_QA_Lseries") && !SsmP1Defs.standsIn("MB_O2_Rmax"))
+        // what it hasn't got stays without a stand-in, and a newer unit's cards are their own
+        assertNull(SsmP1Defs.standIn("boost", avail))
+        assertEquals("%", Metrics.of("throttle", emptyList())!!.unit)
+    }
+
+    @Test fun theOldUnitsHomeGivesWayToTheDriversOwn() {
+        val on = { s: String -> HomeLayout.parse(s).filter { it.on }.map { it.id } }
+        try {
+            assertEquals("", HomeLayout.effective("", small = false))
+            Repo.oldUnitCards.value = SsmP1Defs.homeCards(old.find("A30113")!!.rom.mbs.keys)
+            assertEquals(Repo.oldUnitCards.value, on(HomeLayout.effective("", small = false)))
+            assertEquals(Repo.oldUnitCards.value, on(HomeLayout.effective(HomeLayout.atmoDefault(), small = false)))
+            val small = on(HomeLayout.effective("", small = true))
+            assertEquals(8, small.size)
+            assertTrue(small.toString(), "boost" !in small && "intake" !in small && small.containsAll(listOf("coolant", "battery", "timing")))
+            val own = HomeLayout.board.format(HomeLayout.board.defaults.map { it.copy(on = it.id == "boost" || it.id == "coolant") })
+            assertEquals(own, HomeLayout.effective(own, small = false))
+        } finally { Repo.oldUnitCards.value = emptyList() }
+        // an SSM2 ECU on the cable forgets it, a pre-1999 one says it on connecting
+        val service = File("src/main/java/kg/forester/sg/service/EcuService.kt").readText()
+        assertTrue("Repo.settings.oldUnitCards = emptyList()" in service && "Repo.settings.oldUnitCards = kg.forester.sg.ssm.SsmP1Defs.homeCards(" in service)
     }
 }

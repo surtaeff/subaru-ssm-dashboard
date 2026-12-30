@@ -1218,6 +1218,11 @@ class Settings private constructor(
         get() = p.getString("ssm1Rom", "")!!
         set(v) = p.edit().putString("ssm1Rom", v).apply()
 
+    /** The home cards a pre-1999 unit fills (SsmP1Defs.homeCards), as of its last connection; empty: another ECU. */
+    var oldUnitCards: List<String>
+        get() = p.getString("oldUnitCards", "")!!.split(',').filter { it.isNotEmpty() }
+        set(v) { if (v != oldUnitCards) p.edit().putString("oldUnitCards", v.joinToString(",")).apply(); Repo.oldUnitCards.value = v }
+
     /** The car on the sports ECU (CanEcu) is a turbo: boost was seen once; a Link says nothing about its engine. */
     var linkTurbo: Boolean
         get() = p.getBoolean("linkTurbo", false)
@@ -1711,6 +1716,8 @@ object Repo {
     val obdMode = MutableStateFlow(false)
     /** A pre-1999 engine unit read over SSM1 (the old Select Monitor protocol), or null. */
     val ssm1 = MutableStateFlow<kg.forester.sg.ssm.SsmP1Defs.Match?>(null)
+    /** See Settings.oldUnitCards. */
+    val oldUnitCards = MutableStateFlow<List<String>>(emptyList())
     /** What the automatic adapter search found, e.g. "USB 1A86:7523 → KKL". */
     val adapterFound = MutableStateFlow("")
 
@@ -1803,6 +1810,7 @@ object Repo {
             car3dCustom.value = settings.car3dCustom
             carPaint.value = settings.carPaint
             homeTiles.value = settings.homeTiles
+            oldUnitCards.value = settings.oldUnitCards
             driveTiles.value = settings.board("driveTiles")
             myTiles.value = settings.board("myTiles")
             tcuTiles.value = settings.board("tcuTiles")

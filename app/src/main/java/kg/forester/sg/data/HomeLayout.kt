@@ -282,6 +282,9 @@ object HomeLayout {
      * anything the driver saved, free layouts too, is read as it is.
      */
     fun effective(saved0: String, small: Boolean): String {
+        // a pre-1999 unit gives about half of the factory cards: its own ones, until the driver saves a layout
+        val old = Repo.oldUnitCards.value
+        if (old.isNotEmpty() && isFactory(saved0)) return oldUnitTiles(old, small)
         // another make over OBD-II with no turbo known: the layout with no boost until something is saved
         val saved = forCar(saved0, CarKind.other.value && Repo.obdMode.value, Repo.carTurbo.value)
         if (!small || !isFactory(saved)) return saved
@@ -333,6 +336,12 @@ object HomeLayout {
     }
 
     private const val SMALL_CARDS = 8
+
+    /** The factory screen of a pre-1999 unit: the cards it fills ([ids], see SsmP1Defs.homeCards), eight of them on a small screen. */
+    fun oldUnitTiles(ids: List<String>, small: Boolean): String {
+        val on = if (small) (SMALL_PICKS.filter { it in ids } + ids).distinct().take(SMALL_CARDS) else ids.take(COLUMNS * 3)
+        return board.format(on.map { TileCfg(it, true) } + board.defaults.filter { it.id !in on }.map { it.copy(on = false) })
+    }
 
     /**
      * The factory layout of another make on OBD-II ([otherObd]) with no turbo ([turbo] false: unknown or none) until the
