@@ -162,7 +162,7 @@ object LogColumns {
     ): List<kg.forester.sg.ssm.RrParam> {
         val covered = roleIds.filter { (role, _) -> roleColumn[role] in on }.values.toSet()
         return polled.filter { p ->
-            p.id !in covered && (p.id !in internal || p.id in ticked) && !(p.kind == kg.forester.sg.ssm.RrParam.Kind.STD && p.bit < 0 &&
+            p.id !in covered && (p.id !in internal || p.id in ticked) && kg.forester.sg.ssm.SsmP1Defs.column(p.id) !in on && !(p.kind == kg.forester.sg.ssm.RrParam.Kind.STD && p.bit < 0 &&
                 (if (p.target == 2) tcuAddr[p.addr] else ecuAddr[p.addr]) in on)
         }.distinctBy { it.id }
     }

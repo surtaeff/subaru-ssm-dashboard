@@ -227,6 +227,9 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         // a RomRaider parameter that repeats a regular column (older logs wrote both): shown once, under the regular name
         val param = Regex("^([PE]\\d+) ").find(head[c].trim())?.groupValues?.get(1)?.let { rr[it] }
         if (param != null && LogColumns.twinOf(param) in keys) return@mapNotNull null
+        // a pre-1999 unit's block, «SSM1_MB_QA Airflow sensor voltage В»; one that repeats a regular column is left out as above
+        val old = kg.forester.sg.ssm.SsmP1Defs.ofHeader(head[c])
+        if (old != null && kg.forester.sg.ssm.SsmP1Defs.column(old.first) in keys) return@mapNotNull null
         // the second clock at the end (the wall clock, or ms from the start in 0.9-beta21's logs) is no chart
         if (head[c].trim() == LogColumns.EPOCH_MS || head[c].trim() == LogColumns.T_MS) return@mapNotNull null
         val v = tb.column(c) ?: return@mapNotNull null
@@ -244,6 +247,7 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes, LogRole.ofKey(key))
             // a RomRaider parameter ticked on «Датчики»: "P12 Name units"
             param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) TICKED_TCU else TICKED_ECU, shownValues(param.unitsRu), holes)
+            old != null -> LogSeries(key, old.second, old.third, TICKED_ECU, shownValues(old.third), holes)
             Regex("^[PE]\\d+ ").containsMatchIn(key) -> LogSeries(key, key.substringAfter(' '), "", TICKED_ECU, v, holes)
             else -> LogSeries(key, key, "", "Прочее", v, holes)
         }

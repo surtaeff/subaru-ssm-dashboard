@@ -3499,7 +3499,7 @@ class EcuService : Service() {
                     continue
                 }
                 misses = 0
-                Repo.rrPolled.value = params.filter { it.id in ticked }
+                Repo.rrPolled.value = kg.forester.sg.ssm.SsmP1Defs.logged(params, ticked)
                 val fresh = values.fresh(fastKeys, fastKeys + slow.map { it.first.key })
                 Repo.rrValues.value = fresh.mapKeys { kg.forester.sg.ssm.SsmP1Defs.PREFIX + it.key }
                 onSnapshot(kg.forester.sg.ssm.SsmP1Defs.snapshot(fresh, now), now)

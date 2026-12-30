@@ -214,6 +214,34 @@ object SsmP1Defs {
     /** [key] is shown by a card in place of its own value, so it is read whether ticked or not. */
     fun standsIn(key: String): Boolean = STAND_INS.keys.any { standsIn(it, key) }
 
+    /**
+     * What a recording gets beside its regular columns: the ticked ones of [params], and the blocks the cards show in
+     * place of a value of their own. Those are read anyway, and up to beta44 were in no log unless ticked on «Датчики»: a
+     * ride of an A30113 with every column of the log on had no throttle, no airflow, no lambda and no knock in it.
+     */
+    fun logged(params: List<RrParam>, ticked: Set<String>): List<RrParam> =
+        params.filter { it.id in ticked || standsIn(it.id.removePrefix(PREFIX)) }
+
+    /** The regular column of a log that has the block [id] («SSM1_MB_EREV») already, if any; an SVX's banks are their own. */
+    fun column(id: String): String? =
+        if (!id.startsWith(PREFIX) || id.endsWith("_SVX")) null else COLUMNS[baseKey(id.removePrefix(PREFIX))]
+
+    private val COLUMNS = mapOf(
+        "MB_EREV" to "rpm", "MB_VSP" to "speed_kmh", "MB_TW" to "coolant_c", "MB_VB" to "battery_v", "MB_ADVS" to "timing_deg",
+        "MB_TIM" to "inj_pw_ms", "MB_ALPHA" to "af_corr_pct", "MB_WGC" to "wgdc_pct",
+    )
+
+    /** A block's column in a log, «SSM1_MB_QA Airflow sensor voltage В»: its id, the app's name and the unit; null for any other. */
+    fun ofHeader(head: String): Triple<String, String, String>? {
+        val m = Regex("^($PREFIX(MB_\\S+))(?: (.*))?$").find(head.trim()) ?: return null
+        val key = m.groupValues[2]
+        val rest = m.groupValues[3]
+        val unit = rest.substringAfterLast(' ', "").takeIf { it in LOG_UNITS }.orEmpty()
+        return Triple(m.groupValues[1], RU[key] ?: RU[baseKey(key)] ?: rest.removeSuffix(unit).trim().ifEmpty { key }, unit)
+    }
+
+    private val LOG_UNITS = UNITS.values.toSet() + setOf("%", "°", "°C", "mmHg")
+
     /** What [card] shows on a pre-1999 unit: its block among the parameters it gives ([avail]); null on any other. */
     fun standIn(card: String, avail: List<RrParam>): RrParam? =
         if (card !in STAND_INS || avail.firstOrNull()?.id?.startsWith(PREFIX) != true) null
