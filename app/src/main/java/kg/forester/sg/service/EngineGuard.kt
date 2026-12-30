@@ -185,6 +185,8 @@ class EngineGuard {
     }
     private var iamStart: Float? = null
     private var iamLogged = false
+    /** The shift light's lines in the log so far: a drive in town would fill it with them. */
+    private var lampNotes = 0
     /** The ROM whose IAM of 0 the journal has been told about (see [iamZeroNote]). */
     private var iamZeroTold: String? = null
     private var coldStartMs = 0L
@@ -802,7 +804,10 @@ class EngineGuard {
         }
 
         // --- shift light
-        Repo.shift.value = kg.forester.sg.data.RevLights.next(Repo.shift.value, s.shiftLight, s.shiftStyle, rpm, s.shiftRpm)
+        val lamp = Repo.shift.value
+        val lampNow = kg.forester.sg.data.RevLights.next(lamp, s.shiftLight, s.shiftStyle, rpm, s.shiftRpm)
+        Repo.shift.value = lampNow
+        if (lampNotes < MAX_LAMP_NOTES) kg.forester.sg.data.RevLights.note(lamp, lampNow, s.shiftStyle, rpm, s.shiftRpm)?.let { lampNotes++; kg.forester.sg.ssm.SsmTrace.log(it) }
 
         val g = Repo.guard.value
         val romRead = roles.isNotEmpty() && Repo.ecuInit.value != null
@@ -977,6 +982,9 @@ class EngineGuard {
     }
 
     companion object {
+        /** Lines of the shift light in one run's log. */
+        const val MAX_LAMP_NOTES = 40
+
         /** How long the AFR the ECU asks for stands for: a pull is over in five to eight seconds. */
         const val TARGET_FRESH_MS = 3_000L
 
