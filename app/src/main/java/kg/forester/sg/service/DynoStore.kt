@@ -13,6 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * One raw sample of a pull: the speed as the ECU gave it, before the correction learned from GPS. [mafGs] is only
@@ -54,7 +55,7 @@ fun niceStep(range: Float, n: Int): Float {
 /** The counting of a pull, all of it from the raw samples: a run of any age is counted again by the current code. */
 object DynoCalc {
     /** Raised when the counting changes; the curves are never stored, only counted from the samples. */
-    const val ALGO = 3
+    const val ALGO = 4
     /** A run needs this many cells to be a curve. */
     const val MIN_CELLS = 4
     private const val MIN_CELL_SAMPLES = 3
@@ -137,16 +138,18 @@ object DynoCalc {
         val k = gearK(samples, speedK)
         if (k <= 0.0) return emptyList()
         val half = windowMs(samples)
-        return runs(samples).flatMap { raw(it, k, half, massKg, slopePct, rho) }
+        val parts = runs(samples)
+        val good = if (parts.size == 1) parts[0] else parts.flatten()
+        return raw(good, k, half, massKg, slopePct, rho)
     }
 
     /**
      * [samples] cut at the holes a full read leaves in the short stream (DynoPoll.fullDue, every 2 s). The frame of that
      * read stands alone in the hole and the first one after it comes late: their rpm is older than their time, so the
-     * slope through them has a dip and a spike, and the peak was the tallest spike (746T4Z4J: 364 hp for about 265). No
-     * window reaches across a hole; the lone frames and the first [SETTLE_MS] after a hole are left out: the stream only
-     * starts there, its first frames can be 30-200 ms old, and with the window on one side of them only that made a peak
-     * of 375 hp out of about 290 (the same car, 6850 rpm).
+     * slope through them has a dip and a spike, and the peak was the tallest spike (746T4Z4J: 364 hp for about 265). The
+     * lone frames and the first [SETTLE_MS] after a hole are left out: the stream only starts there, its first frames can
+     * be 30-200 ms old, and that made a peak of 375 hp out of about 290 (the same car, 6850 rpm). What is left is on
+     * time on both sides, so a window may reach across the hole (see [raw]).
      */
     internal fun runs(samples: List<DynoSample>): List<List<DynoSample>> {
         if (samples.size < 3) return listOf(samples)
@@ -168,29 +171,50 @@ object DynoCalc {
     private const val MIN_RUN = 4
     private const val SETTLE_MS = 300L
 
+    /** The slope of the revs over a window, rad/s², and its standard error by how far the samples lie off the line. */
+    private class Slope(val a: Double, val err: Double)
+
+    private fun slope(samples: List<DynoSample>, from: Int, to: Int): Slope? {
+        val n = to - from + 1
+        if (n < 3) return null
+        val t0 = samples[from].tMs
+        var sx = 0.0; var sy = 0.0
+        for (q in from..to) { sx += (samples[q].tMs - t0) / 1000.0; sy += omega(samples[q].rpm) }
+        val mx = sx / n; val my = sy / n
+        var sxx = 0.0; var sxy = 0.0; var syy = 0.0
+        for (q in from..to) {
+            val x = (samples[q].tMs - t0) / 1000.0 - mx; val y = omega(samples[q].rpm) - my
+            sxx += x * x; sxy += x * y; syy += y * y
+        }
+        if (sxx < 1e-9) return null
+        val a = sxy / sxx
+        return Slope(a, sqrt(((syy - a * sxy) / (n - 2)).coerceAtLeast(0.0) / sxx))
+    }
+
+    /**
+     * The slope at each sample over ±[half], and wider up to ±[MAX_HALF_MS] while the samples are too rough for it: an
+     * ECU's rpm can jump by ±50 from one frame to the next, and where the revs climb slowly (the top of a high gear, the
+     * edge of a hole) that is a fifth of the slope over ±300 ms. The curve then had teeth of 10–15 % above 6000 rpm and
+     * the peak was one of them: 387 hp beside a level 300, now 314 (a real pull, 2026-12-30).
+     */
     private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rho: Double): List<Raw> {
         val m = massKg.toDouble()
         val grade = m * 9.81 * (slopePct ?: 0f) / 100.0
         val out = ArrayList<Raw>(samples.size)
-        var from = 0
-        var to = 0
         for (i in samples.indices) {
             val t = samples[i].tMs
-            while (samples[from].tMs < t - half) from++
-            if (to < i) to = i
-            while (to + 1 < samples.size && samples[to + 1].tMs <= t + half) to++
-            if (to - from + 1 < 3) continue
-            // dω/dt: the slope of a straight line through the window
-            val t0 = samples[from].tMs
-            var sx = 0.0; var sy = 0.0; var sxx = 0.0; var sxy = 0.0
-            for (q in from..to) {
-                val x = (samples[q].tMs - t0) / 1000.0; val y = omega(samples[q].rpm)
-                sx += x; sy += y; sxx += x * x; sxy += x * y
+            var from = i
+            var to = i
+            var h = half
+            var s: Slope?
+            while (true) {
+                while (from > 0 && samples[from - 1].tMs >= t - h) from--
+                while (to + 1 < samples.size && samples[to + 1].tMs <= t + h) to++
+                s = slope(samples, from, to)
+                if (h >= MAX_HALF_MS || s != null && s.a > 0 && s.err <= s.a * SLOPE_ERR) break
+                h = minOf(h + HALF_STEP_MS, MAX_HALF_MS)
             }
-            val n = to - from + 1
-            val den = n * sxx - sx * sx
-            if (den < 1e-9) continue
-            val a = k * (n * sxy - sx * sy) / den
+            val a = k * (s ?: continue).a
             if (a < 0.1) continue
             val rpm = samples[i].rpm
             val w = omega(rpm)
@@ -202,6 +226,9 @@ object DynoCalc {
         }
         return out
     }
+    private const val MAX_HALF_MS = 900L
+    private const val HALF_STEP_MS = 100L
+    private const val SLOPE_ERR = 0.05
 
     /**
      * The samples binned by rpm. Cells of 100 rpm where they get 3 samples on average, else of 250; a cell under 3
@@ -288,6 +315,9 @@ object DynoCalc {
     /** The rpm as the words give them: the cells stand at their centres, and ..375 says no more than ..400. */
     private fun round50(x: Int) = (x + 25) / 50 * 50
 
+    /** A stretch of rpm as the words give it, one number when it is a single cell. */
+    private fun span(r: IntRange) = round50(r.first).toString() + if (round50(r.first) == round50(r.last)) "" else "–${round50(r.last)}"
+
     private fun shift(d: Int) = round50(abs(d)).let { if (d > 0) "+$it" else if (d < 0) "-$it" else "0" }
 
     /** What moved against [ref], in words: the plateau of the torque, then where the power falls. */
@@ -296,9 +326,11 @@ object DynoCalc {
         val p = plateau(cur)
         val rp = ref?.let { plateau(it) }
         if (p != null) {
-            val text = "Плато момента ${round50(p.first)}–${round50(p.last)}"
+            val at = span(p)
+            // one cell alone is a peak: «Плато момента 2950–2950» said nothing
+            val text = if (round50(p.first) == round50(p.last)) "Пик момента на $at" else "Плато момента $at"
             out += if (rp == null) text
-                else "$text, было ${round50(rp.first)}–${round50(rp.last)} (${shift((p.first + p.last) / 2 - (rp.first + rp.last) / 2)})"
+                else "$text, было ${span(rp)} (${shift((p.first + p.last) / 2 - (rp.first + rp.last) / 2)})"
         }
         val d = dropAfter(cur)
         val rd = ref?.let { dropAfter(it) }

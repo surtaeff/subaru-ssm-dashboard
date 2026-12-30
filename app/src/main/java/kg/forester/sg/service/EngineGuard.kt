@@ -366,7 +366,10 @@ class EngineGuard {
         val flkc = recent("flkc", rr, mono)?.takeIf { it in -16f..2f }
         // (the ROM's own not read lately: of the standard byte only a pull, its plus is the advance)
         val p23 = if (fbkc == null && "fbkc" in roles) e.knockDeg?.coerceAtMost(0f) else e.knockDeg
-        val knock = livePull(p23, fbkc, !kg.forester.sg.ssm.RomRaider.borrowed(roles["fbkc"]), flkc)
+        val ownFbkc = !kg.forester.sg.ssm.RomRaider.borrowed(roles["fbkc"])
+        // (without the ROM's own FBKC a learned pull at a sibling's address is no proof: that address may be wrong too)
+        val held = flkc?.takeIf { fbkc != null && ownFbkc || !kg.forester.sg.ssm.RomRaider.borrowed(roles["flkc"]) }
+        val knock = livePull(p23, fbkc, ownFbkc, held)
         // the driver's own values for what the ECU doesn't give or gives wrong (old JECS units); a reading out of
         // range is a wrong address or formula and leaves the ECU's value
         val afr = own("afr")?.takeIf { it in 6f..25f }
@@ -1173,6 +1176,9 @@ class EngineGuard {
         val STREAM_KNOCK = listOf("fbkc", "flkc", "iam")
 
         fun livePull(p23: Float?, fbkc: Float?, own: Boolean, flkc: Float? = null): Float? = when {
+            // the learned pull, deeper than what the rest shows: the FLKC alarm spoke of -3° while the trip's counter stood
+            // at 0 on a ROM without an FBKC address (XV 2013). Not added to P23, which may hold it already
+            !(own && fbkc != null) && flkc != null && flkc < 0f -> minOf(flkc, livePull(p23, fbkc, own) ?: 0f)
             fbkc == null -> p23
             // assumption: an address taken from a sibling ROM (RomRaider.sibling) may be wrong and read a constant 0,
             // which would hide a real pull in P23, so the deeper of the two stays as before

@@ -1,5 +1,7 @@
 package kg.forester.sg
 
+import kg.forester.sg.data.KnockStats
+import kg.forester.sg.service.EngineGuard
 import kg.forester.sg.service.FreezeNote
 import kg.forester.sg.service.LinkAwake
 import org.junit.Assert.assertEquals
@@ -44,5 +46,84 @@ class Beta44Test {
     @Test fun theWatchTellsAboutTheFreeze() {
         assertTrue(File("src/main/java/kg/forester/sg/CarPulseApp.kt").readText().contains("MainWatch.onFrozen = { ms, now -> kg.forester.sg.service.FreezeNote.frozen(this, ms, now) }"))
         assertTrue(File("src/main/java/kg/forester/sg/MainActivity.kt").readText().contains("FreezeAdvice(!setup)"))
+    }
+
+    /** «Обучение по детонации» warned of about -3° while the counter on the home screen stood at 0 (a ROM without an FBKC address). */
+    @Test fun aLearnedPullCountsWithoutAnFbkcToo() {
+        assertEquals(-3f, EngineGuard.livePull(0f, null, false, -3f)!!, 0f)
+        assertEquals(-3f, EngineGuard.livePull(null, null, false, -3f)!!, 0f)
+        // the standard byte carries the advance: a plus there hides no pull
+        assertEquals(-3f, EngineGuard.livePull(3.2f, null, false, -3f)!!, 0f)
+        assertTrue(EngineGuard.livePull(3.2f, null, false, -3f)!! <= KnockStats.START_DEG)
+        // the byte holds the learned part already on some ROMs: the deeper of the two, never their sum
+        assertEquals(-2.8f, EngineGuard.livePull(-2.8f, null, false, -1.4f)!!, 0f)
+        // an FBKC of a sibling ROM reading a constant 0 hides it no more either
+        assertEquals(-3f, EngineGuard.livePull(1f, 0f, false, -3f)!!, 0f)
+        // nothing learned: as before
+        assertEquals(3.2f, EngineGuard.livePull(3.2f, null, false, 0f)!!, 0f)
+        assertEquals(3.2f, EngineGuard.livePull(3.2f, null, false, 0.5f)!!, 0f)
+        assertEquals(null, EngineGuard.livePull(null, null, false, 0f))
+    }
+
+    @Test fun aPlateauOfOneCellIsAPeak() {
+        // a torque with one cell above 97 % of its top, as on the screen of 2026-12-30 («Плато момента 2950–2950, было 3150–3150»)
+        fun c(top: Int) = (2050..6050 step 100).map { rpm ->
+            val nm = if (rpm == top) 417f else 340f - rpm / 100f
+            kg.forester.sg.service.DynoPoint(rpm, nm * rpm / 7024f, nm)
+        }
+        assertEquals("Пик момента на 2950, было 3150 (-200)", kg.forester.sg.service.DynoCalc.compareLines(c(2950), c(3150))[0])
+        assertEquals("Пик момента на 2950", kg.forester.sg.service.DynoCalc.compareLines(c(2950), null)[0])
+    }
+
+    /** The published cable for these units has three wires and no resistor (alcyone.org.uk/ssm): it is for a weak signal only. */
+    @Test fun theOldCarsCableNeedsNoResistorAtFirst() {
+        val s = File("src/main/java/kg/forester/sg/ui/CarSetup.kt").readText()
+        assertTrue(s.contains("Если блок молчит или идёт мусор, \" +"))
+        assertFalse(s.contains("RX на контакт 13 и резистор"))
+    }
+
+    private val ratio = 46.5 // rpm per km/h, the fourth gear of the car whose curve had teeth
+    /** The power at the wheels the made-up engine gives, hp: a torque falling slowly from 3000, faster from 5000. */
+    private fun truth(rpm: Double): Double {
+        val nm = when { rpm < 3000 -> 180 + (rpm - 1500) * 160 / 1500; rpm < 5000 -> 340 - (rpm - 3000) / 100; else -> 320 - (rpm - 5000) * 110 / 2500 }
+        return nm * rpm * Math.PI / 30 / 735.5
+    }
+
+    /** Its pull at 23 samples a second as the ECU told it: rpm off by up to [rough], from the 6th second a full read's hole every 2.7 s. */
+    private fun pull(rough: Double, seed: Int): List<kg.forester.sg.service.DynoSample> {
+        val rnd = java.util.Random(seed.toLong())
+        val out = ArrayList<kg.forester.sg.service.DynoSample>()
+        var rpm = 1600.0; var t = 0.0; var next = 0.0; var hole = 6.0
+        val m = 1620.0
+        while (rpm < 7500) {
+            val v = rpm / ratio / 3.6
+            val a = (truth(rpm) * 735.5 / v - 0.5 * 1.2 * 0.85 * v * v - 0.015 * m * 9.81) / (m * kg.forester.sg.service.PerfCalc.rotatingMass(rpm.toInt(), v))
+            rpm += a * 3.6 * ratio * 0.002; t += 0.002
+            if (t < next) continue
+            if (t >= hole) { // the full frame alone in its hole, its rpm older than its time
+                out += kg.forester.sg.service.DynoSample((t * 1000).toLong() + 720, (rpm + a * 3.6 * ratio * 0.45).toInt(), (v * 3.6).toInt().toFloat(), 100f, 100f)
+                next = t + 0.885; hole = t + 2.7
+            } else {
+                val off = rough * (0.8 * Math.sin(t * 2 * Math.PI * 7.3 + seed) + 1.2 * (rnd.nextDouble() - 0.5))
+                out += kg.forester.sg.service.DynoSample((t * 1000).toLong(), (rpm + off).toInt(), (v * 3.6).toInt().toFloat(), 100f, 100f)
+                next = t + 0.044
+            }
+        }
+        return out
+    }
+
+    /** «Пила» above 6000 rpm on a real pull (2026-12-30): the rpm came off by ±50 from frame to frame, and the window took it for power. */
+    @Test fun unevenRevsMakeNoTeeth() {
+        val top = (1600..7500 step 50).maxOf { truth(it.toDouble()) }
+        for (seed in 1..8) {
+            val c = kg.forester.sg.service.DynoCalc.curve(pull(40.0, seed), 1620f, 1f).filter { it.rpm in 4500..7400 }
+            assertTrue("seed $seed: the curve goes to the end", c.last().rpm >= 7100 && c.size >= 14)
+            val rms = Math.sqrt(c.map { val e = it.hp / truth(it.rpm.toDouble()) - 1; e * e }.average())
+            assertTrue("seed $seed: off by ${"%.1f".format(rms * 100)} %", rms < 0.045)
+            assertTrue("seed $seed: the peak ${c.maxOf { it.hp }} of $top", c.maxOf { it.hp } < top * 1.09)
+        }
+        // even revs keep the narrow window: nothing is rounded off
+        val c = kg.forester.sg.service.DynoCalc.curve(pull(3.0, 1), 1620f, 1f)
+        for (p in c.filter { it.rpm in 2500..7300 }) assertEquals("at ${p.rpm}", truth(p.rpm.toDouble()), p.hp.toDouble(), truth(p.rpm.toDouble()) * 0.03)
     }
 }
