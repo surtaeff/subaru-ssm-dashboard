@@ -1331,7 +1331,8 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             maxWidth.value, car.tap.value, car.label.asDp().value, car.secondary.asDp().value,
             showLogo, demoOn, pill != null, wanted, titleChars, kg.forester.sg.ui.rememberCheckEngineShown(),
             gas = kg.forester.sg.ui.rememberLpgBadge(),
-            extraDp = (if (mobile) kg.forester.sg.ui.mobileIconDp(22f) else 0f) + apps * kg.forester.sg.ui.topShortcutDp(car.tap.value),
+            extraDp = (if (mobile) kg.forester.sg.ui.mobileIconDp(22f) else 0f) +
+                (if (icons.charge) kg.forester.sg.ui.chargeIconDp(22f) else 0f) + apps * kg.forester.sg.ui.topShortcutDp(car.tap.value),
         )
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
           // the left part is the one that gives way: a Row measures what has no weight first, so the buttons, the clock and
@@ -1372,6 +1373,10 @@ private fun TopBar(screen: Screen, logo: Boolean) {
             }
             if (mobile) {
                 kg.forester.sg.ui.MobileIcon(22.dp)
+                Spacer(Modifier.width(12.dp))
+            }
+            if (icons.charge) {
+                kg.forester.sg.ui.ChargeIcon(22.dp)
                 Spacer(Modifier.width(12.dp))
             }
             kg.forester.sg.ui.GpsIcon(22.dp)

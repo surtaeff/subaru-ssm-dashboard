@@ -1285,9 +1285,10 @@ class Settings private constructor(
             if (p.contains("topApps")) TopIcons.parse(p.getString("topApps", "").orEmpty()) else TopIcons.legacy(p.getInt("topShortcuts", 0),
                 // the launch buttons once loaded (MainActivity): before that the settings' rows cap them (TopIcons.capped)
                 kg.forester.sg.data.Shortcuts.list.value.size.takeIf { it > 0 } ?: TopIcons.MAX_APPS),
+            p.getBoolean("topCharge", false),
         )
         set(v) {
-            p.edit().putBoolean("topMobile", v.mobile).putString("topApps", TopIcons.format(v.slots)).putInt("topShortcuts", v.slots.size).apply()
+            p.edit().putBoolean("topMobile", v.mobile).putBoolean("topCharge", v.charge).putString("topApps", TopIcons.format(v.slots)).putInt("topShortcuts", v.slots.size).apply()
             Repo.topIcons.value = v
         }
 

@@ -176,7 +176,7 @@ object MobileSignal {
  * "app:<pkg>/<activity>" any installed app, or "#<n>" the n-th launch button: what the old count setting meant, kept
  * for those who had it until they change a slot ([pinned]).
  */
-data class TopIcons(val mobile: Boolean = false, val slots: List<String> = emptyList()) {
+data class TopIcons(val mobile: Boolean = false, val slots: List<String> = emptyList(), /** This device's own charge ([DeviceBattery]). */ val charge: Boolean = false) {
     /** What a slot opens: a launch button or an app by its package (and launcher activity, when it has several). */
     sealed class Slot {
         abstract val key: String

@@ -445,6 +445,10 @@ private fun TopIconsSettings() {
             "значок покажет только сеть или будет перечёркнут. Нажатие открывает настройки мобильной сети", icons.mobile) {
         Repo.settings.topIcons = icons.copy(mobile = it)
     }
+    SwitchRow("Заряд телефона в верхней строке", "Процент заряда устройства, на котором стоит приложение, рядом с GPS: когда система прячет свою " +
+        "строку, его больше нигде не видно. У магнитолы своего аккумулятора нет, там включать незачем", icons.charge) {
+        Repo.settings.topIcons = icons.copy(charge = it)
+    }
     Spacer(Modifier.height(10.dp))
     SettingTitle("Приложения в верхней строке")
     SettingHint("До ${kg.forester.sg.data.TopIcons.MAX_APPS} значков рядом с кнопкой темы: любая кнопка запуска или любое приложение. " +

@@ -2,6 +2,7 @@ package kg.forester.sg
 
 import kg.forester.sg.data.InstalledApp
 import kg.forester.sg.data.Shortcut
+import kg.forester.sg.data.DeviceBattery
 import kg.forester.sg.data.TopIcons
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -84,5 +85,26 @@ class TopIconsTest {
         assertEquals(slots, TopIcons.parse(TopIcons.format(slots)))
         assertEquals(emptyList<String>(), TopIcons.parse(""))
         assertEquals(3, TopIcons.parse("a|b|c|d").size)
+    }
+
+    @Test fun `the device's charge is told in per cent, and low only with nothing feeding it`() {
+        val charging = android.os.BatteryManager.BATTERY_STATUS_CHARGING; val running = android.os.BatteryManager.BATTERY_STATUS_DISCHARGING
+        assertEquals(DeviceBattery.State(87, false), DeviceBattery.of(87, 100, running, true))
+        assertEquals(DeviceBattery.State(50, true), DeviceBattery.of(128, 255, charging, true))
+        assertEquals(DeviceBattery.State(100, true), DeviceBattery.of(100, 100, android.os.BatteryManager.BATTERY_STATUS_FULL, true))
+        val low = DeviceBattery.of(20, 100, running, true)!!
+        assertEquals(true, low.low); assertEquals(false, low.critical)
+        assertEquals(true, DeviceBattery.of(10, 100, running, true)!!.critical)
+        assertEquals(false, DeviceBattery.of(5, 100, charging, true)!!.low)
+        // a head unit: no battery, or a broadcast that gives no level
+        assertNull(DeviceBattery.of(50, 100, running, false))
+        assertNull(DeviceBattery.of(-1, 100, running, true))
+        assertNull(DeviceBattery.of(50, 0, running, true))
+        // the header counts its room like the network's, and changing the apps' slots keeps the switch
+        val on = TopIcons(charge = true)
+        assertEquals(true, on.withSlot(0, "sc:1", emptyList()).charge)
+        val plain = kg.forester.sg.ui.headerPlan(640f, 56f, 16f, 13f, logo = false, demo = false, status = false, valuesWanted = 2)
+        val with = kg.forester.sg.ui.headerPlan(640f, 56f, 16f, 13f, logo = false, demo = false, status = false, valuesWanted = 2, extraDp = kg.forester.sg.ui.chargeIconDp(22f))
+        assertEquals(true, with.nameDp > 0f && with.values <= plain.values)
     }
 }

@@ -20,12 +20,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.*
+import kg.forester.sg.data.DeviceBattery
 import kg.forester.sg.data.MobileSignal
 import kg.forester.sg.data.Shortcuts
 import kg.forester.sg.data.TopIcons
 
 /** The width the header gives the network icon with its «4G» ([MobileIcon]) and its gap: the plan counts it before drawing. */
 fun mobileIconDp(size: Float) = size + size * 0.7f * 0.62f * 3 + 12f
+
+/** The same for the device's charge: the icon with «100%» ([ChargeIcon]) and its gap. */
+fun chargeIconDp(size: Float) = size + size * 0.7f * 0.62f * 4.6f + 12f
 
 /** One app shortcut in the header: a tap target and the gap after it. */
 fun topShortcutDp(tap: Float) = tap + 4f
@@ -82,6 +86,39 @@ fun MobileIcon(size: Dp) {
         )
         val label = if (glyph == MobileSignal.Glyph.NONE || glyph == MobileSignal.Glyph.NO_SERVICE) null else st.gen
         if (label != null) T(" $label", (size.value * 0.7f).sp, tint, maxLines = 1)
+    }
+}
+
+/** The phone's own charge in the header, in per cent (data.DeviceBattery); listened to only while the icon is on the screen. */
+@Composable
+fun ChargeIcon(size: Dp) {
+    val ctx = LocalContext.current
+    DisposableEffect(Unit) {
+        val stop = DeviceBattery.listen(ctx)
+        onDispose { stop() }
+    }
+    val st by DeviceBattery.state.collectAsState()
+    val b = st
+    val tint = when {
+        b == null -> C.Sub
+        b.critical -> C.Red
+        b.low -> C.Orange
+        else -> C.Text
+    }
+    val icon = when {
+        b == null -> Lucide.Battery
+        b.charging -> Lucide.BatteryCharging
+        b.low -> Lucide.BatteryLow
+        b.percent < 70 -> Lucide.BatteryMedium
+        else -> Lucide.BatteryFull
+    }
+    Row(
+        Modifier.width(size + (size.value * 0.7f * 0.62f * 4.6f).dp).heightIn(min = LocalCar.current.tap),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, "Заряд этого устройства", tint = tint, modifier = Modifier.size(size))
+        T(" " + (b?.let { "${it.percent}%" } ?: "—"), (size.value * 0.7f).sp, tint, maxLines = 1)
     }
 }
 
