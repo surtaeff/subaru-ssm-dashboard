@@ -117,10 +117,11 @@ class Beta44Test {
         val top = (1600..7500 step 50).maxOf { truth(it.toDouble()) }
         for (seed in 1..8) {
             val c = kg.forester.sg.service.DynoCalc.curve(pull(40.0, seed), 1620f, 1f).filter { it.rpm in 4500..7400 }
-            assertTrue("seed $seed: the curve goes to the end", c.last().rpm >= 7100 && c.size >= 14)
+            // beta45 puts the power at the middle of its window: fewer points beside the holes, all of them nearer the truth
+            assertTrue("seed $seed: the curve goes to the end, ${c.map { it.rpm }}", c.last().rpm >= 7000 && c.size >= 9)
             val rms = Math.sqrt(c.map { val e = it.hp / truth(it.rpm.toDouble()) - 1; e * e }.average())
-            assertTrue("seed $seed: off by ${"%.1f".format(rms * 100)} %", rms < 0.045)
-            assertTrue("seed $seed: the peak ${c.maxOf { it.hp }} of $top", c.maxOf { it.hp } < top * 1.09)
+            assertTrue("seed $seed: off by ${"%.1f".format(rms * 100)} %", rms < 0.04)
+            assertTrue("seed $seed: the peak ${c.maxOf { it.hp }} of $top", c.maxOf { it.hp } < top * 1.05)
         }
         // even revs keep the narrow window: nothing is rounded off
         val c = kg.forester.sg.service.DynoCalc.curve(pull(3.0, 1), 1620f, 1f)

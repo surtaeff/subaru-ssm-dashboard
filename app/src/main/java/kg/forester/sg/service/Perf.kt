@@ -389,14 +389,14 @@ object Perf {
             if (tab) {
                 val mid = samples[samples.size / 2]
                 // no label of the driver's: the mods are the series, so a pull after a new downpipe compares with its own kind
-                val run = DynoRun(samples.first().tMs, mass, k, Gears.estimate(mid.rpm, (mid.kmh * k).toInt(), auto, learned, table = !kg.forester.sg.data.CarKind.other.value) ?: tcuGear.takeIf { part === parts.first() },
+                val run = DynoRun(samples.first().tMs, mass, k, Gears.estimate(mid.rpm, mid.kmh.toInt(), auto, learned, table = !kg.forester.sg.data.CarKind.other.value) ?: tcuGear.takeIf { part === parts.first() },
                     DynoCalc.rpmPerKmh(samples, k), s.perfLabel.trim().ifEmpty { mods.tag().ifEmpty { null } }, e.intakeC, e.atmKpa, e.coolantC, Repo.guard.value.iam, DynoCalc.ALGO,
                     DynoCalc.mafPeak(samples), mods.encode())
                 runCatching { DynoStore.save(run, samples, slope, part.demo) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("dyno: $it") }
             }
             if (samples.size > longestSize) {
                 longestSize = samples.size
-                longest = DynoCalc.curve(samples, mass, k, slope, DynoCalc.airDensity(e.atmKpa, e.intakeC))
+                longest = DynoCalc.curve(samples, mass, k, slope, DynoCalc.airDensity(e.atmKpa, e.intakeC), DynoStore.cdaNow())
                 shown = samples.first().tMs.takeIf { tab }
             }
         }

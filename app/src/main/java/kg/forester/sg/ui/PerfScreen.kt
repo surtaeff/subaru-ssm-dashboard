@@ -404,6 +404,8 @@ private fun DynoTab() {
                     // the mass first: the whole figure stands on it
                     T(listOfNotNull(cur?.let(::dynoMass), "%.0f замеров в секунду".format(v.hz),
                         v.slopePct?.let { "уклон %+.1f %% учтён".format(it) } ?: "уклон меньше 3 % или не измерен, дорога считается ровной",
+                        // what the flat road may be wrong by, for this car at its peak
+                        cur?.takeIf { v.slopePct == null && maxHp != null }?.let { "1 %% уклона это ±%.0f л.с.".format(DynoCalc.gradeHp(it.countKg, maxHp!!.rpm, it.rpmPerKmh)) },
                         cur?.iatC?.let { "IAT $it°" }, cur?.baroKpa?.let { "%.1f кПа".format(it) }, cur?.coolantC?.let { "ОЖ $it°" },
                         cur?.iam?.let { "IAM ${kg.forester.sg.data.IamScale.text(it)}" }).joinToString(" · "), 11.sp, C.Sub, maxLines = 3)
                     // the mass in the field is for new pulls: this one is counted with it by a tap, right where the curve is

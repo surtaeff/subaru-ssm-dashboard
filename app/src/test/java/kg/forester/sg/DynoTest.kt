@@ -114,7 +114,8 @@ class DynoTest {
         val spike = dense + DynoCalc.Raw(5150, 300f, 500f)
         val cells = DynoCalc.cells(spike)
         assertTrue(cells.none { it.rpm == 5150 })
-        assertEquals(100f, cells.maxOf { it.hp }, 0.01f)
+        // within the shift from the samples' mean revs to the cell's centre; the spike is 300
+        assertEquals(100f, cells.maxOf { it.hp }, 1f)
         assertEquals("100 rpm cells at 3+ samples each", 100, cells[1].rpm - cells[0].rpm)
         // two samples a cell at 100 rpm: the run takes cells of 250
         val sparse = (0 until 60).map { DynoCalc.Raw(3000 + it * 50, 100f, 200f) }

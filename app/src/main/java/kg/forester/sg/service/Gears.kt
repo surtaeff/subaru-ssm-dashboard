@@ -30,6 +30,8 @@ object Gears {
     /** How far a ratio may sit from a table's gear (ln): one table known for the car, or several to agree. */
     private const val TOL_ONE = 0.12
     private const val TOL_MANY = 0.09
+    /** How near a learned gear's line is that gear itself (ln). */
+    private const val ON_LINE = 0.04
 
     /**
      * The car by its ECU (the ECU id base's "USDM Impreza WRX 2004 MT"), null = not known. Set on connecting
@@ -128,11 +130,14 @@ object Gears {
     }
 
     /**
-     * The gear of [ratio] by this car's learned ratios, 1st first; null with under two of them or between gears. The
-     * highest gear the ratio may belong to: at or a little above that gear's line.
+     * The gear of [ratio] by this car's learned ratios, 1st first; null with under two of them or between gears. On a
+     * gear's own line it is that gear (a close box has 4th only 17 % above 5th: it was taken for a slipping 5th), else
+     * the highest gear the ratio may belong to: a little above that gear's line.
      */
     fun byLearned(ratio: Double, learned: List<Float>): Int? {
         if (learned.size < 2) return null
+        val own = learned.indices.minByOrNull { abs(ln(ratio / learned[it])) }!!
+        if (abs(ln(ratio / learned[own])) < ON_LINE) return own + 1
         val i = learned.indexOfLast { (ratio / it) in 0.97..1.25 }
         return if (i >= 0) i + 1 else null
     }

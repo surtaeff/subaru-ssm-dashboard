@@ -19,8 +19,17 @@ class GearSense {
     /** Automatic: the full-throttle ratio by the TCU's gear. */
     val wot = HashMap<Int, Ratio>()
 
-    /** The learned gears, 1st first: rpm per km/h. */
-    fun gears(): List<Float> = clusters.filter { it.n >= CONFIRMED }.map { it.ratio }.sortedDescending()
+    /**
+     * The learned gears, 1st first: rpm per km/h. Two clusters closer than any two gears ([SAME_GEAR]; the closest pair of
+     * a 6MT is 17 % apart) are one gear learned twice, the busier one is it. A crawl at 15 km/h made such a second one, a
+     * whole km/h is 7 % there, and every gear above it was called one number too high: a Legacy's 3rd was «4-я».
+     */
+    fun gears(): List<Float> {
+        val out = ArrayList<Ratio>()
+        for (c in clusters.filter { it.n >= CONFIRMED }.sortedByDescending { it.n })
+            if (out.none { c.ratio / it.ratio in 1 / SAME_GEAR..SAME_GEAR }) out += c
+        return out.map { it.ratio }.sortedDescending()
+    }
 
     /** Steady driving with the clutch in: one more sample for the clusters. */
     fun learn(ratio: Float) {
@@ -57,6 +66,7 @@ class GearSense {
     companion object {
         /** Samples before a cluster counts as a gear. */
         const val CONFIRMED = 30
+        private const val SAME_GEAR = 1.12f
 
         fun fromJson(s: String): GearSense = GearSense().also { g ->
             runCatching {

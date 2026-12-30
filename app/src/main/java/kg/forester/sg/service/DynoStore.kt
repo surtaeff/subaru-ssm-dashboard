@@ -13,6 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -55,7 +56,7 @@ fun niceStep(range: Float, n: Int): Float {
 /** The counting of a pull, all of it from the raw samples: a run of any age is counted again by the current code. */
 object DynoCalc {
     /** Raised when the counting changes; the curves are never stored, only counted from the samples. */
-    const val ALGO = 4
+    const val ALGO = 5
     /** A run needs this many cells to be a curve. */
     const val MIN_CELLS = 4
     private const val MIN_CELL_SAMPLES = 3
@@ -64,7 +65,20 @@ object DynoCalc {
     private const val RATIO_TOL = 0.08f
     /** Whole km/h under this are too coarse to tell an 8 % change of rpm/v. */
     private const val RATIO_MIN_KMH = 20f
-    private const val CDA = 0.85 // Cd × frontal area, m² (Forester/Impreza class)
+    /** Cd × frontal area, m², of a Forester (0.36 × 2.35), and of a car nobody can name. */
+    const val CDA = 0.85
+
+    /**
+     * Cd × frontal area by the 3D model that stands for the car ([kg.forester.sg.ui.CarModels3d]). The saloons and wagons
+     * are lower and sleeker than a Forester: an Impreza WRX 0.33 × 2.1 m², a Legacy 0.32 × 2.2. With the Forester's
+     * figure a Legacy's pull came out some 7 hp too strong at 130 km/h in the frost (746T4Z4J, 2026-12-30).
+     */
+    fun cda(model: String?): Double = if (model in LOW_CARS) 0.70 else CDA
+    private val LOW_CARS = setOf("GRC", "BM", "BP", "BH", "VA", "GG", "GD", "GV", "GH", "22B", "GC")
+
+    /** What a grade of 1 % the count doesn't know of adds downhill or takes uphill at [rpm], hp. */
+    fun gradeHp(massKg: Float, rpm: Int, rpmPerKmh: Float): Float =
+        if (rpmPerKmh > 0f) massKg * 9.81f * 0.01f * (rpm / rpmPerKmh / 3.6f) / 735.5f else 0f
     private const val PLATEAU = 0.97f
     private const val MIN_SLOPE = 3f
     private const val MAX_SLOPE = 10f
@@ -134,13 +148,13 @@ object DynoCalc {
      * coarse for an acceleration; rpm has 0.25 steps, so a = k·dω/dt and v = k·ω ([gearK]). [slopePct] is the road's
      * grade, + uphill: a downhill's help comes off, a hill's load goes on (without it, it counts as flat).
      */
-    fun raw(samples: List<DynoSample>, massKg: Float, speedK: Float, slopePct: Float? = null, rho: Double = RHO): List<Raw> {
+    fun raw(samples: List<DynoSample>, massKg: Float, speedK: Float, slopePct: Float? = null, rho: Double = RHO, cda: Double = CDA): List<Raw> {
         val k = gearK(samples, speedK)
         if (k <= 0.0) return emptyList()
         val half = windowMs(samples)
         val parts = runs(samples)
         val good = if (parts.size == 1) parts[0] else parts.flatten()
-        return raw(good, k, half, massKg, slopePct, rho)
+        return raw(good, k, half, massKg, slopePct, rho * cda)
     }
 
     /**
@@ -171,8 +185,8 @@ object DynoCalc {
     private const val MIN_RUN = 4
     private const val SETTLE_MS = 300L
 
-    /** The slope of the revs over a window, rad/s², and its standard error by how far the samples lie off the line. */
-    private class Slope(val a: Double, val err: Double)
+    /** The slope of the revs over a window, rad/s², its standard error by how far the samples lie off the line, and the window's mean revs, rad/s. */
+    private class Slope(val a: Double, val err: Double, val mid: Double)
 
     private fun slope(samples: List<DynoSample>, from: Int, to: Int): Slope? {
         val n = to - from + 1
@@ -188,7 +202,7 @@ object DynoCalc {
         }
         if (sxx < 1e-9) return null
         val a = sxy / sxx
-        return Slope(a, sqrt(((syy - a * sxy) / (n - 2)).coerceAtLeast(0.0) / sxx))
+        return Slope(a, sqrt(((syy - a * sxy) / (n - 2)).coerceAtLeast(0.0) / sxx), my)
     }
 
     /**
@@ -196,8 +210,12 @@ object DynoCalc {
      * ECU's rpm can jump by ±50 from one frame to the next, and where the revs climb slowly (the top of a high gear, the
      * edge of a hole) that is a fifth of the slope over ±300 ms. The curve then had teeth of 10–15 % above 6000 rpm and
      * the peak was one of them: 387 hp beside a level 300, now 314 (a real pull, 2026-12-30).
+     *
+     * The power stands at the window's mean revs, not at the sample's: at the edge of a hole or of the pull the window
+     * lies to one side, and the acceleration of 6300 rpm was put down to 6450, where the engine pulls less. That made the
+     * peak, 276 hp for some 265 (the same car, the same evening).
      */
-    private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rho: Double): List<Raw> {
+    private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rhoCda: Double): List<Raw> {
         val m = massKg.toDouble()
         val grade = m * 9.81 * (slopePct ?: 0f) / 100.0
         val out = ArrayList<Raw>(samples.size)
@@ -216,11 +234,11 @@ object DynoCalc {
             }
             val a = k * (s ?: continue).a
             if (a < 0.1) continue
-            val rpm = samples[i].rpm
-            val w = omega(rpm)
+            val w = s.mid
+            val rpm = (w * 30 / PI).roundToInt()
             if (w <= 0.0) continue
             val v = k * w
-            val force = m * a * PerfCalc.rotatingMass(rpm, v) + 0.5 * rho * CDA * v * v + 0.015 * m * 9.81 + grade
+            val force = m * a * PerfCalc.rotatingMass(rpm, v) + 0.5 * rhoCda * v * v + 0.015 * m * 9.81 + grade
             val watts = force * v
             out += Raw(rpm, (watts / 735.5).toFloat(), (watts / w).toFloat())
         }
@@ -228,24 +246,27 @@ object DynoCalc {
     }
     private const val MAX_HALF_MS = 900L
     private const val HALF_STEP_MS = 100L
-    private const val SLOPE_ERR = 0.05
+    /** The error's share of the slope a window may have. 0.05 left a jump of 15 hp at 4000 rpm out of the rpm's own shiver. */
+    private const val SLOPE_ERR = 0.025
 
     /**
      * The samples binned by rpm. Cells of 100 rpm where they get 3 samples on average, else of 250; a cell under 3
      * samples is dropped, so no lone sample makes a peak. A cell stands at its centre: runs with cells of different
-     * width then compare without a false shift of half a cell.
+     * width then compare without a false shift of half a cell. Its samples may all lie to one side of the centre (at the
+     * end of a pull): the power goes there with the revs, the torque staying.
      */
     fun cells(raw: List<Raw>): List<DynoPoint> {
         if (raw.isEmpty()) return emptyList()
         val perCell = raw.size.toFloat() / raw.groupBy { it.rpm / 100 }.size
         val step = if (perCell >= MIN_CELL_SAMPLES) 100 else 250
         return raw.groupBy { it.rpm / step * step }.entries.sortedBy { it.key }.filter { it.value.size >= MIN_CELL_SAMPLES }.map { (r, l) ->
-            DynoPoint(r + step / 2, l.map { it.hp }.average().toFloat(), l.map { it.nm }.average().toFloat())
+            val centre = r + step / 2
+            DynoPoint(centre, (l.map { it.hp }.average() * centre / l.map { it.rpm }.average()).toFloat(), l.map { it.nm }.average().toFloat())
         }
     }
 
-    fun curve(samples: List<DynoSample>, massKg: Float, speedK: Float, slopePct: Float? = null, rho: Double = RHO): List<DynoPoint> =
-        cells(raw(samples, massKg, speedK, slopePct, rho))
+    fun curve(samples: List<DynoSample>, massKg: Float, speedK: Float, slopePct: Float? = null, rho: Double = RHO, cda: Double = CDA): List<DynoPoint> =
+        cells(raw(samples, massKg, speedK, slopePct, rho, cda))
 
     /** Air density at sea level and 15–20 °C, kg/m³: what a pull without its pressure or air temperature counts with. */
     const val RHO = 1.2
@@ -570,6 +591,10 @@ object DynoStore {
     private var carRuns: List<DynoRun>? = null
     private var demoRuns: List<DynoRun> = emptyList()
     private val views = HashMap<Long, View>()
+    private var viewsCda = 0.0
+
+    /** The drag of the car these pulls are of: by its 3D model, a Forester's for another make. */
+    fun cdaNow(): Double = DynoCalc.cda(if (kg.forester.sg.data.CarKind.other.value) null else Repo.car3d.value)
 
     private fun dir(demo: Boolean) = File(Perf.dir(demo), "dyno")
     private fun file(dir: File, startMs: Long) = File(dir, "$startMs.txt")
@@ -594,10 +619,14 @@ object DynoStore {
 
     /** The curve of [r] with its grade, counted from the samples once. Reads a file: not on the main thread. */
     @Synchronized
-    fun view(r: DynoRun): View = views.getOrPut(r.startMs) {
-        val f = read(r)
-        if (f == null) View(emptyList(), null, 0f)
-        else View(DynoCalc.curve(f.samples, r.countKg, r.speedK, f.slopePct, DynoCalc.airDensity(r.baroKpa, r.iatC)), f.slopePct, DynoCalc.hz(f.samples))
+    fun view(r: DynoRun): View {
+        val cda = cdaNow()
+        if (cda != viewsCda) { views.clear(); viewsCda = cda }
+        return views.getOrPut(r.startMs) {
+            val f = read(r)
+            if (f == null) View(emptyList(), null, 0f)
+            else View(DynoCalc.curve(f.samples, r.countKg, r.speedK, f.slopePct, DynoCalc.airDensity(r.baroKpa, r.iatC), cda), f.slopePct, DynoCalc.hz(f.samples))
+        }
     }
 
     @Synchronized
@@ -647,7 +676,11 @@ object DynoStore {
         runCatching { decode(file(dir(isDemo(r)), r.startMs).readText()) }.getOrNull()
 
     /** The last pulls' samples for the report ([kg.forester.sg.service.LogUpload]). Reads their files: not on the main thread. */
-    fun reportNow(): String = report(list(false).take(REPORT_RUNS).map { it to samples(it) })
+    fun reportNow(): String = report(list(false).take(REPORT_RUNS).map { it to samples(it) }) + gearsLine(RulesHost.diag.value.gears)
+
+    /** The gears this car taught: a pull called by the wrong gear is seen from it (2026-12-30: a Legacy's 3rd was «4-я»). */
+    internal fun gearsLine(gears: List<Float>): String =
+        if (gears.isEmpty()) "" else "\ngears learned, rpm per km/h: " + gears.joinToString(" ") { String.format(Locale.US, "%.1f", it) } + "\n"
 
     // --- the files, free of the app's state
 
@@ -662,7 +695,7 @@ object DynoStore {
             append("\n--- dyno: the last pulls, ms:rpm/kmh/boost kPa ---\n")
             for ((r, s) in some) {
                 append(java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(java.util.Date(r.startMs)))
-                append(String.format(Locale.US, ", mass %.0f kg, %.1f rpm per km/h, %d samples\n", r.countKg, r.rpmPerKmh, s.size))
+                append(String.format(Locale.US, ", mass %.0f kg, %.1f rpm per km/h, gear %s, speed × %.3f, %d samples\n", r.countKg, r.rpmPerKmh, r.gear ?: "-", r.speedK, s.size))
                 s.take(REPORT_SAMPLES).chunked(12).forEach { row ->
                     append(row.joinToString(" ") { "${it.tMs - s[0].tMs}:${it.rpm}/${it.kmh.toInt()}/${it.boostKpa?.toInt() ?: "-"}" }).append('\n')
                 }
