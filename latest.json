@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta47",
- "name": "1.0-beta47",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta47/subaru-ssm-dashboard.apk",
- "size": 90669541,
- "notes": "Impreza и Forester 1997–98 годов (блоки A301xx): «Прочитать ошибки» показывает коды двигателя. Карта откатов идёт до 4 г/об, ложные откаты на сбросе газа больше не считаются.",
+ "tag": "v1.0-beta48",
+ "name": "1.0-beta48",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta48/subaru-ssm-dashboard.apk",
+ "size": 90679757,
+ "notes": "Разгоны на экране «Мощность» пишутся в лог целиком, вместе со смесью, УОЗ и расходом воздуха. Кривая мощности без ложного горба и пропусков, предупреждения о бедной смеси и детонации приходят прямо в разгоне. На «Датчиках» плотный список параметров и дашборд из плиток. У турбовых блоков JECS расход воздуха больше не завышен.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "a754b3643a107f188b72ab701f6d3e8347cc5954a778fcd556d2bb74a010086b"
+ "sha256": "d110c3574796d1c47c56b0af640a9944c16246e44353790d09a15b6163f30318"
 }
