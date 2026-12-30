@@ -17,6 +17,7 @@ data class EngineInfo(
     val code: String,
     /** How it was found: "ЭБУ" (ROM in the base), "ROM" (decoded from the ROM ID), "прошлое" (the last connection),
      *  "ЭБУ без модели" (the ECU answered, its ROM ID says nothing), "демо", "Link" (a sports ECU on the CAN),
+     *  "SSM1" (a pre-1999 unit: its ROM ID, no model of its own),
      *  "нет" (no ECU yet). */
     val source: String,
     val romId: String? = null,
@@ -140,6 +141,8 @@ object EngineId {
         if (kg.forester.sg.data.CanEcu.active) return EngineInfo("EJ", Repo.guard.value.turboCar || Repo.settings.linkTurbo, "Link", "Link")
         val init = Repo.ecuInit.value
         val seen = Repo.guard.value.turboCar
+        // a pre-1999 unit has no init: up to beta40 the header said «подключите ЭБУ», or named the last car, while it answered
+        if (init == null) Repo.ssm1.value?.let { return fromSsm1(it, seen) }
         val base = when {
             init != null -> EcuIds.car(ctx, init.romId)?.let { fromBase(it, init.romId) }
                 ?: fromRomId(init.romId)
@@ -152,6 +155,10 @@ object EngineId {
         if (init != null && e.source != "ЭБУ без модели") save(ctx, e)
         return e
     }
+
+    /** What a pre-1999 unit tells of the engine: turbo if it drives a wastegate or boost was seen, nothing of the size. */
+    fun fromSsm1(m: SsmP1Defs.Match, boostSeen: Boolean): EngineInfo =
+        EngineInfo("EJ", boostSeen || "MB_WGC" in m.rom.mbs, "EJ", "SSM1", m.romId, m.rom.name.ifEmpty { null })
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE)
 

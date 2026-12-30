@@ -56,7 +56,8 @@ INI_MB = {
     "O2Average": "MB_O2_R",
     "O2Minimum": "MB_O2_Rmin",
     "O2Maximum": "MB_O2_Rmax",
-    "KnockCorrection": "MB_RTRD",
+    # FreeSSM's -128/4 is of other units: an A30113 (2026-12-30) sends 0 almost always, 0-2 at most, which read as -32 deg
+    "KnockCorrection": "MB_RTRDRAW",
     "AFCorrection": "MB_ALPHA_R",
     "BoostSolenoidDutyCycle": "MB_WGC",
 }
@@ -77,6 +78,7 @@ INI_UNCONFIRMED = {("AFCorrection", 0x1055): "MB_ALPHAU"}
 EXTRA_MBS = {
     # an advance at an address FreeSSM reads as non-linear (MB_ADVS_NONLINEAR, no formula): the raw byte, not degrees
     "MB_ADVSRAW": {"en": "Ignition advance (raw byte, non-linear)", "unit": "", "f": "*1", "p": 0},
+    "MB_RTRDRAW": {"en": "Knock correction (raw byte, not degrees)", "unit": "", "f": "*1", "p": 0},
 }
 
 # decimals the steps need: 0.25 deg (-128/4), 0.02 kg/h (-128/50)

@@ -145,6 +145,7 @@ object SsmP1Defs {
         "MB_BARO.P" to "Атмосферное давление",
         // values the sources doubt: shown as they are, kept out of the common snapshot (see tools/ssm1/build_ssm1.py)
         "MB_ADVSRAW" to "Угол зажигания (сырое значение, не градусы)",
+        "MB_RTRDRAW" to "Коррекция по детонации (сырое значение, не градусы)",
         "MB_ALPHAU" to "Коррекция смеси (адрес не подтверждён)",
     )
 
@@ -181,6 +182,9 @@ object SsmP1Defs {
             wastegatePct = v("MB_WGC")?.toFloat(),
         )
     }
+
+    /** The highest revs these units can tell: one byte of 25 rpm. Above it the number stands still. */
+    const val MAX_RPM = 6375
 
     /** The order a round reads in: the gauges' own values first, every round; the rest one or two per round. */
     val FAST = setOf("MB_EREV", "MB_VSP", "MB_THV")

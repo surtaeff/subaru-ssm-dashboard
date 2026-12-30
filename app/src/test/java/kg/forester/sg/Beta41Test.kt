@@ -3,6 +3,11 @@ package kg.forester.sg
 import kg.forester.sg.data.RevLights
 import kg.forester.sg.data.ShiftNow
 import kg.forester.sg.data.ShiftStyle
+import kg.forester.sg.service.IdleRef
+import kg.forester.sg.ssm.EngineId
+import kg.forester.sg.ssm.EngineProfiles
+import kg.forester.sg.ssm.SsmP1Defs
+import kg.forester.sg.ui.carHeader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -53,5 +58,42 @@ class Beta41Test {
         val ui = File("src/main/java/kg/forester/sg/ui/LogSettingsScreens.kt").readText()
         assertFalse("за 2000 оборотов до порога" in ui)
         assertTrue("RevLights.from(at)} об/мин" in ui)
+    }
+
+    private val old = SsmP1Defs.Base(File("src/main/assets/ssm1_engine.json").readText())
+
+    /** An A30113 (an EJ20G, 2026-12-30) sends 0 for its knock correction almost always: 0, not −32°. */
+    @Test fun anOldUnitsQuietKnockByteIsZero() {
+        val blocks = old.blocks(old.find("A30113")!!.rom)
+        val (mb, addr) = blocks.single { it.first.key.startsWith("MB_RTRD") }
+        assertEquals(0x15, addr)
+        assertEquals(listOf(0.0, 1.0, 2.0), listOf(0, 1, 2).map { mb.value(it) })
+        assertEquals("", mb.unit)
+        assertTrue("не градусы" in SsmP1Defs.param(mb, addr).name)
+        // the units FreeSSM describes itself keep its scaling
+        assertTrue(old.roms.filter { it.source == "FreeSSM" }.any { "MB_RTRD" in it.mbs })
+        assertTrue(old.roms.filter { it.source != "FreeSSM" }.none { "MB_RTRD" in it.mbs })
+    }
+
+    /** Up to beta40 the header asked to connect the ECU while a pre-1999 one was answering. */
+    @Test fun theHeaderNamesAnOldUnitThatAnswers() {
+        val e = EngineId.fromSsm1(old.find("A30113")!!, boostSeen = false)
+        assertEquals("GF8" to "старый ЭБУ A30113", carHeader(e, "GF8", "", true))
+        assertEquals("SUBARU" to "старый ЭБУ A30113", carHeader(e, "", "", false))
+        assertTrue("it drives a wastegate", e.turbo)
+        assertFalse(EngineId.fromSsm1(old.find("A30117")!!, boostSeen = false).turbo)
+        assertTrue(EngineId.fromSsm1(old.find("A30117")!!, boostSeen = true).turbo)
+        // no numbers of the later engines are held against it
+        assertEquals(EngineProfiles.GENERIC, EngineProfiles.of(e))
+        assertNull(IdleRef.forEngine(e))
+        for (f in listOf("CarHeader", "CarSetup", "HealthScreen", "Engine3D"))
+            assertTrue(f, "remember(init, old, " in File("src/main/java/kg/forester/sg/ui/$f.kt").readText())
+    }
+
+    /** One byte of 25 rpm: a lamp set above it would never come on. */
+    @Test fun theLampOfAnOldUnitStaysWithinItsRevs() {
+        val mb = old.blocks(old.find("A30113")!!.rom).single { it.first.key == "MB_EREV" }.first
+        assertEquals(SsmP1Defs.MAX_RPM.toDouble(), mb.value(255)!!, 0.0)
+        assertTrue("minOf(s.shiftRpm, kg.forester.sg.ssm.SsmP1Defs.MAX_RPM)" in File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText())
     }
 }

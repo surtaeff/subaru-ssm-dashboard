@@ -18,12 +18,13 @@ import kg.forester.sg.ssm.EngineInfo
 fun rememberCarHeader(typed: Boolean = true): Pair<String, String> {
     val ctx = LocalContext.current
     val init by Repo.ecuInit.collectAsState()
+    val old by Repo.ssm1.collectAsState()
     val demo by Repo.demoOn.collectAsState()
     Repo.carVersion.collectAsState().value
     val s = Repo.settings
     val guard = Repo.guard.collectAsState()
     val turbo by remember { androidx.compose.runtime.derivedStateOf { guard.value.turboCar } }
-    val engine = remember(init, demo, turbo) { EngineId.detect(ctx) }
+    val engine = remember(init, old, demo, turbo) { EngineId.detect(ctx) }
     // another make: what its VIN says (the make, the model year), no Subaru model or engine
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if (other) {
@@ -119,6 +120,7 @@ fun carHeader(e: EngineInfo, title: String, sub: String, custom: Boolean): Pair<
     if (!e.known) return (if (custom && title.isNotBlank()) title else "SUBARU") to when (e.source) {
         "демо" -> "демо-данные"
         "ЭБУ без модели" -> "ЭБУ ${e.romId}"
+        "SSM1" -> "старый ЭБУ ${e.romId}"
         // a sports ECU on a CANable has no ROM to tell the car by
         else -> if (!kg.forester.sg.data.CanEcu.active) "подключите ЭБУ"
             else if (kg.forester.sg.ssm.LinkDash.id != null) "ЭБУ Link по CAN" else "CANable на шине"

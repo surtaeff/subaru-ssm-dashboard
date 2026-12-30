@@ -92,6 +92,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
     Repo.carVersion.collectAsState().value // re-read the settings below when they change
     val msg by Repo.linkMessage.collectAsState()
     val init by Repo.ecuInit.collectAsState()
+    val old by Repo.ssm1.collectAsState()
     val polled by Repo.pollAddresses.collectAsState()
     val obdMode by Repo.obdMode.collectAsState()
     val found by Repo.adapterFound.collectAsState()
@@ -114,12 +115,13 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             // the car is what its ECU says: model, year and engine by the ROM, nothing to pick here
             val demoOn by Repo.demoOn.collectAsState()
             val turboCar = Repo.guard.collectAsState().value.turboCar
-            val engine = remember(init, demoOn, turboCar) { kg.forester.sg.ssm.EngineId.detect(ctx) }
+            val engine = remember(init, old, demoOn, turboCar) { kg.forester.sg.ssm.EngineId.detect(ctx) }
             val (hTitle, hSub) = carHeader(engine, s.carTitle, s.carSub, s.carTitleCustom)
             val link = engine.source == "Link"
             T(when {
                 otherCar -> rememberCarHeader().let { (t, sub) -> "$t · $sub" }
-                engine.known -> "$hTitle · $hSub"
+                // answered, though its ROM ID names no model: not «определится, когда ответит»
+                engine.known || engine.source == "ЭБУ без модели" || engine.source == "SSM1" -> "$hTitle · $hSub"
                 link -> "ЭБУ Link: модель машины впишите ниже"
                 else -> "Модель определится, когда ответит ЭБУ"
             }, 16.sp, weight = FontWeight.SemiBold)
@@ -304,7 +306,7 @@ fun CarAdapterSettings(onOpenLook: () -> Unit = {}) {
             DeviceIdLine()
             if (found.isNotEmpty()) InfoLine("Адаптер", found)
             if (otherCar && init == null) InfoLine("Блок двигателя (OBD)", Repo.obdEcu.collectAsState().value.ifEmpty { "—" })
-            else InfoLine("SSM ID / ROM ID", init?.let { "${it.ssmId} / ${it.romId}" } ?: "—")
+            else InfoLine("SSM ID / ROM ID", init?.let { "${it.ssmId} / ${it.romId}" } ?: old?.let { "SSM1 / ${it.romId}" } ?: "—")
             InfoLine("Параметров опрашивается", when {
                 polled <= 0 -> "—"
                 obdMode -> "$polled (OBD-II)"

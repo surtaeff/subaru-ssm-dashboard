@@ -257,7 +257,8 @@ internal fun Engine3DTab(bottom: @Composable () -> Unit = {}) {
     val guardTurbo = guard.pick { it.turboCar }
     // the engine of this car: from the ECU's ROM, else the car set up; unknown: the generic EJ drawn here
     val demoOn by Repo.demoOn.collectAsState()
-    val engine = remember(init, guardTurbo, demoOn) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
+    val old by Repo.ssm1.collectAsState()
+    val engine = remember(init, old, guardTurbo, demoOn) { kg.forester.sg.ssm.EngineId.detect(appCtx) }
     // the real model when the app has it rendered for this family, else the one drawn here; its JSON is read off the
     // main thread, and the room stands empty until then (which one it is decides where everything goes)
     val packs by kg.forester.sg.packs.PackFs.version.collectAsState()
@@ -517,6 +518,7 @@ internal fun engineSource(e: kg.forester.sg.ssm.EngineInfo): String = when (e.so
     "ROM" -> "Определён по коду прошивки ЭБУ ${e.romId} (её нет в базе: тип и объём по ROM ID)"
     "прошлое" -> "По ЭБУ при прошлом подключении: ROM ${e.romId ?: "—"}"
     "ЭБУ без модели" -> "ЭБУ ответил, но по ROM ${e.romId} модель не определить"
+    "SSM1" -> "Старый ЭБУ (SSM1) ответил: ROM ${e.romId}. Точную модель и объём он не сообщает"
     "демо" -> "Демо: пример мотора, не ваша машина"
     "Link" -> "Спортивный ЭБУ Link: модель мотора он не сообщает, турбо по увиденному наддуву"
     else -> "Определится, когда ответит ЭБУ (настройки не используются)"

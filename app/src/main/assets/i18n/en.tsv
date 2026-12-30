@@ -8007,3 +8007,9 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 ROM {}: IAM читается по адресу {}, его сообщил владелец такого же блока	ROM {}: IAM is read at the address {}, given by an owner of the same ECU
 // ui/LogSettingsScreens.kt
 При пороге {} первые огоньки загораются с {} об/мин, выше часть их горит всё время. Сходятся к середине вверху экрана, на пороге мигают все	With the threshold at {} the first lights come on from {} rpm, and above that some of them stay lit. They meet in the middle at the top of the screen; at the threshold all of them flash
+// ssm/SsmP1Defs.kt
+Коррекция по детонации (сырое значение, не градусы)	Knock correction (raw value, not degrees)
+// ui/CarHeader.kt
+старый ЭБУ {}	old ECU {}
+// ui/Engine3D.kt
+Старый ЭБУ (SSM1) ответил: ROM {}. Точную модель и объём он не сообщает	The old ECU (SSM1) answered: ROM {}. It does not tell the exact model or displacement

@@ -115,7 +115,8 @@ private fun CheckTab() {
     val init by Repo.ecuInit.collectAsState()
     val demo by Repo.demoOn.collectAsState()
     val turbo = Repo.guard.collectAsState().value.turboCar
-    val engine = remember(init, demo, turbo) { kg.forester.sg.ssm.EngineId.detect(ctx) }
+    val old by Repo.ssm1.collectAsState()
+    val engine = remember(init, old, demo, turbo) { kg.forester.sg.ssm.EngineId.detect(ctx) }
     val own by kg.forester.sg.data.IdleOwn.chosen.collectAsState()
     val table = remember(engine, own) { kg.forester.sg.service.IdleRef.forEngine(engine)?.let { kg.forester.sg.service.IdleRef.own(it, own) } }
     // the row whose own norm is being set

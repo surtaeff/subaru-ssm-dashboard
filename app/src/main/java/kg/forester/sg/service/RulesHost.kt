@@ -32,11 +32,13 @@ object RulesHost {
     private var profileFor: Pair<String, kg.forester.sg.ssm.EngineProfile>? = null
 
     /** The displacement [displacement] found for the connected ROM, for places without a Context (gauges, the log); null before it ran. */
-    fun displacementNow(): Float? = litresFor?.takeIf { it.first == Repo.ecuInit.value?.romId }?.second
+    fun displacementNow(): Float? = litresFor?.takeIf { it.first == romNow() }?.second
+
+    private fun romNow(): String? = Repo.ecuInit.value?.romId ?: Repo.ssm1.value?.romId
 
     /** Engine displacement by what the ECU says (EJ20 2.0, EJ25 2.5…), null when the size isn't known; cached per ROM. */
     fun displacement(ctx: Context): Float? {
-        val rom = Repo.ecuInit.value?.romId
+        val rom = romNow()
         litresFor?.let { (r, l) -> if (r == rom) return l }
         val family = runCatching { kg.forester.sg.ssm.EngineId.detect(ctx).family }.getOrDefault("EJ")
         val l = litresOf(family)
@@ -54,7 +56,7 @@ object RulesHost {
      */
     fun profile(ctx: Context): kg.forester.sg.ssm.EngineProfile {
         val other = kg.forester.sg.data.CarKind.other.value
-        val state = "${Repo.ecuInit.value?.romId} ${Repo.guard.value.turboCar} $other ${kg.forester.sg.data.CanEcu.active} ${Repo.settings.demo} ${kg.forester.sg.data.IdleOwn.chosen.value.hashCode()}"
+        val state = "${romNow()} ${Repo.guard.value.turboCar} $other ${kg.forester.sg.data.CanEcu.active} ${Repo.settings.demo} ${kg.forester.sg.data.IdleOwn.chosen.value.hashCode()}"
         profileFor?.let { (s, p) -> if (s == state) return p }
         val engine = if (other) null else runCatching { kg.forester.sg.ssm.EngineId.detect(ctx) }.getOrNull()
         val p = engine?.let { e -> runCatching { kg.forester.sg.ssm.EngineProfiles.of(e) }.getOrNull() } ?: kg.forester.sg.ssm.EngineProfiles.GENERIC

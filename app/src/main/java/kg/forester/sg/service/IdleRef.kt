@@ -53,7 +53,7 @@ object IdleRef {
 
     private fun factoryTable(e: EngineInfo): Table? = when {
         // a tuned engine on a sports ECU (cams, its own idle) is not held to the factory numbers
-        e.source == "нет" || e.source == "Link" -> null
+        e.source == "нет" || e.source == "Link" || e.source == "SSM1" -> null
         // an EJ whose size the ROM ID doesn't give: what both the 2.0 and the 2.5 allow
         e.family == "EJ" && e.turbo -> Table(
             "Общие заводские значения EJ турбо (объём ЭБУ не сообщил, границы для 2,0 и 2,5)",

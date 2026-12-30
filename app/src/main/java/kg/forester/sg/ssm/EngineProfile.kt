@@ -40,7 +40,7 @@ object EngineProfiles {
     /** The profile by the code with its turbo and year, else by the family and turbo, else by the turbo alone. */
     fun of(e: EngineInfo): EngineProfile {
         // a sports ECU or no ECU says nothing of the engine, boost or not; the diesel has no numbers of its own
-        if (e.source == "Link" || e.source == "нет" || e.diesel) return GENERIC
+        if (e.source == "Link" || e.source == "нет" || e.source == "SSM1" || e.diesel) return GENERIC
         return byCode(e.code, e.turbo, e.car?.let { EngineId.yearOf(it) }) ?: byFamily(e.family, e.turbo) ?: if (e.turbo) EJ_T else GENERIC
     }
 

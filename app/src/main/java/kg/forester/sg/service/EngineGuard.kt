@@ -802,7 +802,9 @@ class EngineGuard {
         }
 
         // --- shift light
-        Repo.shift.value = kg.forester.sg.data.RevLights.next(Repo.shift.value, s.shiftLight, s.shiftStyle, rpm, s.shiftRpm)
+        Repo.shift.value = kg.forester.sg.data.RevLights.next(Repo.shift.value, s.shiftLight, s.shiftStyle, rpm,
+            // a pre-1999 unit tells no revs above this, and a lamp set higher would never come on
+            if (Repo.ssm1.value != null) minOf(s.shiftRpm, kg.forester.sg.ssm.SsmP1Defs.MAX_RPM) else s.shiftRpm)
 
         val g = Repo.guard.value
         val romRead = roles.isNotEmpty() && Repo.ecuInit.value != null
