@@ -42,18 +42,16 @@ class Beta41Test {
         assertFalse("a freeze is no cause of an end", "Frozen" in File("src/main/java/kg/forester/sg/Crashes.kt").readText())
     }
 
-    /** The lamp's coming on and going out are told, what is between is not. */
-    @Test fun theLogTellsWhenTheShiftLightGoesOut() {
-        var now = ShiftNow()
-        val said = ArrayList<String>()
-        for (rpm in listOf(800, 4000, 4400, 5200, 6300, 6500, 5000, 3000, 735, 740)) {
-            val next = RevLights.next(now, true, ShiftStyle.LIGHTS, rpm, 6300)
-            RevLights.note(now, next, ShiftStyle.LIGHTS, rpm, 6300)?.let { said += it }
-            now = next
+    /** Set to 3200 the lights begin at 2080 and not 2000 below: the hint under them says the real revs. */
+    @Test fun theHintSaysWhereTheLightsBegin() {
+        assertEquals(2080, RevLights.from(3200))
+        assertEquals(4300, RevLights.from(6300))
+        for (at in listOf(2000, 3200, 6300, 9000)) {
+            assertEquals(0, RevLights.next(ShiftNow(), true, ShiftStyle.LIGHTS, RevLights.from(at) - 1, at).lit)
+            assertEquals(1, RevLights.next(ShiftNow(), true, ShiftStyle.LIGHTS, RevLights.from(at), at).lit)
         }
-        assertEquals(listOf("shift light: on at 4400 rpm (lights, point 6300)", "shift light: out at 3000 rpm (lights, point 6300)"), said)
-        val edge = RevLights.next(ShiftNow(), true, ShiftStyle.EDGES, 6400, 6300)
-        assertEquals("shift light: on at 6400 rpm (edges, point 6300)", RevLights.note(ShiftNow(), edge, ShiftStyle.EDGES, 6400, 6300))
-        assertTrue("lampNotes < MAX_LAMP_NOTES" in File("src/main/java/kg/forester/sg/service/EngineGuard.kt").readText())
+        val ui = File("src/main/java/kg/forester/sg/ui/LogSettingsScreens.kt").readText()
+        assertFalse("за 2000 оборотов до порога" in ui)
+        assertTrue("RevLights.from(at)} об/мин" in ui)
     }
 }

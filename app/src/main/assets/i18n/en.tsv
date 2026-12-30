@@ -7745,7 +7745,6 @@ Android ещё не разрешил CarPulse показываться пове�
 Коэффициент при изменении не пересчитывается. Остаток поправится на разницу литров, если заправка новее последней полной и остатка, который вы вписали сами	Changes don't recalculate the coefficient. The level is corrected by the difference in litres if the refill is newer than the last full one and than the level you entered yourself
 // ui/LogSettingsScreens.kt
 Показывает поверх любого экрана, что пора переключаться	Shows over any screen that it is time to shift
-Загораются за 2000 оборотов до порога и сходятся к середине вверху экрана, на пороге мигают все	They come on from 2000 rpm below the threshold and meet in the middle at the top of the screen; at the threshold all of them flash
 // data/RevLights.kt
 Мигают края	Flashing edges
 Огоньки к центру	Lights to the centre
@@ -8006,3 +8005,5 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 {}: адрес {} сообщил владелец такого же блока, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. {}	{}: the address {} comes from an owner of the same ECU and was checked by reading it on this one. Check the value against another program. {}
 // ui/EcuDefsUi.kt
 ROM {}: IAM читается по адресу {}, его сообщил владелец такого же блока	ROM {}: IAM is read at the address {}, given by an owner of the same ECU
+// ui/LogSettingsScreens.kt
+При пороге {} первые огоньки загораются с {} об/мин, выше часть их горит всё время. Сходятся к середине вверху экрана, на пороге мигают все	With the threshold at {} the first lights come on from {} rpm, and above that some of them stay lit. They meet in the middle at the top of the screen; at the threshold all of them flash

@@ -35,16 +35,6 @@ object RevLights {
         return ShiftNow((0 until PAIRS).count { rpm >= rise(it, at) - if (it < was.lit) HOLD else 0 })
     }
 
-    /**
-     * A line for the log when the lamp comes on or goes out, null in between: on one unit (2026-12-30) the lights stayed on
-     * after the revs had fallen, and nothing in its log said whether the app had put them out.
-     */
-    fun note(was: ShiftNow, now: ShiftNow, style: ShiftStyle, rpm: Int, at: Int): String? {
-        val lit = now.lit > 0 || now.over
-        if (lit == (was.lit > 0 || was.over)) return null
-        return "shift light: ${if (lit) "on" else "out"} at $rpm rpm (${style.id}, point $at)"
-    }
-
     /** The colour of [pair], counted from the side: 0 green, 1 yellow, 2 red. */
     fun zone(pair: Int): Int = when { pair < 3 -> 0; pair < 6 -> 1; else -> 2 }
 }

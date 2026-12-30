@@ -1227,7 +1227,7 @@ private fun FeatureSettings() {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         kg.forester.sg.data.ShiftStyle.entries.forEach { st -> Chip(st.title, shiftStyle == st, { shiftStyle = st; s.shiftStyle = st }) }
                     }
-                    if (shiftStyle == kg.forester.sg.data.ShiftStyle.LIGHTS) RevLightsSample()
+                    if (shiftStyle == kg.forester.sg.data.ShiftStyle.LIGHTS) RevLightsSample(rpm.toIntOrNull()?.takeIf { it in 2000..9000 } ?: s.shiftRpm)
                     Spacer(Modifier.height(6.dp))
                 }
                 if (shift) NumberField("Порог, об/мин (EJ20 турбо ~6300, EJ25 атмо ~5800)", rpm) {
@@ -1240,7 +1240,7 @@ private fun FeatureSettings() {
 
 /** What the lights do on the way to the shift point, shown where they are chosen: nobody has to rev the engine for it. */
 @Composable
-private fun RevLightsSample() {
+private fun RevLightsSample(at: Int) {
     var now by remember { mutableStateOf(kg.forester.sg.data.ShiftNow()) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         while (true) {
@@ -1252,7 +1252,9 @@ private fun RevLightsSample() {
     Spacer(Modifier.height(8.dp))
     RevLightRow(now, Modifier.fillMaxWidth().clip(Rounded))
     Spacer(Modifier.height(6.dp))
-    SettingHint("Загораются за 2000 оборотов до порога и сходятся к середине вверху экрана, на пороге мигают все")
+    // the real revs: with a low threshold the lights begin nearer to it, and on the move some of them stay lit
+    SettingHint("При пороге $at первые огоньки загораются с ${kg.forester.sg.data.RevLights.from(at)} об/мин, выше часть их горит всё время. " +
+        "Сходятся к середине вверху экрана, на пороге мигают все")
 }
 
 /** Under «Звук кнопок»: how loud our click is, and where the unit's own one, which no app can make quieter, is switched off. */
