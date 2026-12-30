@@ -26,13 +26,13 @@ class Ssm1Plan {
         const val SLOTS_QUICK = 3
         const val SLOTS = 2
 
-        private val LIVE = setOf("MB_ADVS", "MB_ADVSRAW", "MB_TIM", "MB_QA", "MB_O2", "MB_RTRD", "MB_RTRDRAW")
+        private val LIVE = setOf("MB_ADVS", "MB_ADVSRAW", "MB_TIM", "MB_QA", "MB_O2", "MB_RTRD", "MB_RTRDRAW", "MB_MAPRAW")
 
         /** Once in so many rounds, when there is room for all. */
         fun every(key: String): Int {
             val base = SsmP1Defs.baseKey(key)
             return when {
-                base == "MB_TW" -> 12
+                base == "MB_TW" || base == "MB_BARORAW" -> 12
                 // the probe's own minimum and maximum, and the battery
                 base == "MB_VB" || "min" in key || "max" in key -> 8
                 base in LIVE -> 3

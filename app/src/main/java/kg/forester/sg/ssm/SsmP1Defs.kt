@@ -147,6 +147,9 @@ object SsmP1Defs {
         "MB_ADVSRAW" to "Угол зажигания (сырое значение, не градусы)",
         "MB_RTRDRAW" to "Коррекция по детонации (сырое значение, не градусы)",
         "MB_ALPHAU" to "Коррекция смеси (адрес не подтверждён)",
+        // the A301xx units' pressures: where they are is known, how many kPa a step is worth is not
+        "MB_MAPRAW" to "Давление во впуске (сырое значение)",
+        "MB_BARORAW" to "Атмосферное давление (сырое значение)",
     )
 
     private val UNITS = mapOf("V" to "В", "km/h" to "км/ч", "rpm" to "об/мин", "ms" to "мс", "kg/h" to "кг/ч")
@@ -166,6 +169,7 @@ object SsmP1Defs {
     private val GAUGE = mapOf(
         "MB_THV" to (0f to 5f), "MB_QA" to (0f to 5f), "MB_O2" to (0f to 1f), "MB_VB" to (10f to 15f), "MB_EREV" to (0f to 7000f),
         "MB_TW" to (40f to 110f), "MB_ADVS" to (-10f to 50f), "MB_TIM" to (0f to 20f), "MB_ALPHA" to (-25f to 25f), "MB_RTRDRAW" to (0f to 255f),
+        "MB_MAPRAW" to (0f to 255f), "MB_BARORAW" to (0f to 255f),
     )
 
     /**

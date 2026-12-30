@@ -23,7 +23,8 @@ Sources (facts only: addresses, scalings, code numbers; credited on the screen):
     silver13/Subaru_SSM1_arduino_display at SILVER13_COMMIT: WRX/STi 1994-96 (7440xx), Impreza GT 1997-98 and JDM
     GC8 STi 1997-98 (A30113), Forester 1999 EDM (A30117), early Legacy and SVX. The A301xx map was confirmed on a JDM
     GC8 STi 1997 by P1kachu/ssm1-gc8. The ini has no scalings: the FreeSSM ones of the same values are used, and
-    pressures (their scaling is not known) are left out. The ini has no trouble codes either.
+    pressures (their scaling is not known) are left out, but for the A301xx as raw bytes. The ini has no trouble codes
+    either.
 
 Run with `python3 -I`:
 
@@ -62,6 +63,11 @@ INI_MB = {
     "BoostSolenoidDutyCycle": "MB_WGC",
 }
 
+# the pressures of the family whose map was confirmed on a car, as the bytes they are: the ini gives an address and no
+# scaling, P1kachu/ssm1-gc8 prints the byte as it is. With the engine off both stand at the day's atmosphere
+INI_RAW = {"ManifoldPressure": "MB_MAPRAW", "AtmosphericPressure": "MB_BARORAW"}
+INI_RAW_FAMILY = "A301"
+
 # the ini's ROM ids that FreeSSM already covers with its own (fuller) data: FreeSSM wins
 INI_SKIP_PREFIX = {"7225"}
 
@@ -79,6 +85,8 @@ EXTRA_MBS = {
     # an advance at an address FreeSSM reads as non-linear (MB_ADVS_NONLINEAR, no formula): the raw byte, not degrees
     "MB_ADVSRAW": {"en": "Ignition advance (raw byte, non-linear)", "unit": "", "f": "*1", "p": 0},
     "MB_RTRDRAW": {"en": "Knock correction (raw byte, not degrees)", "unit": "", "f": "*1", "p": 0},
+    "MB_MAPRAW": {"en": "Manifold pressure (raw byte)", "unit": "", "f": "*1", "p": 0},
+    "MB_BARORAW": {"en": "Atmospheric pressure (raw byte)", "unit": "", "f": "*1", "p": 0},
 }
 
 # decimals the steps need: 0.25 deg (-128/4), 0.02 kg/h (-128/50)
@@ -180,7 +188,7 @@ def ini(path, mbs, nonlinear=frozenset()):
         if "-" in rid or not re.fullmatch(r"[0-9A-Fa-f]{4}([0-9A-Fa-f]{2})?", rid) or rid[:4] in INI_SKIP_PREFIX:
             return
         mb = {}
-        for k, key in INI_MB.items():
+        for k, key in (INI_MB | (INI_RAW if rid.startswith(INI_RAW_FAMILY) else {})).items():
             a = vals.get(k + "Address", "").strip()
             if not a or not re.fullmatch(r"[0-9A-Fa-f]{1,4}", a):
                 continue

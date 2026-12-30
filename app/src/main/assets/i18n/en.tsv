@@ -8011,6 +8011,8 @@ ROM {}: IAM читается по адресу {}, он известен по т
 При пороге {} первые огоньки загораются с {} об/мин, выше часть их горит всё время. Сходятся к середине вверху экрана, на пороге мигают все	With the threshold at {} the first lights come on from {} rpm, and above that some of them stay lit. They meet in the middle at the top of the screen; at the threshold all of them flash
 // ssm/SsmP1Defs.kt
 Коррекция по детонации (сырое значение, не градусы)	Knock correction (raw value, not degrees)
+Давление во впуске (сырое значение)	Manifold pressure (raw value)
+Атмосферное давление (сырое значение)	Atmospheric pressure (raw value)
 // ui/CarHeader.kt
 старый ЭБУ {}	old ECU {}
 // ui/Engine3D.kt
