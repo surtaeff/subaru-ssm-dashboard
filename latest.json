@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta44",
- "name": "1.0-beta44",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta44/subaru-ssm-dashboard.apk",
- "size": 90650375,
- "notes": "Диностенд: убрана «пила» на кривой мощности. Счётчик откатов учитывает выученный FLKC. Телефон не засыпает, пока блок отвечает.",
+ "tag": "v1.0-beta45",
+ "name": "1.0-beta45",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta45/subaru-ssm-dashboard.apk",
+ "size": 90657037,
+ "notes": "Машины до 1999 года: зажигание, воздух и смесь обновляются чаще и пишутся в лог сами. Диностенд: кривая без ложных скачков, воздух по кузову. В списках сверху то, что машина отдаёт.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "f3a1a0c5e0ee1d0e0459e4f4ef8702764a7c83954379c71345a2a9b477e8c0d5"
+ "sha256": "4554a72553e6eceb1609b56bd7a412f913da3752645f28657220b95f67b9f508"
 }
