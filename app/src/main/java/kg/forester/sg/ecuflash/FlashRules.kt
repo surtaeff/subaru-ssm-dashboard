@@ -46,7 +46,7 @@ object FlashRules {
     }
 
     fun power(volts: Double?, phone: Int?, charging: Boolean): String? = when {
-        volts != null && volts < LEAST_VOLTS -> "напряжение %.1f В, а нужно хотя бы 12: зарядите аккумулятор".format(java.util.Locale.US, volts)
+        volts != null && volts < LEAST_VOLTS -> "напряжение %.1f В, а нужно хотя бы 12: зарядите аккумулятор и снимите зарядное, при записи его быть не должно".format(java.util.Locale.US, volts)
         phone != null && phone < LEAST_PHONE && !charging -> "телефон заряжен на $phone %, а нужно хотя бы $LEAST_PHONE: поставьте его на зарядку"
         else -> null
     }

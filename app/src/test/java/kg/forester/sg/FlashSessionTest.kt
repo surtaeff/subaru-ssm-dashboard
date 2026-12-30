@@ -161,6 +161,27 @@ class FlashSessionTest {
         assertNotNull(trouble { t.plan("new.bin", edited(g.was)) }); assertTrue(t.entered)
     }
 
+    /** What a try will be refused for anyway is said before our program goes in: the ignition can stay as it is. */
+    @Test fun whatIsMissingIsSaidBeforeTheEcuIsEntered() {
+        for (f in EcuFamily.entries) {
+            fun refused(rom: (ByteArray) -> ByteArray = { edited(it) }, set: Garage.() -> Unit = {}): String {
+                val g = Garage(f); g.set(); val s = g.session()
+                val e = trouble { s.connect(rom(g.was)) }
+                assertNotNull(f.name, e)
+                assertFalse(f.name, s.entered)
+                assertTrue(f.name, g.ecu.asked.none { it.startsWith("27") || it.startsWith("10") || it.startsWith("34") })
+                return e!!.message!!
+            }
+            assertTrue("29 %" in refused { phone = 29 to false })
+            assertTrue("11.6 В" in refused { ecu.volts = 11.6 })
+            assertTrue("двигатель работает" in refused { ecu.rpm = 700 })
+            assertTrue("не сходится" in refused({ was -> edited(was).also { it[0x24000]++ } }))
+            // with everything in place it goes on, and reading asks for nothing of this
+            val g = Garage(f); val s = g.session(); s.connect(edited(g.was)); assertTrue(s.entered)
+            val r = Garage(f); r.phone = 5 to false; r.session().connect()
+        }
+    }
+
     /** The cable comes out at every stage of the write; put back, the write goes on, in a new run of the app too. */
     @Test fun anInterruptedWriteIsBroughtToItsEnd() {
         for (f in EcuFamily.entries) for ((cmd, n) in listOf(KernelCodec.ERASE to 3, KernelCodec.BUFFER to if (f == EcuFamily.STI04) 350 else 700, KernelCodec.COMMIT to 1, KernelCodec.COMMIT to 9, KernelCodec.ERASE to 4)) for (back in listOf(false, true)) {

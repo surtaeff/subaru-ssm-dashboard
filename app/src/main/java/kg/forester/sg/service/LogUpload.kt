@@ -289,7 +289,9 @@ object LogUpload {
     }
 
     /** The text that will go, exactly: for the preview, the upload and the manual send and save. */
-    fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + earlierCrashes(), known() + DeviceId.key(ctx))
+    fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + dynoPulls() + earlierCrashes(), known() + DeviceId.key(ctx))
+
+    private fun dynoPulls(): String = runCatching { DynoStore.reportNow() }.getOrDefault("")
 
     /** The crashes of the runs before this one (see [kg.forester.sg.CrashHistory]): a crash loop leaves them in no other log. */
     private fun earlierCrashes(): String = runCatching { kg.forester.sg.CrashHistory.sectionNow() }.getOrDefault("")

@@ -113,7 +113,7 @@ object EcuFlash {
         val rom = file.readBytes()
         // before the ECU is touched at all
         val def = RomStore.of(app).open(file).first?.session?.def ?: throw FlashTrouble("для файла ${file.name} нет описания таблиц")
-        s.connect()
+        s.connect(rom)
         val p = s.plan(file.name, rom)
         s.tryOut(p)
         val (changes, elsewhere) = FlashChanges.of(def, p.copy, p.rom)
@@ -162,7 +162,7 @@ object EcuFlash {
             runCatching { wake.acquire(60 * 60_000L) }
             val end = try {
                 if (fresh || session == null) { close(); cable = open(app); session = session(app, cable!!, stoppable) }
-                job(app, session!!).also { FlashLog.say("done: ${it.javaClass.simpleName}") }
+                job(app, session!!).also { FlashLog.say("done: ${said(it)}") }
             } catch (e: Throwable) {
                 FlashLog.say("failed: " + generateSequence(e) { it.cause }.take(3).joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message}" })
                 val begun = session?.touched == true || shelf(app).note() != null
@@ -176,6 +176,14 @@ object EcuFlash {
             state.value = end
             EcuFlashService.stop(app)
         }, "EcuFlash").start()
+    }
+
+    /** For the log: the class names are shrunk in a release. */
+    private fun said(s: EcuFlashState): String = when (s) {
+        is EcuFlashState.Copied -> "read"
+        is EcuFlashState.Tried -> "trial, ${s.changes.size} changed tables, blocks ${s.plan.blocks.joinToString()}"
+        is EcuFlashState.Written -> if (s.back) "written, the copy" else "written"
+        else -> "-"
     }
 
     /** The app's own words as they are; the USB library's never reach the screen. */

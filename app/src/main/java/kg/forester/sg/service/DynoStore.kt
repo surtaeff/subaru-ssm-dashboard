@@ -54,7 +54,7 @@ fun niceStep(range: Float, n: Int): Float {
 /** The counting of a pull, all of it from the raw samples: a run of any age is counted again by the current code. */
 object DynoCalc {
     /** Raised when the counting changes; the curves are never stored, only counted from the samples. */
-    const val ALGO = 2
+    const val ALGO = 3
     /** A run needs this many cells to be a curve. */
     const val MIN_CELLS = 4
     private const val MIN_CELL_SAMPLES = 3
@@ -144,7 +144,9 @@ object DynoCalc {
      * [samples] cut at the holes a full read leaves in the short stream (DynoPoll.fullDue, every 2 s). The frame of that
      * read stands alone in the hole and the first one after it comes late: their rpm is older than their time, so the
      * slope through them has a dip and a spike, and the peak was the tallest spike (746T4Z4J: 364 hp for about 265). No
-     * window reaches across a hole; the lone frames and the first one after a hole are left out.
+     * window reaches across a hole; the lone frames and the first [SETTLE_MS] after a hole are left out: the stream only
+     * starts there, its first frames can be 30-200 ms old, and with the window on one side of them only that made a peak
+     * of 375 hp out of about 290 (the same car, 6850 rpm).
      */
     internal fun runs(samples: List<DynoSample>): List<List<DynoSample>> {
         if (samples.size < 3) return listOf(samples)
@@ -154,7 +156,9 @@ object DynoCalc {
         var from = 0
         for (i in 1..samples.size) {
             if (i < samples.size && samples[i].tMs - samples[i - 1].tMs <= hole) continue
-            val part = samples.subList(if (from == 0) 0 else from + 1, i)
+            var start = from
+            if (from > 0) while (start < i && samples[start].tMs - samples[from].tMs < SETTLE_MS) start++
+            val part = samples.subList(start, i)
             if (part.size >= MIN_RUN) out += part
             from = i
         }
@@ -162,6 +166,7 @@ object DynoCalc {
     }
     private const val MIN_HOLE_MS = 150L
     private const val MIN_RUN = 4
+    private const val SETTLE_MS = 300L
 
     private fun raw(samples: List<DynoSample>, k: Double, half: Long, massKg: Float, slopePct: Float?, rho: Double): List<Raw> {
         val m = massKg.toDouble()
@@ -609,7 +614,31 @@ object DynoStore {
     private fun read(r: DynoRun): Decoded? =
         runCatching { decode(file(dir(isDemo(r)), r.startMs).readText()) }.getOrNull()
 
+    /** The last pulls' samples for the report ([kg.forester.sg.service.LogUpload]). Reads their files: not on the main thread. */
+    fun reportNow(): String = report(list(false).take(REPORT_RUNS).map { it to samples(it) })
+
     // --- the files, free of the app's state
+
+    /**
+     * The samples of the newest [REPORT_RUNS] of [runs] as the report carries them, `ms:rpm/km/h/boost kPa` each: a curve
+     * alone does not tell a spike of the counting from the engine's own.
+     */
+    fun report(runs: List<Pair<DynoRun, List<DynoSample>>>): String {
+        val some = runs.filter { it.second.isNotEmpty() }.take(REPORT_RUNS)
+        if (some.isEmpty()) return ""
+        return buildString {
+            append("\n--- dyno: the last pulls, ms:rpm/kmh/boost kPa ---\n")
+            for ((r, s) in some) {
+                append(java.text.SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(java.util.Date(r.startMs)))
+                append(String.format(Locale.US, ", mass %.0f kg, %.1f rpm per km/h, %d samples\n", r.countKg, r.rpmPerKmh, s.size))
+                s.take(REPORT_SAMPLES).chunked(12).forEach { row ->
+                    append(row.joinToString(" ") { "${it.tMs - s[0].tMs}:${it.rpm}/${it.kmh.toInt()}/${it.boostKpa?.toInt() ?: "-"}" }).append('\n')
+                }
+            }
+        }
+    }
+    private const val REPORT_RUNS = 2
+    private const val REPORT_SAMPLES = 600
 
     fun encode(run: DynoRun, samples: List<DynoSample>, slopePct: Float?): String = buildString {
         fun f(v: Float?) = v?.let { String.format(Locale.US, "%.1f", it) } ?: "-"

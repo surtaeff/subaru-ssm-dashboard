@@ -43,8 +43,12 @@ class FlashSession(
     private fun open(w: FlashWay): FlashLink { way?.close(); way = w; return w.open() }
     fun close() { way?.close(); way = null; flasher = null; tried = null }
 
-    /** Finds the ECU by any of the cable's ways, checks that it is one of those known, and puts the program into its RAM. */
-    fun connect() {
+    /**
+     * Finds the ECU by any of the cable's ways, checks that it is one of those known, and puts the program into its RAM. With
+     * [rom], the file to be written, the phone, the car and the file are looked at first: once the program is in, a refusal
+     * costs the driver an ignition off and the whole way again.
+     */
+    fun connect(rom: ByteArray? = null) {
         tell(FlashPhase.CONNECT, 0f)
         var link: FlashLink? = null
         var who: EcuSays? = null
@@ -65,7 +69,14 @@ class FlashSession(
             if (link.identify().id != who.id) throw FlashTrouble("по второму пути отвечает другой блок")
         }
         ecu = k
+        if (rom != null) ready(rom)
         start(k.family, link!!)
+    }
+
+    /** A [FlashTrouble] when something stands against writing [rom] that is known without reading the ECU. */
+    private fun ready(rom: ByteArray) {
+        val (percent, charging) = phone()
+        (FlashRules.now(says!!.rpm, volts(), percent, charging) ?: FlashRules.alone(ecu!!.family, rom))?.let { throw FlashTrouble(it) }
     }
 
     private fun start(f: EcuFamily, link: FlashLink, alive: Boolean = true) {
@@ -89,8 +100,7 @@ class FlashSession(
     /** [rom] checked against all the rules; a [FlashTrouble] with the reason when one stands against it. */
     fun plan(name: String, rom: ByteArray): FlashPlan {
         val s = says!!; val k = ecu ?: throw FlashTrouble("нет связи с блоком")
-        val (percent, charging) = phone()
-        (FlashRules.now(s.rpm, volts(), percent, charging) ?: FlashRules.alone(k.family, rom))?.let { throw FlashTrouble(it) }
+        ready(rom)
         val c = copy()
         val (id, idAt) = version(k, c) ?: throw FlashTrouble("версия прошивки в блоке не та, что в описании")
         FlashRules.file(k.family, c, rom, id, idAt)?.let { throw FlashTrouble(it) }

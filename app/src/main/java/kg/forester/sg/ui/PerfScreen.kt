@@ -406,6 +406,10 @@ private fun DynoTab() {
                         v.slopePct?.let { "уклон %+.1f %% учтён".format(it) } ?: "уклон меньше 3 % или не измерен, дорога считается ровной",
                         cur?.iatC?.let { "IAT $it°" }, cur?.baroKpa?.let { "%.1f кПа".format(it) }, cur?.coolantC?.let { "ОЖ $it°" },
                         cur?.iam?.let { "IAM ${kg.forester.sg.data.IamScale.text(it)}" }).joinToString(" · "), 11.sp, C.Sub, maxLines = 3)
+                    // the mass in the field is for new pulls: this one is counted with it by a tap, right where the curve is
+                    cur?.let { r -> recountTo(r, mass)?.let { kg ->
+                        SmallAction("Пересчитать этот заезд с массой %.0f кг".format(kg), Lucide.Scale) { scope.launch(Dispatchers.IO) { Perf.recountDyno(listOf(r), kg) } }
+                    } }
                 }
                 }
             }
@@ -458,6 +462,9 @@ private fun DynoTab() {
     labelRun?.let { r -> RunLabelDialog(r) { labelRun = null } }
     if (recount) DynoRecountDialog(runs, cur, { chosen, kg -> scope.launch(Dispatchers.IO) { Perf.recountDyno(chosen, kg) } }) { recount = false }
 }
+
+/** The mass typed in the field, kg, when the run on the screen is counted with another; null: nothing to offer. */
+internal fun recountTo(r: DynoRun, typed: String): Float? = typed.toFloatOrNull()?.takeIf { it in 600f..4000f && it != r.countKg }
 
 /** The mass a run is counted with, and the one it was driven with when that is another. */
 internal fun dynoMass(r: DynoRun): String =

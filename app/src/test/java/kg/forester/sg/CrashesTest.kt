@@ -68,7 +68,7 @@ class CrashesTest {
 
     @Test fun theSentLogCarriesTheHistory() {
         val lu = File("src/main/java/kg/forester/sg/service/LogUpload.kt").readText()
-        assertTrue(lu.contains("SsmTrace.lines() + earlierCrashes()"))
+        assertTrue(lu.contains("SsmTrace.lines() + dynoPulls() + earlierCrashes()"))
         assertTrue(lu.contains("CrashHistory.sectionNow()"))
     }
 

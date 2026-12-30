@@ -455,7 +455,7 @@ class LogUploadTest {
         val tr = text("ssm/SsmTrace.kt")
         assertFalse("no unscrubbed report builder left", tr.contains("private fun report("))
         val lu = text("service/LogUpload.kt")
-        assertTrue(lu.contains("fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + earlierCrashes(), known() + DeviceId.key(ctx))"))
+        assertTrue(lu.contains("fun prepareNow(ctx: Context): Prepared = prepare(SsmTrace.sysLine(ctx), headerNow(ctx), SsmTrace.lines() + dynoPulls() + earlierCrashes(), known() + DeviceId.key(ctx))"))
         assertTrue(lu.contains("DeviceId.get(ctx)"))
     }
 
