@@ -108,7 +108,7 @@ class Beta41Test {
         val rom = old.find("A30113")!!.rom
         val avail = old.blocks(rom).map { (mb, addr) -> SsmP1Defs.param(mb, addr) }
         val cards = SsmP1Defs.homeCards(rom.mbs.keys)
-        assertEquals(listOf("coolant", "battery", "throttle", "maf", "afr", "afcorr", "timing", "knock", "inj", "injDuty", "wgdc", "fuel", "rpm", "speed", "gps"), cards)
+        assertEquals(listOf("boost", "coolant", "battery", "throttle", "maf", "afr", "afcorr", "timing", "knock", "inj", "injDuty", "wgdc", "fuel", "rpm", "speed", "gps"), cards)
         // a reading of every block: each card but the GPS and the fuel, which come from elsewhere, has a number
         val values = old.blocks(rom).associate { (mb, _) -> mb.key to mb.value(60)!! }
         val now = MetricCtx(SsmP1Defs.snapshot(values, 1L), null, TripState(), null, GuardState(), values.mapKeys { SsmP1Defs.PREFIX + it.key })
@@ -118,7 +118,7 @@ class Beta41Test {
         assertEquals(0f to 5f, throttle.min to throttle.max)
         assertEquals("Дроссель", throttle.title)
         // the probe itself, not its minimum; read whether ticked or not
-        assertEquals("SSM1_MB_O2_R", SsmP1Defs.standIn("afr", avail)!!.id)
+        assertEquals("SSM1_MB_O2_R_JECS", SsmP1Defs.standIn("afr", avail)!!.id)
         assertTrue(SsmP1Defs.standsIn("MB_O2_R") && SsmP1Defs.standsIn("MB_QA_Lseries") && !SsmP1Defs.standsIn("MB_O2_Rmax"))
         // what it hasn't got stays without a stand-in, and a newer unit's cards are their own
         assertNull(SsmP1Defs.standIn("boost", avail))
@@ -130,11 +130,14 @@ class Beta41Test {
         try {
             assertEquals("", HomeLayout.effective("", small = false))
             Repo.oldUnitCards.value = SsmP1Defs.homeCards(old.find("A30113")!!.rom.mbs.keys)
-            assertEquals(Repo.oldUnitCards.value, on(HomeLayout.effective("", small = false)))
-            assertEquals(Repo.oldUnitCards.value, on(HomeLayout.effective(HomeLayout.atmoDefault(), small = false)))
+            // three rows of five: with the boost there is one card too many, and the last, the GPS, waits in the editor
+            val fits = Repo.oldUnitCards.value - "gps"
+            assertEquals(15, fits.size)
+            assertEquals(fits, on(HomeLayout.effective("", small = false)))
+            assertEquals(fits, on(HomeLayout.effective(HomeLayout.atmoDefault(), small = false)))
             val small = on(HomeLayout.effective("", small = true))
             assertEquals(8, small.size)
-            assertTrue(small.toString(), "boost" !in small && "intake" !in small && small.containsAll(listOf("coolant", "battery", "timing")))
+            assertTrue(small.toString(), "boost" in small && "intake" !in small && small.containsAll(listOf("coolant", "battery", "timing")))
             val own = HomeLayout.board.format(HomeLayout.board.defaults.map { it.copy(on = it.id == "boost" || it.id == "coolant") })
             assertEquals(own, HomeLayout.effective(own, small = false))
         } finally { Repo.oldUnitCards.value = emptyList() }

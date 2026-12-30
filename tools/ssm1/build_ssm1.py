@@ -23,7 +23,7 @@ Sources (facts only: addresses, scalings, code numbers; credited on the screen):
     silver13/Subaru_SSM1_arduino_display at SILVER13_COMMIT: WRX/STi 1994-96 (7440xx), Impreza GT 1997-98 and JDM
     GC8 STi 1997-98 (A30113), Forester 1999 EDM (A30117), early Legacy and SVX. The A301xx map was confirmed on a JDM
     GC8 STi 1997 by P1kachu/ssm1-gc8. The ini has no scalings: the FreeSSM ones of the same values are used, and
-    pressures (their scaling is not known) are left out, but for the A301xx as raw bytes. The ini has no trouble codes
+    pressures (their scaling is not known) are left out, but for the A301xx (INI_FAMILY_MB). The ini has no trouble codes
     either.
 
 Run with `python3 -I`:
@@ -63,10 +63,22 @@ INI_MB = {
     "BoostSolenoidDutyCycle": "MB_WGC",
 }
 
-# the pressures of the family whose map was confirmed on a car, as the bytes they are: the ini gives an address and no
-# scaling, P1kachu/ssm1-gc8 prints the byte as it is. With the engine off both stand at the day's atmosphere
-INI_RAW = {"ManifoldPressure": "MB_MAPRAW", "AtmosphericPressure": "MB_BARORAW"}
-INI_RAW_FAMILY = "A301"
+# The pressures of the family whose map was confirmed on a car: the ini gives an address and no scaling, P1kachu/ssm1-gc8
+# prints the byte as it is. By a ride of an A30113 (EJ20G, 2026-12-30) the manifold's is relative to the atmosphere, 128 the
+# zero: 128 for 45 s with the ignition on and the engine off, 74 at idle, 51 on the overrun, 176 at the peak where the car's
+# own boost gauge showed 0.5 bar. A step is 8 mmHg (1.0666 kPa): the atmosphere's stood at 94 = 752 mmHg on a day of 754,
+# and the peak comes to 0.51 bar. The 1 kPa of SSM2's pair (x*37/255 psi) would make that day a 705 mmHg.
+# Two more values of that family don't fit FreeSSM's scalings of other units (a ride of an A30113 with an EJ20G,
+# 2026-12-30, 360 s with pulls):
+# - the airflow is no sensor voltage: 0 with the engine off, 8 at idle, 255 from 4700 rpm at full throttle, and all the
+#   way in proportion to revs x injection time (within 10 %), where a hot wire gives about 1 V at idle and a curve.
+#   What a step is worth in g/s isn't known;
+# - the lambda probe's average read up to 1.62 V by the /50, which no zirconia probe gives, while its maximum stayed at
+#   0.72-0.90 V by the same /50. FreeSSM has the SVX's average at half the step of its maximum (*5/512 and *5/256):
+#   so read, the full-throttle average is 0.65-0.79 V, under its maximum as it must be.
+INI_FAMILY = "A301"
+INI_FAMILY_MB = {"ManifoldPressure": "MB_MAPREL", "AtmosphericPressure": "MB_BAROKPA", "AirflowSensor": "MB_QARAW",
+                 "O2Average": "MB_O2_R_JECS"}
 
 # the ini's ROM ids that FreeSSM already covers with its own (fuller) data: FreeSSM wins
 INI_SKIP_PREFIX = {"7225"}
@@ -85,8 +97,10 @@ EXTRA_MBS = {
     # an advance at an address FreeSSM reads as non-linear (MB_ADVS_NONLINEAR, no formula): the raw byte, not degrees
     "MB_ADVSRAW": {"en": "Ignition advance (raw byte, non-linear)", "unit": "", "f": "*1", "p": 0},
     "MB_RTRDRAW": {"en": "Knock correction (raw byte, not degrees)", "unit": "", "f": "*1", "p": 0},
-    "MB_MAPRAW": {"en": "Manifold pressure (raw byte)", "unit": "", "f": "*1", "p": 0},
-    "MB_BARORAW": {"en": "Atmospheric pressure (raw byte)", "unit": "", "f": "*1", "p": 0},
+    "MB_QARAW": {"en": "Airflow (raw byte, not g/s)", "unit": "", "f": "*1", "p": 0},
+    "MB_O2_R_JECS": {"en": "O2 sensor voltage right", "unit": "V", "f": "*5/512", "p": 2},
+    "MB_MAPREL": {"en": "Manifold relative pressure", "unit": "kPa", "f": "-128*1.06658", "p": 1},
+    "MB_BAROKPA": {"en": "Atmospheric pressure", "unit": "kPa", "f": "*1.06658", "p": 1},
 }
 
 # decimals the steps need: 0.25 deg (-128/4), 0.02 kg/h (-128/50)
@@ -188,7 +202,7 @@ def ini(path, mbs, nonlinear=frozenset()):
         if "-" in rid or not re.fullmatch(r"[0-9A-Fa-f]{4}([0-9A-Fa-f]{2})?", rid) or rid[:4] in INI_SKIP_PREFIX:
             return
         mb = {}
-        for k, key in (INI_MB | (INI_RAW if rid.startswith(INI_RAW_FAMILY) else {})).items():
+        for k, key in (INI_MB | (INI_FAMILY_MB if rid.startswith(INI_FAMILY) else {})).items():
             a = vals.get(k + "Address", "").strip()
             if not a or not re.fullmatch(r"[0-9A-Fa-f]{1,4}", a):
                 continue

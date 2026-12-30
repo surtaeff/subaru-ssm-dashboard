@@ -316,6 +316,7 @@ class DynoTest {
     @Test fun compareLinesRoundTo50() {
         fun c(from: Int, to: Int, drop: Int) = listOf(
             DynoPoint(2000, 100f, 100f), DynoPoint(from, 150f, 300f), DynoPoint(to, 200f, 300f), DynoPoint(drop, 100f, 100f),
+            DynoPoint(drop + 750, 90f, 90f),
         )
         // cells of 250 stand at their centres, ..75 and ..25
         assertEquals(

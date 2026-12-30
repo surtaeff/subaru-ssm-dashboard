@@ -122,6 +122,17 @@ object DynoCalc {
     /** Crank power from the wheels' [wheelHp] with the [loss] share taken by the drivetrain. */
     fun crankHp(wheelHp: Float, loss: Float): Float = wheelHp / (1f - loss.coerceIn(0f, 0.5f))
 
+    /**
+     * What a pull's power is multiplied by to stand at 25 °C and 99 kPa, as a real dyno's «corrected» figure does (SAE
+     * J1349, [PerfCalc.sae]). Null without the pull's intake temperature or barometer, out of the range the acceleration
+     * runs are corrected in, and within 2 %, where the line would say nothing. At −16 °C a turbo EJ makes some 9 % more
+     * than on a dyno's sheet, and the bare figure was taken for an error (2026-12-30).
+     */
+    fun weatherFactor(iatC: Int?, baroKpa: Float?): Float? {
+        if (iatC == null || baroKpa == null || iatC !in -35..60 || baroKpa !in 60f..110f) return null
+        return PerfCalc.sae(iatC.toDouble(), baroKpa.toDouble()).toFloat().takeIf { abs(it - 1f) >= 0.02f }
+    }
+
     /** The gear's factor: v = k·ω, the regression through zero of the speed in m/s on the crank's rad/s over the run. */
     fun gearK(samples: List<DynoSample>, speedK: Float): Double {
         var vw = 0.0; var ww = 0.0
@@ -133,6 +144,14 @@ object DynoCalc {
         val kmh = samples.sumOf { (it.kmh * speedK).toDouble() }
         return if (kmh > 0) (samples.sumOf { it.rpm.toDouble() } / kmh).toFloat() else 0f
     }
+
+    /**
+     * The gear of a kept pull as this car's gears are known today ([learned], rpm per km/h of the ECU's own speed, 1st
+     * first): the number saved with it is what was known then, and stayed «4-я» on a Legacy's old pulls in 3rd after the
+     * gears were learned right. An automatic's own number, and one the ratio does not tell, stay as saved.
+     */
+    fun gearOf(r: DynoRun, learned: List<Float>, automatic: Boolean): Int? =
+        if (automatic) r.gear else Gears.byLearned((r.rpmPerKmh * r.speedK).toDouble(), learned) ?: r.gear
 
     fun hz(samples: List<DynoSample>): Float {
         if (samples.size < 2) return 0f
@@ -355,7 +374,11 @@ object DynoCalc {
         }
         val d = dropAfter(cur)
         val rd = ref?.let { dropAfter(it) }
+        // the last cell of a pull is low where the throttle was closed: a longer pull's fall is not «later» than that
+        val cut = rd != null && rd == ref.last().rpm
         out += when {
+            d != null && rd != null && cut && d > rd -> "Мощность падает после ${round50(d)}, прошлый заезд закончился на ${round50(rd)}"
+            d == null && rd != null && cut && cur.last().rpm > rd -> "Мощность не упала до конца заезда, прошлый закончился на ${round50(rd)}"
             d != null && rd != null -> "Мощность падает после ${round50(d)}, было ${round50(rd)} (${shift(d - rd)})"
             d != null && ref != null -> "Мощность падает после ${round50(d)}, в прошлом заезде спада не видно"
             d != null -> "Мощность падает после ${round50(d)}"

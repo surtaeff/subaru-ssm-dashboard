@@ -68,6 +68,8 @@ fun SensorsScreen() {
     val distrust by Repo.rrDistrust.collectAsState()
     val init by Repo.ecuInit.collectAsState()
     val obd by Repo.obdMode.collectAsState()
+    // a pre-1999 unit has no init: with it on the line the list said «подключитесь к машине»
+    val old by Repo.ssm1.collectAsState()
     Repo.watchVersion.collectAsState().value
     // the demo (uxfix #20): a Forester's usual parameters with the demo drive's values, ticks kept on this screen only
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -139,6 +141,8 @@ fun SensorsScreen() {
                     kg.forester.sg.data.CanEcu.active -> "Спортивный ЭБУ по CAN: ${avail.size} значений из его потока и своих значений из CAN " +
                         "(Настройки, Машина и адаптер). Отметьте, что смотреть."
                     demo -> "Демо: обычные параметры ЭБУ Forester, значения выдуманы. Отметки в демо не сохраняются. С машиной список зависит от её ЭБУ и прошивки."
+                    old != null -> "Старый ЭБУ (SSM1), ROM ${old?.romId}: доступно ${avail.size}. Главное идёт на экран и в запись само. Остальное отметьте, " +
+                        "но чем больше отмечено, тем реже обновляется каждое."
                     init == null -> "Список зависит от ЭБУ и его прошивки: подключитесь к машине."
                     else -> "ROM ${init?.romId}: доступно ${avail.size} (база RomRaider). Отметьте, что смотреть."
                 },
@@ -247,7 +251,7 @@ fun SensorsScreen() {
                     }
                 }
             }
-            T("Определения параметров: RomRaider (romraider.com), версия 370.", 10.sp, C.Sub)
+            T(if (old != null) "Определения параметров: FreeSSM и SelectMonitor (JECSScan)." else "Определения параметров: RomRaider (romraider.com), версия 370.", 10.sp, C.Sub)
         }
     }
 }

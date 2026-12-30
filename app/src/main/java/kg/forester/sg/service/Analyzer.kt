@@ -101,6 +101,8 @@ data class RuleInput(
     val other: Boolean = false,
     /** A sports ECU (Link on the CAN): no wastegate duty, IAM or factory idle to judge by. */
     val sportEcu: Boolean = false,
+    /** A pre-1999 unit over SSM1: its pressures' scale is known from one car, no idle vacuum of such an engine from any. */
+    val oldUnit: Boolean = false,
     /** SensorBox inputs with a role; all null when the box isn't there. */
     val box: BoxInput = BoxInput(),
     /** The radiator fan as the ECU switches it: the first speed relay, any of them; null = this ECU doesn't say. */
@@ -523,6 +525,7 @@ class Analyzer(
 
     /** The current sample is from a sports ECU (see [RuleInput.sportEcu]); the car has an automatic. */
     private var sport = false
+    private var oldUnit = false
     private var automatic = false
     private var mods = kg.forester.sg.data.CarMods()
 
@@ -532,6 +535,7 @@ class Analyzer(
 
     fun process(x: RuleInput) {
         sport = x.sportEcu
+        oldUnit = x.oldUnit
         automatic = x.automatic
         mods = x.mods
         if (clearMap) { clearMap = false; allKnock = KnockMap(x.now); store.knockMap = allKnock.toJson(); mapDirty = false; diagDirty = true }
@@ -1251,7 +1255,7 @@ class Analyzer(
         val map = e.mapKpa
         // absolute: a healthy engine idles at about the same manifold pressure at any altitude (the factory 24–41 kPa)
         // the factory 24–41 kPa: a tuned engine on a sports ECU (cams, its own idle) is no fault above it
-        if (on("idle") && !sport && map != null && mapHold.ms(hotIdle && map > mapLimit, now) >= 30_000L) {
+        if (on("idle") && !sport && !oldUnit && map != null && mapHold.ms(hotIdle && map > mapLimit, now) >= 30_000L) {
             say("idleMap", "На холостых во впуске слабое разрежение (%.0f кПа). Так бывает при большом подсосе воздуха, низкой компрессии или сбитых фазах".format(map),
                 Alerts.Level.WARN, 6 * 3600_000L)
         }

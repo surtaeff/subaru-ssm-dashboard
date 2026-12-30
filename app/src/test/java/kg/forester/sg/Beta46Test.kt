@@ -1,13 +1,22 @@
 package kg.forester.sg
 
 import kg.forester.sg.data.AlertKinds
+import kg.forester.sg.service.DynoCalc
+import kg.forester.sg.service.DynoPoint
+import kg.forester.sg.service.DynoRun
 import kg.forester.sg.service.LockWatch
+import kg.forester.sg.service.Ssm1Plan
+import kg.forester.sg.ssm.EcuSnapshot
 import kg.forester.sg.ssm.LockState
+import kg.forester.sg.ssm.SsmP1Defs
 import kg.forester.sg.ssm.TcuSnapshot
+import kg.forester.sg.ui.Metrics
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class Beta46Test {
     /** A phone unplugged from the car is not a head unit left on: «Связи с ЭБУ нет, а магнитола работает» has nothing to say there. */
@@ -60,5 +69,101 @@ class Beta46Test {
         // no turbine speed in the read (the ATF alone): nothing to work out
         val atf = TcuSnapshot(atfC = 80)
         assertEquals(atf, LockWatch.settled(atf, 2500))
+    }
+
+    /** A pull at −16 °C and 99.4 kPa: 260 hp at the wheels are 237 on a dyno's sheet; +25 °C at the coast says nothing. */
+    @Test
+    fun theDynoSaysWhatAStandWould() {
+        assertEquals(237f, 260f * DynoCalc.weatherFactor(-16, 99.4f)!!, 0.5f)
+        assertTrue(DynoCalc.weatherFactor(40, 92f)!! > 1.05f) // a hot day in the hills: more than was measured
+        assertNull(DynoCalc.weatherFactor(25, 99.5f))
+        assertNull(DynoCalc.weatherFactor(null, 99f)); assertNull(DynoCalc.weatherFactor(-16, null))
+        assertNull(DynoCalc.weatherFactor(-45, 99f)); assertNull(DynoCalc.weatherFactor(20, 40f))
+    }
+
+    /** A 6MT's gears learned right at last: the pulls saved as «4-я» before that were in 3rd. */
+    @Test
+    fun anOldPullIsCalledByTheGearsKnownNow() {
+        fun run(ratio: Float, gear: Int?, k: Float = 1f) = DynoRun(1L, 1620f, k, gear, ratio, null, -16, 99.4f, 85, 1f, DynoCalc.ALGO)
+        val learned = listOf(119f, 73.4f, 50f, 36.8f, 31.6f)
+        assertEquals(3, DynoCalc.gearOf(run(50.1f, 4), learned, automatic = false))
+        assertEquals(4, DynoCalc.gearOf(run(36.7f, 5), learned, automatic = false))
+        // the pull keeps true km/h, the gears the ECU's own
+        assertEquals(3, DynoCalc.gearOf(run(50f / 0.95f, 4, 0.95f), learned, automatic = false))
+        assertEquals(4, DynoCalc.gearOf(run(50.1f, 4), emptyList(), automatic = false))
+        assertEquals(2, DynoCalc.gearOf(run(50.1f, 2), learned, automatic = true))
+        assertNull(DynoCalc.gearOf(run(60f, null), emptyList(), automatic = false))
+    }
+
+    /** An A30113's ride: the airflow byte was called volts (0.16 at idle, 5.10 from 4700 rpm), the probe gave 1.62 V. */
+    @Test
+    fun anA301sAirflowIsNoVoltageAndItsProbeStaysUnderAVolt() {
+        val base = SsmP1Defs.Base(File("src/main/assets/ssm1_engine.json").readText())
+        val mb = base.blocks(base.find("A30113")!!.rom).associate { (b, addr) -> b.key to (b to addr) }
+        assertFalse("MB_QA" in mb || "MB_O2_R" in mb)
+        val air = mb.getValue("MB_QARAW")
+        assertEquals(0x0C, air.second); assertEquals("", air.first.unit)
+        assertEquals(255.0, SsmP1Defs.scale(255.0, air.first.formula)!!, 0.0)
+        val probe = mb.getValue("MB_O2_R_JECS").first
+        assertEquals(0.79, SsmP1Defs.scale(81.0, probe.formula)!!, 0.005) // the ride's highest, at full throttle
+        assertEquals("Лямбда-зонд (напряжение)", probe.ru)
+        // the home card says it is a bare number, the unit's cards are the same as before
+        val avail = base.blocks(base.find("A30113")!!.rom).map { (b, addr) -> SsmP1Defs.param(b, addr) }
+        assertEquals("MAF (код)", Metrics.of("maf", avail)!!.title)
+        assertTrue(SsmP1Defs.homeCards(mb.keys).containsAll(listOf("maf", "afr", "throttle")))
+        assertEquals(3, Ssm1Plan.every("MB_QARAW")); assertEquals(3, Ssm1Plan.every("MB_O2_R_JECS"))
+        // the units before them keep the sensor's volts
+        val old = base.blocks(base.find("744014")!!.rom).map { it.first.key }
+        assertTrue("MB_QA" in old && "MB_QARAW" !in old)
+    }
+
+    /** The same car's ride with the pressures ticked: 128 with the engine off, 74 at idle, 176 at the 0.5 bar of its own gauge, on a day of 754 mmHg. */
+    @Test
+    fun anA301sPressuresAreABoost() {
+        val base = SsmP1Defs.Base(File("src/main/assets/ssm1_engine.json").readText())
+        val rom = base.find("A30113")!!.rom
+        val blocks = base.blocks(rom)
+        assertEquals(0x20, blocks.single { it.first.key == "MB_MAPREL" }.second)
+        assertEquals(0x1F, blocks.single { it.first.key == "MB_BAROKPA" }.second)
+        fun at(map: Int, atm: Int? = 94, rpm: Double = 800.0): EcuSnapshot {
+            val read = listOfNotNull("MB_MAPREL" to map, atm?.let { "MB_BAROKPA" to it }).associate { (k, raw) -> k to blocks.single { it.first.key == k }.first.value(raw)!! }
+            return SsmP1Defs.snapshot(read + ("MB_EREV" to rpm), 0L)
+        }
+        at(128).let { assertEquals(0f, it.gaugeKpa!!, 0f); assertEquals(752f, it.atmKpa!! * 7.50062f, 0.5f); assertEquals(it.atmKpa!!, it.mapKpa!!, 0f) }
+        assertEquals(42.7f, at(74).mapKpa!!, 0.1f)
+        assertEquals(0.51f, at(176, rpm = 4200.0).boostBar!!, 0.005f)
+        // the atmosphere is read once in twelve rounds: the boost does not wait for it, nor for one that is nonsense
+        at(176, atm = null).let { assertNull(it.mapKpa); assertEquals(0.51f, it.boostBar!!, 0.005f) }
+        assertEquals(0.51f, at(176, atm = 0).copy(atmKpa = 100.3f).boostBar!!, 0.005f)
+        // an engine with no sensor there answers one end of the byte
+        for (junk in listOf(0, 255)) at(junk).let { assertNull(it.gaugeKpa); assertNull(it.mapKpa) }
+
+        // on the home screen, in the log's own columns, and read as often as the revs
+        assertEquals("boost", SsmP1Defs.homeCards(rom.mbs.keys).first())
+        // the map without a wastegate: no boost's card until this ROM has shown one; the rest of the cards stay the same
+        val noGate = base.find("A30117")!!.rom.mbs.keys
+        assertFalse("boost" in SsmP1Defs.homeCards(noGate))
+        assertEquals(listOf("boost") + SsmP1Defs.homeCards(noGate), SsmP1Defs.homeCards(noGate, boostSeen = true))
+        assertEquals("boost_kpa", SsmP1Defs.column("SSM1_MB_MAPREL")); assertEquals("atm_kpa", SsmP1Defs.column("SSM1_MB_BAROKPA"))
+        val asked = listOf("MB_VB", "MB_TW", "MB_ADVS", "MB_QARAW", "MB_TIM", "MB_O2_R_JECS", "MB_RTRDRAW", "MB_ALPHA_R", "MB_WGC", "MB_MAPREL", "MB_BAROKPA")
+        val plan = Ssm1Plan()
+        val rounds = List(300) { plan.next(asked, Ssm1Plan.SLOTS_QUICK) }.drop(4)
+        assertTrue(rounds.all { it.size == 4 } && rounds.count { "MB_MAPREL" in it } > 280)
+        assertTrue(rounds.count { "MB_ADVS" in it } >= 95 && rounds.count { "MB_BAROKPA" in it } >= 20)
+        assertTrue(base.blocks(base.find("744014")!!.rom).none { "MAP" in it.first.key })
+    }
+
+    /** The run before ended at 6250 with the throttle closed: «падает после 7150, было 6250 (+900)» compared a fall with a lift. */
+    @Test
+    fun aPullThatEndedIsNoEarlierFallOfPower() {
+        fun c(vararg hp: Pair<Int, Float>) = hp.map { (r, p) -> DynoPoint(r, p, 300f) }
+        val long = c(5750 to 250f, 6250 to 260f, 6750 to 255f, 7150 to 250f, 7250 to 247f)
+        val short = c(5250 to 255f, 5750 to 272f, 6250 to 262f)
+        assertEquals("Мощность падает после 7150, прошлый заезд закончился на 6250", DynoCalc.compareLines(long, short)[1])
+        assertEquals("Мощность не упала до конца заезда, прошлый закончился на 6250", DynoCalc.compareLines(long.take(3), short)[1])
+        // a fall it did see to the end is compared as before, and so is one that comes earlier than that end
+        val seen = short + c(6500 to 250f)
+        assertEquals("Мощность падает после 7150, было 6250 (+900)", DynoCalc.compareLines(long, seen)[1])
+        assertEquals("Мощность падает после 6000, было 6250 (-250)", DynoCalc.compareLines(c(5500 to 260f, 6000 to 240f, 6100 to 230f), short)[1])
     }
 }

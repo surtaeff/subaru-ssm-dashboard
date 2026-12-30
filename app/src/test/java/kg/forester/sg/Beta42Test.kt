@@ -209,8 +209,8 @@ class Beta42Test {
     @Test fun theStandInsHaveShortNamesAndACalmBar() {
         val avail = old.blocks(old.find("A30113")!!.rom).map { (mb, addr) -> SsmP1Defs.param(mb, addr) }
         val cards = SsmP1Defs.CARD_NAMES.keys.map { kg.forester.sg.ui.Metrics.of(it, avail)!! }
-        assertEquals(listOf("Дроссель", "MAF", "Лямбда-зонд", "Детонация (код)"), cards.map { it.title })
-        assertEquals(listOf("В", "В", "В", ""), cards.map { it.unit })
+        assertEquals(listOf("Дроссель", "MAF (код)", "Лямбда-зонд", "Детонация (код)"), cards.map { it.title })
+        assertEquals(listOf("В", "", "В", ""), cards.map { it.unit })
         assertTrue(cards.all { it.id.startsWith("rr:SSM1_") })
         assertEquals(255f, cards.last().max, 0f)
     }

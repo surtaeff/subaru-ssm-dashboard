@@ -423,7 +423,7 @@ object Metrics {
 
     /** [id] as a metric: built in, "rr:<id>" for a parameter of this car's units (null while not connected), "box_<input>" ("box:" in beta18 tests), "can_<channel>"; on a pre-1999 unit a card it has no value for gives the block that stands in for it. */
     fun of(id: String, avail: List<RrParam>): Indicator? =
-        kg.forester.sg.ssm.SsmP1Defs.standIn(id, avail)?.let { ofParam(it, kg.forester.sg.ssm.SsmP1Defs.CARD_NAMES.getValue(id)) } ?: byId[id] ?: if (id.startsWith("rr:")) avail.firstOrNull { it.id == id.removePrefix("rr:") }?.let { ofParam(it) }
+        kg.forester.sg.ssm.SsmP1Defs.standIn(id, avail)?.let { ofParam(it, kg.forester.sg.ssm.SsmP1Defs.cardName(id, it)) } ?: byId[id] ?: if (id.startsWith("rr:")) avail.firstOrNull { it.id == id.removePrefix("rr:") }?.let { ofParam(it) }
         else if (id.startsWith("box_") || id.startsWith("box:")) kg.forester.sg.data.SensorBox.slot(id.drop(4))?.let(::ofBox)
         else if (id.startsWith("can_")) kg.forester.sg.data.CanChannels.list().firstOrNull { it.id == id.drop(4) }?.let(::ofCan) else null
 

@@ -325,6 +325,7 @@ private fun PerfState.forDyno() = DynoState(dynoRuns, dynoPulling, dynoRejected,
 private fun DynoTab() {
     val first = remember { Repo.perf.value.forDyno() }
     val state by remember { Repo.perf.map { it.forDyno() }.distinctUntilChanged() }.collectAsState(first)
+    val diag by kg.forester.sg.service.RulesHost.diag.collectAsState()
     val s = Repo.settings
     var mass by remember { mutableStateOf(s.massKg.toString()) }
     var picked by remember { mutableStateOf<Long?>(null) }
@@ -376,6 +377,10 @@ private fun DynoTab() {
                         val loss = DynoCalc.drivetrainLoss(s.gearbox != "mt")
                         T("%.0f л.с. при %d об/мин · %.0f Н·м при %d об/мин · на коленвалу ≈ %.0f л.с. (оценка: потери трансмиссии около %.0f %%)"
                             .format(maxHp.hp, maxHp.rpm, maxNm.nm, maxNm.rpm, DynoCalc.crankHp(maxHp.hp, loss), loss * 100), 13.sp, C.Sub, maxLines = 3)
+                        cur?.let { DynoCalc.weatherFactor(it.iatC, it.baroKpa) }?.let { k ->
+                            T("как на стенде, при +25° (SAE): %.0f л.с. и %.0f Н·м, на коленвалу ≈ %.0f л.с."
+                                .format(maxHp.hp * k, maxNm.nm * k, DynoCalc.crankHp(maxHp.hp * k, loss)), 13.sp, C.Sub, maxLines = 2)
+                        }
                         // the owners' MAF rule beside it: another quantity (the crank, no mass in it), so the gap is said
                         cur?.mafPeakGs?.let { maf ->
                             T("по воздуху ≈ %.0f л.с. на маховике (MAF × 1,25, грубо), пик MAF %.0f г/с".format(DynoCalc.airflowHp(maf), maf), 13.sp, C.Sub, maxLines = 2)
@@ -426,7 +431,7 @@ private fun DynoTab() {
                 LaunchedEffect(runs.firstOrNull()?.startMs) { list.scrollToItem(0) }
                 val rows: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                     items(runs, key = { it.startMs }) { r ->
-                        DynoRow(r, views[r.startMs], r == cur, r == ref, onClick = { picked = r.startMs }, onCompare = {
+                        DynoRow(r, DynoCalc.gearOf(r, diag.gears, kg.forester.sg.service.Gears.automatic(s.gearbox)), views[r.startMs], r == cur, r == ref, onClick = { picked = r.startMs }, onCompare = {
                             if (r == ref) { compared = null; noCompare = true } else { compared = r.startMs; noCompare = false }
                         }, onDelete = {
                             if (r.startMs == picked) picked = null

@@ -695,7 +695,7 @@ private fun SpoolPlot(t: SpoolTest, ref: SpoolTest?, modifier: Modifier) {
 
 /** A pull in the list: tap to show it, the second icon compares with it (orange when it is the one compared with). */
 @Composable
-fun DynoRow(r: DynoRun, view: DynoStore.View?, on: Boolean, compared: Boolean, onClick: () -> Unit, onCompare: () -> Unit, onDelete: () -> Unit) {
+fun DynoRow(r: DynoRun, gear: Int?, view: DynoStore.View?, on: Boolean, compared: Boolean, onClick: () -> Unit, onCompare: () -> Unit, onDelete: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) C.Purple.copy(alpha = 0.2f) else Color.Transparent)
             .clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 5.dp),
@@ -703,7 +703,7 @@ fun DynoRow(r: DynoRun, view: DynoStore.View?, on: Boolean, compared: Boolean, o
     ) {
         Column(Modifier.weight(1f)) {
             T(SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()).format(Date(r.startMs)) +
-                listOfNotNull(r.gear?.let { "  ·  $it-я" }, r.label?.let { "  ·  «$it»" }).joinToString(""), 11.sp, C.Sub, maxLines = 1)
+                listOfNotNull(gear?.let { "  ·  $it-я" }, r.label?.let { "  ·  «$it»" }).joinToString(""), 11.sp, C.Sub, maxLines = 1)
             val hp = view?.curve?.maxByOrNull { it.hp }
             val nm = view?.curve?.maxByOrNull { it.nm }
             T(if (hp != null && nm != null) "≈ %.0f л.с.  ·  ≈ %.0f Н·м".format(hp.hp, nm.nm) else " ", 13.sp, maxLines = 1)

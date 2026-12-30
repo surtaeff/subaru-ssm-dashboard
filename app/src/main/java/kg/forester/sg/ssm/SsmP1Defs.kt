@@ -147,12 +147,13 @@ object SsmP1Defs {
         "MB_ADVSRAW" to "Угол зажигания (сырое значение, не градусы)",
         "MB_RTRDRAW" to "Коррекция по детонации (сырое значение, не градусы)",
         "MB_ALPHAU" to "Коррекция смеси (адрес не подтверждён)",
-        // the A301xx units' pressures: where they are is known, how many kPa a step is worth is not
-        "MB_MAPRAW" to "Давление во впуске (сырое значение)",
-        "MB_BARORAW" to "Атмосферное давление (сырое значение)",
+        // the A301xx units' airflow: where it is is known, how many g/s a step is worth is not
+        "MB_QARAW" to "Расход воздуха (сырое значение, не г/с)",
+        "MB_MAPREL" to "Наддув (давление во впуске относительно атмосферы)",
+        "MB_BAROKPA" to "Атмосферное давление",
     )
 
-    private val UNITS = mapOf("V" to "В", "km/h" to "км/ч", "rpm" to "об/мин", "ms" to "мс", "kg/h" to "кг/ч")
+    private val UNITS = mapOf("V" to "В", "km/h" to "км/ч", "rpm" to "об/мин", "ms" to "мс", "kg/h" to "кг/ч", "kPa" to "кПа")
     fun unitRu(u: String) = UNITS[u] ?: u
 
     /** The id a block has as a parameter on «Датчики», in the log and on the cards. */
@@ -169,7 +170,7 @@ object SsmP1Defs {
     private val GAUGE = mapOf(
         "MB_THV" to (0f to 5f), "MB_QA" to (0f to 5f), "MB_O2" to (0f to 1f), "MB_VB" to (10f to 15f), "MB_EREV" to (0f to 7000f),
         "MB_TW" to (40f to 110f), "MB_ADVS" to (-10f to 50f), "MB_TIM" to (0f to 20f), "MB_ALPHA" to (-25f to 25f), "MB_RTRDRAW" to (0f to 255f),
-        "MB_MAPRAW" to (0f to 255f), "MB_BARORAW" to (0f to 255f),
+        "MB_QARAW" to (0f to 255f), "MB_MAPREL" to (-100f to 125f), "MB_BAROKPA" to (50f to 110f),
     )
 
     /**
@@ -181,12 +182,16 @@ object SsmP1Defs {
 
     /**
      * The blocks that fill the common snapshot, so the home screen, the log and the trips work as on SSM2. Only those
-     * whose unit is the snapshot's: the airflow, throttle and O2 voltages stay parameters of their own (a voltage taken
-     * for g/s or % would make the fuel and load figures up).
+     * whose unit is the snapshot's, the A301xx pressures among them: the airflow, throttle and O2 voltages stay parameters
+     * of their own (a voltage taken for g/s or % would make the fuel and load figures up).
      */
     fun snapshot(values: Map<String, Double>, now: Long): EcuSnapshot {
         // two banks (the SVX's right and left trims): their mean, not whichever the map gives first
         fun v(base: String) = values.entries.filter { baseKey(it.key) == base }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
+        val atm = v("MB_BAROKPA")?.toFloat()
+        // a unit without the sensor (an engine with no turbo) gives a bare 0 or 255 there: no vacuum is as deep, and a
+        // steady 1.35 bar would make a turbo of it
+        val gauge = v("MB_MAPREL")?.toFloat()?.takeIf { it > -100f && it < 135f }
         return EcuSnapshot(
             timeMs = now,
             rpm = v("MB_EREV")?.toInt()?.let { if (it < TURNING_RPM) 0 else it },
@@ -197,6 +202,9 @@ object SsmP1Defs {
             injPwMs = v("MB_TIM")?.toFloat(),
             afCorrPct = v("MB_ALPHA")?.toFloat(),
             wastegatePct = v("MB_WGC")?.toFloat(),
+            atmKpa = atm,
+            boostKpa = gauge,
+            mapKpa = if (atm != null && atm in 50f..110f && gauge != null) atm + gauge else null,
         )
     }
 
@@ -205,11 +213,15 @@ object SsmP1Defs {
      * volts, the lambda probe instead of an AFR, the knock correction. Such a card shows the block, by its own name and unit.
      */
     private val STAND_INS = mapOf(
-        "throttle" to setOf("MB_THV"), "maf" to setOf("MB_QA"), "afr" to setOf("MB_O2"), "knock" to setOf("MB_RTRD", "MB_RTRDRAW"),
+        "throttle" to setOf("MB_THV"), "maf" to setOf("MB_QA", "MB_QARAW"), "afr" to setOf("MB_O2"), "knock" to setOf("MB_RTRD", "MB_RTRDRAW"),
     )
 
     /** The stand-in's name on a card, where the parameter's own is cut off: the unit beside the number says the rest. */
     val CARD_NAMES = mapOf("throttle" to "Дроссель", "maf" to "MAF", "afr" to "Лямбда-зонд", "knock" to "Детонация (код)")
+
+    /** The name of the card [card] that [p] stands in for: a bare number says «код», as the knock correction does. */
+    fun cardName(card: String, p: RrParam): String =
+        if (p.id == PREFIX + "MB_QARAW") "MAF (код)" else CARD_NAMES.getValue(card)
 
     /** The block [key] stands in for the card [card] (the probe's own reading, not its minimum or maximum). */
     private fun standsIn(card: String, key: String) =
@@ -232,7 +244,7 @@ object SsmP1Defs {
 
     private val COLUMNS = mapOf(
         "MB_EREV" to "rpm", "MB_VSP" to "speed_kmh", "MB_TW" to "coolant_c", "MB_VB" to "battery_v", "MB_ADVS" to "timing_deg",
-        "MB_TIM" to "inj_pw_ms", "MB_ALPHA" to "af_corr_pct", "MB_WGC" to "wgdc_pct",
+        "MB_TIM" to "inj_pw_ms", "MB_ALPHA" to "af_corr_pct", "MB_WGC" to "wgdc_pct", "MB_MAPREL" to "boost_kpa", "MB_BAROKPA" to "atm_kpa",
     )
 
     /** A block's column in a log, «SSM1_MB_QA Airflow sensor voltage В»: its id, the app's name and the unit; null for any other. */
@@ -251,12 +263,17 @@ object SsmP1Defs {
         if (card !in STAND_INS || avail.firstOrNull()?.id?.startsWith(PREFIX) != true) null
         else avail.firstOrNull { standsIn(card, it.id.removePrefix(PREFIX)) }
 
-    /** The home cards a unit with the blocks [keys] fills, in the usual order; the fuel is counted by the injectors. */
-    fun homeCards(keys: Set<String>): List<String> {
+    /**
+     * The home cards a unit with the blocks [keys] fills, in the usual order; the fuel is counted by the injectors.
+     * [boostSeen]: this very ROM has shown a real boost. The boost's card is for a turbo alone, by a wastegate the unit
+     * drives or by that: the A301xx of a turbo Forester may take the map of the one listed without a wastegate.
+     */
+    fun homeCards(keys: Set<String>, boostSeen: Boolean = false): List<String> {
         val has = keys.map(::baseKey).toSet()
         fun card(id: String, vararg base: String) = id.takeIf { base.any { it in has } }
         return listOfNotNull(
-            card("coolant", "MB_TW"), card("battery", "MB_VB"), card("throttle", "MB_THV"), card("maf", "MB_QA"), card("afr", "MB_O2"),
+            card("boost", "MB_MAPREL").takeIf { boostSeen || "MB_WGC" in has },
+            card("coolant", "MB_TW"), card("battery", "MB_VB"), card("throttle", "MB_THV"), card("maf", "MB_QA", "MB_QARAW"), card("afr", "MB_O2"),
             card("afcorr", "MB_ALPHA"), card("timing", "MB_ADVS"), card("knock", "MB_RTRD", "MB_RTRDRAW"),
             card("inj", "MB_TIM"), card("injDuty", "MB_TIM"), card("wgdc", "MB_WGC"), card("fuel", "MB_TIM"),
             card("rpm", "MB_EREV"), card("speed", "MB_VSP"), "gps",

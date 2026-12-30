@@ -17,7 +17,7 @@ class Beta45LogTest {
 
     /** An A30113's ride with all the log's columns on: rpm, speed, coolant, volts, injection, trim, timing, wastegate and no more. */
     @Test fun whatTheCardsShowIsInTheLogUnticked() {
-        assertEquals(setOf("SSM1_MB_QA", "SSM1_MB_THV", "SSM1_MB_O2_R", "SSM1_MB_RTRDRAW"), extras("A30113"))
+        assertEquals(setOf("SSM1_MB_QARAW", "SSM1_MB_THV", "SSM1_MB_O2_R_JECS", "SSM1_MB_RTRDRAW"), extras("A30113"))
     }
 
     /** Everything ticked on «Датчики»: the engine speed and the rest of the regular columns are not written twice. */
@@ -31,19 +31,6 @@ class Beta45LogTest {
         // the SVX's two banks aren't their mean
         assertNull(SsmP1Defs.column("SSM1_MB_ALPHA_L_SVX"))
         assertNull(SsmP1Defs.column("P8"))
-    }
-
-    /** An A301xx gives its two pressures, their scale unknown: on «Датчики» as bytes, in the log when ticked, never as a boost. */
-    @Test fun thePressuresAreRawBytes() {
-        val p = params("A30113").associateBy { it.id }
-        assertEquals(0x20, p.getValue("SSM1_MB_MAPRAW").addr)
-        assertEquals(0x1F, p.getValue("SSM1_MB_BARORAW").addr)
-        assertEquals("", p.getValue("SSM1_MB_MAPRAW").units)
-        assertEquals(true, "SSM1_MB_MAPRAW" in extras("A30113", setOf("SSM1_MB_MAPRAW")))
-        assertEquals(false, "SSM1_MB_MAPRAW" in extras("A30113"))
-        val s = SsmP1Defs.snapshot(mapOf("MB_MAPRAW" to 101.0, "MB_BARORAW" to 100.0, "MB_EREV" to 800.0), 0L)
-        assertNull(s.mapKpa); assertNull(s.boostKpa); assertNull(s.atmKpa)
-        assertEquals(false, params("744014").any { "MAPRAW" in it.id })
     }
 
     /** The viewer had such a column under its raw header, in «Прочее». */

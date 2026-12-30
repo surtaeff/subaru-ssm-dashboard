@@ -147,7 +147,7 @@ object EngineId {
         val seen = Repo.guard.value.turboCar
         // a pre-1999 unit has no init: up to beta40 the header said «подключите ЭБУ», or named the last car, while it answered
         val own = runCatching { Repo.settings.engineLitres }.getOrDefault(0f)
-        if (init == null) Repo.ssm1.value?.let { return sized(fromSsm1(it, seen), own) }
+        if (init == null) Repo.ssm1.value?.let { return sized(fromSsm1(it, seen || Repo.settings.boostRom == it.romId), own) }
         val base = when {
             init != null -> EcuIds.car(ctx, init.romId)?.let { fromBase(it, init.romId) }
                 ?: RomFacts.engine(init.romId)

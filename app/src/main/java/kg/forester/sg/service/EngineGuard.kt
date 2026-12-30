@@ -699,6 +699,13 @@ class EngineGuard {
                 if (back != tiles) s.homeTiles = back
             }
             if (init != null && !romBoostSaved) { romBoostSaved = true; if (s.boostRom != init.romId) s.boostRom = init.romId }
+            // a pre-1999 unit has no init: its ROM is kept the same way, and the boost's card comes at once
+            if (init == null) Repo.ssm1.value?.let { m ->
+                if (s.boostRom != m.romId) {
+                    s.boostRom = m.romId
+                    s.oldUnitCards = kg.forester.sg.ssm.SsmP1Defs.homeCards(m.rom.mbs.keys, true)
+                }
+            }
         }
         // a real boost reading is a turbo in any state: turboSeen stays in, so no TurboState suppresses a boost warning that exists.
         val turboCar = turboSeen || romTurbo || s.demo || (sport && s.linkTurbo) || otherState == kg.forester.sg.data.TurboState.TURBO
@@ -784,7 +791,7 @@ class EngineGuard {
         // a rule failing must not cost the guard's own update below
         if (rules) runCatching {
             analyzer?.process(RuleInput(e, tFresh, wall, now, skippedMerged, tRead, iam = if (fKnock) iam else null, fbkc = if (fKnock) fbkc else null, flkc = if (fKnock) flkc else null,
-                iamInitial = romIam.initial, iamBoostCut = romIam.boostCut, oilC = oil, turbo = turboCar, targetBoostKpa = target, sportEcu = sport, box = boxInput(), cold = cold,
+                iamInitial = romIam.initial, iamBoostCut = romIam.boostCut, oilC = oil, turbo = turboCar, targetBoostKpa = target, sportEcu = sport, oldUnit = Repo.ssm1.value != null, box = boxInput(), cold = cold,
                 // a stream without its address leaves the last number standing (14.7 of the cruise before the pull)
                 targetAfr = roles["afrTarget"]?.takeIf { now - targetAfrMs <= TARGET_FRESH_MS || sport || s.demo }?.let { p -> v("afrTarget")?.let { afrOf(it, p.units) } },
                 diesel = kg.forester.sg.ssm.Fuel.current().kind == kg.forester.sg.ssm.FuelSpec.Kind.DIESEL, lpg = Repo.trip.value.lpg?.mode == FuelMode.GAS, other = kg.forester.sg.data.CarKind.other.value,

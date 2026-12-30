@@ -12,12 +12,15 @@ class Ssm1Plan {
     private val last = HashMap<String, Int>()
     private var round = 0
 
-    /** The [slots] keys of [keys] to read this round; one never read yet comes before any other. */
+    /**
+     * The [slots] keys of [keys] to read this round; one never read yet comes before any other. A value wanted every round
+     * (the boost of a unit that gives it) brings a slot of its own: the round is 0.12 s longer, the rest wait no longer.
+     */
     fun next(keys: List<String>, slots: Int): List<String> {
         round++
         last.keys.retainAll(keys.toSet())
         return keys.sortedByDescending { k -> (last[k]?.let { (round - it).toDouble() } ?: NEVER) / every(k) }
-            .take(slots).onEach { last[it] = round }
+            .take(slots + keys.count { every(it) == 1 }).onEach { last[it] = round }
     }
 
     companion object {
@@ -26,13 +29,15 @@ class Ssm1Plan {
         const val SLOTS_QUICK = 3
         const val SLOTS = 2
 
-        private val LIVE = setOf("MB_ADVS", "MB_ADVSRAW", "MB_TIM", "MB_QA", "MB_O2", "MB_RTRD", "MB_RTRDRAW", "MB_MAPRAW")
+        private val LIVE = setOf("MB_ADVS", "MB_ADVSRAW", "MB_TIM", "MB_QA", "MB_QARAW", "MB_O2", "MB_RTRD", "MB_RTRDRAW")
 
         /** Once in so many rounds, when there is room for all. */
         fun every(key: String): Int {
             val base = SsmP1Defs.baseKey(key)
             return when {
-                base == "MB_TW" || base == "MB_BARORAW" -> 12
+                // the boost builds up and is gone within a second: every round
+                base == "MB_MAPREL" -> 1
+                base == "MB_TW" || base == "MB_BAROKPA" -> 12
                 // the probe's own minimum and maximum, and the battery
                 base == "MB_VB" || "min" in key || "max" in key -> 8
                 base in LIVE -> 3

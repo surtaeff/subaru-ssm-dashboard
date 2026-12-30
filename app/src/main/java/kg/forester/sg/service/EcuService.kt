@@ -3448,7 +3448,9 @@ class EcuService : Service() {
             val params = blocks.map { (mb, addr) -> kg.forester.sg.ssm.SsmP1Defs.param(mb, addr) }
             EcuLink.ssm1 = client
             Repo.ssm1.value = match
-            Repo.settings.oldUnitCards = kg.forester.sg.ssm.SsmP1Defs.homeCards(match.rom.mbs.keys)
+            Repo.settings.oldUnitCards = kg.forester.sg.ssm.SsmP1Defs.homeCards(match.rom.mbs.keys, Repo.settings.boostRom == match.romId)
+            // «Динамика» and the rest ask this one: only a unit that gives a pressure is judged by it
+            if ("MB_MAPREL" in match.rom.mbs) Repo.settings.carTurbo = "boost" in Repo.settings.oldUnitCards
             // the SVX's EG33 (FreeSSM's «1994 SVX», «3.3 MPFI») is the one six of these
             carNotFromRom(if (match.rom.name.contains("SVX") || match.rom.name.contains("3.3")) 6 else 4)
             Repo.obdMode.value = false
@@ -3464,7 +3466,7 @@ class EcuService : Service() {
             SsmTrace.polling = true
             codeWatch.newConnection(kg.forester.sg.data.Mono.ms())
             val fast = blocks.filter { kg.forester.sg.ssm.SsmP1Defs.baseKey(it.first.key) in kg.forester.sg.ssm.SsmP1Defs.FAST }
-            val core = setOf("MB_TW", "MB_VB", "MB_ADVS", "MB_TIM", "MB_ALPHA", "MB_WGC")
+            val core = setOf("MB_TW", "MB_VB", "MB_ADVS", "MB_TIM", "MB_ALPHA", "MB_WGC", "MB_MAPREL", "MB_BAROKPA")
             // each value with its failed reads: one that stops answering goes (C-05, see Ssm1Values)
             val values = Ssm1Values()
             val fastKeys = fast.map { it.first.key }.toSet()

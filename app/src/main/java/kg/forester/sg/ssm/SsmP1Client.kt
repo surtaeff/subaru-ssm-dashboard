@@ -1,5 +1,6 @@
 package kg.forester.sg.ssm
 
+import com.hoho.android.usbserial.driver.FtdiSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import java.io.IOException
 
@@ -61,6 +62,9 @@ class SsmP1Client(private val port: UsbSerialPort, private val feed: Feed? = nul
         } catch (e: Exception) {
             throw IOException("SSM1: кабель не берёт скорость 1953 бод", e)
         }
+        // a unit known from before is opened here at once, with no SSM2 transport before it to set this: 16 ms of the chip's
+        // own on every read
+        (port as? FtdiSerialDriver.FtdiSerialPort)?.let { runCatching { it.latencyTimer = KLineTransport.FTDI_LATENCY_MS } }
         runCatching { port.dtr = dtr }
         runCatching { port.rts = rts }
         if (feed != null) { feed.lend(::onData); return }

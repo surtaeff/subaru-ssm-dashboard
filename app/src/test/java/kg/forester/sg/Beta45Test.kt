@@ -154,7 +154,7 @@ class Beta45Test {
     @Test fun anOldUnitsCardsAreJudgedByTheBlocksItSends() {
         val base = SsmP1Defs.Base(File("src/main/assets/ssm1_engine.json").readText())
         val avail = base.blocks(base.find("A30113")!!.rom).map { (mb, a) -> SsmP1Defs.param(mb, a) }
-        val values = mapOf("MB_EREV" to 800.0, "MB_TW" to 85.0, "MB_THV" to 0.5, "MB_QA" to 1.2)
+        val values = mapOf("MB_EREV" to 800.0, "MB_TW" to 85.0, "MB_THV" to 0.5, "MB_QARAW" to 8.0)
         val ctx = MetricCtx(SsmP1Defs.snapshot(values, 1L), null, TripState(), null, GuardState(), values.mapKeys { SsmP1Defs.PREFIX + it.key })
         for (id in listOf("rpm", "coolant", "throttle", "maf")) assertTrue(id, hasValue(id, avail, ctx, noGearbox = true))
         for (id in listOf("iamV", "atf", "gear")) assertFalse(id, hasValue(id, avail, ctx, noGearbox = true))
