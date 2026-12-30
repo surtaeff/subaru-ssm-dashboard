@@ -21,9 +21,18 @@ object RomFacts {
     /**
      * Where to look for the IAM byte besides the definitions' addresses. 80224A was read on cars with 1904400505, and by a
      * tuner of these units (2026-12-30) it holds for every turbo JECS, the twin turbo and the European ones too, but for
-     * one Impreza STi's. Where something else stands there, the reading throws it out (see [RomProbe.plausible]).
+     * one Impreza STi's. The units known to have it elsewhere are looked at there only ([IAM_AT]). Where something else
+     * stands at the address, the reading throws it out (see [RomProbe.plausible]).
      */
-    fun iam(rom: String): List<Int> = if (jecsTurbo(rom)) listOf(0x80224A) else emptyList()
+    fun iam(rom: String): List<Int> = IAM_AT[rom.uppercase()]?.let(::listOf) ?: if (jecsTurbo(rom)) listOf(0x80224A) else emptyList()
+
+    /** The IAM byte by ROM, from the same tuner's notes; none of these ROMs is in the base. */
+    private val IAM_AT: Map<String, Int> = mapOf(
+        0x80224A to listOf("1604400405", "1604690505", "1644500505", "1904400505", "1944500405", "1944540405", "1944540505", "1944580505", "2304490005"),
+        0x80225E to listOf("1A04440105", "1A04440205"),
+        0x80246D to listOf("1842100605", "2344100705"),
+        0x805E81 to listOf("2A12007105"),
+    ).flatMap { (at, roms) -> roms.map { it to at } }.toMap()
 
     /** A turbo's unit of before 2001 (the first byte under 1B; none is in the base), by the bytes [EngineId.fromRomId] goes by. */
     fun jecsTurbo(rom: String): Boolean {

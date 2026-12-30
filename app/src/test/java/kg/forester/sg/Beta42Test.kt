@@ -87,6 +87,11 @@ class Beta42Test {
     /** The IAM of the turbo JECS units sits at one address: looked for on all of them, and on nothing else. */
     @Test fun theIamOfEveryTurboJecsIsLookedForAtItsAddress() {
         for (r in listOf("1904400505", "1204400505", "0F44500105")) assertEquals(r, listOf(0x80224A), RomFacts.iam(r))
+        // the ones known to have it elsewhere are not looked at in the common place: any byte may read like an IAM there
+        for ((r, at) in mapOf("1A04440105" to 0x80225E, "1a04440205" to 0x80225E, "1842100605" to 0x80246D, "2344100705" to 0x80246D, "2A12007105" to 0x805E81, "2304490005" to 0x80224A))
+            assertEquals(r, listOf(at), RomFacts.iam(r))
+        val base = File("src/main/assets/romraider_ssm.json").readText()
+        for (r in listOf("1A04440105", "1A04440205", "1842100605", "2344100705", "2A12007105", "2304490005", "1604400405", "1944580505")) assertFalse("the base has it: $r", r in base)
         // the Denso units of 2001 on, a car without a turbo, another processor, the later numbering, no ROM ID at all
         for (r in listOf("1B04400405", "2604446305", "1904200505", "1904400506", "1404400505", "LINK", "", "19044005")) assertTrue(r, RomFacts.iam(r).isEmpty())
     }
