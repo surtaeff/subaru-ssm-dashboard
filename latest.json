@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta43",
- "name": "1.0-beta43",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta43/subaru-ssm-dashboard.apk",
- "size": 90647769,
- "notes": "Первая настоящая запись прошивки из CarPulse прошла на блоке SH7055. Заряд телефона, напряжение и файл проверяются до входа в блок. Диностенд: убран ложный пик, один заезд можно пересчитать с другой массой.",
+ "tag": "v1.0-beta44",
+ "name": "1.0-beta44",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta44/subaru-ssm-dashboard.apk",
+ "size": 90650375,
+ "notes": "Диностенд: убрана «пила» на кривой мощности. Счётчик откатов учитывает выученный FLKC. Телефон не засыпает, пока блок отвечает.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "88599f9299c36ab977d2867545052533fd48b876f8e7419ded5fd5466a4b0387"
+ "sha256": "f3a1a0c5e0ee1d0e0459e4f4ef8702764a7c83954379c71345a2a9b477e8c0d5"
 }
