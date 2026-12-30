@@ -151,6 +151,8 @@ sealed class Stall {
     data class Blocked(val ms: Long, val first: Boolean) : Stall()
     /** The stall that was reported is over: it lasted about [ms]. */
     data class Over(val ms: Long) : Stall()
+    /** The watch itself stood still for [ms]: Android froze the whole process in the background, the main thread is not to blame. */
+    data class Frozen(val ms: Long) : Stall()
 }
 
 /**
@@ -161,16 +163,21 @@ class StallClock(private val firstMs: Long = 4000L, private val againMs: Long = 
     /** The last tick before the reported stall, -1 when none is reported. */
     private var from = -1L
     private var said = 0
+    /** When the process last came back from a freeze: the main thread's silence counts from there. */
+    private var thawed = 0L
 
-    /** [nowMs] and the time the main thread last ran a tick, [ackMs], both uptime. */
-    fun check(nowMs: Long, ackMs: Long): Stall? {
+    /** [nowMs] and the time the main thread last ran a tick, [ackMs], both uptime; [sleptMs]: how long the watch's own pause took. */
+    fun check(nowMs: Long, ackMs: Long, sleptMs: Long = 0L): Stall? {
         if (from >= 0 && ackMs > from) {
             val d = ackMs - from
             from = -1L; said = 0
             return Stall.Over(d)
         }
-        val gap = nowMs - ackMs
-        if (said == 0 && gap >= firstMs) { from = ackMs; said = 1; return Stall.Blocked(gap, true) }
+        // a log of 2026-12-30: «blocked for 49.1 s» at the first word, which is due at 4 s, on a phone that freezes what is in the background
+        if (sleptMs >= firstMs) { thawed = nowMs; return Stall.Frozen(sleptMs) }
+        val since = maxOf(ackMs, thawed)
+        val gap = nowMs - since
+        if (said == 0 && gap >= firstMs) { from = since; said = 1; return Stall.Blocked(gap, true) }
         if (said == 1 && gap >= againMs) { said = 2; return Stall.Blocked(gap, false) }
         return null
     }
@@ -201,18 +208,22 @@ object MainWatch {
         Thread({
             val clock = StallClock()
             var reports = 0
+            var freezes = 0
             var told = false
             var beat = 0L
             while (true) {
                 if (pending.compareAndSet(false, true)) main.post(tick)
+                val before = SystemClock.uptimeMillis()
                 try { Thread.sleep(TICK_MS) } catch (_: InterruptedException) { return@Thread }
                 val now = SystemClock.uptimeMillis()
-                when (val s = clock.check(now, ackMs)) {
+                when (val s = clock.check(now, ackMs, now - before)) {
                     is Stall.Blocked -> if (reports < MAX_REPORTS || !s.first) {
                         if (s.first) { reports++; told = true }
                         if (told) report(stallText(s, looper.thread.stackTrace))
                     }
                     is Stall.Over -> if (told) { told = false; report(stallText(s, emptyArray())) }
+                    // not in the trail: a phone does it many times a day, and it is no trouble of the app's
+                    is Stall.Frozen -> if (freezes++ < MAX_REPORTS) SsmTrace.log(stallText(s, emptyArray()))
                     null -> {}
                 }
                 if (now - beat >= BEAT_MS) { beat = now; RunTrail.touch() }
@@ -229,6 +240,7 @@ object MainWatch {
     /** The log's lines for [s]: with the main thread's top [FRAMES] frames while it is blocked. */
     fun stallText(s: Stall, stack: Array<StackTraceElement>): String = when (s) {
         is Stall.Over -> "main thread free again after %.1f s".format(Locale.US, s.ms / 1000f)
+        is Stall.Frozen -> "process frozen by Android for %.1f s".format(Locale.US, s.ms / 1000f)
         is Stall.Blocked -> {
             val head = if (s.first) "main thread blocked for %.1f s".format(Locale.US, s.ms / 1000f)
             else "main thread still blocked after %.1f s".format(Locale.US, s.ms / 1000f)
