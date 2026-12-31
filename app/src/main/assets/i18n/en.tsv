@@ -291,7 +291,7 @@ MP-T: в ровном круизе скважность небольшая, ра
 Переключатели показываются как «вкл/выкл».	Switches show as “on/off”.
 Коды ошибок	Trouble codes
 Чтение и сброс кодов неисправностей двигателя или АКПП.	Reading and clearing engine or transmission trouble codes.
-Приложение читает по SSM байты состояния из таблицы кодов выбранного блока и для каждого кода проверяет два признака: «Текущая» — ошибка есть сейчас, «В памяти» — была раньше. Сброс — команда очистки памяти блока. Под ошибками АКПП есть сброс её адаптаций и поправки линейного давления и других настроек коробки, если блок о них сообщает.	Over SSM the app reads the status bytes from the code table of the chosen unit and checks two flags for each code: “Current”: the fault is there now; “Stored”: it was earlier. Clearing is the unit's memory-clear command. Under the transmission's codes there are the reset of its learned values and the adjustments of the line pressure and other gearbox settings, if the unit lists them.
+Приложение читает по SSM байты состояния из таблицы кодов выбранного блока и для каждого кода проверяет два признака: «Текущая» — ошибка есть сейчас, «В памяти» — была раньше. Сброс — команда очистки памяти блока. Под ошибками АКПП есть сброс её адаптаций, помощник, который ведёт по шагам обучения после сброса, и поправки линейного давления и других настроек коробки, если блок о них сообщает.	Over SSM the app reads the status bytes from the code table of the chosen unit and checks two flags for each code: “Current”: the fault is there now; “Stored”: it was earlier. Clearing is the unit's memory-clear command. Under the transmission's codes there are the reset of its learned values, a helper that walks you through the relearning after it, and the adjustments of the line pressure and other gearbox settings, if the unit lists them.
 Сброс стирает и адаптации: топливные коррекции, обучение холостого хода и детонации. После сброса выключите зажигание на 5–10 с. Текущая ошибка вернётся, пока причина не устранена.	Clearing also erases adaptations: fuel trims, idle and knock learning. After clearing, switch the ignition off for 5–10 s. A current fault returns until its cause is removed.
 Запись лога	Log recording
 Подробный журнал всех параметров, пока работает двигатель.	A detailed log of all parameters while the engine runs.
@@ -5187,6 +5187,39 @@ K-линия занята другим прибором: только слуша
 Связь пропала. Подождите ещё {} с, зажигание пока не включайте.	The link is gone. Wait {} s more, do not switch the ignition on yet.
 Включите зажигание (двигатель не заводите) и дождитесь, пока блок АКПП снова ответит.	Switch the ignition on (do not start the engine) and wait until the transmission unit answers again.
 Так же делает FreeSSM: после сброса блок должен остаться без питания, а после включения приложение проверит, что ответил тот же блок.	FreeSSM does the same: after the reset the unit must lose power, and after the ignition comes on the app checks that the same unit answered.
+Обучение АКПП: шаг {} из {}	Transmission relearning: step {} of {}
+В блоке АКПП есть коды ошибок: сначала разберитесь с ними, инструкция требует, чтобы их не было.	The transmission unit has trouble codes: sort them out first, the manual wants none there.
+Мигание прекратилось	The blinking has stopped
+Пропустить шаг	Skip the step
+Прервать	Stop
+Зажигание включили раньше чем через 30 секунд. Выключите его ещё раз.	The ignition was back on before 30 seconds had passed. Turn it off again.
+Селектор оказался не в том положении. Начните снова с P.	The lever was in another position. Start again from P.
+Двигатель завели раньше времени. Выключите зажигание и повторите.	The engine was started too early. Turn the ignition off and repeat.
+Поставьте машину на подъёмник, чтобы все четыре колеса были в воздухе. Селектор в P, стояночный тормоз затянут. Заведите двигатель и прогрейте АКПП до 60–90 °C.	Put the car on a lift with all four wheels in the air. Lever in P, parking brake on. Start the engine and warm the transmission up to 60–90 °C.
+Нажмите тормоз и переведите селектор в R. Выключите фары, кондиционер, подогрев сидений, обогрев стекла и всё остальное.	Press the brake and move the lever to R. Switch off the headlights, the air conditioner, the seat heating, the rear defogger and everything else.
+Выключите зажигание, селектор оставьте в R. Нажмите педаль тормоза до упора и не отпускайте до конца обучения.	Turn the ignition off, leave the lever in R. Press the brake pedal fully and hold it until the relearning is over.
+Тормоз нажат до упора. Включите зажигание, двигатель не заводите.	The brake is fully pressed. Turn the ignition on, do not start the engine.
+Переведите селектор в P и подождите.	Move the lever to P and wait.
+Переведите селектор в R и подождите.	Move the lever to R and wait.
+Переведите селектор в N и подождите.	Move the lever to N and wait.
+Переведите селектор в D и подождите.	Move the lever to D and wait.
+Теперь медленно и полностью отпустите газ.	Now release the gas slowly and completely.
+Тормоз держите. Медленно нажмите газ до упора.	Keep the brake pressed. Slowly press the gas to the floor.
+Заведите двигатель, пусть работает на холостых. Тормоз не отпускайте.	Start the engine and let it idle. Do not release the brake.
+Переведите селектор в D. Тормоз держите, газ не трогайте.	Move the lever to D. Keep the brake pressed, do not touch the gas.
+Смотрите на лампу AT OIL TEMP (на Legacy это SPORT). Мигает 2 раза в секунду: обучение идёт, держите тормоз и ничего не трогайте.	Watch the AT OIL TEMP lamp (SPORT on a Legacy). It blinks twice a second: the relearning is going on, hold the brake and touch nothing.
+Обучение закончено. Селектор в N, выключите зажигание, затем селектор в P.	The relearning is over. Lever to N, turn the ignition off, then lever to P.
+Сначала сделайте сброс адаптаций АКПП: обучение идёт после него. Порядок взят из инструкции Subaru на 4EAT, у 5EAT он может отличаться. Приложение только читает данные и считает секунды, в блок ничего не пишет.	Reset the transmission's learned values first: the relearning comes after that. The order is from Subaru's manual for the 4EAT, a 5EAT may differ. The app only reads and counts the seconds, it writes nothing to the unit.
+Магнитола может погаснуть вместе с зажиганием, время всё равно посчитается. Если окно закроется, откройте его снова: шаг сохранится, пока приложение не закрыто.	The head unit may go off with the ignition, the time is counted all the same. If the window closes, open it again: the step is kept until the app is closed.
+Мигание прекратилось: обучение закончено. Лампа не мигает или мигает 4 раза в секунду: прервите, выключите зажигание и начните заново со сброса.	The blinking has stopped: the relearning is over. The lamp does not blink, or blinks 4 times a second: stop, turn the ignition off and begin again from the reset.
+Осталось {} с	{} s left
+Жду, пока выключится зажигание	Waiting for the ignition to go off
+Жду ответа блока АКПП	Waiting for the transmission unit to answer
+Держите ещё {} с	Hold for {} s more
+Газ {} %	Gas {} %
+Продолжить обучение АКПП	Continue the transmission relearning
+Помощник обучения АКПП	Transmission relearning helper
+Помощник обучения	Relearning helper
 До сброса часть поправок была вне пределов FreeSSM, поэтому прежние значения не возвращаются, сейчас всё заводское. Было: {}. Поменять их можно на экране «Линейное давление и другие».	Before the reset some adjustments were outside FreeSSM's limits, so the previous values are not restored and everything is factory now. It was: {}. They can be changed on the «Line pressure and others» screen.
 До сброса в блоке были выставлены поправки, сброс вернул их к заводским. Можно вернуть прежние значения:	The unit had adjustments set before the reset, and the reset put them back to factory values. The previous values can be restored:
 Что дальше	What next

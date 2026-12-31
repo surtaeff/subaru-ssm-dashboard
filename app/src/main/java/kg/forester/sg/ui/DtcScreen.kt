@@ -504,7 +504,11 @@ fun DtcScreen() {
     }
 
     // the transmission's column has the adaptation reset under its codes: scrolls on a lower screen than the engine's
-    ScrollWhenLow(if (unitTcu) 640.dp else 500.dp) {
+    // and the adjustments below, on a unit that lists them: once seen they keep their room, as a layout changed when the
+    // ignition goes off would close the window of the reset
+    var adjusts by remember { mutableStateOf(false) }
+    if (unitTcu && !adjusts && init?.let { kg.forester.sg.ssm.TcuReset.adjustments(it).isNotEmpty() } == true) adjusts = true
+    ScrollWhenLow(if (!unitTcu) 500.dp else if (adjusts) 834.dp else 704.dp) {
     Row(Modifier.fillMaxSize()) {
         Panel(Modifier.width(if (LocalCar.current.small) 390.dp else 320.dp).fillMaxHeight()) {
             var manual by remember { mutableStateOf(false) }

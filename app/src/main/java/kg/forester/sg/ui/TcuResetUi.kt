@@ -69,7 +69,13 @@ fun TcuResetSection() {
         Spacer(Modifier.height(4.dp))
         T(it.text, 12.sp, C.Sub)
     }
-    if (open) TcuResetDialog { open = false }
+    val going = LearnWalk.now != null
+    if (learnOffered(line, going)) {
+        Spacer(Modifier.height(8.dp))
+        ActionButton(if (going) "Продолжить обучение АКПП" else "Помощник обучения АКПП", true) { LearnWalk.open = true }
+    }
+    if (open) TcuResetDialog(onLearn = { open = false; LearnWalk.open = true }) { open = false }
+    if (LearnWalk.open) TcuLearnDialog { LearnWalk.open = false }
 }
 
 private enum class Step { CONFIRM, WORKING, FAILED, CYCLE, RESTORE, RESTORING, DONE }
@@ -78,7 +84,7 @@ private enum class Step { CONFIRM, WORKING, FAILED, CYCLE, RESTORE, RESTORING, D
 private class Sent(val old: IntArray?, val echo: Int?)
 
 @Composable
-private fun TcuResetDialog(onClose: () -> Unit) {
+private fun TcuResetDialog(onLearn: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf(Step.CONFIRM) }
     var error by remember { mutableStateOf("") }
@@ -208,6 +214,7 @@ private fun TcuResetDialog(onClose: () -> Unit) {
             when (step) {
                 Step.CONFIRM -> TextButton(onClose) { T("Отмена", 16.sp, C.Text) }
                 Step.RESTORE -> TextButton({ note = "Поправки оставлены заводскими."; step = Step.DONE }) { T("Оставить заводские", 16.sp, C.Text) }
+                Step.DONE -> TextButton(onLearn) { T("Помощник обучения", 16.sp, C.Violet) }
                 else -> Unit
             }
         },
