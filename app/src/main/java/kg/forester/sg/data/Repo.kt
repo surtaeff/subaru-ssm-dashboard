@@ -576,6 +576,10 @@ class Settings private constructor(
         get() = p.getBoolean("sensorsTiles", false)
         set(v) = p.edit().putBoolean("sensorsTiles", v).apply()
 
+    /** The size its tiles were pinched to, beside the list or over the [whole] screen; 0 = as the app lays them out. */
+    fun sensorsScale(whole: Boolean): Float = p.getFloat(if (whole) "sensorsScaleWhole" else "sensorsScale", 0f)
+    fun setSensorsScale(whole: Boolean, v: Float) = p.edit().putFloat(if (whole) "sensorsScaleWhole" else "sensorsScale", v).apply()
+
     private fun str(k: String, d: String) = p.getString(k, d)!!
     private fun putStr(k: String, v: String) = p.edit().putString(k, v).apply()
 
@@ -1636,6 +1640,8 @@ object Repo {
      */
     val history = SampleLog<EcuSnapshot>(1200)
     val tcuInit = MutableStateFlow<EcuInit?>(null)
+    /** The engine unit runs the transmission too ([kg.forester.sg.ssm.TcuParams.inEngine]) and keeps its codes among its own. */
+    val tcuShared = MutableStateFlow(false)
     val tcu = MutableStateFlow<TcuSnapshot?>(null)
     val tcuHistory = SampleLog<TcuSnapshot>(600)
     val tcuStatus = MutableStateFlow("АКПП: ожидание")
@@ -1751,6 +1757,8 @@ object Repo {
     val freeEditing = MutableStateFlow(false)
     /** A log is open on a screen of its own: the header and the bottom bar leave their room to its charts (see LogViewer). */
     val logOpen = MutableStateFlow(false)
+    /** One panel of «Датчики» has the whole screen: with [logOpen] on, the menu and the player's strip step aside too. */
+    val panelWhole = MutableStateFlow(false)
 
     /**
      * The adapter was let go for another app (BTSSM and the like): no polling, the cable or socket closed, until

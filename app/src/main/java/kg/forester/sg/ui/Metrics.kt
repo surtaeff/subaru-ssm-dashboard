@@ -123,6 +123,8 @@ class Indicator(
     val max: Float get() = maxNow?.invoke()?.let { if (pressure) DistanceUnits.pressure(it) else it } ?: kind?.let { DistanceUnits.top(it, fixedMax) } ?: if (iam) IamScale.shown(fixedMax) else if (lambdaNow) Mixture.shown(fixedMax) else fixedMax
     private val fixedWarn = warnAbove
     val warnAbove: Float? get() = warnNow?.invoke() ?: fixedWarn?.let { if (pressure) DistanceUnits.pressure(it) else if (lambdaNow) Mixture.shown(it) else it }
+    /** The driver's own alarm on this value with its line as the value is shown now (the mixture in AFR or in λ). */
+    fun alarmNow(a: kg.forester.sg.data.CustomAlarm) = if (mixture) kg.forester.sg.data.CustomAlarms.inMixture(a, unit) else a
     fun text(v: Float?) = v?.takeIf { !it.isNaN() }?.let { format.format(it) } ?: "—"
     fun warn(v: Float?) = WarnRule(warnAbove, warnBelow, warnAbs).hits(v)
     val warnRule: WarnRule get() = WarnRule(warnAbove, warnBelow, warnAbs)
@@ -379,12 +381,14 @@ object Metrics {
             "rr:${p.id}", "Температура выхлопа", "Выхлоп", Lucide.ThermometerSun, "°C", "%.0f", 0f, 1000f, "Двигатель", warnAbove = EGT_WARN_C,
         ) { it.rr[p.id]?.toFloat() }
         val dec = p.format.substringAfter('.', "").length.coerceAtMost(3)
-        val scale = kg.forester.sg.data.Scales.ofParam(p)
+        // the mixture, in λ or in AFR as the base has it: given in AFR, on the AFR card's scale where it has none of its own
+        val scale = if (p.mixture && p.gauge == null) 10f..20f
+            else kg.forester.sg.data.Scales.ofParam(p).let { p.afr(it.start.toDouble()).toFloat()..p.afr(it.endInclusive.toDouble()).toFloat() }
         return Indicator(
-            "rr:${p.id}", name, name, iconOf(p), p.unitsRu,
+            "rr:${p.id}", name, name, iconOf(p), if (p.mixture) "AFR" else p.unitsRu,
             "%.${dec}f", scale.start, scale.endInclusive, if (p.target == 2) "АКПП (датчики)" else "Датчики", kind = DistanceUnits.kindOf(p.unitsRu),
-            mixture = Mixture.isAfrUnit(p.unitsRu), old = if (p.target == 2) null else ({ kg.forester.sg.data.RrAge.old(p.id) }),
-        ) { kg.forester.sg.data.Unread.clean(p.id, p.units, it.rr[p.id], it.rr)?.toFloat() }
+            mixture = p.mixture, old = if (p.target == 2) null else ({ kg.forester.sg.data.RrAge.old(p.id) }),
+        ) { kg.forester.sg.data.Unread.clean(p.id, p.units, it.rr[p.id], it.rr)?.let(p::afr)?.toFloat() }
     }
 
     /** An input of the SensorBox as a metric ("box_A0": no colon, the layouts keep their fields apart with colons), named and scaled the way the driver set it up. */

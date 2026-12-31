@@ -724,23 +724,25 @@ fun App() {
         val freeEditing by Repo.freeEditing.collectAsState()
         // the «Плеер» card on the board shown (Главная, Динамика, Мой экран) is the player already: no strip under it
         val playerCard = kg.forester.sg.ui.playerCardOnScreen(screen.name)
-        val slot = kg.forester.sg.service.miniSlot(miniWhere, screen == Screen.Media, freeEditing, mini.known, playerCard = playerCard)
+        // one panel over the whole screen (a list or a board of «Датчики»): no menu and no strip either
+        val whole by Repo.panelWhole.collectAsState()
+        val slot = kg.forester.sg.service.miniSlot(miniWhere, screen == Screen.Media, freeEditing || whole, mini.known, playerCard = playerCard)
         val openMedia = { screen = Screen.Media }
         val logOpen by Repo.logOpen.collectAsState()
         val logBare = rememberLogBare()
         when (navPos) {
             "top", "bottom" -> Column(Modifier.fillMaxSize().topPanel(!logBare).padding(10.dp)) {
                 if (!logBare) { TopBar(screen, logo = true); Spacer(Modifier.height(8.dp)) }
-                if (navPos == "top") { NavBar(screen) { screen = it }; Spacer(Modifier.height(8.dp)) }
+                if (navPos == "top" && !whole) { NavBar(screen) { screen = it }; Spacer(Modifier.height(8.dp)) }
                 if (slot == kg.forester.sg.service.MiniSlot.TOP) kg.forester.sg.ui.MiniPlayerSlot(mini, 8.dp, above = false, openMedia)
                 content(Modifier.weight(1f))
                 if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 8.dp, above = true, openMedia)
                 if (logOpen) LogAlert(8.dp) else if (!freeEditing) { Spacer(Modifier.height(8.dp)); BottomBar() }
-                if (navPos == "bottom") { Spacer(Modifier.height(8.dp)); NavBar(screen) { screen = it } }
+                if (navPos == "bottom" && !whole) { Spacer(Modifier.height(8.dp)); NavBar(screen) { screen = it } }
             }
             // a slanted rail's straight edge lies against the screen's side, so on that side there's no margin
-            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos), logoRight = navPos == "right").padding(start = if (C.palette.navSlant && navPos != "right") 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right") 0.dp else 10.dp, bottom = 10.dp)) {
-                if (navPos != "right") { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
+            else -> Row(Modifier.fillMaxSize().topPanel(!rememberHeaderHidden(screen, navPos), logoRight = navPos == "right").padding(start = if (C.palette.navSlant && navPos != "right" && !whole) 0.dp else 10.dp, top = 10.dp, end = if (C.palette.navSlant && navPos == "right" && !whole) 0.dp else 10.dp, bottom = 10.dp)) {
+                if (navPos != "right" && !whole) { NavRail(screen) { screen = it }; Spacer(Modifier.width(10.dp)) }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     // a theme's header «скрыта на экранах с приборами»: the boards get its height, the clock is in the rail
                     if (!rememberHeaderHidden(screen, navPos)) { TopBar(screen, logo = false); Spacer(Modifier.height(10.dp)) }
@@ -749,7 +751,7 @@ fun App() {
                     if (slot == kg.forester.sg.service.MiniSlot.BOTTOM) kg.forester.sg.ui.MiniPlayerSlot(mini, 10.dp, above = true, openMedia)
                     if (logOpen) LogAlert(10.dp) else if (!freeEditing) { Spacer(Modifier.height(10.dp)); BottomBar() }
                 }
-                if (navPos == "right") { Spacer(Modifier.width(10.dp)); NavRail(screen) { screen = it } }
+                if (navPos == "right" && !whole) { Spacer(Modifier.width(10.dp)); NavRail(screen) { screen = it } }
             }
         }
         kg.forester.sg.ui.VoiceToast(Modifier.align(Alignment.TopCenter).padding(top = 14.dp))

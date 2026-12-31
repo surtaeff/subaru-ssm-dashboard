@@ -94,6 +94,15 @@ object DtcRepo {
         return if (unit == "ECU") Repo.settings.carMods.dtcHint(code, m["$unit/$code"]) else m["$unit/$code"]
     }
 
+    /** A code of the transmission: SAE gives it P07xx–P09xx, and Subaru's own ones are P17xx and P18xx. */
+    fun ofGearbox(code: String): Boolean = code.length > 2 && code[0] == 'P' && (code[1] == '0' && code[2] in '7'..'9' || code[1] == '1' && code[2] in '7'..'8')
+
+    /** What the transmission's side shows of [hits], the codes of a unit that runs the engine too: its own, and the bits nobody knows. */
+    fun gearboxSide(hits: List<DtcHit>): List<DtcHit> = hits.filter { ofGearbox(it.def.code) || it.def.code == "???" }
+
+    /** Where a side of the screen reads and clears: the transmission has an address of its own unless the engine unit runs it ([shared]). */
+    fun unitAt(gearboxSide: Boolean, shared: Boolean): Int = if (gearboxSide && !shared) SsmClient.TCU else SsmClient.ECU
+
     /** Every OBD-II-style code (engine and transmission share it); also the descriptions for plain OBD-II. */
     fun ecuDefs(ctx: Context) = load(ctx, "ssm_dtc.json")
 
@@ -347,8 +356,11 @@ fun DtcScreen() {
     // another make: no Subaru transmission unit to ask, no SSM ids to show
     val other by kg.forester.sg.data.CarKind.other.collectAsState()
     if ((obdMode || other || ssm1 != null) && unitTcu) unitTcu = false
-    val init = if (unitTcu) tcuInit else ecuInit
-    val dest = if (unitTcu) SsmClient.TCU else SsmClient.ECU
+    // no transmission unit of its own: its side reads the engine's and shows the gearbox's codes among them
+    val oneUnit by Repo.tcuShared.collectAsState()
+    val shared = unitTcu && oneUnit
+    val init = if (unitTcu && !shared) tcuInit else ecuInit
+    val dest = DtcRepo.unitAt(unitTcu, shared)
     fun tableOf() = init?.let { DtcRepo.defs(ctx, it) } ?: emptyList()
     val defs by androidx.compose.runtime.produceState(emptyList<DtcDef>(), init, unitTcu) { value = withContext(Dispatchers.IO) { tableOf() } }
     // the hints' JSON once, before a list of codes wants it line by line
@@ -452,14 +464,22 @@ fun DtcScreen() {
             }
             return
         }
+        // two-digit codes don't say whose they are
+        if (shared && !obdMode && init?.supports(37, 7) == true) {
+            hits = null
+            status = "Коды двигателя и коробки у этого блока общие, двузначные: читайте их на стороне двигателя"
+            return
+        }
         busy = true; status = "Чтение…"
+        val side = unitTcu
         val tcu = dest == SsmClient.TCU
         scope.launch {
             // the table may not have come yet when the button is pressed
             val defs = withContext(Dispatchers.IO) { tableOf() }
             val r = withContext(Dispatchers.IO) { if (obdMode) DtcRepo.readObd(ctx) else DtcRepo.read(defs, dest) }
             // the other unit picked while this one was read: its codes are not to stand under that name
-            if (unitTcu == tcu) hits = r
+            val shown = if (shared && r != null) DtcRepo.gearboxSide(r) else r
+            if (unitTcu == side) hits = shown
             // no second look right after: that was another ECU+TCU read in a row on the same wire (the next
             // regular one comes within 5 min); after clearing codes it still asks
             // readiness, freeze frame and the unit's ids come along on OBD-II
@@ -471,13 +491,14 @@ fun DtcScreen() {
                 if (!partly) CodeJournal.readByHand(tcu, r)
             }
             busy = false
-            if (unitTcu == tcu) status = when {
+            if (unitTcu == side) status = when {
                 r == null -> if (tcu) "Блок АКПП не ответил на чтение ошибок" else "Не удалось прочитать (нет связи с ЭБУ)"
                 !obdMode && init == null -> if (tcu) "Блок АКПП не ответил" else "Нет связи с ЭБУ"
                 !obdMode && defs.isEmpty() -> "Блок не сообщает, где хранит коды ошибок"
                 obdMode && DtcRepo.obdPendingMissed -> DtcRepo.partStatus(r.size)
+                shared && shown!!.isEmpty() && r.isNotEmpty() -> GEARBOX_CLEAN
                 r.isEmpty() -> "Ошибок нет"
-                else -> "Найдено: ${r.size}"
+                else -> "Найдено: ${shown!!.size}"
             }
         }
     }
@@ -521,7 +542,7 @@ fun DtcScreen() {
             if (obdMode) vinMake?.let { T(if (it.isEmpty()) " " else "Марка по VIN: $it", 13.sp, C.Sub) }
             if (obdMode) T("Режим OBD-II: стандартные коды, АКПП недоступна", 13.sp, C.Sub)
             else if (init != null) T(
-                (if (init!!.supports(37, 7)) "Коды Subaru (2-значные)" else "Коды OBD-II") + ", в таблице: ${defs.size}", 13.sp, C.Sub,
+                (if (init!!.supports(37, 7)) "Коды Subaru (2-значные)" else "Коды OBD-II") + ", в таблице: ${if (shared) defs.count { DtcRepo.ofGearbox(it.code) } else defs.size}", 13.sp, C.Sub,
             )
             Spacer(Modifier.height(20.dp))
             ActionButton("Прочитать ошибки", !busy) { readNow() }
@@ -553,11 +574,15 @@ fun DtcScreen() {
             if (unitTcu) {
                 val tcu by Repo.tcu.collectAsState()
                 val tcuStatus by Repo.tcuStatus.collectAsState()
+                // a blinking lamp is read lit one time and dark the next: its line stays for a while after the last lit one
+                val lit = tcu?.atfLamp == true || tcu?.diagLamp == true
+                var lamp by remember { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(lit) { if (!lit) kotlinx.coroutines.delay(60_000); lamp = lit }
                 if (tcuInit == null && tcuStatus.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    T(tcuStatus, 12.sp, C.Orange)
+                    T(tcuStatus, 12.sp, if (shared) C.Sub else C.Orange)
                 }
-                if (tcu?.atfLamp == true || tcu?.diagLamp == true) {
+                if (lit || lamp) {
                     Spacer(Modifier.height(8.dp))
                     T("Лампа AT OIL TEMP горит. Горит постоянно — перегрев ATF. Мигает после пуска (16 вспышек) — блок " +
                         "АКПП записал неисправность: прочитайте ошибки здесь.", 12.sp, C.Orange)
@@ -571,7 +596,7 @@ fun DtcScreen() {
                 TcuResetSection()
             }
             Spacer(Modifier.weight(1f))
-            if (unitTcu) T("Сброс ошибок АКПП стирает коды и поправки (Adjustments), адаптации переключений, как и в FreeSSM, " +
+            if (unitTcu && !shared) T("Сброс ошибок АКПП стирает коды и поправки (Adjustments), адаптации переключений, как и в FreeSSM, " +
                 "сбрасываются отдельно. После сброса выключите зажигание на 5–10 с.", 11.sp, C.Sub)
             else T("Сброс стирает и адаптации ЭБУ (топливные коррекции, обучение детонации и холостого хода). После сброса выключите зажигание на 5–10 с.", 11.sp, C.Sub)
         }
@@ -596,7 +621,7 @@ fun DtcScreen() {
                 if (none) item { DtcEmpty(read = hits != null, busy = busy, status = status, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)) }
                 items(hits ?: emptyList()) { h ->
                     // set on this ROM for nothing: shown, for the unit does say it, but not as a fault
-                    val idle = h.current && kg.forester.sg.data.FalseCodes.known(init?.romId ?: CodeJournal.car(), unitTcu, h.def.tmpAddr, h.def.bit)
+                    val idle = h.current && kg.forester.sg.data.FalseCodes.known(init?.romId ?: CodeJournal.car(), dest == SsmClient.TCU, h.def.tmpAddr, h.def.bit)
                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         T(h.def.code, 15.sp, if (idle) C.Sub else C.Orange, FontWeight.Bold, Modifier.weight(DtcColumns[0]))
                         Column(Modifier.weight(DtcColumns[1]).padding(end = 8.dp)) {
@@ -606,7 +631,7 @@ fun DtcScreen() {
                             val twoDigit = !h.def.code.startsWith("P") && !h.def.code.startsWith("U") && !h.def.code.startsWith("C") && !h.def.code.startsWith("B")
                             if (hintsRead && !idle) DtcRepo.hint(ctx, h.def.code, unitTcu, twoDigit)?.let { T("Что проверить: $it", 12.sp, C.Text) }
                             // the transmission unit's codes are Subaru's own: no standard details for them
-                            if (!unitTcu && !twoDigit) ObdexDetails(h.def.code)
+                            if (dest == SsmClient.ECU && !twoDigit) ObdexDetails(h.def.code)
                             if (obdMode && !h.memorized) T("Ожидает подтверждения: ЭБУ заметил сбой, но ещё не записал его как ошибку", 12.sp, C.Sub)
                         }
                         T(if (h.current) "да" else "—", 14.sp, if (h.current && !idle) C.Red else C.Sub, modifier = Modifier.weight(DtcColumns[2]))
@@ -652,7 +677,9 @@ fun DtcScreen() {
             text = {
                 Text(
                     // FreeSSM's level 1 on the transmission: codes and adjustments, the learned values stay (ClearMemoryDlg)
-                    if (unitTcu) "Блок АКПП сотрёт коды ошибок и вернёт к заводским поправки (Adjustments в FreeSSM), если их меняли. " +
+                    if (shared) "Коробкой управляет блок двигателя: вместе с её кодами он сотрёт и свои, и адаптации (топливные коррекции, " +
+                        "обучение холостого хода). Первые километры двигатель может работать чуть иначе, пока ЭБУ заново обучится."
+                    else if (unitTcu) "Блок АКПП сотрёт коды ошибок и вернёт к заводским поправки (Adjustments в FreeSSM), если их меняли. " +
                         "Адаптации переключений, по FreeSSM и инструкции Subaru, стирает только «Clear Memory 2»: кнопка «Сбросить адаптации АКПП»."
                     else "ЭБУ сотрёт коды ошибок и сбросит адаптации (топливные коррекции, обучение холостого хода). Первые километры двигатель может работать чуть иначе, пока ЭБУ заново обучится."
                 )
@@ -684,6 +711,9 @@ fun DtcScreen() {
     }
 }
 
+/** The unit that runs both keeps codes, and none of them is the gearbox's. */
+private const val GEARBOX_CLEAN = "У коробки ошибок нет"
+
 /** The code table's place while it has no codes: not read yet ([read] false), reading, or read and clean. */
 @Composable
 private fun DtcEmpty(read: Boolean, busy: Boolean, status: String, modifier: Modifier) {
@@ -709,6 +739,7 @@ private fun DtcEmpty(read: Boolean, busy: Boolean, status: String, modifier: Mod
         T(
             when {
                 busy -> "Спрашиваем блок, это несколько секунд"
+                status == GEARBOX_CLEAN -> "Блок двигателя хранит и коды коробки, сейчас их нет. Двигательные коды есть: они на стороне двигателя"
                 clean -> "Блок не хранит ни одного кода ошибки"
                 read || !status.startsWith("Нажмите") -> status
                 else -> "Нажмите «Прочитать ошибки» слева: найденные коды появятся здесь, с описанием и подсказкой, что проверить"

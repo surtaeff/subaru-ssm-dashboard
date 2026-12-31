@@ -39,6 +39,7 @@ private fun resetLine(): TcuReset.Line {
         otherTester = t?.passive == true,
         connected = t != null && Repo.link.value == LinkState.CONNECTED,
         tcu = Repo.tcuInit.value,
+        inEngine = Repo.tcuShared.value,
         rpm = live.rpm,
         speedKmh = live.speedKmh,
         range = Repo.tcu.value?.range,

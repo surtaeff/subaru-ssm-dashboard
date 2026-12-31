@@ -984,10 +984,11 @@ class EngineGuard {
         alarmWatch.keep(list.mapTo(HashSet()) { it.id }).forEach { Alerts.clear("custom$it") }
         // the first seconds after the start: the oil pressure is still coming up
         val runs = engineOnSince > 0L && now - engineOnSince > 5000L
-        for (a in list) {
+        for (kept in list) {
             // an old value is neither over its limit for longer nor back: it waits for the next full read
-            if (fresh != null && !DynoPoll.isFresh(a.metric, fresh)) continue
-            val ind = kg.forester.sg.ui.Metrics.of(a.metric, avail.orEmpty())
+            if (fresh != null && !DynoPoll.isFresh(kept.metric, fresh)) continue
+            val ind = kg.forester.sg.ui.Metrics.of(kept.metric, avail.orEmpty())
+            val a = ind?.alarmNow(kept) ?: kept
             val otherUnit = ind != null && ind.unit != a.unit
             if (!a.on || otherUnit || (a.running && !runs)) {
                 if (alarmWatch.rest(a) == kg.forester.sg.data.AlarmWatch.Event.CLEAR) Alerts.clear("custom${a.id}")
@@ -1011,7 +1012,7 @@ class EngineGuard {
         const val TARGET_FRESH_MS = 3_000L
 
         /** Where [Repo.tableRange] keeps a value: with its unit, so a range in miles isn't read as kilometres. */
-        fun tableKey(ind: kg.forester.sg.ui.Indicator): String = "${ind.id}@${ind.unit}"
+        fun tableKey(ind: kg.forester.sg.ui.Indicator): String = "${ind.id}@${if (ind.mixture && kg.forester.sg.data.Mixture.lambda) "λ" else ind.unit}"
 
         /**
          * One sample of every value whose trip min / max / average is kept (Repo.tripRange, Repo.tripAvg), by card id: the

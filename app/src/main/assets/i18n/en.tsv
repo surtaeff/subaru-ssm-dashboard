@@ -287,7 +287,7 @@ MP-T: в ровном круизе скважность небольшая, ра
 Расширенные параметры есть не для всех прошивок. Если ЭБУ какой-то не отдаёт, рядом появится пометка, а остальные продолжат работать.	Extended parameters don't exist for all firmwares. If the ECU doesn't give one, a mark appears next to it and the rest keep working.
 Выбранные параметры	Selected parameters
 Текущее значение, минимум и максимум отмеченных параметров с момента подключения.	Current value, minimum and maximum of the ticked parameters since connecting.
-Минимум и максимум считаются здесь, пока открыт экран; «Сбросить мин/макс» начинает заново. Две кнопки рядом с заголовком меняют вид: таблица или дашборд из плиток, полоска внизу плитки показывает, где значение сейчас между минимумом и максимумом.	Minimum and maximum are counted here while the screen is open; “Reset min/max” starts over. The two buttons beside the title change the view: a table or a dashboard of tiles; the bar at the bottom of a tile shows where the value is now between its minimum and maximum.
+Минимум и максимум считаются здесь, пока открыт экран; «Сбросить мин/макс» (круговая стрелка) начинает заново. Две кнопки рядом с заголовком меняют вид: таблица или дашборд из плиток, полоска внизу плитки показывает, где значение сейчас между минимумом и максимумом. Кнопка со стрелками открывает панель на весь экран, без меню: плитки становятся крупнее, чтобы все отмеченные были видны сразу. Двумя пальцами плитки делаются больше или меньше; нажмите «Дашборд» ещё раз, и размер снова подберётся сам.	Minimum and maximum are counted here while the screen is open; “Reset min/max” (the round arrow) starts over. The two buttons beside the title change the view: a table or a dashboard of tiles; the bar at the bottom of a tile shows where the value is now between its minimum and maximum. The button with arrows opens the panel over the whole screen, without the menu: the tiles grow so that all the ticked ones are seen at once. Two fingers make the tiles larger or smaller; tap “Dashboard” once more and the size is chosen for you again.
 Переключатели показываются как «вкл/выкл».	Switches show as “on/off”.
 Коды ошибок	Trouble codes
 Чтение и сброс кодов неисправностей двигателя или АКПП.	Reading and clearing engine or transmission trouble codes.
@@ -2471,6 +2471,7 @@ SCK ({}) и MOSI ({}) у шины SPI свои, RES к пину RST платы	S
 учится	learning
 Таблица	Table
 Дашборд	Dashboard
+Свернуть	Exit full screen
 снижен	lowered
 низкий	low
 сейчас	now
@@ -8018,7 +8019,12 @@ ROM {}: IAM читается по стандартному адресу {}	ROM {
 // ecuflash/FlashRules.kt
 напряжение # В, а нужно хотя бы #: зарядите аккумулятор и снимите зарядное, при записи его быть не должно	the voltage is # V and at least # is needed: charge the battery, then take the charger off, it must not be on during a write
 // service/EcuService.kt
-Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя	No separate transmission unit: the engine unit runs the gearbox. Read the codes on the engine's side
+Отдельного блока АКПП нет: коробкой управляет блок двигателя, её ошибки он хранит вместе со своими	No separate transmission unit: the engine unit runs the gearbox and keeps its codes among its own
+Коробкой управляет блок двигателя: отдельно её адаптации здесь не сбрасываются	The engine unit runs the gearbox: its learned values can't be reset on their own here
+Коды двигателя и коробки у этого блока общие, двузначные: читайте их на стороне двигателя	This unit's engine and gearbox codes are shared two-digit ones: read them on the engine's side
+Коробкой управляет блок двигателя: вместе с её кодами он сотрёт и свои, и адаптации (топливные коррекции, обучение холостого хода). Первые километры двигатель может работать чуть иначе, пока ЭБУ заново обучится.	The engine unit runs the gearbox: with its codes it will erase its own too, and the learned values (fuel trims, idle learning). For the first kilometres the engine may run a little differently while the ECU learns again.
+У коробки ошибок нет	No gearbox codes
+Блок двигателя хранит и коды коробки, сейчас их нет. Двигательные коды есть: они на стороне двигателя	The engine unit keeps the gearbox's codes too, and there are none now. There are engine codes: they are on the engine's side
 // ssm/RomProbe.kt
 {}: адрес {} известен по таким же блокам, чтением на этом ЭБУ он проверен. Сверьте значение с другой программой. {}	{}: the address {} is known from ECUs of this kind and was checked by reading it on this one. Check the value against another program. {}
 // ui/EcuDefsUi.kt

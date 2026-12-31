@@ -47,6 +47,7 @@ object TcuReset {
         SHARED("Включено «На линии другой прибор»: приложение ничего не шлёт на K-линию"),
         OTHER_TESTER("На K-линии работает другой прибор: дождитесь, пока он замолчит"),
         NO_LINK("Нет связи с машиной"),
+        IN_ENGINE("Коробкой управляет блок двигателя: отдельно её адаптации здесь не сбрасываются"),
         NO_TCU("Блок АКПП не ответил по SSM"),
         NO_CM2("Этот блок АКПП не сообщает о «Clear Memory 2»: FreeSSM для него этот сброс тоже не предлагает"),
         MOVING("Остановите машину"),
@@ -65,6 +66,8 @@ object TcuReset {
         val otherTester: Boolean = false,
         val connected: Boolean = true,
         val tcu: EcuInit? = null,
+        /** The engine unit runs the transmission too: nobody at 0x18 to ask. */
+        val inEngine: Boolean = false,
         val rpm: Int? = null,
         val speedKmh: Int? = null,
         /** [TcuSnapshot.range]: "P/N", "R", "D"… */
@@ -84,6 +87,7 @@ object TcuReset {
         l.shared -> Block.SHARED
         l.otherTester -> Block.OTHER_TESTER
         !l.connected -> Block.NO_LINK
+        l.inEngine -> Block.IN_ENGINE
         l.tcu == null -> Block.NO_TCU
         !supported(l.tcu) -> Block.NO_CM2
         (l.speedKmh ?: 0) > 0 -> Block.MOVING

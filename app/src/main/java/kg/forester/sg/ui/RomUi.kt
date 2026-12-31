@@ -672,7 +672,7 @@ private enum class Typing(val title: String, val field: String) {
 private fun unit(a: RomAxis): String = a.scaling?.units?.takeIf(String::isNotEmpty)?.let { ", $it" }.orEmpty()
 
 /** Two fingers apart or together: [by] gets the change; with one finger down nothing is taken from what is under it. */
-private fun Modifier.pinch(by: (Float) -> Unit): Modifier = composed {
+internal fun Modifier.pinch(by: (Float) -> Unit): Modifier = composed {
     val latest by rememberUpdatedState(by)
     pointerInput(Unit) {
         awaitEachGesture {

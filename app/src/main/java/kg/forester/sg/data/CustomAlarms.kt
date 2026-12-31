@@ -68,6 +68,25 @@ object CustomAlarms {
         return list.map { if (it.metric == "iamV" && it.unit == from) it.copy(limit = it.limit * k, hyst = it.hyst * k, unit = to) else it }
     }
 
+    /** No engine runs at λ 4 or at an AFR of 4: a mixture's line without a unit tells by it which of the two it is. */
+    private const val LAMBDA_OR_AFR = 4f
+
+    /**
+     * [a], a line on the mixture, in the unit the mixture is shown in now ([unit], "" on the cards named AFR): «Смесь» may
+     * have been switched since, and up to beta48 a parameter RomRaider lists in λ had its line in λ beside an AFR. Taken as
+     * it was, «AFR over 13» would be judged against 0.88 and never speak. A line in any other unit stays as it is.
+     */
+    fun inMixture(a: CustomAlarm, unit: String, lambda: Boolean = Mixture.lambda): CustomAlarm {
+        val was = when {
+            Mixture.isLambdaUnit(a.unit) -> true
+            Mixture.isAfrUnit(a.unit) -> false
+            a.unit.isEmpty() -> a.limit < LAMBDA_OR_AFR
+            else -> return a
+        }
+        val k = if (was == lambda) 1f else if (lambda) 1 / Mixture.STOICH else Mixture.STOICH
+        return if (k == 1f && a.unit == unit) a else a.copy(limit = a.limit * k, hyst = a.hyst * k, unit = unit)
+    }
+
     fun nextId(list: List<CustomAlarm>): Int = (list.maxOfOrNull { it.id } ?: 0) + 1
 
     /** What the driver typed as a number: a comma is a point; null when it is none. */

@@ -48,7 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Activity
+import com.composables.icons.lucide.Maximize2
+import com.composables.icons.lucide.Minimize2
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Table
 import com.composables.icons.lucide.X
@@ -79,6 +82,32 @@ internal fun sensorLevel(low: Double?, now: Double?, high: Double?): Float? {
     if (low == null || now == null || high == null || now.isNaN() || high <= low) return null
     return ((now - low) / (high - low)).coerceIn(0.0, 1.0).toFloat()
 }
+
+/** How [boardFit] lays the tiles out: [across] in a row, [down] rows of them (0: more than the screen holds, they scroll), each [scale] times its usual size. */
+internal data class BoardFit(val across: Int, val down: Int, val scale: Float)
+
+/**
+ * The board over the whole screen: [n] tiles as large as lets all of them be seen at once in [width] × [height], up to
+ * [BOARD_MOST] times the usual [tileW] × [tileH] with [gap] between. More than fit at the usual size keep it and scroll.
+ */
+internal fun boardFit(n: Int, width: Float, height: Float, tileW: Float, tileH: Float, gap: Float): BoardFit {
+    val most = maxOf(1, ((width + gap) / (tileW + gap)).toInt())
+    val best = (1..most).map { across ->
+        val down = (n + across - 1) / across
+        BoardFit(across, down, minOf((width - gap * (across - 1)) / across / tileW, (height - gap * (down - 1)) / down / tileH))
+    }.maxBy { it.scale }
+    return if (best.scale < 1f) BoardFit(most, 0, 1f) else best.copy(scale = best.scale.coerceAtMost(BOARD_MOST))
+}
+
+/** The board with its tiles [scale] times the usual size, as many across as the width takes; what is past the height scrolls. */
+internal fun boardOf(scale: Float, width: Float, tileW: Float, gap: Float): BoardFit =
+    BoardFit(maxOf(1, ((width + gap) / (tileW * scale + gap)).toInt()), 0, scale)
+
+/** The size after a pinch by [z]: from what is [shown], within what can be read and still says more than one value. */
+internal fun boardPinched(shown: Float, z: Float): Float = (shown * z).coerceIn(BOARD_LEAST, BOARD_MOST)
+
+private const val BOARD_LEAST = 0.6f
+private const val BOARD_MOST = 3f
 
 /** The table of what is ticked, its head and its rows: the name, the lowest, now, the highest, the unit; [SensorGap] between. */
 internal val SensorColumns = listOf(2.3f, 0.8f, 0.9f, 0.8f, 0.8f)
@@ -128,6 +157,10 @@ fun SensorsScreen() {
         val next = if (on) watch - id else watch + id
         if (demo) demoWatch = next else s.watchIds = next
     }
+    // one of the panels over the whole screen, without the menu: «list» on the left or «chosen» on the right; "" is both
+    var whole by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler(enabled = whole.isNotEmpty()) { whole = "" }
+    if (whole.isNotEmpty()) WholeScreen()
     var filter by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
     // the demo's marks are not the car's
@@ -148,7 +181,7 @@ fun SensorsScreen() {
     LaunchedEffect(distrust) { distrust.forEach { mins.remove(it); maxs.remove(it) } }
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 12.dp) {
+        if (whole != "chosen") Panel(Modifier.weight(1f).fillMaxHeight(), padding = 12.dp) {
             var own by remember { mutableStateOf(false) }
             var searching by remember { mutableStateOf(false) }
             val q = query.trim().lowercase()
@@ -177,6 +210,7 @@ fun SensorsScreen() {
                         Spacer(Modifier.width(4.dp))
                         IconTap(Lucide.Search, "Поиск", { searching = true }, side = HEAD_TAP)
                         IconTap(Lucide.Plus, "Свой адрес", { own = true }, side = HEAD_TAP)
+                        WholeTap(whole == "list") { whole = if (whole == "list") "" else "list" }
                         InfoButton("Все параметры ЭБУ")
                     }
                 }
@@ -207,10 +241,12 @@ fun SensorsScreen() {
                         if (obd) ObdbPanel()
                     }
                 }
-                items(shown, key = { it.id + it.target }) { p ->
+                // over the whole screen two of them stand in a row
+                val across = if (whole == "list") 2 else 1
+                items(shown.chunked(across), key = { it.first().id + it.first().target }) { pair -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp)) { pair.forEach { p ->
                     val on = p.id in watch
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                             .clickable { tick(p.id, on) }
                             .heightIn(min = 40.dp).padding(vertical = 3.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -232,30 +268,51 @@ fun SensorsScreen() {
                         // two parameters can have one name: the id tells them apart, as in RomRaider's own list
                         T(listOfNotNull(p.id, if (p.target == 2) "АКПП" else null, p.shownUnit.ifEmpty { null }).joinToString(" · "), 11.sp, C.Sub, maxLines = 1)
                     }
-                }
+                }; if (pair.size < across) Spacer(Modifier.weight(1f)) } }
             }
         }
-        Panel(Modifier.weight(1.25f).fillMaxHeight()) {
+        if (whole != "list") Panel(Modifier.weight(1.25f).fillMaxHeight()) {
             val stacked = LocalCar.current.small
             val ticked = avail.filter { it.id in watch }
             var tiles by remember { mutableStateOf(s.sensorsTiles) }
+            val alone = whole == "chosen"
+            var pinched by remember(alone) { mutableStateOf(s.sensorsScale(alone)) }
+            LaunchedEffect(alone, pinched) {
+                if (pinched == s.sensorsScale(alone)) return@LaunchedEffect
+                kotlinx.coroutines.delay(300)
+                s.setSensorsScale(alone, pinched)
+            }
             val title: @Composable () -> Unit = { PanelTitle(Lucide.Activity, "Выбранные параметры") {
                 ViewTap(Lucide.Table, "Таблица", !tiles) { tiles = false; s.sensorsTiles = false }
                 Spacer(Modifier.width(4.dp))
-                ViewTap(Lucide.LayoutGrid, "Дашборд", tiles) { tiles = true; s.sensorsTiles = true }
-                Spacer(Modifier.width(8.dp))
-                Box(
+                // once more on the board itself: the size is the app's again
+                ViewTap(Lucide.LayoutGrid, "Дашборд", tiles) { if (tiles) pinched = 0f; tiles = true; s.sensorsTiles = true }
+                Spacer(Modifier.width(4.dp))
+                // in words where there is room: beside the list they pushed the buttons to a line of their own
+                if (alone) Box(
                     Modifier.clip(RoundedCornerShape(8.dp)).background(C.CardHi)
                         .clickable { mins.clear(); maxs.clear() }.padding(horizontal = 10.dp, vertical = 6.dp),
                 ) { T("Сбросить мин/макс", 12.sp, C.Sub) }
-                Spacer(Modifier.width(6.dp))
+                else IconTap(Lucide.RotateCcw, "Сбросить мин/макс", { mins.clear(); maxs.clear() }, side = HEAD_TAP)
+                WholeTap(alone) { whole = if (alone) "" else "chosen" }
             } }
             if (tiles && ticked.isNotEmpty()) {
                 title()
                 Spacer(Modifier.height(8.dp))
+                // the size on the screen now, which a pinch goes on from
+                val shown = remember { floatArrayOf(1f) }
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).pinch { z -> pinched = boardPinched(shown[0], z) }) {
+                val tileW = roomFor(110.dp, 13f)
+                val tileH = tileHeight()
+                val fit = if (alone && pinched <= 0f) boardFit(ticked.size, maxWidth.value, maxHeight.value, tileW.value, tileH.value, TileGap.value)
+                    else boardOf(if (pinched > 0f) pinched else 1f, maxWidth.value, tileW.value, TileGap.value)
+                val scale = fit.scale
+                androidx.compose.runtime.SideEffect { shown[0] = scale }
+                // all of them on one screen: the rows share its height; up to the largest scale a few tiles don't stretch over it
+                val least = if (fit.down == 0) 0.dp else minOf((maxHeight - TileGap * (fit.down - 1)) / fit.down, tileH * scale * 1.3f)
                 LazyVerticalGrid(
-                    GridCells.Adaptive(roomFor(190.dp, 13f)), Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                    GridCells.Fixed(fit.across), Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(TileGap), verticalArrangement = Arrangement.spacedBy(TileGap),
                 ) {
                     gridItems(ticked, key = { "t" + it.id + it.target }) { p ->
                         val note = when {
@@ -263,8 +320,9 @@ fun SensorsScreen() {
                             p.id !in answered && init != null -> "ЭБУ не отдаёт этот параметр"
                             else -> null
                         }
-                        SensorTile(p, values, mins, maxs, note)
+                        SensorTile(p, values, mins, maxs, note, scale, least)
                     }
+                }
                 }
             } else ListWithHead({
             title()
@@ -321,27 +379,53 @@ fun SensorsScreen() {
 /** The buttons above the list: lower than the parked 56 dp, the list needs the room more. */
 private val HEAD_TAP = 44.dp
 
+/** While it is there the menu, the header and the bottom bar leave their room to one panel; a warning still shows at the bottom. */
+@Composable
+private fun WholeScreen() = androidx.compose.runtime.DisposableEffect(Unit) {
+    Repo.logOpen.value = true
+    Repo.panelWhole.value = true
+    onDispose { Repo.logOpen.value = false; Repo.panelWhole.value = false }
+}
+
+/** A panel's button for the whole screen and back. */
+@Composable
+private fun WholeTap(on: Boolean, onClick: () -> Unit) =
+    IconTap(if (on) Lucide.Minimize2 else Lucide.Maximize2, if (on) "Свернуть" else "На весь экран", onClick, side = HEAD_TAP)
+
+private val TileGap = 8.dp
+
+/** A tile's height at the usual size: two lines of the name, the reading, the bar and what is around them. */
+@Composable
+private fun tileHeight() = LocalCar.current.let { it.secondary.lineDp() * 2.2f + it.value.lineDp() } + 22.dp
+
 /** One of the two looks of what is ticked. */
 @Composable
 private fun ViewTap(icon: ImageVector, name: String, on: Boolean, onClick: () -> Unit) =
     IconTap(icon, name, onClick, tint = if (on) C.activeText(C.Violet) else C.Sub, side = HEAD_TAP,
         background = if (on) C.activeFill(C.Purple.copy(alpha = 0.28f)) else C.idleFill(C.CardHi))
 
-/** A ticked parameter on the board: its name and unit, the reading, the lowest and the highest, and where it stands between them. */
+/** A ticked parameter on the board: its name and unit, the reading, the lowest and the highest, and where it stands between them; [scale] times the usual size and at least [least] high. */
 @Composable
-private fun SensorTile(p: RrParam, values: State<Map<String, Double>>, mins: Map<String, Double>, maxs: Map<String, Double>, note: String?) {
+private fun SensorTile(p: RrParam, values: State<Map<String, Double>>, mins: Map<String, Double>, maxs: Map<String, Double>, note: String?, scale: Float, least: androidx.compose.ui.unit.Dp) {
     val car = LocalCar.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.CardHi).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    val small = car.secondary * scale
+    val large = car.value * scale
+    // three tiles in a row of half a screen: a long name or number gets smaller before it is cut
+    val floor = small * 0.65f
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = least).clip(RoundedCornerShape(12.dp)).background(C.CardHi).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
         // two lines for every name, so the tiles of a row are of one height
-        FitText(listOf(p.name, p.shownUnit).filter { it.isNotEmpty() }.joinToString(", "), car.secondary,
-            Modifier.fillMaxWidth().height(car.secondary.lineDp() * 2.2f), C.Sub, maxLines = 2)
-        Row(Modifier.fillMaxWidth().height(car.value.lineDp()), verticalAlignment = Alignment.CenterVertically) {
-            if (note != null) FitText(note, car.secondary, Modifier.weight(1f), C.Orange, maxLines = 2)
+        FitText(listOf(p.name, p.shownUnit).filter { it.isNotEmpty() }.joinToString(", "), small,
+            Modifier.fillMaxWidth().height(small.lineDp() * 2.2f), C.Sub, min = floor, maxLines = 2)
+        Row(Modifier.fillMaxWidth().height(large.lineDp()), verticalAlignment = Alignment.CenterVertically) {
+            if (note != null) FitText(note, small, Modifier.weight(1f), C.Orange, min = floor, maxLines = 2)
             else {
-                NowText(p, values, "", Modifier.weight(1.5f), car.value)
+                NowText(p, values, "", Modifier.weight(1.5f), large, floor)
                 Column(Modifier.weight(1f)) {
-                    MarkText(p, maxs, Modifier.fillMaxWidth())
-                    MarkText(p, mins, Modifier.fillMaxWidth())
+                    MarkText(p, maxs, Modifier.fillMaxWidth(), "↑ ", small, floor)
+                    MarkText(p, mins, Modifier.fillMaxWidth(), "↓ ", small, floor)
                 }
             }
         }
@@ -358,16 +442,17 @@ private fun SensorTile(p: RrParam, values: State<Map<String, Double>>, mins: Map
 
 /** The reading of [p], at the pace the eye reads digits. */
 @Composable
-private fun NowText(p: RrParam, values: State<Map<String, Double>>, unit: String, m: Modifier, size: TextUnit = LocalCar.current.secondary) {
+private fun NowText(p: RrParam, values: State<Map<String, Double>>, unit: String, m: Modifier, size: TextUnit = LocalCar.current.secondary, least: TextUnit = size) {
     val text by rememberDigits { p.shownText(values.value[p.id]) + unit }
     // one the ECU doesn't stream is read now and then: dimmed until its next read
     val old by remember(p) { derivedStateOf { values.value.let { p.target != 2 && kg.forester.sg.data.RrAge.old(p.id) } } }
-    FitText(text, size, m, C.Text.aged(old), FontWeight.SemiBold)
+    if (least == size) FitText(text, size, m, C.Text.aged(old), FontWeight.SemiBold)
+    else FitText(text, size, m, C.Text.aged(old), FontWeight.SemiBold, min = least)
 }
 
-/** Its lowest or highest in [marks]. */
+/** Its lowest or highest in [marks], after [sign]. */
 @Composable
-private fun MarkText(p: RrParam, marks: Map<String, Double>, m: Modifier) {
-    val text by remember(p, marks) { derivedStateOf { p.shownText(marks[p.id]) } }
-    FitText(text, LocalCar.current.secondary, m, C.Sub)
+private fun MarkText(p: RrParam, marks: Map<String, Double>, m: Modifier, sign: String = "", size: TextUnit = LocalCar.current.secondary, least: TextUnit = size) {
+    val text by remember(p, marks) { derivedStateOf { sign + p.shownText(marks[p.id]) } }
+    if (least == size) FitText(text, size, m, C.Sub) else FitText(text, size, m, C.Sub, min = least)
 }

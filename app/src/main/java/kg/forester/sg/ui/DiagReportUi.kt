@@ -131,7 +131,8 @@ private fun reportInput(ctx: Context, car: String): DiagReport.Input {
         vin = if (demo) "" else Repo.vin.value.ifEmpty { if (connected) "" else s.lastVin },
         mileage = runCatching { Maintenance.odometer() }.getOrNull()?.takeIf { !demo }?.let { tr(DistanceUnits.distanceText(it)) } ?: "",
         engine = read(false), gearbox = read(true),
-        hasGearbox = s.gearbox != "mt" && !obd && Repo.ssm1.value == null && !kg.forester.sg.data.CarKind.other.value,
+        // a unit that runs both gives the gearbox's codes among the engine's
+        hasGearbox = s.gearbox != "mt" && !Repo.tcuShared.value && !obd && Repo.ssm1.value == null && !kg.forester.sg.data.CarKind.other.value,
         obd = diag?.let(::obdLines).orEmpty(), live = live, journal = journal,
         memory = Repo.ssm1.value?.takeIf { !demo && (it.rom.dc.isEmpty() || it.rom.seen != null) }?.let { u ->
             val m = DtcRepo.lastSurvey?.takeIf { it.romId == u.romId }

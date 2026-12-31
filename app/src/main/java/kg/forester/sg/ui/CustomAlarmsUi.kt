@@ -41,8 +41,9 @@ internal fun CustomAlarmList() {
     val avail by Repo.rrAvailable.collectAsState()
     var editing by remember { mutableStateOf<CustomAlarm?>(null) }
     SettingHint("Любой параметр, свой порог и свой текст: баннер и голос, когда значение держится за порогом секунду")
-    list.forEach { a ->
-        val ind = Metrics.of(a.metric, avail)
+    list.forEach { kept ->
+        val ind = Metrics.of(kept.metric, avail)
+        val a = ind?.alarmNow(kept) ?: kept
         val paused = ind != null && ind.unit != a.unit
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

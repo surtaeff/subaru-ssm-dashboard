@@ -85,12 +85,23 @@ data class RrParam(
     /** [units] the Russian way for the screen (the CSV keeps RomRaider's). */
     val unitsRu: String get() = UNITS_RU[units.lowercase()] ?: units
 
-    /** [text] and the unit as the driver chose them: a speed or a distance from the ECU is said in miles. */
-    fun shownText(v: Double?): String =
+    /**
+     * The mixture, in λ or in AFR: RomRaider lists some of them in one first and some in the other (the asked-for E123 in
+     * λ, the map's E84 in AFR), and each is shown in the unit of the ECU's own AFR (kg.forester.sg.data.Mixture). A λ with
+     * no AFR beside it in the base is a diesel's or an OBD-II PID's, and stays λ.
+     */
+    val mixture: Boolean = kg.forester.sg.data.Mixture.isAfrUnit(unitsRu) ||
+        kg.forester.sg.data.Mixture.isLambdaUnit(units) && conversions.keys.any { kg.forester.sg.data.Mixture.isAfrUnit(UNITS_RU[it] ?: it) }
+
+    /** A value read in [units], as AFR where it is a [mixture] in λ; any other as it is. */
+    fun afr(v: Double): Double = if (mixture && kg.forester.sg.data.Mixture.isLambdaUnit(units)) v * kg.forester.sg.data.Mixture.STOICH else v
+
+    /** [text] and the unit as the driver chose them: a speed or a distance from the ECU is said in miles, the mixture in AFR or λ. */
+    fun shownText(v: Double?): String = if (mixture) text(v?.let { kg.forester.sg.data.Mixture.shown(afr(it).toFloat()).toDouble() }) else
         text(kg.forester.sg.data.DistanceUnits.kindOf(unitsRu)?.let { k -> v?.let { kg.forester.sg.data.DistanceUnits.shown(k, it.toFloat()).toDouble() } } ?: v,
             if (kg.forester.sg.data.DistanceUnits.bar && kg.forester.sg.data.DistanceUnits.kindOf(unitsRu) == kg.forester.sg.data.DistanceUnits.Kind.PRESSURE) 2 else 0)
 
-    val shownUnit: String get() = kg.forester.sg.data.DistanceUnits.unitShown(unitsRu)
+    val shownUnit: String get() = if (mixture) kg.forester.sg.data.Mixture.unit("AFR") else kg.forester.sg.data.DistanceUnits.unitShown(unitsRu)
 
     /** Value text with this parameter's format ("0.00" → 2 decimals). */
     fun text(v: Double?, moreDigits: Int = 0): String {

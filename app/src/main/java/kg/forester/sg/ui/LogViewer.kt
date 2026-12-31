@@ -251,6 +251,9 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
             // the file has it from 0 to 1 whatever the driver chose to see
             col != null && key == "iam" && kg.forester.sg.data.IamScale.sixteen -> LogSeries(key, col.title, "", col.group, v, holes).times(16f, kg.forester.sg.data.IamScale.OF16)
             col != null -> LogSeries(key, col.title.substringBefore(","), kg.forester.sg.data.DistanceUnits.kindOf(unit)?.let(kg.forester.sg.data.DistanceUnits::unit) ?: unit, col.group, shownValues(unit), holes, LogRole.ofKey(key))
+            // the mixture asked for, in the unit of the file's own AFR column, to be read beside it
+            param != null && param.mixture -> LogSeries(key, param.name, "AFR", if (param.target == 2) TICKED_TCU else TICKED_ECU,
+                FloatArray(v.size) { i -> if (v[i].isNaN()) v[i] else param.afr(v[i].toDouble()).toFloat() }, holes)
             // a RomRaider parameter ticked on «Датчики»: "P12 Name units"
             param != null -> LogSeries(key, param.name, param.shownUnit, if (param.target == 2) TICKED_TCU else TICKED_ECU, shownValues(param.unitsRu), holes)
             old != null -> LogSeries(key, old.second, old.third, TICKED_ECU, shownValues(old.third), holes)

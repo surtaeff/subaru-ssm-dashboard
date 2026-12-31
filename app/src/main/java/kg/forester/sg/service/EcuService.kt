@@ -2128,7 +2128,7 @@ class EcuService : Service() {
             val dynoSkip = handBits.skippingJunk(unsupported)
             var failures = 0
             var cycle = 0
-            tcuAddrs = null; tcuMisses = 0; tcuAnswered = false; tcuNoFwd = false; tcuInEngine = null
+            tcuAddrs = null; tcuMisses = 0; tcuAnswered = false; tcuNoFwd = false; tcuInEngine = null; Repo.tcuShared.value = false
             tcuNextTryMs = 0
             SsmTrace.polling = true
             // «fast poll» (K-line): the ECU sends the values by itself, three times as often; off for this connection
@@ -4151,12 +4151,13 @@ class EcuService : Service() {
             }
             // the shared unit's codes and memory are the engine's: as a transmission's of its own they would be read twice
             Repo.tcuInit.value = init.takeIf { tcuInEngine == null }
+            Repo.tcuShared.value = tcuInEngine != null
             if (tcuInEngine == null) tcuWatch.setup(init)
             tcuAtfOnly = Repo.settings.tcuAtfOnly
             addrs = tcuList(init)
             tcuAddrs = addrs
             Repo.tcuStatus.value = if (tcuInEngine == null) "АКПП: ROM ${init.romId}"
-                else "Отдельного блока АКПП нет: коробкой управляет блок двигателя. Ошибки читайте на стороне двигателя"
+                else "Отдельного блока АКПП нет: коробкой управляет блок двигателя, её ошибки он хранит вместе со своими"
         }
         if (addrs.isEmpty()) return
         val inEngine = tcuInEngine

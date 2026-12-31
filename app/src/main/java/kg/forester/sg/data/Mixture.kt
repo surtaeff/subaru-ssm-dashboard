@@ -43,6 +43,9 @@ object Mixture {
     /** A unit written as AFR (RomRaider's «estimated AFR», a CAN channel's «AFR»): such a value is the mixture. */
     fun isAfrUnit(units: String): Boolean = units.trim().equals("AFR", ignoreCase = true)
 
+    /** A unit written as λ (RomRaider's «lambda»). */
+    fun isLambdaUnit(units: String): Boolean = units.trim().let { it.equals("lambda", ignoreCase = true) || it == "λ" }
+
     /** The unit beside a mixture value: none for AFR (the name says it), «λ» for an AFR unit turned into lambda. */
     fun unit(afrUnit: String): String = if (lambda && isAfrUnit(afrUnit)) "λ" else afrUnit
 
