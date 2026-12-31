@@ -109,6 +109,45 @@ internal fun boardPinched(shown: Float, z: Float): Float = (shown * z).coerceIn(
 private const val BOARD_LEAST = 0.6f
 private const val BOARD_MOST = 3f
 
+/** A row of the table: its text [scale] times the usual size, [pad] above it and under it. */
+internal data class RowLook(val scale: Float, val pad: Float)
+
+/**
+ * A row [r] times as high as usual, its text a [line] high. Smaller ones give up the room around the text first and the
+ * text's own size after it; larger ones grow as a whole.
+ */
+internal fun rowLook(r: Float, line: Float): RowLook {
+    if (r >= 1f) return RowLook(r, ROW_PAD * r)
+    val high = r * (line + 2 * ROW_PAD)
+    val pad = (high - line) / 2
+    return if (pad >= ROW_PAD_LEAST) RowLook(1f, pad) else RowLook((high - 2 * ROW_PAD_LEAST) / line, ROW_PAD_LEAST)
+}
+
+/** The share of the usual height at which a row's text is [scale] times its size, 1 at most. */
+private fun rowShare(scale: Float, line: Float): Float = (line * scale + 2 * ROW_PAD_LEAST) / (line + 2 * ROW_PAD)
+
+/** The height of [n] rows, [notes] of them with a [note] under the name. */
+internal fun rowsHigh(n: Int, notes: Int, line: Float, note: Float, look: RowLook): Float =
+    n * (line * look.scale + 2 * look.pad) + notes * note * look.scale
+
+/**
+ * The table over the whole screen: the share of the usual height that shows all [n] rows in [height] at once, with the
+ * text [ROWS_FIT] of its size at the least. More than fit even so scroll: close rows, the text as large as ever.
+ */
+internal fun rowsFit(n: Int, notes: Int, height: Float, line: Float, note: Float): Float {
+    val least = rowShare(ROWS_FIT, line)
+    return generateSequence(1f) { it - 0.01f }.takeWhile { it >= least }
+        .firstOrNull { rowsHigh(n, notes, line, note, rowLook(it, line)) <= height } ?: rowShare(1f, line)
+}
+
+/** The share after a pinch by [z], from what is [shown]. */
+internal fun rowsPinched(shown: Float, z: Float, line: Float): Float = (shown * z).coerceIn(rowShare(BOARD_LEAST, line), ROWS_MOST)
+
+private const val ROW_PAD = 7f
+private const val ROW_PAD_LEAST = 2f
+private const val ROWS_FIT = 0.8f
+private const val ROWS_MOST = 2f
+
 /** The table of what is ticked, its head and its rows: the name, the lowest, now, the highest, the unit; [SensorGap] between. */
 internal val SensorColumns = listOf(2.3f, 0.8f, 0.9f, 0.8f, 0.8f)
 private val SensorGap = 10.dp
@@ -272,7 +311,7 @@ fun SensorsScreen() {
             }
         }
         if (whole != "list") Panel(Modifier.weight(1.25f).fillMaxHeight()) {
-            val stacked = LocalCar.current.small
+            val stacked = LocalCar.current.small && whole != "chosen"
             val ticked = avail.filter { it.id in watch }
             var tiles by remember { mutableStateOf(s.sensorsTiles) }
             val alone = whole == "chosen"
@@ -282,8 +321,20 @@ fun SensorsScreen() {
                 kotlinx.coroutines.delay(300)
                 s.setSensorsScale(alone, pinched)
             }
+            // the table's own size: a share of the usual height of its rows (rowLook), 0 = as the app lays them out
+            var rows by remember(alone) { mutableStateOf(s.sensorsScale(alone, table = true)) }
+            LaunchedEffect(alone, rows) {
+                if (rows == s.sensorsScale(alone, table = true)) return@LaunchedEffect
+                kotlinx.coroutines.delay(300)
+                s.setSensorsScale(alone, rows, table = true)
+            }
+            fun noteOf(p: RrParam): String? = when {
+                !demo && p.id in distrust -> ROM_WRONG
+                p.id !in answered && init != null -> "ЭБУ не отдаёт этот параметр"
+                else -> null
+            }
             val title: @Composable () -> Unit = { PanelTitle(Lucide.Activity, "Выбранные параметры") {
-                ViewTap(Lucide.Table, "Таблица", !tiles) { tiles = false; s.sensorsTiles = false }
+                ViewTap(Lucide.Table, "Таблица", !tiles) { if (!tiles) rows = 0f; tiles = false; s.sensorsTiles = false }
                 Spacer(Modifier.width(4.dp))
                 // once more on the board itself: the size is the app's again
                 ViewTap(Lucide.LayoutGrid, "Дашборд", tiles) { if (tiles) pinched = 0f; tiles = true; s.sensorsTiles = true }
@@ -315,61 +366,69 @@ fun SensorsScreen() {
                     horizontalArrangement = Arrangement.spacedBy(TileGap), verticalArrangement = Arrangement.spacedBy(TileGap),
                 ) {
                     gridItems(ticked, key = { "t" + it.id + it.target }) { p ->
-                        val note = when {
-                            !demo && p.id in distrust -> ROM_WRONG
-                            p.id !in answered && init != null -> "ЭБУ не отдаёт этот параметр"
-                            else -> null
-                        }
-                        SensorTile(p, values, mins, maxs, note, scale, least)
+                        SensorTile(p, values, mins, maxs, noteOf(p), scale, least)
                     }
                 }
                 }
-            } else ListWithHead({
+            } else {
+            val rowText = parkedSp(14f, LocalCar.current).sp
+            val noteText = parkedSp(11f, LocalCar.current).sp
+            val line = rowText.lineDp()
+            val shown = remember { floatArrayOf(1f) }
+            val pinching = Modifier.pinch { z -> rows = rowsPinched(shown[0], z, line.value) }
+            if (alone && ticked.isNotEmpty()) {
+                title()
+                Spacer(Modifier.height(4.dp))
+                TableHead()
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(pinching)) {
+                    // each row's height is rounded to a pixel: half of one spare for each, or the last is cut by a hair
+                    val room = maxHeight.value - ticked.size * 0.5f / androidx.compose.ui.platform.LocalDensity.current.density
+                    val notes = ticked.count { noteOf(it) != null }
+                    val noteLine = noteText.lineDp()
+                    val r = if (rows > 0f) rows else remember(ticked.size, notes, room, line, noteLine) { rowsFit(ticked.size, notes, room, line.value, noteLine.value) }
+                    androidx.compose.runtime.SideEffect { shown[0] = r }
+                    val look = rowLook(r, line.value)
+                    val state = rememberLazyListState()
+                    LazyColumn(Modifier.fillMaxSize().scrollCue(state, null), state = state) {
+                        items(ticked, key = { "w" + it.id + it.target }) { p ->
+                            // of a set height: what the count above goes by, a long name gets smaller in its line
+                            SensorRow(p, values, mins, maxs, noteOf(p), look, rowText, noteText, line)
+                        }
+                    }
+                }
+            } else {
+            val look = rowLook(if (rows > 0f) rows else 1f, line.value)
+            androidx.compose.runtime.SideEffect { shown[0] = if (rows > 0f) rows else 1f }
+            ListWithHead({
             title()
             Spacer(Modifier.height(8.dp))
             if (stacked) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 FitText("Мин", LocalCar.current.secondary, Modifier.weight(1f), C.Sub)
                 FitText("Сейчас", LocalCar.current.secondary, Modifier.weight(1.4f), C.Sub)
                 FitText("Макс", LocalCar.current.secondary, Modifier.weight(1f), C.Sub)
-            } else Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(SensorGap)) {
-                listOf("Параметр", "Мин", "Сейчас", "Макс", "Ед.").forEachIndexed { i, head ->
-                    FitText(head, LocalCar.current.secondary, Modifier.weight(SensorColumns[i]), C.Sub)
-                }
-            }
+            } else TableHead()
             if (ticked.isEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 T("Отметьте параметры слева. Они опрашиваются отдельным запросом и попадают в CSV-лог. " +
                     "На K-Line каждый параметр добавляет к циклу опроса примерно 15 мс, так что выбирайте нужное.", 13.sp, C.Sub)
             }
-            }) {
+            }, pinching) {
                 items(ticked, key = { "w" + it.id + it.target }) { p ->
-                    val reading = p.id in answered
                     if (stacked) {
                         // the numbers under the name: at this size of text, in a row with it, they went to «…»
-                        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-                            T(p.name, 14.sp, maxLines = 2)
-                            if (!demo && p.id in distrust) T(ROM_WRONG, 11.sp, C.Orange)
-                            else if (!reading && init != null) T("ЭБУ не отдаёт этот параметр", 11.sp, C.Orange)
+                        val size = LocalCar.current.secondary * look.scale
+                        Column(Modifier.fillMaxWidth().padding(vertical = look.pad.dp)) {
+                            RowName(p, noteOf(p), look.scale, rowText, noteText)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                MarkText(p, mins, Modifier.weight(1f))
-                                NowText(p, values, " " + p.shownUnit, Modifier.weight(1.4f))
-                                MarkText(p, maxs, Modifier.weight(1f))
+                                MarkText(p, mins, Modifier.weight(1f), size = size)
+                                NowText(p, values, " " + p.shownUnit, Modifier.weight(1.4f), size)
+                                MarkText(p, maxs, Modifier.weight(1f), size = size)
                             }
                         }
-                    } else Row(
-                        Modifier.fillMaxWidth().padding(vertical = 7.dp), Arrangement.spacedBy(SensorGap), Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(SensorColumns[0])) {
-                            T(p.name, 14.sp, maxLines = 2)
-                            if (!demo && p.id in distrust) T(ROM_WRONG, 11.sp, C.Orange)
-                            else if (!reading && init != null) T("ЭБУ не отдаёт этот параметр", 11.sp, C.Orange)
-                        }
-                        MarkText(p, mins, Modifier.weight(SensorColumns[1]))
-                        NowText(p, values, "", Modifier.weight(SensorColumns[2]))
-                        MarkText(p, maxs, Modifier.weight(SensorColumns[3]))
-                        FitText(p.shownUnit, LocalCar.current.secondary, Modifier.weight(SensorColumns[4]), C.Sub)
-                    }
+                    } else SensorRow(p, values, mins, maxs, noteOf(p), look, rowText, noteText, null)
                 }
+            }
+            }
             }
             T(if (old != null) "Определения параметров: FreeSSM и SelectMonitor (JECSScan)." else "Определения параметров: RomRaider (romraider.com), версия 370.", 10.sp, C.Sub)
         }
@@ -391,6 +450,48 @@ private fun WholeScreen() = androidx.compose.runtime.DisposableEffect(Unit) {
 @Composable
 private fun WholeTap(on: Boolean, onClick: () -> Unit) =
     IconTap(if (on) Lucide.Minimize2 else Lucide.Maximize2, if (on) "Свернуть" else "На весь экран", onClick, side = HEAD_TAP)
+
+@Composable
+private fun TableHead() = Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(SensorGap)) {
+    listOf("Параметр", "Мин", "Сейчас", "Макс", "Ед.").forEachIndexed { i, head ->
+        FitText(head, LocalCar.current.secondary, Modifier.weight(SensorColumns[i]), C.Sub)
+    }
+}
+
+/** A ticked parameter in the table; with [line], the height of a line at the usual size, the row is exactly as high as [rowsHigh] counts it. */
+@Composable
+private fun SensorRow(
+    p: RrParam, values: State<Map<String, Double>>, mins: Map<String, Double>, maxs: Map<String, Double>, note: String?,
+    look: RowLook, rowText: TextUnit, noteText: TextUnit, line: androidx.compose.ui.unit.Dp?,
+) {
+    val size = LocalCar.current.secondary * look.scale
+    // a pinched or a fitted number gets smaller before it is cut
+    val least = if (line == null && look.scale == 1f) size else size * 0.65f
+    val high = line?.let { it * look.scale + (if (note != null) noteText.lineDp() * look.scale else 0.dp) + (look.pad * 2).dp }
+    Row(
+        (if (high != null) Modifier.fillMaxWidth().height(high) else Modifier.fillMaxWidth()).padding(vertical = look.pad.dp),
+        Arrangement.spacedBy(SensorGap), Alignment.CenterVertically,
+    ) {
+        if (line == null) Column(Modifier.weight(SensorColumns[0])) { RowName(p, note, look.scale, rowText, noteText) }
+        else Column(Modifier.weight(SensorColumns[0])) {
+            val name = rowText * look.scale
+            FitText(p.name, name, Modifier.fillMaxWidth().height(line * look.scale), min = name * 0.65f)
+            if (note != null) FitText(note, noteText * look.scale, Modifier.fillMaxWidth(), C.Orange, min = noteText * look.scale * 0.65f)
+        }
+        MarkText(p, mins, Modifier.weight(SensorColumns[1]), size = size, least = least)
+        NowText(p, values, "", Modifier.weight(SensorColumns[2]), size, least)
+        MarkText(p, maxs, Modifier.weight(SensorColumns[3]), size = size, least = least)
+        FitText(p.shownUnit, size, Modifier.weight(SensorColumns[4]), C.Sub, min = least)
+    }
+}
+
+/** The name in up to two lines and what is wrong with the parameter, [scale] times the usual sizes: a pinch goes below the parked least. */
+@Composable
+private fun RowName(p: RrParam, note: String?, scale: Float, rowText: TextUnit, noteText: TextUnit) =
+    androidx.compose.runtime.CompositionLocalProvider(LocalTextFloor provides null) {
+        T(p.name, rowText * scale, maxLines = 2)
+        if (note != null) T(note, noteText * scale, C.Orange)
+    }
 
 private val TileGap = 8.dp
 

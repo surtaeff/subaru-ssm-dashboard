@@ -80,16 +80,26 @@ object TcuReset {
      * (4AT(diag): «ignition switch to ON (engine OFF)», «select lever to P range, and apply the parking brake»). Readings
      * the app does not have do not block.
      */
-    fun block(l: Line): Block? = when {
+    fun block(l: Line): Block? = lineBlock(l) ?: when {
+        l.inEngine -> Block.IN_ENGINE
+        l.tcu == null -> Block.NO_TCU
+        !supported(l.tcu) -> Block.NO_CM2
+        else -> carBlock(l)
+    }
+
+    /** What is wrong with the line, whatever is to be written to the unit. */
+    internal fun lineBlock(l: Line): Block? = when {
         l.demo -> Block.DEMO
         l.obd -> Block.OBD
         l.elm -> Block.ELM
         l.shared -> Block.SHARED
         l.otherTester -> Block.OTHER_TESTER
         !l.connected -> Block.NO_LINK
-        l.inEngine -> Block.IN_ENGINE
-        l.tcu == null -> Block.NO_TCU
-        !supported(l.tcu) -> Block.NO_CM2
+        else -> null
+    }
+
+    /** What the car is to do before a write. */
+    internal fun carBlock(l: Line): Block? = when {
         (l.speedKmh ?: 0) > 0 -> Block.MOVING
         (l.rpm ?: 0) > 0 -> Block.ENGINE
         l.range != null && l.range !in PARKED -> Block.RANGE
@@ -179,9 +189,9 @@ object TcuReset {
     // ---- the exchange ----
 
     /** The adjustments' raw values, null when the unit did not answer (before the clear FreeSSM stops then). */
-    fun readAdjustments(c: SsmClient, adj: List<Adjustment>, label: String = "before"): IntArray? {
+    fun readAdjustments(c: SsmClient, adj: List<Adjustment>, label: String = "before", dest: Int = SsmClient.TCU): IntArray? {
         if (adj.isEmpty()) return IntArray(0)
-        val raw = c.read(addresses(adj), SsmClient.TCU)
+        val raw = c.read(addresses(adj), dest)
         if (raw == null || raw.size < addresses(adj).size) {
             SsmTrace.log("TCU adjustments $label: no answer", keep = true)
             return null

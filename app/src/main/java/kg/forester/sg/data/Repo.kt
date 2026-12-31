@@ -576,9 +576,10 @@ class Settings private constructor(
         get() = p.getBoolean("sensorsTiles", false)
         set(v) = p.edit().putBoolean("sensorsTiles", v).apply()
 
-    /** The size its tiles were pinched to, beside the list or over the [whole] screen; 0 = as the app lays them out. */
-    fun sensorsScale(whole: Boolean): Float = p.getFloat(if (whole) "sensorsScaleWhole" else "sensorsScale", 0f)
-    fun setSensorsScale(whole: Boolean, v: Float) = p.edit().putFloat(if (whole) "sensorsScaleWhole" else "sensorsScale", v).apply()
+    /** The size its tiles, or the rows of the [table], were pinched to, beside the list or over the [whole] screen; 0 = as the app lays them out. */
+    fun sensorsScale(whole: Boolean, table: Boolean = false): Float = p.getFloat(sensorsScaleKey(whole, table), 0f)
+    fun setSensorsScale(whole: Boolean, v: Float, table: Boolean = false) = p.edit().putFloat(sensorsScaleKey(whole, table), v).apply()
+    private fun sensorsScaleKey(whole: Boolean, table: Boolean) = (if (table) "sensorsRows" else "sensorsScale") + if (whole) "Whole" else ""
 
     private fun str(k: String, d: String) = p.getString(k, d)!!
     private fun putStr(k: String, v: String) = p.edit().putString(k, v).apply()

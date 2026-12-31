@@ -287,11 +287,11 @@ MP-T: в ровном круизе скважность небольшая, ра
 Расширенные параметры есть не для всех прошивок. Если ЭБУ какой-то не отдаёт, рядом появится пометка, а остальные продолжат работать.	Extended parameters don't exist for all firmwares. If the ECU doesn't give one, a mark appears next to it and the rest keep working.
 Выбранные параметры	Selected parameters
 Текущее значение, минимум и максимум отмеченных параметров с момента подключения.	Current value, minimum and maximum of the ticked parameters since connecting.
-Минимум и максимум считаются здесь, пока открыт экран; «Сбросить мин/макс» (круговая стрелка) начинает заново. Две кнопки рядом с заголовком меняют вид: таблица или дашборд из плиток, полоска внизу плитки показывает, где значение сейчас между минимумом и максимумом. Кнопка со стрелками открывает панель на весь экран, без меню: плитки становятся крупнее, чтобы все отмеченные были видны сразу. Двумя пальцами плитки делаются больше или меньше; нажмите «Дашборд» ещё раз, и размер снова подберётся сам.	Minimum and maximum are counted here while the screen is open; “Reset min/max” (the round arrow) starts over. The two buttons beside the title change the view: a table or a dashboard of tiles; the bar at the bottom of a tile shows where the value is now between its minimum and maximum. The button with arrows opens the panel over the whole screen, without the menu: the tiles grow so that all the ticked ones are seen at once. Two fingers make the tiles larger or smaller; tap “Dashboard” once more and the size is chosen for you again.
+Минимум и максимум считаются здесь, пока открыт экран; «Сбросить мин/макс» (круговая стрелка) начинает заново. Две кнопки рядом с заголовком меняют вид: таблица или дашборд из плиток, полоска внизу плитки показывает, где значение сейчас между минимумом и максимумом. Кнопка со стрелками открывает панель на весь экран, без меню: плитки становятся крупнее, а строки таблицы плотнее, чтобы все отмеченные были видны сразу. Двумя пальцами и плитки, и строки делаются больше или меньше; нажмите «Дашборд» или «Таблица» ещё раз, и размер снова подберётся сам.	Minimum and maximum are counted here while the screen is open; “Reset min/max” (the round arrow) starts over. The two buttons beside the title change the view: a table or a dashboard of tiles; the bar at the bottom of a tile shows where the value is now between its minimum and maximum. The button with arrows opens the panel over the whole screen, without the menu: the tiles grow and the rows of the table get closer, so that all the ticked ones are seen at once. Two fingers make the tiles or the rows larger or smaller; tap “Dashboard” or “Table” once more and the size is chosen for you again.
 Переключатели показываются как «вкл/выкл».	Switches show as “on/off”.
 Коды ошибок	Trouble codes
 Чтение и сброс кодов неисправностей двигателя или АКПП.	Reading and clearing engine or transmission trouble codes.
-Приложение читает по SSM байты состояния из таблицы кодов выбранного блока и для каждого кода проверяет два признака: «Текущая» — ошибка есть сейчас, «В памяти» — была раньше. Сброс — команда очистки памяти блока.	Over SSM the app reads the status bytes from the code table of the chosen unit and checks two flags for each code: “Current”: the fault is there now; “Stored”: it was earlier. Clearing is the unit's memory-clear command.
+Приложение читает по SSM байты состояния из таблицы кодов выбранного блока и для каждого кода проверяет два признака: «Текущая» — ошибка есть сейчас, «В памяти» — была раньше. Сброс — команда очистки памяти блока. Под ошибками АКПП есть сброс её адаптаций и поправки линейного давления и других настроек коробки, если блок о них сообщает.	Over SSM the app reads the status bytes from the code table of the chosen unit and checks two flags for each code: “Current”: the fault is there now; “Stored”: it was earlier. Clearing is the unit's memory-clear command. Under the transmission's codes there are the reset of its learned values and the adjustments of the line pressure and other gearbox settings, if the unit lists them.
 Сброс стирает и адаптации: топливные коррекции, обучение холостого хода и детонации. После сброса выключите зажигание на 5–10 с. Текущая ошибка вернётся, пока причина не устранена.	Clearing also erases adaptations: fuel trims, idle and knock learning. After clearing, switch the ignition off for 5–10 s. A current fault returns until its cause is removed.
 Запись лога	Log recording
 Подробный журнал всех параметров, пока работает двигатель.	A detailed log of all parameters while the engine runs.
@@ -8078,3 +8078,36 @@ MAF (код)	MAF (code)
 Среди кодов есть и признаки, которых нет в таблице: {}. Отправьте журнал, по нему их можно добавить	Among the codes there are also flags the table does not have: {}. Send the log, and they can be added by it
 Где этот блок хранит коды, нашли на живой машине. Проверено: {}. Остальные номера взяты с похожих блоков Subaru: сверьте их с миганием лампы Check Engine (кнопка «Без сканера») и напишите, если не сойдётся	Where this ECU keeps its codes was found on a real car. Checked: {}. The other numbers are taken from similar Subaru ECUs: compare them with the flashes of the Check Engine lamp (the “No scanner” button) and write to us if they differ
 Коды этого блока проверены на машине не все ({}), остальные номера взяты с похожих блоков	Not all of this unit's codes have been checked on a car (only {}), the other numbers are taken from similar units
+Через ELM327 поправки не меняются: нужен KKL-кабель или OpenPort	Adjustments are not changed through an ELM327: a KKL cable or an OpenPort is needed
+Линейное давление	Line pressure
+Линейное давление при переключении {}	Line pressure on the shift {}
+Давление тормоза 2-4 (1)	2-4 brake pressure (1)
+Давление тормоза #-# (#), {}	#-# brake pressure (#), {}
+Скважность муфты полного привода	AWD clutch duty ratio
+Режим для уклона (Slope Control)	Slope control
+Межосевой дифференциал	Center differential
+Момент муфты полного привода	AWD clutch torque
+разрешено	allowed
+отключено	off
+{} кгс/см²	{} kgf/cm²
+Поправки АКПП	Transmission adjustments
+Линейное давление и другие	Line pressure and others
+Блок не ответил: поправки не прочитаны	The unit did not answer: the adjustments were not read
+По адресам поправок блок вернул значения вне допустимых пределов. Похоже, у него там что-то другое, поэтому приложение ничего туда не пишет.	At the adjustments' addresses the unit returned values out of the allowed range. It seems to keep something else there, so the app writes nothing to them.
+Ответил другой блок: откройте поправки заново	Another unit answered: open the adjustments again
+Нет связи с адаптером: ничего не записано	No link with the adapter: nothing was written
+Блок перестал отвечать, что он записал, неизвестно. Выключите зажигание на 10 секунд, включите и прочитайте поправки снова.	The unit stopped answering, what it has written is unknown. Switch the ignition off for 10 seconds, switch it on and read the adjustments again.
+Блок принял не всё. Сейчас в нём: {}	The unit did not take everything. It now holds: {}
+Записать поправки в блок?	Write the adjustments to the unit?
+Поправки записаны	Adjustments written
+Читаю поправки из блока…	Reading the adjustments from the unit…
+Сдвиг от заводских значений, как в FreeSSM. Меняйте понемногу.	The offset from the factory values, as in FreeSSM. Change them little by little.
+Больше давления: переключения жёстче, насосу и фрикционам тяжелее. Меньше давления: фрикционы могут проскальзывать и подгорать, это опаснее. Если коробка пинается или буксует, поправка только скроет неисправность.	More pressure: harder shifts, more load on the pump and the clutches. Less pressure: the clutches may slip and burn, which is worse. If the gearbox jerks or slips, an adjustment only hides the fault.
+Запись экспериментальная: адреса и пределы взяты из FreeSSM, на машине с коробкой её ещё не проверяли. Зажигание включено, двигатель заглушен, селектор в P.	The write is experimental: the addresses and the limits come from FreeSSM, it has not been tried on a car with a gearbox yet. Ignition on, engine off, selector in P.
+Не выключайте зажигание…	Do not switch the ignition off…
+Блок принял значения, и при повторном чтении они те же.	The unit took the values, and reading them again gives the same.
+Выключите зажигание на 10 секунд, включите и откройте поправки снова: они должны остаться. Сброс ошибок АКПП возвращает заводские, после снятия клеммы АКБ их тоже стоит проверить.	Switch the ignition off for 10 seconds, switch it on and open the adjustments again: they should still be there. Clearing the transmission's codes brings the factory ones back; check them after the battery was disconnected too.
+Записать	Write
+Заводские	Factory
+не задано	not set
+Оранжевым отмечено то, что вне пределов FreeSSM: такое могла записать другая программа. «Заводские» вернут всё на место.	Marked orange is what lies outside FreeSSM's limits: another program may have written it. “Factory” puts everything back.

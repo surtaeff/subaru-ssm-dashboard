@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The line and the car as [TcuReset.block] needs them, read afresh: the settings and the transport are no flows. */
-private fun resetLine(): TcuReset.Line {
+internal fun resetLine(): TcuReset.Line {
     val t = EcuLink.client?.transport
     val live = Repo.live.value
     return TcuReset.Line(

@@ -594,6 +594,8 @@ fun DtcScreen() {
                 }
                 // FreeSSM's «Clear Memory 2», kept apart from the codes' own clear above
                 TcuResetSection()
+                // FreeSSM's «Adjustments»: the line pressure and the rest, on a unit that lists them
+                TcuAdjustSection()
             }
             Spacer(Modifier.weight(1f))
             if (unitTcu && !shared) T("Сброс ошибок АКПП стирает коды и поправки (Adjustments), адаптации переключений, как и в FreeSSM, " +
