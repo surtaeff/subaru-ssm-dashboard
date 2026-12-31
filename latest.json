@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta49",
- "name": "1.0-beta49",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta49/subaru-ssm-dashboard.apk",
- "size": 90688267,
- "notes": "«Датчики»: список и дашборд открываются на весь экран, размер плиток меняется двумя пальцами. Смесь, которую просит блок, и измеренная теперь в одних единицах: в AFR или в лямбде, как выбрано в настройке «Смесь». Своя тревога на AFR работает и после переключения на лямбду, порог пересчитывается сам. Ошибки АКПП читаются и там, где коробкой управляет блок двигателя.",
+ "tag": "v1.0-beta50",
+ "name": "1.0-beta50",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta50/subaru-ssm-dashboard.apk",
+ "size": 90702283,
+ "notes": "«Датчики»: таблица на весь экран показывает все отмеченные параметры сразу, размер строк меняется двумя пальцами. Поправки АКПП (экспериментально): линейное давление и другие настройки коробки можно прочитать, поменять и вернуть к заводским, если блок их поддерживает.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "5f2ec3c8003e6b8b6b52f2a460789430be1d7bd691c54a01194c06b57f34beb1"
+ "sha256": "524a7b3906b56396a476a71cb9d21538a45cb725d4fcd6113ae2efb3ade5bd5a"
 }
