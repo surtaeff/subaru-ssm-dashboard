@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta52",
- "name": "1.0-beta52",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta52/subaru-ssm-dashboard.apk",
- "size": 90727889,
- "notes": "Разбор лога: приложение само проходит по записанной поездке и пишет, что в норме, что нет и на какой минуте. Коррекции, детонация, пропуски, смесь, температуры, зарядка. Голосовой помощник: громкий микрофон больше не перегружается.",
+ "tag": "v1.0-beta53",
+ "name": "1.0-beta53",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta53/subaru-ssm-dashboard.apk",
+ "size": 90728547,
+ "notes": "Impreza и Forester 1997–98 годов (блоки A301xx): читается код 31 и соседние 21–35. Голосовой помощник: 2ГИС и другие помощники больше не сбивают его, гул дороги срезается до усиления голоса. Переключатели дополнений больше не отменяют друг друга. Если адаптер ELM327 не умеет протокол Subaru, приложение скажет об этом и подскажет, что подойдёт.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "b7c1af3785701cfc1d535088744fe42dd789e1b1cccbb866d191bbbc3b8039bd"
+ "sha256": "2d4dea1410f3a5e3c1fae0c772950bf25678118f34ddfd4705a4195cd6cb9d54"
 }
