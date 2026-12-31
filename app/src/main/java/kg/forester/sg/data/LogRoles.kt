@@ -123,6 +123,30 @@ enum class LogRole {
             else -> null
         }
 
+        /**
+         * A column of another program in the units our own logs are in (°C, km/h, g/s, g/rev, V, %, degrees); null where its
+         * unit is none of that: a temperature read as °F would be told as an engine on fire.
+         */
+        fun metric(role: LogRole, v: FloatArray, unit: String): FloatArray? {
+            val u = plain(unit)
+            fun by(k: Float?) = if (k == null) null else if (k == 1f) v else FloatArray(v.size) { v[it] * k }
+            return when (role) {
+                SPEED -> by(kmh(unit))
+                BOOST -> by(kpa(unit))
+                COOLANT, INTAKE -> when (u) {
+                    "c" -> v
+                    "f", "degf" -> FloatArray(v.size) { (v[it] - 32) / 1.8f }
+                    else -> null
+                }
+                MAF -> v.takeIf { u == "гс" || u == "gs" }
+                LOAD -> v.takeIf { u == "гоб" || u == "grev" }
+                BATTERY -> v.takeIf { u == "" || u == "в" || u == "v" }
+                AF_CORR, AF_LEARN, PEDAL, THROTTLE, WGDC -> v.takeIf { u == "" || u == "%" }
+                AFR, WIDEBAND -> by(if (isLambda(unit)) STOICH else 1f)
+                RPM, FBKC, GEAR, TIMING, KCA -> v
+            }
+        }
+
         /** [unit] of speed in km/h; null: it is none. */
         private fun kmh(unit: String): Float? = when (plain(unit)) {
             "kmh", "kph", "кмч" -> 1f

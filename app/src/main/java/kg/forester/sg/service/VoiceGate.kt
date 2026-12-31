@@ -164,3 +164,56 @@ class NativeLease<T : Any>(private val open: () -> T, private val close: (T) -> 
         if (v != null) runCatching { close(v) }
     }
 }
+
+/**
+ * The driver's microphone gain ([Voice.gain]), given only as far as the sound has room for it. Units differ by 20 dB: a
+ * quiet microphone in the panel needs ×3, one brought out to the steering column is loud as it is, and ×2 (the default)
+ * cuts the tops off a voice near it, which the recogniser then takes for other words. A chunk that would not fit takes
+ * the gain down at once, never below ×1; it comes back by [BACK_DB_S], slowly enough that the words of one phrase stay
+ * alike and [RmsGate] doesn't take the cabin's noise growing with it for a voice.
+ */
+class MicGain(start: Long = 0) {
+    private var held = Float.MAX_VALUE
+    private var logged = start
+    private var lines = 0
+    // since the last line in the journal
+    private var peak = 0
+    private var top = 0L
+    private var samples = 0L
+    private var lowest = Float.MAX_VALUE
+    private var wanted = 1f
+
+    fun apply(buf: ShortArray, n: Int, asked: Float) {
+        var p = 0
+        for (i in 0 until n) { val a = kotlin.math.abs(buf[i].toInt()); if (a > p) p = a; if (a >= TOP) top++ }
+        val room = if (p == 0) asked else (CEILING / p).coerceAtLeast(1f)
+        val back = held * Math.pow(10.0, BACK_DB_S * n / RATE / 20.0).toFloat()
+        val g = minOf(asked, room, back)
+        held = if (g < asked) g else Float.MAX_VALUE
+        if (g != 1f) for (i in 0 until n) buf[i] = (buf[i] * g).toInt().toShort()
+        samples += n
+        if (p > peak) peak = p
+        if (g < lowest) lowest = g
+        wanted = asked
+    }
+
+    /** How loud the microphone was, for the sent log: a line a minute at first, then one in ten; none without sound. */
+    fun line(now: Long): String? {
+        if (now - logged < (if (lines < 5) 60_000 else 600_000) || samples == 0L) return null
+        logged = now
+        lines++
+        val said = "voice microphone: peak $peak of 32767, ${100 * top / samples} % of sound cut off by the unit, gain $wanted" +
+            if (lowest < wanted - 0.05f) " held to ${Math.round(lowest * 10) / 10f}" else ""
+        peak = 0; top = 0; samples = 0; lowest = Float.MAX_VALUE
+        return said
+    }
+
+    private companion object {
+        const val RATE = 16000.0
+        /** Nine tenths of the scale: the recogniser's own filters need a little room too. */
+        const val CEILING = 29_490f
+        /** A sample this high is the microphone's own overload, already in the sound given to us. */
+        const val TOP = 32_700
+        const val BACK_DB_S = 1.0
+    }
+}

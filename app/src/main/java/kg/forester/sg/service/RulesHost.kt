@@ -95,6 +95,16 @@ object RulesHost {
         return (kept + s).takeLast(40)
     }
 
+    /** What the review of a written log is told about the car: the one connected last, as the live rules have it. */
+    fun logCar(ctx: Context): LogReview.Car {
+        val other = kg.forester.sg.data.CarKind.other.value
+        val thermostat = Repo.settings.carMods.thermostat
+        val store = Store(ctx)
+        return LogReview.Car(if (other) CoolLimits.other(store.coolantUsual, store.coolantDrives) else CoolLimits.EJ, other,
+            kg.forester.sg.ssm.Fuel.current().kind == kg.forester.sg.ssm.FuelSpec.Kind.DIESEL,
+            Warmup.rulesWarmC(thermostat).toFloat(), Warmup.stuckOpenC(thermostat))
+    }
+
     private class Store(ctx: Context) : RuleStore {
         private val p = ctx.applicationContext.getSharedPreferences("analyzer", Context.MODE_PRIVATE)
         override var lastRunMs: Long

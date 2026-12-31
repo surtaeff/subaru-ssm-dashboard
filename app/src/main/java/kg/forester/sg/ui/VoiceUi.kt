@@ -133,6 +133,7 @@ fun VoiceSettings() {
                     Chip(l, gain == g, { gain = g; Voice.setGain(ctx, g) })
                 }
             }
+            SettingHint("Слышит не те слова: поставьте ×1. Не слышит совсем: ×3 или ×4.")
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 T("Чувствительный режим микрофона", 13.sp, modifier = Modifier.weight(1f))

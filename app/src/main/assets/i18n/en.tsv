@@ -2097,6 +2097,7 @@ ID в шестнадцатеричном виде: 3E8 для 1000 (у Link ID �
 Имя ассистента (на что он откликается)	Assistant name (what it answers to)
 Сохранить имя	Save name
 Чувствительность микрофона	Microphone sensitivity
+Слышит не те слова: поставьте ×1. Не слышит совсем: ×3 или ×4.	Hears the wrong words: set ×1. Doesn't hear you at all: ×3 or ×4.
 Чувствительный режим микрофона	Sensitive microphone mode
 Экономить процессор при прослушивании	Save CPU while listening
 Тишина не идёт в распознавание. Если ассистент перестал слышать имя, выключите.	Silence doesn't go to recognition. If the assistant stopped hearing its name, turn this off.
@@ -8145,3 +8146,47 @@ MAF (код)	MAF (code)
 Заводские	Factory
 не задано	not set
 Оранжевым отмечено то, что вне пределов FreeSSM: такое могла записать другая программа. «Заводские» вернут всё на место.	Marked orange is what lies outside FreeSSM's limits: another program may have written it. “Factory” puts everything back.
+Разбор	Review
+Разбор лога	Log review
+Для разбора нужны обороты и хотя бы минута записи.	A review needs the revs and at least a minute of recording.
+Не разобрано: {}. Этих данных в логе нет или их мало.	Not reviewed: {}. The log has none of this data or too little of it.
+Это проверка по правилам, а не диагноз: пороги те же, по которым приложение предупреждает на ходу.	This is a check by rules, not a diagnosis: the limits are the ones the app warns by on the move.
+Показать на графике	Show on the chart
+Топливные коррекции	Fuel trims
+Коррекции на малом газу	Fuel trims at light throttle
+Смесь под наддувом	Mixture under boost
+Температура мотора	Engine temperature
+Температура коробки	Gearbox temperature
+Зарядка	Charging
+в движении {}	on the move {}
+на холостых {}	at idle {}
+ЭБУ постоянно добавляет топливо: {}. В мотор попадает лишний воздух или не хватает бензина. Проверьте гофру и шланги впуска, датчик расхода воздуха, давление топлива	The ECU keeps adding fuel: {}. The engine gets unmetered air or too little fuel. Check the intake pipe and hoses, the MAF sensor, the fuel pressure
+ЭБУ добавляет топлива больше обычного: {}. Пока терпимо, но стоит проверить впуск на подсос, датчик расхода воздуха и давление топлива	The ECU adds more fuel than usual: {}. Tolerable for now, but worth checking the intake for leaks, the MAF sensor and the fuel pressure
+ЭБУ постоянно убирает топливо: {}. Частые причины: клапан продувки бензобака, подтекающая форсунка, высокое давление топлива	The ECU keeps taking fuel away: {}. Common causes: the purge valve, a leaking injector, high fuel pressure
+ЭБУ убирает топлива больше обычного: {}. Пока терпимо, но стоит проверить клапан продувки бензобака и форсунки	The ECU takes away more fuel than usual: {}. Tolerable for now, but worth checking the purge valve and the injectors
+В норме: {}. До # % в любую сторону это обычное дело	Normal: {}. Up to # % either way is usual
+На малом газу коррекция {}, под нагрузкой {}. Так обычно проявляется лишний воздух: подсос во впуске после датчика расхода или неплотный выпуск перед первой лямбдой	At light throttle the trim is {}, under load {}. That is how unmetered air usually shows: an intake leak after the MAF sensor or an exhaust leak before the first O2 sensor
+В конце разгона AFR не беднее {}, запас есть	At the end of a pull the AFR is no leaner than {}, there is a margin
+В конце разгона под наддувом AFR {}, это бедно. Не давите в пол, пока не проверите давление топлива, фильтр, насос, форсунки и датчик расхода воздуха	At the end of a pull under boost the AFR is {}, which is lean. No full throttle until the fuel pressure, filter, pump, injectors and MAF sensor are checked
+В конце разгона под наддувом AFR {}. Обычно на турбо-Subaru #–#: сверьте с тем, сколько просит прошивка	At the end of a pull under boost the AFR is {}. A turbo Subaru usually has #–#: compare it with what the ROM asks for
+IAM {}: ЭБУ сильно убрал угол из-за детонации. Заправьтесь хорошим бензином и не нагружайте мотор	IAM {}: the ECU has taken a lot of timing away because of knock. Fill up with good petrol and don't load the engine
+IAM растёт, в конце {}: так бывает после сброса ЭБУ	IAM is climbing, {} at the end: that is usual after an ECU reset
+IAM {}, ниже полного. После сброса ЭБУ это нормально, он поднимет его сам. Если сброса не было, значит, раньше была детонация	IAM {}, below the full value. That is normal after an ECU reset, the ECU brings it up by itself. If there was no reset, there was knock before
+Откатов под нагрузкой: {}, самый глубокий {}° на {} об/мин	Timing pulls under load: {}, the deepest {}° at {} rpm
+Выученная поправка до {}°: ЭБУ уже снимал угол на этом режиме, присмотритесь к бензину	Learned correction down to {}°: the ECU has already taken timing away here, keep an eye on the petrol
+Откатов под нагрузкой нет	No timing pulls under load
+Откатов под нагрузкой нет, IAM {}	No timing pulls under load, IAM {}
+По счётчикам ЭБУ их нет	None by the ECU's counters
+Цилиндр {}: до {} за минуту, в остальных почти нет. Проверьте свечу и катушку этого цилиндра, затем форсунку	Cylinder {}: up to {} a minute, hardly any in the others. Check the plug and the coil of this cylinder, then the injector
+Сразу в нескольких цилиндрах, до {} за минуту. Причина общая: бедная смесь, плохой бензин или старые свечи	In several cylinders at once, up to {} a minute. The cause is shared: a lean mixture, bad petrol or old plugs
+Загрузка до {} %: запаса по топливу почти нет, на полном газу это опасно	Duty up to {} %: hardly any fuel in reserve, dangerous at full throttle
+Перегрев: ОЖ до {}°. Проверьте уровень антифриза на остывшем моторе, вентиляторы и радиатор	Overheating: coolant up to {}°. Check the coolant level on a cold engine, the fans and the radiator
+ОЖ до {}°, это больше обычного. Проверьте уровень антифриза на остывшем моторе и вентиляторы	Coolant up to {}°, more than usual. Check the coolant level on a cold engine and the fans
+ОЖ не выше {}°	Coolant no higher than {}°
+ATF до {}°, коробка перегревалась. Проверьте уровень и состояние масла в ней	ATF up to {}°, the gearbox overheated. Check the level and the state of its fluid
+ATF до {}°, это многовато для долгой езды	ATF up to {}°, a bit much for a long drive
+ATF не выше {}°	ATF no higher than {}°
+В среднем {} В, это много. Проверьте регулятор генератора	{} V on average, which is high. Check the alternator's regulator
+На ходу в среднем {} В, заряда не видно. Проверьте генератор и его ремень	{} V on average on the move, no charging seen. Check the alternator and its belt
+На ходу в среднем {} В	{} V on average on the move
+Пригодится для разбора с мастером: файлы открываются в Excel и программах анализа логов.\nРазбор лога: в просмотре лога кнопка «Разбор», на узком экране она в меню «Ещё». Приложение само проходит по записи и пишет, что в норме, что нет и на какой минуте: топливные коррекции, детонация, пропуски зажигания, смесь под наддувом, температуры, зарядка. Нажмите на строку с временем, и этот момент откроется на графиках. Это проверка по правилам, без искусственного интеллекта: она ничего не выдумывает, но и диагностику не заменяет.	Useful for going over with a mechanic: files open in Excel and log analysis programs.\nLog review: the «Review» button in the log viewer, on a narrow screen it is in the «More» menu. The app goes through the recording by itself and tells what is normal, what is not and at which minute: fuel trims, knock, misfires, mixture under boost, temperatures, charging. Tap a line with a time and that moment opens on the charts. This is a check by rules, without artificial intelligence: it makes nothing up, but it does not replace a diagnosis either.

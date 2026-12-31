@@ -76,6 +76,7 @@ import kg.forester.sg.data.Repo
 import kg.forester.sg.service.LogColumns
 import kg.forester.sg.service.LogCompare
 import kg.forester.sg.service.LogRate
+import kg.forester.sg.service.LogReview
 import kg.forester.sg.service.Pauses
 import kg.forester.sg.service.PullFinder
 import kg.forester.sg.service.RateText
@@ -124,6 +125,8 @@ private class LogSeries(
 private class LogData(
     val t: DoubleArray, val startMs: Long?, val series: List<LogSeries>, val sep: Char = ',',
     val rate: LogRate? = null, val pulls: PullFinder.Found? = null, val seconds: Boolean = rate != null,
+    /** «Разбор»: null when the file is too short for one or has no revs. */
+    val review: LogReview.Review? = null,
 ) {
     val duration get() = if (t.isEmpty()) 0.0 else t.last() - t.first()
     val rpm get() = of(LogRole.RPM)?.v
@@ -171,7 +174,7 @@ private fun pullsOf(t: DoubleArray, series: List<LogSeries>): PullFinder.Found? 
  * Reads a log the app wrote (or battery.csv), or a CSV from elsewhere: the time column, then the numeric ones
  * become charts. Another program's file may use ; or tabs, a decimal comma, units in brackets and clock times.
  */
-private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = emptyMap()): LogData {
+private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = emptyMap(), car: LogReview.Car = LogReview.Car()): LogData {
     val tb = LogReader.read({ f.bufferedReader() }, f.length()) ?: return LogData(DoubleArray(0), null, emptyList())
     val head = tb.head
     val ms = tb.ms
@@ -224,11 +227,20 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
         }
         // the pulls of a RomRaider log are found as well as ours (up to beta32 only a log of ours had the button)
         val pulls = if (rate == null) null else pullsOf(t, list)
-        return LogData(t, wall, list, tb.sep, rate, pulls)
+        val review = if (rate == null) null else reviewOf(t, pulls, car) { key ->
+            LogRole.ofKey(key)?.let { r -> list.firstOrNull { it.role == r }?.let { LogRole.metric(r, it.v, it.unit) } }
+        }
+        return LogData(t, wall, list, tb.sep, rate, pulls, review = review)
     }
     val known = LogColumns.all.associateBy { it.key }
     // a log written with «Полные названия столбцов» reads as one with the short ones
     val keys = head.map { LogColumns.keyOf(it) }.toSet()
+    // before the columns are turned into the driver's units below, which is done in place
+    val review = if ("max_pull_deg" in keys || rate == null) null else {
+        val at = head.withIndex().drop(1).associate { (i, h) -> LogColumns.keyOf(h) to i }
+        val col = { key: String -> at[key]?.let(tb::column) }
+        reviewOf(t, PullFinder.find(t, col("rpm"), col("pedal_pct"), col("throttle_pct"), col("boost_kpa"), col("fbkc_deg"), col("wideband_afr") ?: col("afr"), null), car, col)
+    }
     val series = (1 until head.size).mapNotNull { c ->
         // a RomRaider parameter that repeats a regular column (older logs wrote both): shown once, under the regular name
         val param = Regex("^([PE]\\d+) ").find(head[c].trim())?.groupValues?.get(1)?.let { rr[it] }
@@ -265,8 +277,12 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
     // the journal of pulls is a row for each of them, not a recording: no rate, no pauses, no full-throttle runs in it
     if ("max_pull_deg" in keys) return LogData(t, wall, series, tb.sep, seconds = true)
     val pulls = pullsOf(t, series)
-    return LogData(t, wall, series, tb.sep, rate, pulls)
+    return LogData(t, wall, series, tb.sep, rate, pulls, review = review)
 }
+
+/** The review must not cost the log itself: whatever goes wrong in it, the charts are shown. */
+private fun reviewOf(t: DoubleArray, pulls: PullFinder.Found?, car: LogReview.Car, col: (String) -> FloatArray?): LogReview.Review? =
+    runCatching { LogReview.of(t, pulls, car, col) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log review: $it") }.getOrNull()
 
 private fun groupIcon(g: String): ImageVector = when (g) {
     "Двигатель" -> Lucide.Gauge
@@ -479,7 +495,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var data by remember(file) { mutableStateOf<LogData?>(null) }
     var error by remember(file) { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
-        runCatching { withContext(Dispatchers.IO) { readLog(file, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }) } }
+        runCatching { withContext(Dispatchers.IO) { readLog(file, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }, kg.forester.sg.service.RulesHost.logCar(ctx)) } }
             .onSuccess { data = it }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log read: $it"); error = if (it is OutOfMemoryError) "лог слишком большой для этой магнитолы" else kg.forester.sg.data.Failure.text(it, "файл испорчен") }
     }
     var picked by remember(file) { mutableStateOf(listOf<String>()) }
@@ -510,12 +526,14 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var byRpm by remember(file) { mutableStateOf(false) }
     var sliding by remember(file) { mutableStateOf(false) }
     var compare by remember(file) { mutableStateOf(false) }
+    var review by remember(file) { mutableStateOf(false) }
     val d = data
     if (delete) DeleteLogDialog(file, { delete = false }, onClose)
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
     val lanes = LogGrid.charts(maxHeight.value)
     val narrow = maxWidth < 860.dp
+    val roomy = maxWidth >= 1000.dp
     // beside a navigator: two fingers zoom, the buttons for it have no room
     val tiny = maxWidth < 620.dp
     // a phone held upright: beside the list the table would be one column wide, so there the list opens over it
@@ -614,6 +632,11 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     T(info, (fine.value - 1f).sp, C.Sub, maxLines = 1)
                 }
                 if (win != null) {
+                    // where there is room for it: in the menu it is on every screen
+                    if (roomy) win.d.review?.let { r ->
+                        Chip("Разбор", false, { review = true }, Lucide.ClipboardCheck)
+                        Spacer(Modifier.width(6.dp))
+                    }
                     // the moment under the cursor
                     MomentText(win, if (table) null else shown.firstOrNull(), fine, wall = !narrow)
                     Spacer(Modifier.width(6.dp))
@@ -653,6 +676,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
                     fun tap(act: () -> Unit) = { menu = false; act() }
                     IconTap(Lucide.EllipsisVertical, "Ещё", { menu = true }, tint = C.Text, side = BAR_TAP)
                     CarDropdownMenu(menu, { menu = false }) {
+                        if (win?.d?.rate != null) MenuRow("Разбор лога", Lucide.ClipboardCheck, onClick = tap { review = true })
                         if (win != null) MenuRow("Все параметры", Lucide.LayoutGrid, onClick = tap { pickAll = true })
                         if (win != null && table) MenuRow("Яркие цвета", Lucide.Palette, on = bright, onClick = tap { brightPicked = !bright; Repo.settings.logTableBright = !bright })
                         if (win != null && !table) {
@@ -688,6 +712,15 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
             if (mine != null && o.theirs != null) lay(o, mine)
             // a whole log is laid from the left edge of what is shown, a finger moves it on
             else { shift = w0 - o.d.t.first(); laidAt = shift; laid = null; sliding = true }
+        }
+        if (review && d != null && win != null) ReviewDialog(d.review, d.startMs, { review = false }) { line ->
+            review = false
+            // the charts of what was told about, at the moment it was seen
+            val at = line.atS ?: return@ReviewDialog
+            line.topic.columns.mapNotNull { k -> (d.series.firstOrNull { it.key == k } ?: LogRole.ofKey(k)?.let(d::of))?.key }.distinct().take(lanes)
+                .takeIf { it.isNotEmpty() }?.let { picked = it; LogLook.picked = it }
+            table = false; LogLook.table = false
+            show((at - REVIEW_BEFORE_S).coerceAtLeast(t0), (at + REVIEW_AFTER_S).coerceAtMost(t0 + total), at)
         }
         Spacer(Modifier.height(6.dp))
         if (d != null && (win == null || d.series.isEmpty())) T("В файле нет данных.", 14.sp, C.Sub)
@@ -1202,6 +1235,63 @@ private fun PullsChip(found: PullFinder.Found, startMs: Long?, short: Boolean = 
         }
     }
 }
+
+/** What is shown of the log around a moment of its review, s. */
+private const val REVIEW_BEFORE_S = 20.0
+private const val REVIEW_AFTER_S = 40.0
+
+/** «Разбор»: what of the log is as it should be and what is not, the worst first; a line with a moment leads to it. */
+@Composable
+private fun ReviewDialog(r: LogReview.Review?, startMs: Long?, onClose: () -> Unit, onPick: (LogReview.Line) -> Unit) = CarAlertDialog(
+    onDismissRequest = onClose, textScrolls = false,
+    title = { T("Разбор лога", 20.sp, weight = FontWeight.SemiBold) },
+    text = {
+        Column(Modifier.fillMaxWidth().cueScroll(C.Card), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (r == null) { T("Для разбора нужны обороты и хотя бы минута записи.", 15.sp, C.Sub); return@Column }
+            r.trip?.let { T(reviewTrip(it), 15.sp, C.Text, weight = FontWeight.Medium) }
+            r.lines.forEach { l -> ReviewRow(l, startMs, l.atS?.let { { onPick(l) } }) }
+            if (r.missing.isNotEmpty()) T("Не разобрано: ${r.missing.joinToString(", ") { kg.forester.sg.data.tr(it.title).lowercase() }}. Этих данных в логе нет или их мало.", 13.sp, C.Sub)
+            T("Это проверка по правилам, а не диагноз: пороги те же, по которым приложение предупреждает на ходу.", 13.sp, C.Sub)
+        }
+    },
+    confirmButton = { androidx.compose.material3.TextButton(onClose) { Text("Закрыть", color = C.Violet) } },
+    containerColor = C.Card, titleContentColor = C.Text, textContentColor = C.Text,
+)
+
+@Composable
+private fun ReviewRow(l: LogReview.Line, startMs: Long?, onClick: (() -> Unit)?) {
+    val (icon, colour) = when (l.level) {
+        LogReview.Level.GOOD -> Lucide.CircleCheck to C.Green
+        LogReview.Level.NOTE -> Lucide.Info to C.Blue
+        LogReview.Level.WARN -> Lucide.TriangleAlert to C.Orange
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).background(C.CardHi)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(icon, null, tint = colour, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            T(l.topic.title, 15.sp, C.Text, weight = FontWeight.SemiBold)
+            T(l.text, 14.sp, C.Sub)
+        }
+        l.atS?.let { at ->
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                T(clock(at), 15.sp, C.Violet, weight = FontWeight.SemiBold)
+                startMs?.let { T(SimpleDateFormat("HH:mm", Locale.US).format(Date(it + (at * 1000).toLong())), 12.sp, C.Sub) }
+            }
+            Icon(Lucide.ChevronRight, "Показать на графике", tint = C.Sub, modifier = Modifier.padding(start = 4.dp).size(18.dp))
+        }
+    }
+}
+
+/** «149,4 км · 2:29:42 · 14,5 л · 9,7 л/100 км»; the consumption only of a drive long enough to have one. */
+private fun reviewTrip(x: LogReview.Trip): String = listOfNotNull(
+    kg.forester.sg.data.DistanceUnits.distanceText(x.km, 1).takeIf { x.km >= 0.1 },
+    clock(x.seconds),
+    x.litres?.let { "%.1f л".format(it) },
+    x.litres?.takeIf { x.km >= 3 }?.let { kg.forester.sg.data.DistanceUnits.consumptionText(it / x.km * 100) },
+).joinToString(" · ")
 
 /** When the record under the cursor was made (the one the values below are from), by the drive's clock and the wall's. */
 @Composable

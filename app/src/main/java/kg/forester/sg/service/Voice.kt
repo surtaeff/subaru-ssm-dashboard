@@ -310,6 +310,7 @@ object Voice {
      */
     private fun listenLoop(rec: Recognizer, myGen: Int) {
         var waiting = false
+        val mic = MicGain(SystemClock.elapsedRealtime())
         try {
             while (running && gen == myGen) {
                 // a phone call through the unit needs this microphone: don't hold it, or the other side hears nothing
@@ -327,7 +328,7 @@ object Voice {
                     continue
                 }
                 if (waiting) { waiting = false; trace("voice: no call any more, the microphone taken again") }
-                val started = capture(rec, myGen)
+                val started = capture(rec, myGen, mic)
                 if (!running || gen != myGen) break
                 if (CallGuard.active(app)) continue
                 // pure zeros: another app took the microphone (Android 10+ does that), or the input gives no sound at all
@@ -348,7 +349,7 @@ object Voice {
 
     /** One capture, our own so we can boost quiet head-unit microphones and use the platform AGC / noise suppressor; false when it would not start. */
     @android.annotation.SuppressLint("MissingPermission")
-    private fun capture(rec: Recognizer, myGen: Int): Boolean {
+    private fun capture(rec: Recognizer, myGen: Int, mic: MicGain): Boolean {
         val rate = 16000
         val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
         val source = if (sensitive(app)) android.media.MediaRecorder.AudioSource.MIC else android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
@@ -394,10 +395,8 @@ object Voice {
                     continue
                 }
                 zerosSince = 0L
-                val g = gain(app)
-                if (g != 1f) for (i in 0 until n) {
-                    buf[i] = (buf[i] * g).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-                }
+                mic.apply(buf, n, gain(app))
+                mic.line(SystemClock.elapsedRealtime())?.let { kg.forester.sg.ssm.SsmTrace.log(it, keep = true) }
                 // how loud: the orb follows the voice
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
