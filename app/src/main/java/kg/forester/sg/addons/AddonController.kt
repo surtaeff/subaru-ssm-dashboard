@@ -44,17 +44,25 @@ class AddonController(val reg: AddonRegistry, private val now: () -> Long = Syst
         _state.value = r.state
     }
 
-    /** A confirmed change, [why] for the log («off media», «profile STANDARD»). False if it changed nothing. */
+    /**
+     * A confirmed change, [why] for the log («off media», «profile STANDARD»). False if it changed nothing. What it
+     * switches goes over what is on now, whatever set it was worked out from: the screen once worked every tap out from
+     * the set it had been opened with, and each switch took the one before it back (a journal of 1.0-beta51).
+     */
     fun apply(change: AddonChange, why: String): Boolean {
         val s = _state.value
-        if (change.on == s.on) return false
-        commit(s.copy(on = change.on, undo = s.undo.push(AddonSnapshot(now(), s.on, why))))
-        log("addons: $why, on=${reg.ids.filter { it in change.on }}, undo depth ${_state.value.undo.items.size}")
+        val to = s.on - change.turnedOff + change.turnedOn
+        if (to == s.on) return false
+        commit(s.copy(on = to, undo = s.undo.push(AddonSnapshot(now(), s.on, why))))
+        log("addons: $why, on=${reg.ids.filter { it in to }}, undo depth ${_state.value.undo.items.size}")
         return true
     }
 
+    /** What switching [id] would change now. */
+    fun change(id: String, value: Boolean): AddonChange = AddonOps.set(reg, on, id, value)
+
     fun set(id: String, value: Boolean, why: String = (if (value) "on " else "off ") + "$id (by user)"): Boolean =
-        apply(AddonOps.set(reg, on, id, value), why)
+        apply(change(id, value), why)
 
     /** «Вернуть как было»: the state it goes to now, null when there is none. */
     fun undoTarget(): AddonSnapshot? = _state.value.let { it.undo.target(it.on) }

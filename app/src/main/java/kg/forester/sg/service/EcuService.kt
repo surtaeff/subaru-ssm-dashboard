@@ -1448,6 +1448,7 @@ class EcuService : Service() {
     private suspend fun elmSession(elm: Elm327, via: String, key: String, opened: () -> Unit = {}, failed: ((Exception) -> Unit)? = null): Boolean {
         val note = kg.forester.sg.ssm.ObdLinkNote(key, { Repo.settings.obdLinks }, { Repo.settings.obdLinks = it })
         elmNote = note
+        elmNow = elm
         fun obd(savedOnly: Boolean): ElmObd? = ElmObd(elm, note.memo.habits) { note.habits(it) }
             .takeIf { it.openSaved(fresh = savedOnly) || (!savedOnly && it.open()) }
         try {
@@ -1484,6 +1485,7 @@ class EcuService : Service() {
             return true
         } finally {
             elmNote = null
+            elmNow = null
             EcuLink.client?.close()
             EcuLink.client = null
             elm.close()
@@ -1493,6 +1495,9 @@ class EcuService : Service() {
 
     /** What is remembered of the ELM327 in use; null on any other link. */
     private var elmNote: kg.forester.sg.ssm.ObdLinkNote? = null
+
+    /** The ELM327 in use, for what it turned out not to do ([NoAnswerText]); null on any other link. */
+    @Volatile private var elmNow: Elm327? = null
 
     /** The last ELM327 link had carried answers for a while and broke: made again at once. */
     private var elmHeld = false
@@ -1896,7 +1901,7 @@ class EcuService : Service() {
                 // ignition off (F87H4RUJ, ROM 3D04EA4605) was told it was none
                 val kl0 = transport as? kg.forester.sg.ssm.KLineTransport
                 // by what the line showed: no echo (the cable not on a live line), the echo and silence, or no echo to go by
-                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed, obdBare)
+                Repo.linkMessage.value = NoAnswerText.of(client.transport.name, kl0?.let { echo || it.heardEcho }, obdFailed, obdBare, elmNow?.ignoresBypass == true)
                 tracker.tick(System.currentTimeMillis())
                 // the head unit said ACC off: the ignition, not a mute. A quiet init now and then until the ECU answers
                 // or ACC comes back: no line held low, no DTR/RTS, no other protocol, no reopen (V88XSF67)
@@ -3286,7 +3291,7 @@ class EcuService : Service() {
                 // not «connected» for five empty polls and then «silent»: it answers, with nothing for the gauges
                 SsmTrace.log("OBD: the unit answers and lists no value the app shows", keep = true)
                 Repo.link.value = LinkState.NO_ECU
-                Repo.linkMessage.value = NoAnswerText.of(link.name, null, obdFailed = false, obdBare = true)
+                Repo.linkMessage.value = NoAnswerText.of(link.name, null, obdFailed = false, obdBare = true, noSsm = elmNow?.ignoresBypass == true)
                 return true
             }
             EcuLink.obd = obd

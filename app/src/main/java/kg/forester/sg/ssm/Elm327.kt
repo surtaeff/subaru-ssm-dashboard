@@ -23,6 +23,20 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
     @Volatile private var answeredMs = 0L
     @Volatile private var lastLine = ""
 
+    /**
+     * It began a connection of its own («BUS INIT») where ATBI had told it not to: a clone that only says OK to it. The
+     * ECU then gets another protocol's greeting instead of SSM's request, and no SSM goes over the K-line through it.
+     */
+    @Volatile var ignoresBypass = false
+        private set
+
+    /** What came for a request sent after ATBI, whole or cut off by the time. */
+    fun afterBypass(got: String) {
+        if (ignoresBypass || !got.contains("BUS INIT", true)) return
+        ignoresBypass = true
+        SsmTrace.log("ELM ($version): begins a connection of its own in spite of ATBI, no SSM on the K-line through it", keep = true)
+    }
+
     /** The link has carried answers for a while: when it breaks it is a dropout, not an adapter that won't have us. */
     val held: Boolean get() = answers > 0 && answeredMs - sinceMs > 10_000
 
@@ -100,7 +114,7 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
             }
         }
         SsmTrace.log("<< timeout: ${sb.toString().trim().replace('\r', '|')}")
-        throw ElmTimeout("ELM327: нет ответа на «$line»")
+        throw ElmTimeout("ELM327: нет ответа на «$line»", sb.toString())
     }
 
     private fun drain() {
@@ -134,7 +148,7 @@ class Elm327(private val input: InputStream, private val output: OutputStream, p
 
 /** SSM over CAN through an ELM327: 500 kbit/s 11-bit (ATSP6), ECU 7E0/7E8, TCU 7E1/7E9. */
 /** No answer within the time: the adapter or the car is slow or silent, the link itself may still be up. */
-class ElmTimeout(message: String) : IOException(message)
+class ElmTimeout(message: String, val got: String = "") : IOException(message)
 
 class ElmCanTransport(private val elm: Elm327) : SsmTransport {
     override val name = "ELM327, CAN"
@@ -228,7 +242,9 @@ class ElmKLineTransport(private val elm: Elm327) : SsmTransport {
             elm.cmd("ATSH80%02XF0".format(dest))
             this.dest = dest
         }
-        val r = runCatching { elm.cmd(Elm327.hex(byteArrayOf(body.size.toByte()) + body), 3000) }.getOrNull() ?: return null
+        val r = runCatching { elm.cmd(Elm327.hex(byteArrayOf(body.size.toByte()) + body), 3000) }
+            .onFailure { if (it is ElmTimeout) elm.afterBypass(it.got) }.getOrNull() ?: return null
+        elm.afterBypass(r)
         if (Elm327.isError(r)) return null
         val all = Elm327.bytes(r.replace("\r", "").replace("\n", ""))
         for (i in 0..all.size - 4) {

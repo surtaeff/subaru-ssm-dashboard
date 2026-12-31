@@ -947,7 +947,8 @@ private fun BluetoothHero(bt: BtBackend) {
     Hero(
         // a track without a cover gets a note, nothing at all the Bluetooth sign
         cover = { GlowCover(cover, if (track.isNotBlank()) Lucide.Music else Lucide.Bluetooth, playing, it) },
-        onNext = ::next, onPrev = ::prev,
+        // lambdas: a reference to a local function stays equal when what it has caught (the player) changes
+        onNext = { next() }, onPrev = { prev() },
         info = { TrackInfo("Bluetooth · телефон", title, artist) },
         middle = { Spectrum(playing, Modifier.fillMaxWidth().height(48.dp).padding(bottom = 4.dp)); SeekBar(pos, dur, null) },
         controls = {
@@ -1050,7 +1051,7 @@ private fun AppsHero() {
     fun next() { if (stock) Fyt.next() else if (pkg.isNotEmpty()) control { it.skipToNext() } }
     Hero(
         cover = { GlowCover(rememberCover(ext.art, ext.artist, if (stock) "" else ext.title), Lucide.Music, playing, it) },
-        onNext = ::next, onPrev = ::prev,
+        onNext = { next() }, onPrev = { prev() },
         info = {
             when {
                 pkg.isEmpty() -> TrackInfo("Приложения", "Выберите плеер в списке", "Яндекс Музыка, VK, YouTube Music…")

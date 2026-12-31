@@ -206,10 +206,12 @@ object Shortcuts {
                     startWhenDocked(ctx, intent, then)
                     return
                 }
-                kg.forester.sg.service.Alerts.raise(
+                // Android 14 on a phone put the two side by side by itself (FLAG_ACTIVITY_LAUNCH_ADJACENT): the advice only
+                // where it did not
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ if (!kg.forester.sg.ui.SplitScreen.on.value) kg.forester.sg.service.Alerts.raise(
                     "splitHelp", "Чтобы открывать «рядом» без root, включите службу «CarPulse: разделение экрана» " +
                         "в Настройки → Кнопки запуска", kg.forester.sg.service.Alerts.Level.INFO, 24 * 3600_000L, speak = false,
-                )
+                ) }, SPLIT_LOOK_MS)
             }
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -226,6 +228,9 @@ object Shortcuts {
         then.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { ctx.startActivity(then) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("split: link failed: $it") }
     }
+
+    /** How long the system may take to put the app beside ours by itself: 0.3 s on the phone it was seen on. */
+    private const val SPLIT_LOOK_MS = 2500L
 
     /** Until when a split toggle is still being waited for (uptime ms). */
     @Volatile private var splitPendingUntil = 0L

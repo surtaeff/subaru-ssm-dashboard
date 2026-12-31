@@ -107,7 +107,8 @@ fun AddonsScreen() {
 
     fun switch(id: String, value: Boolean) {
         if (moving) return
-        val ch = AddonOps.set(reg, on, id, value)
+        // from what is on at the tap, not from the [on] this function was made with
+        val ch = Addons.controller.change(id, value)
         if (ch.empty) return
         if (ch.turnedOff.isNotEmpty()) { ask = AddonAsk.Off(ch); return }
         Addons.controller.apply(ch, "on $id (by user)")
@@ -128,7 +129,7 @@ fun AddonsScreen() {
                     listOf(AddonProfile.MINIMUM, AddonProfile.STANDARD, AddonProfile.ALL).forEach { p ->
                         ProfileSegment(p.title, profile == p, Modifier.weight(1f)) {
                             if (moving || profile == p) return@ProfileSegment
-                            val ch = AddonOps.profile(reg, on, p)
+                            val ch = AddonOps.profile(reg, Addons.on, p)
                             if (ch.turnedOff.isNotEmpty()) ask = AddonAsk.Profile(p, ch) else Addons.controller.apply(ch, "profile ${p.name} (by user)")
                         }
                     }
@@ -142,7 +143,7 @@ fun AddonsScreen() {
                 Spacer(Modifier.height(12.dp))
                 val allIn = reg.ids.all { it in on }
                 ActionButton("Включить всё", !allIn && !moving) {
-                    Addons.controller.apply(AddonOps.allOn(reg, on), "all on (by user)")
+                    Addons.controller.apply(AddonOps.allOn(reg, Addons.on), "all on (by user)")
                     allOnBanner = true
                 }
                 Spacer(Modifier.height(8.dp))
@@ -151,7 +152,7 @@ fun AddonsScreen() {
                 // the date goes under the button: in the 310 dp column it would not fit on it
                 ActionButton("Вернуть как было", target != null && !moving) {
                     val t = Addons.controller.undoTarget() ?: return@ActionButton
-                    ask = AddonAsk.Undo(AddonOps.to(reg, on, t.on), t.at)
+                    ask = AddonAsk.Undo(AddonOps.to(reg, Addons.on, t.on), t.at)
                 }
                 if (target != null) T(tr(snapshotWhy(target.why)) + " · " + stamp, 12.sp, C.Sub, modifier = Modifier.padding(top = 4.dp))
                 if (moving) {
@@ -167,7 +168,9 @@ fun AddonsScreen() {
             }
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                AddonGrid(on, moving, ::switch) { details = it }
+                // not ::switch: two references to one local function are equal whatever it has caught, so the cards kept
+                // the first one, with the add-ons and the «moving» of the screen's opening
+                AddonGrid(on, moving, { id, v -> switch(id, v) }) { details = it }
                 Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     AnimatedVisibility(allOnBanner, enter = fadeIn(), exit = fadeOut()) {
                         AddonBanner("Включено всё", "Вернуть как было") {

@@ -8193,3 +8193,5 @@ ATF не выше {}°	ATF no higher than {}°
 Есть признак ошибки, но её номер приложению неизвестен	There is a sign of a fault, but the app does not know its number
 Среди кодов есть признаки, которых нет в таблице: {}	Among the codes there are flags the table does not have: {}
 Включён: магнитола усиливает звук и подавляет шум. Выключен: чистый звук микрофона, как он есть. Если слова не те, попробуйте выключить.	On: the head unit amplifies the sound and suppresses noise. Off: the plain sound of the microphone. If it hears the wrong words, try switching it off.
+Блок отвечает, но показаний по стандартному OBD-II не даёт: нужен протокол Subaru (SSM), а этот адаптер не умеет его по K-линии ({}). Подойдёт кабель KKL или OpenPort #	The unit answers but gives no readings over standard OBD-II: Subaru's protocol (SSM) is needed, and this adapter can't speak it on the K-line ({}). A KKL cable or an OpenPort # will do
+{} Этот адаптер не умеет протокол Subaru (SSM) по K-линии: для машин примерно до # года нужен кабель KKL или OpenPort #	{} This adapter can't speak Subaru's protocol (SSM) on the K-line: cars up to about # need a KKL cable or an OpenPort #
