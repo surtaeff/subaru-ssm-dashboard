@@ -1,9 +1,9 @@
 {
- "tag": "v1.0-beta51",
- "name": "1.0-beta51",
- "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta51/subaru-ssm-dashboard.apk",
- "size": 90711233,
- "notes": "Помощник обучения АКПП: после сброса адаптаций ведёт по шагам инструкции Subaru на 4EAT, проверяет ATF и селектор, отсчитывает секунды. После сброса видно, какие поправки АКПП стояли раньше.",
+ "tag": "v1.0-beta52",
+ "name": "1.0-beta52",
+ "apk": "https://github.com/surtaeff/subaru-ssm-dashboard/releases/download/v1.0-beta52/subaru-ssm-dashboard.apk",
+ "size": 90727889,
+ "notes": "Разбор лога: приложение само проходит по записанной поездке и пишет, что в норме, что нет и на какой минуте. Коррекции, детонация, пропуски, смесь, температуры, зарядка. Голосовой помощник: громкий микрофон больше не перегружается.",
  "logUrl": "https://script.google.com/macros/s/AKfycbyItYtasioVogj8klr_jO6DD3v2052wrEYNdCeyKa0b5J9jsX2sAIYam7JFS9xnCrmYkA/exec",
- "sha256": "027f86339637c2148c301ec496add43cfeb040e47a831c9a1b8c4a72d0ccd63c"
+ "sha256": "b7c1af3785701cfc1d535088744fe42dd789e1b1cccbb866d191bbbc3b8039bd"
 }
