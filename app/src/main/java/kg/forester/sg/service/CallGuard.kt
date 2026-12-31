@@ -38,7 +38,11 @@ import kg.forester.sg.ssm.SsmTrace
  *   DMHB8RKL's unit shows of most calls («another app records (source 1)», mode 0, 1 to 34 s), but it is also what
  *   Alice or a voice message looks like: 5 min covers most calls (60 s brought the assistant back in the middle of a
  *   longer one), and after Alice the music usually comes back, which ends the hold at once;
- * - our player held back, or a recorder that went within a second: 3 s, as before.
+ * - our player held back, or a recorder that went within a second: 3 s, as before;
+ * - another app that records to recognise speech ([SPEECH_SOURCE]: Alice, the unit's own assistant): 3 s too. The calls in
+ *   the logs were recorded with the sources 1 and 7, never with this one. And a call's sound shorter than [SOUND_MIN_MS]
+ *   is a beep: on a TEYES (2026-12-31) an assistant recorded with source 6 for a moment, beeped twice for a second with
+ *   a call's sound, and ours stayed deaf for the 15 minutes of a call.
  * The long holds end early when the music that stopped during the call plays again (the unit gives the sound back).
  *
  * The same unit keeps its Bluetooth app's call state in a system setting ([UnitPhone], `bt_phone_status`): 0 with no
@@ -55,15 +59,23 @@ object CallGuard {
     internal const val RECORDER_MIN_MS = 1000L
     /** ... and keeps the microphone free this long after that recorder is gone. */
     internal const val RECORDER_HOLD_MS = 5 * 60_000L
+    /** A call's sound this long (and nothing more) counts as a call's start: 5 and 7 s in the logs, an assistant's beep takes 1 s. */
+    internal const val SOUND_MIN_MS = 3000L
+    /** A look without the sound in between: the loop asks every 0.4 to 1 s. */
+    private const val SOUND_GAP_MS = 2000L
     /** The music silent this long during a call: its return then ends a long hold (see [CallHold]). */
     internal const val MEDIA_QUIET_MS = 5000L
     /** Another app's capture on this long is no call but a voice service always on: listened over after that. */
     internal const val RECORDER_MAX_MS = 20 * 60_000L
+    /** The same for one that recognises speech: it waits for its name all day, and a phrase is over sooner. */
+    internal const val SPEECH_MAX_MS = 2 * 60_000L
+    internal const val SPEECH_SOURCE = MediaRecorder.AudioSource.VOICE_RECOGNITION
     /** The unit's call state stuck this long on one value is no call any more (see [UnitPhone]). */
     internal const val UNIT_CALL_MAX_MS = 90 * 60_000L
     private const val NWD_PHONE = "bt_phone_status"
     private const val MAX_LINES = 80
     private const val OTHER_APP = "another app records"
+    private const val OTHER_SPEECH = "$OTHER_APP (source $SPEECH_SOURCE)"
     private const val HFP_AUDIO = "android.bluetooth.headsetclient.profile.action.AUDIO_STATE_CHANGED"
     private const val HFP_CALL = "android.bluetooth.headsetclient.profile.action.AG_CALL_CHANGED"
     private const val EXTRA_STATE = "android.bluetooth.profile.extra.STATE"
@@ -164,6 +176,8 @@ object CallGuard {
             private set
         private var recFirstMs = 0L
         private var recLastMs = 0L
+        private var soundFirstMs = 0L
+        private var soundLastMs = 0L
         /** The music was silent for [MEDIA_QUIET_MS] at some point of this call: its return is the call's end. */
         private var mediaQuiet = false
         /** Since when the music is silent now, 0 while it plays. */
@@ -178,14 +192,18 @@ object CallGuard {
         @Synchronized fun seen(now: Long, signs: List<String>, mediaPlaying: Boolean): Boolean {
             val fresh = lastSignMs == 0L || released || now >= endMs()
             if (fresh) {
-                kind = Kind.NONE; startMs = now; recFirstMs = 0L; recLastMs = 0L; mediaQuiet = false; quietSinceMs = 0L; released = false
+                kind = Kind.NONE; startMs = now; recFirstMs = 0L; recLastMs = 0L; soundFirstMs = 0L; soundLastMs = 0L; mediaQuiet = false; quietSinceMs = 0L; released = false
+            }
+            if (CALL_SOUNDS in signs) {
+                if (soundFirstMs == 0L || now - soundLastMs > SOUND_GAP_MS) soundFirstMs = now
+                soundLastMs = now
             }
             var k = when {
                 signs.any { !faint(listOf(it)) } -> Kind.FIRM
-                signs.any { it == CALL_SOUNDS || it == RINGTONE } -> Kind.CALL
+                RINGTONE in signs || (CALL_SOUNDS in signs && soundLastMs - soundFirstMs >= SOUND_MIN_MS) -> Kind.CALL
                 else -> Kind.NONE
             }
-            if (signs.any { it.startsWith(OTHER_APP) }) {
+            if (signs.any { it.startsWith(OTHER_APP) && it != OTHER_SPEECH }) {
                 if (recFirstMs == 0L) recFirstMs = now
                 recLastMs = now
                 if (k == Kind.NONE && recLastMs - recFirstMs >= RECORDER_MIN_MS) k = Kind.RECORDER
@@ -304,7 +322,7 @@ object CallGuard {
         if (mode > AudioManager.MODE_NORMAL) s += "audio mode $mode"
         for (r in others) when {
             isCallSource(r.source) -> s += "a call records (source ${r.source})"
-            r.session !in ignored && now - (firstSeen[r.session] ?: now) < RECORDER_MAX_MS -> s += "$OTHER_APP (source ${r.source})"
+            r.session !in ignored && now - (firstSeen[r.session] ?: now) < (if (r.source == SPEECH_SOURCE) SPEECH_MAX_MS else RECORDER_MAX_MS) -> s += "$OTHER_APP (source ${r.source})"
         }
         if (sounds.any { it == AudioAttributes.USAGE_VOICE_COMMUNICATION || it == AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING }) s += "a call sounds"
         if (AudioAttributes.USAGE_NOTIFICATION_RINGTONE in sounds) s += "a ringtone sounds"

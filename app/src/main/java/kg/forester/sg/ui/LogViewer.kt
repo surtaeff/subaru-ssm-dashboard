@@ -280,6 +280,10 @@ private fun readLog(f: File, rr: Map<String, kg.forester.sg.ssm.RrParam> = empty
     return LogData(t, wall, series, tb.sep, rate, pulls, review = review)
 }
 
+/** Nor may what it is told about the car: the log opens with the defaults then. */
+private fun carOf(ctx: android.content.Context): LogReview.Car =
+    runCatching { kg.forester.sg.service.RulesHost.logCar(ctx) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log review, the car: $it") }.getOrDefault(LogReview.Car())
+
 /** The review must not cost the log itself: whatever goes wrong in it, the charts are shown. */
 private fun reviewOf(t: DoubleArray, pulls: PullFinder.Found?, car: LogReview.Car, col: (String) -> FloatArray?): LogReview.Review? =
     runCatching { LogReview.of(t, pulls, car, col) }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log review: $it") }.getOrNull()
@@ -495,7 +499,7 @@ fun LogViewer(file: File, bare: Boolean = true, onClose: () -> Unit) {
     var data by remember(file) { mutableStateOf<LogData?>(null) }
     var error by remember(file) { mutableStateOf<String?>(null) }
     LaunchedEffect(file) {
-        runCatching { withContext(Dispatchers.IO) { readLog(file, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }, kg.forester.sg.service.RulesHost.logCar(ctx)) } }
+        runCatching { withContext(Dispatchers.IO) { readLog(file, kg.forester.sg.ssm.RomRaider.load(ctx).associateBy { it.id }, carOf(ctx)) } }
             .onSuccess { data = it }.onFailure { kg.forester.sg.ssm.SsmTrace.log("log read: $it"); error = if (it is OutOfMemoryError) "лог слишком большой для этой магнитолы" else kg.forester.sg.data.Failure.text(it, "файл испорчен") }
     }
     var picked by remember(file) { mutableStateOf(listOf<String>()) }

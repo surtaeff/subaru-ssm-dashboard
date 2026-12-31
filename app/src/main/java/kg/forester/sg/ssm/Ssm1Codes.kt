@@ -15,6 +15,7 @@ object Ssm1Codes {
     }
 
     private val SAME = setOf("DTC_23_QA", "DTC_13_CAM")
+    private const val NOTHING = 0x3A
 
     /** What to read for the codes, and round them on a unit whose place of them was only found ([SsmP1Defs.Rom.area]). */
     fun addresses(rom: SsmP1Defs.Rom): List<Int> = (rom.dc.flatMap { listOfNotNull(it.cur, it.mem) } + rom.area.flatten()).distinct().sorted()
@@ -27,7 +28,10 @@ object Ssm1Codes {
         if (rom.dc.isEmpty()) return null
         if (rom.seen != null) {
             val all = rom.dc.flatMap { listOfNotNull(it.cur, it.mem) }.map { bytes[it] }
-            if (all.any { it == null } || (all.distinct().size == 1 && all.first() != 0)) return null
+            if (all.any { it == null }) return null
+            // 31 and 45 of an A301xx are the same bit of their bytes: with both there the four are alike, and the rest are not
+            val one = all.distinct().singleOrNull()
+            if (one != null && one != 0 && (one == NOTHING || rom.area.flatten().all { bytes[it] == one })) return null
         }
         val out = LinkedHashMap<String, Hit>()
         for (blk in rom.dc) for ((bit, id) in blk.bits) {

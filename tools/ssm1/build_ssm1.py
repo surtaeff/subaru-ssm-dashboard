@@ -11,7 +11,7 @@ Builds the base of the pre-1999 Subaru engine units that speak SSM1 (the old Sel
              "mb": {"MB_VB": 4149, ...},
              "dc": [{"cur": 2950, "mem": 2946, "bits": {"8": "DTC_11", ...}}],
              "clear": [4246, 0],
-             "seen": ["45"], "area": [[95, 100], [102, 107]]}, ...]}
+             "seen": ["31", "45"], "area": [[95, 100], [102, 107]]}, ...]}
 
 "seen" and "area" are of the units whose code bytes were found on a car, not in a table (SEEN_DC).
 
@@ -84,20 +84,21 @@ INI_FAMILY = "A301"
 INI_FAMILY_MB = {"ManifoldPressure": "MB_MAPREL", "AtmosphericPressure": "MB_BAROKPA", "AirflowSensor": "MB_QARAW",
                  "O2Average": "MB_O2_R_JECS"}
 
-# Where the A301xx keep their trouble codes: two maps of an A30113's first page on a car (2026-12-31), clean and with the
-# pressure sensor unplugged, code 45 by the lamp: 0x0061 and 0x0068 got the same bit 5. That is the bit FreeSSM's 7234xx
-# and 7334xx («2.0 TURBO») have 45 at, in the first of three bytes in a row; the other codes are taken from there, and
-# only those in "seen" have been seen on a car. "area": what looks like code bytes, a bit there outside the table counts.
+# Where the A301xx keep their trouble codes, by maps of an A30113's first page on a car (2026-12-31). The pressure sensor
+# unplugged, code 45 by the lamp: 0x0061 and 0x0068 got bit 5. The throttle sensor unplugged, 31 by the lamp: 0x005F and
+# 0x0066 got bit 5, and the first of them lost it with the plug back on. So the byte of now is 7 below the one of the
+# memory, and 45 and 31 have the bits they have in FreeSSM's 7234xx and 7334xx («2.0 TURBO»): the other codes of those two
+# bytes are taken from there, and only those in "seen" have been seen on a car. The third byte of the 7234xx (11 to 17) is
+# not found: the order of the bytes is another one here, so its codes are not listed. "area": what looks like code bytes,
+# a bit there outside the table counts, and is told as unknown.
 SEEN_DC = {"A301": {
     "dc": [
+        {"cur": 0x5F, "mem": 0x66, "bits": {"1": "DTC_21", "2": "DTC_22", "3": "DTC_23_QA", "4": "DTC_24", "5": "DTC_31",
+                                            "6": "DTC_32", "7": "DTC_33", "8": "DTC_35"}},
         {"cur": 0x61, "mem": 0x68, "bits": {"1": "DTC_57", "2": "DTC_42", "3": "DTC_43_ACCSW", "4": "DTC_44", "5": "DTC_45",
                                             "6": "DTC_49_SYS_ERR", "7": "DTC_51", "8": "DTC_52"}},
-        {"cur": 0x62, "mem": 0x69, "bits": {"1": "DTC_21", "2": "DTC_22", "3": "DTC_23_QA", "4": "DTC_24", "5": "DTC_31",
-                                            "6": "DTC_32", "7": "DTC_33", "8": "DTC_35"}},
-        {"cur": 0x63, "mem": 0x6A, "bits": {"1": "DTC_11", "2": "DTC_12", "3": "DTC_13_CAM", "4": "DTC_14", "5": "DTC_15",
-                                            "6": "DTC_16", "7": "DTC_17"}},
     ],
-    "seen": ["45"], "area": [[0x5F, 0x64], [0x66, 0x6B]],
+    "seen": ["31", "45"], "area": [[0x5F, 0x64], [0x66, 0x6B]],
 }}
 
 # the ini's ROM ids that FreeSSM already covers with its own (fuller) data: FreeSSM wins

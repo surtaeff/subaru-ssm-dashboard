@@ -136,7 +136,8 @@ private fun reportInput(ctx: Context, car: String): DiagReport.Input {
         obd = diag?.let(::obdLines).orEmpty(), live = live, journal = journal,
         memory = Repo.ssm1.value?.takeIf { !demo && (it.rom.dc.isEmpty() || it.rom.seen != null) }?.let { u ->
             val m = DtcRepo.lastSurvey?.takeIf { it.romId == u.romId }
-            DiagReport.Memory(m?.ms, m?.lines.orEmpty(), m?.changes?.map { it.text() }, u.rom.seen)
+            DiagReport.Memory(m?.ms, m?.lines.orEmpty(), m?.changes?.map { it.text() }, u.rom.seen,
+                if (u.rom.seen == null) emptyList() else m?.let { kg.forester.sg.ssm.Ssm1Codes.strange(u.rom, it.bytes) }.orEmpty())
         },
     )
 }

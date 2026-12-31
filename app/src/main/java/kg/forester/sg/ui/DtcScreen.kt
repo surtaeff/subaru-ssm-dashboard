@@ -251,6 +251,13 @@ object DtcRepo {
     /** The codes of a pre-1999 unit, and the bits among them the app has no code for ([kg.forester.sg.ssm.Ssm1Codes]). */
     class OldRead(val hits: List<DtcHit>, val strange: List<String>)
 
+    /** The line over the list of a pre-1999 unit's codes. With an unknown bit set «no codes» would not be true. */
+    internal fun foundText(r: OldRead): String = when {
+        r.hits.isNotEmpty() -> "Найдено: ${r.hits.size}"
+        r.strange.isNotEmpty() -> "Есть признак ошибки, но её номер приложению неизвестен"
+        else -> "Ошибок нет"
+    }
+
     /** The code bytes of a pre-1999 unit alone, read over SSM1. Null when the link is gone or the unit doesn't keep its codes there. */
     suspend fun readSsm1(ctx: Context): OldRead? {
         val m = Repo.ssm1.value ?: return null
@@ -441,7 +448,7 @@ fun DtcScreen() {
                 if (read != null) withContext(Dispatchers.IO) { DtcRepo.note(false, read.hits, demo = false); CodeJournal.readByHand(false, read.hits) }
                 mapChanges = r?.changes?.map { it.text() }; mapTaken = r != null
                 status = if (r == null) "Не удалось прочитать (нет связи с ЭБУ)"
-                else if (read != null) (if (read.hits.isEmpty()) "Ошибок нет" else "Найдено: ${read.hits.size}")
+                else if (read != null) DtcRepo.foundText(read)
                 else "Адреса кодов ошибок этого старого ЭБУ (SSM1) пока неизвестны, поэтому снята карта его памяти. Она в журнале: отправьте его " +
                     "кнопкой ниже, по карте коды найдутся. Сейчас их можно прочитать по миганию лампы Check Engine (кнопка «Без сканера»)"
                 busy = false
@@ -457,8 +464,7 @@ fun DtcScreen() {
                 if (r != null) withContext(Dispatchers.IO) { DtcRepo.note(false, r.hits, demo = false); CodeJournal.readByHand(false, r.hits) }
                 status = when {
                     r == null -> "Не удалось прочитать (нет связи с ЭБУ)"
-                    r.hits.isEmpty() -> "Ошибок нет"
-                    else -> "Найдено: ${r.hits.size}"
+                    else -> DtcRepo.foundText(r)
                 }
                 busy = false
             }

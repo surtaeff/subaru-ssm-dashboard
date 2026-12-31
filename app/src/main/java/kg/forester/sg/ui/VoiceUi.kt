@@ -140,6 +140,7 @@ fun VoiceSettings() {
                 Switch(sens, { sens = it; Voice.setSensitive(ctx, it); if (on) Voice.restart(ctx) },
                     colors = switchColors())
             }
+            SettingHint("Включён: магнитола усиливает звук и подавляет шум. Выключен: чистый звук микрофона, как он есть. Если слова не те, попробуйте выключить.")
             var gate by remember { mutableStateOf(Voice.gateOn(ctx)) }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

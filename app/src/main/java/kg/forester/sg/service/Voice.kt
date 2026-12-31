@@ -68,6 +68,7 @@ object Voice {
 
     val status = MutableStateFlow("выключено")
     val lastHeard = MutableStateFlow("")
+    private val heard = HeardLog()
     val toast = MutableStateFlow<Pair<Long, String>?>(null)
     val navigate = MutableStateFlow<Pair<Long, VoiceTarget>?>(null)
     /** Counts the sources picked by voice ([source]); 0: none in this run. */
@@ -310,7 +311,8 @@ object Voice {
      */
     private fun listenLoop(rec: Recognizer, myGen: Int) {
         var waiting = false
-        val mic = MicGain(SystemClock.elapsedRealtime())
+        val mic = MicGain(SystemClock.elapsedRealtime(), LowCut())
+        heard.clear()
         try {
             while (running && gen == myGen) {
                 // a phone call through the unit needs this microphone: don't hold it, or the other side hears nothing
@@ -340,6 +342,7 @@ object Voice {
             }
         } catch (_: InterruptedException) {
         } finally {
+            mic.line(SystemClock.elapsedRealtime(), last = true)?.let { kg.forester.sg.ssm.SsmTrace.log(it + heard.said(), keep = true) }
             // only here, on the thread that calls the recogniser: stopping in the middle of a phrase can't close what it is using
             kg.forester.sg.RunTrail.note("voice: recogniser closing")
             rec.close()
@@ -352,19 +355,22 @@ object Voice {
     private fun capture(rec: Recognizer, myGen: Int, mic: MicGain): Boolean {
         val rate = 16000
         val min = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-        val source = if (sensitive(app)) android.media.MediaRecorder.AudioSource.MIC else android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
+        // the platform's gain and noise suppressor only with the sensitive mode: without it the sound is as the microphone gives
+        // it, the way other assistants take it (2GIS heard well on a unit where this one, with both on top, did not, 2026-12-31)
+        val sens = sensitive(app)
+        val source = if (sens) android.media.MediaRecorder.AudioSource.MIC else android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION
         val ar = runCatching {
             android.media.AudioRecord(source, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate * 2))
         }.getOrNull() ?: return false
         if (ar.state != android.media.AudioRecord.STATE_INITIALIZED) { ar.release(); return false }
-        val agc = runCatching { if (android.media.audiofx.AutomaticGainControl.isAvailable()) android.media.audiofx.AutomaticGainControl.create(ar.audioSessionId)?.also { it.enabled = true } else null }.getOrNull()
-        val ns = runCatching { if (android.media.audiofx.NoiseSuppressor.isAvailable()) android.media.audiofx.NoiseSuppressor.create(ar.audioSessionId)?.also { it.enabled = true } else null }.getOrNull()
+        val agc = runCatching { if (sens && android.media.audiofx.AutomaticGainControl.isAvailable()) android.media.audiofx.AutomaticGainControl.create(ar.audioSessionId)?.also { it.enabled = true } else null }.getOrNull()
+        val ns = runCatching { if (sens && android.media.audiofx.NoiseSuppressor.isAvailable()) android.media.audiofx.NoiseSuppressor.create(ar.audioSessionId)?.also { it.enabled = true } else null }.getOrNull()
         val buf = ShortArray(2048)
         try {
             ar.startRecording()
             if (ar.recordingState != android.media.AudioRecord.RECORDSTATE_RECORDING) return false
             CallGuard.capturing(app, ar.audioSessionId)
-            trace("voice: listening, source $source", every = 60_000)
+            trace("voice: listening, source $source" + (if (agc != null) ", automatic gain" else "") + (if (ns != null) ", noise suppressor" else ""), every = 60_000)
             status.value = "слушаю «${wakeWord(app)}»"
             var zerosSince = 0L
             // each capture learns the cabin anew. A second of buffer (not a latency, a read returns as soon as its
@@ -396,7 +402,7 @@ object Voice {
                 }
                 zerosSince = 0L
                 mic.apply(buf, n, gain(app))
-                mic.line(SystemClock.elapsedRealtime())?.let { kg.forester.sg.ssm.SsmTrace.log(it, keep = true) }
+                mic.line(SystemClock.elapsedRealtime())?.let { kg.forester.sg.ssm.SsmTrace.log(it + heard.said(), keep = true) }
                 // how loud: the orb follows the voice
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
@@ -475,6 +481,7 @@ object Voice {
         val words = text.split(" ").filter { it.isNotBlank() }
         // the name also when the recogniser splits it in two ("форе стер") or hears a known variant
         val wakeAt = Commands.wakeEnd(words, wakeWord(app))
+        heard.phrase(wakeAt >= 0)
         val now = SystemClock.elapsedRealtime()
         val command = when {
             wakeAt >= 0 -> words.drop(wakeAt).joinToString(" ")
@@ -529,7 +536,7 @@ object Voice {
         // the driver's own buttons first, when the whole command is their name ("навигатор", "открой музыку");
         // their own voice phrase may stand anywhere in the command
         shortcutFor(cmd)?.let { say(it.label); Shortcuts.launch(app, it); return }
-        val c = grammar.parse(cmd) ?: run { say("Не понял: $cmd"); return }
+        val c = grammar.parse(cmd) ?: run { heard.notUnderstood(); say("Не понял: $cmd"); return }
         android.util.Log.i("Voice", "command: $c")
         run(c)
     }

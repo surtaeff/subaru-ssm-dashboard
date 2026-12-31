@@ -121,18 +121,18 @@ class Beta47Test {
     fun theCodesOfAnA301xxComeOutOfItsMemory() {
         for (id in listOf("A30113", "A30117")) {
             val rom = old.find(id)!!.rom
-            assertEquals(setOf("45"), rom.seen)
+            assertEquals(setOf("31", "45"), rom.seen)
             assertEquals((0x5F..0x64) + (0x66..0x6B), Ssm1Codes.addresses(rom))
             val clean = (0..0xFF).associateWith { 0 as Int? }
             fun codes(vararg x: Pair<Int, Int>) = Ssm1Codes.of(old, rom, clean + x)!!.map { Triple(it.code, it.now, it.stored) }
             assertEquals(emptyList<Any>(), codes())
             assertEquals(listOf(Triple("45", true, true)), codes(0x61 to 0x10, 0x68 to 0x10))
             assertEquals(listOf(Triple("45", false, true)), codes(0x68 to 0x10))
-            // as on the 7234xx, the bytes after it: not seen on a car yet
-            assertEquals(listOf(Triple("21", true, true), Triple("23", false, true), Triple("11", false, true)), codes(0x62 to 0x01, 0x69 to 0x05, 0x6A to 0x01))
+            // the other byte, with 31 in it (beta53): its neighbours there as on the 7234xx
+            assertEquals(listOf(Triple("21", true, true), Triple("23", false, true)), codes(0x5F to 0x01, 0x66 to 0x05))
             // a unit alike that has nothing there answers 0x3A to each: not 42, 44, 45 and 49 at once
             assertNull(Ssm1Codes.of(old, rom, clean + rom.dc.flatMap { listOf(it.cur!!, it.mem!!) }.associateWith { 0x3A }))
-            assertNull(Ssm1Codes.of(old, rom, clean + (0x62 to null)))
+            assertNull(Ssm1Codes.of(old, rom, clean + (0x66 to null)))
         }
     }
 
@@ -141,7 +141,7 @@ class Beta47Test {
         val rom = old.find("A30113")!!.rom
         val clean = (0..0xFF).associateWith { 0 as Int? }
         assertEquals(emptyList<String>(), Ssm1Codes.strange(rom, clean + (0x61 to 0x10) + (0x68 to 0x10)))
-        assertEquals(listOf("0060 bit 2+3", "006A bit 8"), Ssm1Codes.strange(rom, clean + (0x60 to 0x06) + (0x6A to 0x81) + (0x65 to 0x3A)))
+        assertEquals(listOf("0060 bit 2+3", "006A bit 1+8"), Ssm1Codes.strange(rom, clean + (0x60 to 0x06) + (0x6A to 0x81) + (0x65 to 0x3A)))
         // the units with a published table are as they were
         val legacy = old.find("723425")!!.rom
         assertNull(legacy.seen)

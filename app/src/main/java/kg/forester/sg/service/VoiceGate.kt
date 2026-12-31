@@ -118,10 +118,13 @@ class RmsGate(private val rate: Int = 16000) {
     }
 }
 
-/** What the gate did, for the sent log: at most a line a minute, none if nothing happened. */
+/**
+ * What the gate did, for the sent log: at most a line a minute, none if nothing new. One that never opened says so once:
+ * without that line it looked like a gate switched off (a log of 2026-12-31, «the assistant hardly reacts»).
+ */
 class GateLog(start: Long = 0) {
     private var last = start
-    private var said = 0 to 0
+    private var said: Pair<Int, Int>? = null
 
     fun line(now: Long, opened: Int, closed: Int): String? {
         if (now - last < 60_000 || (opened to closed) == said) return null
@@ -129,6 +132,23 @@ class GateLog(start: Long = 0) {
         said = opened to closed
         return "voice gate: opened $opened, closed $closed"
     }
+}
+
+/**
+ * How many phrases the recogniser gave, how many had the assistant's name in them, how many commands were not understood:
+ * numbers for the sent log, never the words. «Hardly reacts» is either no phrases (the sound) or phrases without the name.
+ */
+class HeardLog {
+    private var phrases = 0
+    private var named = 0
+    private var unknown = 0
+
+    @Synchronized fun phrase(withName: Boolean) { phrases++; if (withName) named++ }
+    @Synchronized fun notUnderstood() { unknown++ }
+    @Synchronized fun clear() { phrases = 0; named = 0; unknown = 0 }
+
+    /** The end of the microphone's line, since the one before. */
+    @Synchronized fun said(): String = ", phrases $phrases, with the name $named, not understood $unknown".also { clear() }
 }
 
 /** Whether a start still on its way may go on: a stop stops it, unless a start came after that stop. */
@@ -166,18 +186,53 @@ class NativeLease<T : Any>(private val open: () -> T, private val close: (T) -> 
 }
 
 /**
+ * Takes away what lies below a voice: the rumble of the road and the engine, and a unit's constant offset. They are the
+ * loudest of what a car's microphone gives, and [MicGain] would hold the gain down for them while the voice stays quiet.
+ * A second-order high-pass at [HZ]: a man's voice begins above it.
+ */
+class LowCut(rate: Int = 16000) {
+    private val b0: Double
+    private val a1: Double
+    private val a2: Double
+    private var x1 = 0.0
+    private var x2 = 0.0
+    private var y1 = 0.0
+    private var y2 = 0.0
+
+    init {
+        val k = kotlin.math.tan(Math.PI * HZ / rate)
+        val norm = 1 / (1 + kotlin.math.sqrt(2.0) * k + k * k)
+        b0 = norm
+        a1 = 2 * (k * k - 1) * norm
+        a2 = (1 - kotlin.math.sqrt(2.0) * k + k * k) * norm
+    }
+
+    fun apply(buf: ShortArray, n: Int) {
+        for (i in 0 until n) {
+            val x = buf[i].toDouble()
+            val y = b0 * (x - 2 * x1 + x2) - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x; y2 = y1; y1 = y
+            buf[i] = Math.round(y).coerceIn(-32768, 32767).toInt().toShort()
+        }
+    }
+
+    private companion object { const val HZ = 80.0 }
+}
+
+/**
  * The driver's microphone gain ([Voice.gain]), given only as far as the sound has room for it. Units differ by 20 dB: a
  * quiet microphone in the panel needs ×3, one brought out to the steering column is loud as it is, and ×2 (the default)
  * cuts the tops off a voice near it, which the recogniser then takes for other words. A chunk that would not fit takes
  * the gain down at once, never below ×1; it comes back by [BACK_DB_S], slowly enough that the words of one phrase stay
  * alike and [RmsGate] doesn't take the cabin's noise growing with it for a voice.
  */
-class MicGain(start: Long = 0) {
+class MicGain(start: Long = 0, private val cut: LowCut? = null) {
     private var held = Float.MAX_VALUE
     private var logged = start
     private var lines = 0
     // since the last line in the journal
     private var peak = 0
+    private var voice = 0
     private var top = 0L
     private var samples = 0L
     private var lowest = Float.MAX_VALUE
@@ -186,25 +241,34 @@ class MicGain(start: Long = 0) {
     fun apply(buf: ShortArray, n: Int, asked: Float) {
         var p = 0
         for (i in 0 until n) { val a = kotlin.math.abs(buf[i].toInt()); if (a > p) p = a; if (a >= TOP) top++ }
+        if (p > peak) peak = p
+        if (cut != null) {
+            cut.apply(buf, n)
+            p = 0
+            for (i in 0 until n) { val a = kotlin.math.abs(buf[i].toInt()); if (a > p) p = a }
+            if (p > voice) voice = p
+        }
         val room = if (p == 0) asked else (CEILING / p).coerceAtLeast(1f)
         val back = held * Math.pow(10.0, BACK_DB_S * n / RATE / 20.0).toFloat()
         val g = minOf(asked, room, back)
         held = if (g < asked) g else Float.MAX_VALUE
         if (g != 1f) for (i in 0 until n) buf[i] = (buf[i] * g).toInt().toShort()
         samples += n
-        if (p > peak) peak = p
         if (g < lowest) lowest = g
         wanted = asked
     }
 
-    /** How loud the microphone was, for the sent log: a line a minute at first, then one in ten; none without sound. */
-    fun line(now: Long): String? {
-        if (now - logged < (if (lines < 5) 60_000 else 600_000) || samples == 0L) return null
+    /**
+     * How loud the microphone was, for the sent log: a line a minute at first, then one in ten; none without sound.
+     * [last]: the listening ends here, what there is of the minute is said too, if it was more than a few seconds.
+     */
+    fun line(now: Long, last: Boolean = false): String? {
+        if (if (last) samples < LAST_S * RATE else now - logged < (if (lines < 5) 60_000 else 600_000) || samples == 0L) return null
         logged = now
         lines++
-        val said = "voice microphone: peak $peak of 32767, ${100 * top / samples} % of sound cut off by the unit, gain $wanted" +
+        val said = "voice microphone: peak $peak of 32767${if (cut != null) ", without the rumble $voice" else ""}, ${100 * top / samples} % of sound cut off by the unit, gain $wanted" +
             if (lowest < wanted - 0.05f) " held to ${Math.round(lowest * 10) / 10f}" else ""
-        peak = 0; top = 0; samples = 0; lowest = Float.MAX_VALUE
+        peak = 0; voice = 0; top = 0; samples = 0; lowest = Float.MAX_VALUE
         return said
     }
 
@@ -215,5 +279,6 @@ class MicGain(start: Long = 0) {
         /** A sample this high is the microphone's own overload, already in the sound given to us. */
         const val TOP = 32_700
         const val BACK_DB_S = 1.0
+        const val LAST_S = 5
     }
 }

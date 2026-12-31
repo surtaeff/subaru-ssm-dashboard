@@ -24,7 +24,9 @@ object DiagReport {
      * ([kg.forester.sg.ssm.Ssm1Map]) as [lines], and what [changed] since the one before. Null [ms]: none was taken.
      * [seen]: the codes the place of all of them was found by: such a unit has its codes in the report, and the map after them.
      */
-    data class Memory(val ms: Long? = null, val lines: List<String> = emptyList(), val changed: List<String>? = null, val seen: Set<String>? = null)
+    data class Memory(val ms: Long? = null, val lines: List<String> = emptyList(), val changed: List<String>? = null, val seen: Set<String>? = null,
+        /** Bits among its codes the table has no number for ([kg.forester.sg.ssm.Ssm1Codes.strange]). */
+        val strange: List<String> = emptyList())
 
     data class Input(
         val version: String, val nowMs: Long, val demo: Boolean = false,
@@ -88,6 +90,7 @@ object DiagReport {
     private fun MutableList<String>.memory(m: Memory) {
         if (m.seen == null) add("Двигатель: адреса кодов ошибок у этого блока пока неизвестны")
         else add("Коды этого блока проверены на машине не все (${m.seen.joinToString(", ")}), остальные номера взяты с похожих блоков")
+        if (m.strange.isNotEmpty()) add("Среди кодов есть признаки, которых нет в таблице: ${m.strange.joinToString("; ")}")
         if (m.ms == null) { add("Карта памяти блока не снята"); return }
         add("Карта памяти блока, снята ${at(m.ms)}:")
         addAll(m.lines)
