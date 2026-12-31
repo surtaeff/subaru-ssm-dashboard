@@ -5165,7 +5165,7 @@ K-линия занята другим прибором: только слуша
 Блок АКПП ответил {} вместо 0x20: сброс не принят	The transmission unit answered {} instead of 0x20: the reset was not taken
 После включения ответил другой блок АКПП (ROM {}). FreeSSM в таком случае с блоком больше не работает, поэтому прежние поправки не возвращались.	After the ignition came on, a different transmission unit answered (ROM {}). FreeSSM stops working with the unit in that case, so the previous adjustments were not put back.
 Прежние поправки возвращены, блок принял все значения.	The previous adjustments are back, the unit took every value.
-Не все поправки вернулись: блок не принял часть значений. Проверьте их в FreeSSM («Adjustments»).	Not all adjustments came back: the unit refused some values. Check them in FreeSSM («Adjustments»).
+Не все поправки вернулись: блок не принял часть значений. Проверьте их на экране «Линейное давление и другие».	Not all adjustments came back: the unit refused some values. Check them on the «Line pressure and others» screen.
 Сбросить адаптации АКПП?	Reset transmission adaptations?
 Сброс не выполнен	Reset not done
 Блок принял сброс	The unit took the reset
@@ -5187,7 +5187,8 @@ K-линия занята другим прибором: только слуша
 Связь пропала. Подождите ещё {} с, зажигание пока не включайте.	The link is gone. Wait {} s more, do not switch the ignition on yet.
 Включите зажигание (двигатель не заводите) и дождитесь, пока блок АКПП снова ответит.	Switch the ignition on (do not start the engine) and wait until the transmission unit answers again.
 Так же делает FreeSSM: после сброса блок должен остаться без питания, а после включения приложение проверит, что ответил тот же блок.	FreeSSM does the same: after the reset the unit must lose power, and after the ignition comes on the app checks that the same unit answered.
-До сброса в блоке были выставлены поправки, сброс вернул их к заводским. FreeSSM в этом месте спрашивает то же самое.	The unit had adjustments set before the reset, and the reset put them back to factory values. FreeSSM asks the same at this point.
+До сброса часть поправок была вне пределов FreeSSM, поэтому прежние значения не возвращаются, сейчас всё заводское. Было: {}. Поменять их можно на экране «Линейное давление и другие».	Before the reset some adjustments were outside FreeSSM's limits, so the previous values are not restored and everything is factory now. It was: {}. They can be changed on the «Line pressure and others» screen.
+До сброса в блоке были выставлены поправки, сброс вернул их к заводским. Можно вернуть прежние значения:	The unit had adjustments set before the reset, and the reset put them back to factory values. The previous values can be restored:
 Что дальше	What next
 Пока блок не обучится заново, переключения могут быть жёстче или с задержкой: он учится по ходу езды.	Until the unit has learned again, shifts may be harsher or delayed: it learns as you drive.
 Ускоренное обучение по сервисной инструкции Subaru (раздел 4AT(diag), Subaru Select Monitor, обучение после Clear Memory 2). Делается на подъёмнике, колёса вывешены:	Quick learning per the Subaru service manual (section 4AT(diag), Subaru Select Monitor, learning after Clear Memory 2). Done on a lift, wheels off the ground:

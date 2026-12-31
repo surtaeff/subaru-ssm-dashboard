@@ -21,6 +21,7 @@ import kg.forester.sg.data.Repo
 import kg.forester.sg.service.EcuLink
 import kg.forester.sg.ssm.EcuInit
 import kg.forester.sg.ssm.SsmTrace
+import kg.forester.sg.ssm.TcuAdjust
 import kg.forester.sg.ssm.TcuReset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -134,6 +135,10 @@ private fun TcuResetDialog(onClose: () -> Unit) {
                     SsmTrace.log("TCU clear memory 2: the unit is back after the ignition cycle, same ids", keep = true)
                     // the codes went with it: the check engine icon asks again
                     kg.forester.sg.service.CodeWatch.ask()
+                    old?.takeIf { TcuAdjust.leftOut(adj, it) }?.let {
+                        note = "До сброса часть поправок была вне пределов FreeSSM, поэтому прежние значения не возвращаются, сейчас всё " +
+                            "заводское. Было: " + TcuAdjust.before(adj, it).joinToString("; ") + ". Поменять их можно на экране «Линейное давление и другие»."
+                    }
                     step = if (old?.let { TcuReset.offerRestore(adj, it) } == true) Step.RESTORE else Step.DONE
                     return@LaunchedEffect
                 }
@@ -156,7 +161,7 @@ private fun TcuResetDialog(onClose: () -> Unit) {
             val values = old ?: return@launch
             val ok = withContext(Dispatchers.IO) { EcuLink.use { TcuReset.restore(it, adj, values) } } == true
             note = if (ok) "Прежние поправки возвращены, блок принял все значения."
-            else "Не все поправки вернулись: блок не принял часть значений. Проверьте их в FreeSSM («Adjustments»)."
+            else "Не все поправки вернулись: блок не принял часть значений. Проверьте их на экране «Линейное давление и другие»."
             step = Step.DONE
         }
     }
@@ -247,9 +252,9 @@ private fun CycleText(stage: TcuReset.Stage, waitLeft: Int) {
 
 @Composable
 private fun RestoreText(adj: List<TcuReset.Adjustment>, old: IntArray?) {
-    T("До сброса в блоке были выставлены поправки, сброс вернул их к заводским. FreeSSM в этом месте спрашивает то же самое.", 14.sp)
+    T("До сброса в блоке были выставлены поправки, сброс вернул их к заводским. Можно вернуть прежние значения:", 14.sp)
     Spacer(Modifier.height(8.dp))
-    if (old != null) adj.indices.filter { old[it] != adj[it].rawDefault }.forEach { T("• " + adj[it].title, 13.sp, C.Sub) }
+    if (old != null) TcuAdjust.before(adj, old).forEach { T("• $it", 13.sp, C.Sub) }
 }
 
 @Composable

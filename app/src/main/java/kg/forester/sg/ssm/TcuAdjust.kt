@@ -1,5 +1,6 @@
 package kg.forester.sg.ssm
 
+import kg.forester.sg.data.tr
 import kg.forester.sg.ssm.TcuReset.Adjustment
 
 /**
@@ -99,4 +100,11 @@ object TcuAdjust {
         }
         return Written(refused, TcuReset.readAdjustments(c, adj, "after the change", dest))
     }
+
+    /** What was not factory, each with its value: told by the reset, which makes them all factory. */
+    fun before(adj: List<Adjustment>, old: IntArray): List<String> =
+        adj.indices.filter { old[it] != adj[it].rawDefault }.map { tr(name(adj[it])) + ": " + tr(shown(adj[it], old[it])) }
+
+    /** A value out of its range: then none of [old] is offered back ([TcuReset.offerRestore], as in FreeSSM). */
+    fun leftOut(adj: List<Adjustment>, old: IntArray): Boolean = adj.size == old.size && adj.indices.any { !adj[it].inRange(old[it]) }
 }
